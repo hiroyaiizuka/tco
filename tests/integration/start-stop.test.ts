@@ -131,9 +131,34 @@ describe('tco start / stop', () => {
 
       const run = await box.start(DAILY, at('2026-02-27', '10:00:00'), DAY);
 
-      expect(run.exitCode).toBe(1);
-      expect(String(run.body.error)).toContain('already running on 2026-02-27');
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({ success: true, alreadyRunning: true, date: '2026-02-27', instanceId: 'plugin-random-id' });
       expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
+    });
+
+    it('an Obsidian timer without taskId from before midnight counts as already running', async () => {
+      await box.writeJson(RUNNING, [{
+        date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH,
+        startTime: at(DAY, '23:50:00').toISOString(), slotKey: '16:00-0:00', instanceId: 'plugin-random-id',
+      }]);
+      await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('2026-02-26', '2026-02-27'));
+
+      const run = await box.start(DAILY, at('2026-02-27', '00:10:00'));
+
+      expect(run.body).toMatchObject({ success: true, alreadyRunning: true, date: DAY, instanceId: 'plugin-random-id' });
+      expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
+    });
+
+    it('puts an unquoted YAML target_date back as the same date', async () => {
+      await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('target_date: "2026-02-26"', 'target_date: 2026-02-26'));
+      await box.writeJson(RUNNING, []);
+      await chmod(box.path(RUNNING), 0o444);
+
+      const run = await box.start(DAILY, at('2026-02-27', '10:00:00'), DAY);
+
+      await chmod(box.path(RUNNING), 0o644);
+      expect(run.exitCode).toBe(1);
+      expect(await box.readText(DAILY_PATH)).toMatch(/target_date: '?2026-02-26'?\n/);
     });
 
     it('puts target_date back when the timer cannot be written', async () => {

@@ -35,13 +35,7 @@ function isLegacyDeletion(entry: DeletedInstance): boolean {
 
 /** Plugin TaskLoaderService.isVisibleInstance: not deleted, not hidden by instance or by path. */
 function isInstanceVisible(instanceId: string, path: string, taskId: string | undefined, dayState: DayState): boolean {
-  const deleted = dayState.deletedInstances.some(entry => {
-    if (!DayStateService.isDeleted(entry)) return false;
-    if (taskId && entry.taskId === taskId) return true;
-    if (entry.instanceId === instanceId) return true;
-    return entry.deletionType === 'permanent' && entry.path === path;
-  });
-  if (deleted) return false;
+  if (DayStateService.isInstanceDeleted(dayState, path, instanceId, taskId)) return false;
   return !dayState.hiddenRoutines.some(entry => {
     if (!DayStateService.isHidden(entry)) return false;
     if (entry.instanceId === instanceId) return true;

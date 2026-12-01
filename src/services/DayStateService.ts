@@ -134,6 +134,16 @@ export class DayStateService {
     return deletedAt >= restoredAt;
   }
 
+  /** Whether a day's deletions remove this instance: by taskId, by instanceId, or a permanent deletion of the path. */
+  static isInstanceDeleted(dayState: DayState, path: string, instanceId: string, taskId: string | undefined): boolean {
+    return dayState.deletedInstances.some(entry => {
+      if (!DayStateService.isDeleted(entry)) return false;
+      if (taskId && entry.taskId === taskId) return true;
+      if (entry.instanceId === instanceId) return true;
+      return entry.deletionType === 'permanent' && entry.path === path;
+    });
+  }
+
   /** Check if a hidden routine is actually hidden */
   static isHidden(entry: HiddenRoutine): boolean {
     const hiddenAt = entry.hiddenAt ?? 0;

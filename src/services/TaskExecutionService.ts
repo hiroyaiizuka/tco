@@ -65,20 +65,15 @@ export class TaskExecutionService {
     }
 
     // Any date: a timer started before midnight is still running, and a second one would double-count.
-    const running = (await this.runningTaskService.listAll()).find(record => record.taskId === taskId);
-    if (running) {
-      return {
-        taskId,
-        taskTitle: running.taskTitle,
-        instanceId: running.instanceId ?? generateInstanceId(taskId, running.date),
-        date: running.date,
-        startTime: formatTimeHMS(new Date(running.startTime)),
-        slotKey: running.slotKey ?? '',
-        alreadyRunning: true,
-      };
-    }
+    const records = await this.runningTaskService.listAll();
+    const byTaskId = records.find(record => record.taskId === taskId);
+    if (byTaskId) return this.alreadyRunning(taskId, byTaskId);
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
+    // An Obsidian timer whose record carries no taskId is found by its note.
+    const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
+    if (byPath) return this.alreadyRunning(taskId, byPath);
+
     const instanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
     if (crossDay) await this.assertFreeToday(taskId, instanceId, todayKey, now);
@@ -97,7 +92,9 @@ export class TaskExecutionService {
     };
     if (crossDay) {
       // As the plugin does: the task moves to today, then its timer starts there.
-      const previousTargetDate = target.task.frontmatter.target_date;
+      // An unquoted YAML date parses as a Date; put it back as the date string it was.
+      const previous = target.task.frontmatter.target_date;
+      const previousTargetDate = previous instanceof Date ? previous.toISOString().slice(0, 10) : previous;
       await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
       try {
         await this.runningTaskService.add(record);
@@ -165,6 +162,18 @@ export class TaskExecutionService {
       stopTime: payload.stopTime!,
       durationSec,
       actualMinutes: Math.floor(durationSec / 60),
+    };
+  }
+
+  private alreadyRunning(taskId: string, record: RunningTaskRecord): StartResult {
+    return {
+      taskId,
+      taskTitle: record.taskTitle,
+      instanceId: record.instanceId ?? generateInstanceId(taskId, record.date),
+      date: record.date,
+      startTime: formatTimeHMS(new Date(record.startTime)),
+      slotKey: record.slotKey ?? '',
+      alreadyRunning: true,
     };
   }
 

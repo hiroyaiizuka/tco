@@ -137,7 +137,7 @@ export class TaskLoaderService {
 
     // Check deleted instances
     const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
-    if (this.isDeletedInDayState(filePath, instanceId, taskData.taskId, dayState)) {
+    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId)) {
       return [];
     }
 
@@ -222,26 +222,6 @@ export class TaskLoaderService {
     return dayState.hiddenRoutines.some(h => {
       if (h.path !== filePath) return false;
       return DayStateService.isHidden(h);
-    });
-  }
-
-  private isDeletedInDayState(
-    filePath: string,
-    instanceId: string,
-    taskId: string | undefined,
-    dayState: DayState,
-  ): boolean {
-    return dayState.deletedInstances.some(d => {
-      if (!DayStateService.isDeleted(d)) return false;
-
-      // Match by taskId first
-      if (taskId && d.taskId === taskId) return true;
-      // Match by instanceId
-      if (d.instanceId === instanceId) return true;
-      // Match by path (for permanent deletion)
-      if (d.deletionType === 'permanent' && d.path === filePath) return true;
-
-      return false;
     });
   }
 
