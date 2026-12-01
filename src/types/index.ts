@@ -12,10 +12,10 @@ export type TimeString = string; // HH:mm
 export type RoutineType = 'daily' | 'weekly' | 'monthly' | 'monthly_date';
 export type RoutineWeek = 1 | 2 | 3 | 4 | 5 | 'last';
 export type RoutineMonthday =
-  | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10
-  | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20
-  | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-  | 'last';
+  | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+  11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20 |
+  21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31 |
+  'last';
 export type LocationMode = 'vaultRoot' | 'specifiedFolder';
 
 // ============================================================================
@@ -23,8 +23,8 @@ export type LocationMode = 'vaultRoot' | 'specifiedFolder';
 // ============================================================================
 
 export interface SectionBoundary {
-  hour: number;   // 0-23
-  minute: number;  // 0-59
+  hour: number; // 0-23
+  minute: number; // 0-59
 }
 
 // ============================================================================
@@ -46,19 +46,19 @@ export interface TaskChuteSettings {
 // ============================================================================
 
 export interface TaskData {
-  filePath: string;       // Vault-relative path (e.g., "TaskChute/Task/my-task.md")
+  filePath: string; // Vault-relative path (e.g., "TaskChute/Task/my-task.md")
   frontmatter: Record<string, unknown>;
-  name: string;           // File basename without extension
+  name: string; // File basename without extension
   taskId?: string;
   scheduledTime?: string; // HH:mm
-  targetDate?: string;    // YYYY-MM-DD
+  targetDate?: string; // YYYY-MM-DD
   estimatedMinutes?: number;
   project?: string;
   projectPath?: string;
   isRoutine?: boolean;
   routineType?: RoutineType;
   routineEnabled?: boolean;
-  reminderTime?: string;  // HH:mm
+  reminderTime?: string; // HH:mm
   createdMillis?: number;
   [key: string]: unknown;
 }
@@ -158,15 +158,15 @@ export interface MonthlyDayStateFile {
 export interface RoutineRule {
   type: RoutineType;
   interval: number; // >= 1
-  start?: string;   // YYYY-MM-DD
-  end?: string;     // YYYY-MM-DD
+  start?: string; // YYYY-MM-DD
+  end?: string; // YYYY-MM-DD
   enabled: boolean;
   // weekly
-  weekday?: number;         // 0..6
+  weekday?: number; // 0..6
   weekdaySet?: number[];
   // monthly
-  week?: number | 'last';   // 1..5 | 'last'
-  monthWeekday?: number;    // 0..6
+  week?: number | 'last'; // 1..5 | 'last'
+  monthWeekday?: number; // 0..6
   weekSet?: (number | 'last')[];
   monthWeekdaySet?: number[];
   // monthly date

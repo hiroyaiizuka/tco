@@ -21,9 +21,9 @@ export class ConfigService {
       const raw: unknown = JSON.parse(content);
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
       const record = raw as Record<string, unknown>;
-      const vaultPath = Object.hasOwn(record, 'vaultPath')
-        && typeof record.vaultPath === 'string'
-        && record.vaultPath.trim().length > 0
+      const vaultPath = Object.hasOwn(record, 'vaultPath') &&
+        typeof record.vaultPath === 'string' &&
+        record.vaultPath.trim().length > 0
         ? record.vaultPath.trim()
         : null;
       return vaultPath ? { vaultPath } : null;

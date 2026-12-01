@@ -80,7 +80,7 @@ export class TaskMutationService {
 
     try {
       // Restore deleted tombstones on destination so moved tasks become visible again.
-      await updateDay(toDate, (state) => {
+      await updateDay(toDate, state => {
         for (const entry of state.deletedInstances) {
           const matchesTaskId = entry.taskId === taskId;
           const matchesInstance = entry.instanceId === destinationInstanceId;
@@ -97,7 +97,7 @@ export class TaskMutationService {
 
       if (isRoutine) {
         // Restore hidden tombstones in destination date first to avoid hiding source on destination failure.
-        await updateDay(toDate, (state) => {
+        await updateDay(toDate, state => {
           for (const entry of state.hiddenRoutines) {
             if (entry.path !== filePath) continue;
             const hiddenAt = entry.hiddenAt ?? 0;
@@ -109,7 +109,7 @@ export class TaskMutationService {
         });
 
         // Add hidden routine tombstone in source date's DayState
-        await updateDay(fromDate, (state) => {
+        await updateDay(fromDate, state => {
           state.hiddenRoutines.push({
             path: filePath,
             instanceId: null,
@@ -122,12 +122,12 @@ export class TaskMutationService {
       if (sourceState.slotOverrides[taskId]) {
         if (!isSafeKey(taskId)) throw new Error(`Unsafe key rejected: "${taskId}".`);
         const slotKey = sourceState.slotOverrides[taskId];
-        await updateDay(toDate, (state) => {
+        await updateDay(toDate, state => {
           state.slotOverrides[taskId] = slotKey;
           if (!state.slotOverridesMeta) state.slotOverridesMeta = {};
           state.slotOverridesMeta[taskId] = { slotKey, updatedAt: Date.now() };
         });
-        await updateDay(fromDate, (state) => {
+        await updateDay(fromDate, state => {
           delete state.slotOverrides[taskId];
           if (state.slotOverridesMeta) {
             delete state.slotOverridesMeta[taskId];
@@ -143,13 +143,13 @@ export class TaskMutationService {
         const dupInstanceIds = new Set(dupsToMove.map(d => d.instanceId));
         const deletedDupEntriesToMove = sourceState.deletedInstances
           .filter(entry =>
-            typeof entry.instanceId === 'string'
-            && dupInstanceIds.has(entry.instanceId)
-            && DayStateService.isDeleted(entry),
+            typeof entry.instanceId === 'string' &&
+            dupInstanceIds.has(entry.instanceId) &&
+            DayStateService.isDeleted(entry),
           )
           .map(entry => ({ ...entry }));
 
-        await updateDay(toDate, (state) => {
+        await updateDay(toDate, state => {
           const existing = new Set(state.duplicatedInstances.map(d => d.instanceId));
           for (const dup of dupsToMove) {
             if (existing.has(dup.instanceId)) continue;
@@ -174,7 +174,7 @@ export class TaskMutationService {
           }
         });
 
-        await updateDay(fromDate, (state) => {
+        await updateDay(fromDate, state => {
           state.duplicatedInstances = state.duplicatedInstances.filter(
             d => !(d.originalTaskId === taskId || d.originalPath === filePath),
           );
@@ -186,9 +186,9 @@ export class TaskMutationService {
                 .filter((id): id is string => typeof id === 'string'),
             );
             state.deletedInstances = state.deletedInstances.filter(
-              d => !(typeof d.instanceId === 'string'
-                && movedDeletedDupIds.has(d.instanceId)
-                && DayStateService.isDeleted(d)),
+              d => !(typeof d.instanceId === 'string' &&
+                movedDeletedDupIds.has(d.instanceId) &&
+                DayStateService.isDeleted(d)),
             );
           }
         });
@@ -215,7 +215,7 @@ export class TaskMutationService {
     if (!task) throw new Error(`Task not found: ${taskId}`);
 
     if (!isSafeKey(taskId)) throw new Error(`Unsafe key rejected: "${taskId}".`);
-    await this.dayStateService.updateDay(dateKey, (state) => {
+    await this.dayStateService.updateDay(dateKey, state => {
       state.slotOverrides[taskId] = slotKey;
       if (!state.slotOverridesMeta) state.slotOverridesMeta = {};
       state.slotOverridesMeta[taskId] = { slotKey, updatedAt: Date.now() };
@@ -243,7 +243,7 @@ export class TaskMutationService {
     }
 
     try {
-      await this.dayStateService.updateDay(dateKey, (state) => {
+      await this.dayStateService.updateDay(dateKey, state => {
         if (isRoutine) {
           // Add hidden routine entry
           state.hiddenRoutines.push({
@@ -275,8 +275,8 @@ export class TaskMutationService {
           const original = error instanceof Error ? error.message : String(error);
           const rollback = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
           throw new Error(
-            `Failed to update DayState after moving task to trash: ${original}. `
-            + `Rollback failed while restoring file: ${rollback}`,
+            `Failed to update DayState after moving task to trash: ${original}. ` +
+            `Rollback failed while restoring file: ${rollback}`,
           );
         }
       }

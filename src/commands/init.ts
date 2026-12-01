@@ -73,7 +73,7 @@ function promptVaultPath(): Promise<string> {
       }
     });
 
-    rl.question('Enter the path to your Obsidian vault: ', (answer) => {
+    rl.question('Enter the path to your Obsidian vault: ', answer => {
       if (settled) return;
       const trimmed = answer.trim();
       if (!trimmed) {

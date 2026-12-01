@@ -3,3 +3,10 @@ dist/
 *.tgz
 .DS_Store
 coverage/
+
+# E2E の結果・1 回の実行の証跡・手で試す用の Vault・使い捨てのメモ・開発メモリ（Basic Memory の実体）
+e2e-results/
+artifacts/
+test-vault/
+tmp/
+memory/
