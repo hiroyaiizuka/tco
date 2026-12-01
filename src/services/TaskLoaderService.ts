@@ -6,13 +6,17 @@ import { DayStateService } from './DayStateService.js';
 import { RoutineService } from './RoutineService.js';
 import { SectionConfigService } from './SectionConfigService.js';
 import type { SettingsService } from './SettingsService.js';
+import type { ExecutionLogService } from './ExecutionLogService.js';
+import type { RunningTaskService } from './RunningTaskService.js';
+import { buildDoneInstances, restoreRunningInstances } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate } from '../utils/date.js';
 
 /**
  * TaskLoaderService - Heart of the `tco list` command.
  * Loads tasks for a given date by scanning TaskChute/Task/ folder,
- * evaluating routines, and applying DayState.
+ * evaluating routines, applying DayState, and marking what is done
+ * (execution log) and running (running-task.json), in the plugin's order.
  */
 export class TaskLoaderService {
   private sectionConfig: SectionConfigService;
@@ -24,6 +28,8 @@ export class TaskLoaderService {
     private readonly frontmatterService: FrontmatterService,
     private readonly dayStateService: DayStateService,
     private readonly settingsService: SettingsService,
+    private readonly executionLogService: ExecutionLogService,
+    private readonly runningTaskService: RunningTaskService,
   ) {
     const settings = this.settingsService.getSettings();
     this.sectionConfig = new SectionConfigService(settings.customSections);
@@ -31,22 +37,31 @@ export class TaskLoaderService {
   }
 
   /** Load all task instances for a given date (YYYY-MM-DD) */
-  async loadTasksForDate(dateKey: string): Promise<TaskInstance[]> {
+  async loadTasksForDate(dateKey: string, now: Date = new Date()): Promise<TaskInstance[]> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
+    const tasks = await this.loadTaskFiles(mdFiles);
 
-    const instances: TaskInstance[] = [];
+    // Done rows first: a task with a visible execution that day gets no idle row.
+    const executions = await this.executionLogService.loadExecutionsForDate(dateKey);
+    const { instances, processedPaths } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
-    // Process each markdown file
-    for (const filePath of mdFiles) {
-      const taskInstances = await this.processFile(filePath, dateKey, dayState);
-      instances.push(...taskInstances);
+    for (const task of tasks) {
+      if (processedPaths.has(task.filePath)) continue;
+      try {
+        instances.push(...this.instancesForTask(task, dateKey, dayState));
+      } catch {
+        // Skip a note whose frontmatter cannot be evaluated
+      }
     }
 
     // Add duplicated instances
     const duplicated = this.restoreDuplicatedInstances(dayState, instances, dateKey);
     instances.push(...duplicated);
+
+    const runningRecords = await this.runningTaskService.loadForDate(dateKey);
+    restoreRunningInstances(runningRecords, instances, tasks, dateKey, dayState, this.sectionConfig, now);
 
     // Sort by order
     this.sortInstances(instances, dayState);
@@ -54,82 +69,90 @@ export class TaskLoaderService {
     return instances;
   }
 
-  private async processFile(
-    filePath: string,
+  /** Parse every task note once; a note that cannot be parsed is skipped. */
+  private async loadTaskFiles(mdFiles: string[]): Promise<TaskData[]> {
+    const tasks: TaskData[] = [];
+    for (const filePath of mdFiles) {
+      try {
+        const { data } = await this.frontmatterService.parseFrontmatter(filePath);
+        tasks.push(this.buildTaskData(filePath, data));
+      } catch {
+        // Skip files that can't be parsed
+      }
+    }
+    return tasks;
+  }
+
+  private instancesForTask(
+    taskData: TaskData,
     dateKey: string,
     dayState: DayState,
-  ): Promise<TaskInstance[]> {
-    try {
-      const { data } = await this.frontmatterService.parseFrontmatter(filePath);
-      const taskData = this.buildTaskData(filePath, data);
+  ): TaskInstance[] {
+    const filePath = taskData.filePath;
+    const data = taskData.frontmatter;
+    const isRoutine = taskData.isRoutine === true;
+    const routineEnabled = taskData.routineEnabled !== false;
 
-      const isRoutine = taskData.isRoutine === true;
-      const routineEnabled = taskData.routineEnabled !== false;
+    let shouldShow: boolean;
 
-      let shouldShow: boolean;
-
-      if (isRoutine && routineEnabled) {
-        // Active routine: use RoutineService.isDue()
-        const targetDate = this.normalizeDateValue(data.target_date);
-        const routineStart = this.normalizeDateValue(data.routine_start);
-        const movedTargetDate = targetDate && targetDate !== routineStart
-          ? targetDate
-          : undefined;
-        const rule = RoutineService.parseFrontmatter(data);
-        shouldShow = RoutineService.isDue(dateKey, rule, movedTargetDate);
-      } else if (isRoutine && !routineEnabled) {
-        // Disabled routine: show on target_date only, or today if no target_date
-        const targetDate = this.normalizeDateValue(data.target_date);
-        if (targetDate) {
-          shouldShow = targetDate === dateKey;
-        } else {
-          shouldShow = dateKey === formatDate(new Date());
-        }
+    if (isRoutine && routineEnabled) {
+      // Active routine: use RoutineService.isDue()
+      const targetDate = this.normalizeDateValue(data.target_date);
+      const routineStart = this.normalizeDateValue(data.routine_start);
+      const movedTargetDate = targetDate && targetDate !== routineStart
+        ? targetDate
+        : undefined;
+      const rule = RoutineService.parseFrontmatter(data);
+      shouldShow = RoutineService.isDue(dateKey, rule, movedTargetDate);
+    } else if (isRoutine && !routineEnabled) {
+      // Disabled routine: show on target_date only, or today if no target_date
+      const targetDate = this.normalizeDateValue(data.target_date);
+      if (targetDate) {
+        shouldShow = targetDate === dateKey;
       } else {
-        // Non-routine: show on target_date, or creation date
-        const targetDate = this.normalizeDateValue(data.target_date);
-        if (targetDate) {
-          shouldShow = targetDate === dateKey;
+        shouldShow = dateKey === formatDate(new Date());
+      }
+    } else {
+      // Non-routine: show on target_date, or creation date
+      const targetDate = this.normalizeDateValue(data.target_date);
+      if (targetDate) {
+        shouldShow = targetDate === dateKey;
+      } else {
+        const createdDate = this.resolveCreatedDate(taskData);
+        if (createdDate) {
+          shouldShow = createdDate === dateKey;
         } else {
-          const createdDate = this.resolveCreatedDate(taskData);
-          if (createdDate) {
-            shouldShow = createdDate === dateKey;
-          } else {
-            shouldShow = false;
-          }
+          shouldShow = false;
         }
       }
+    }
 
-      if (!shouldShow) return [];
+    if (!shouldShow) return [];
 
-      // Check hidden routines
-      if (isRoutine && this.isHiddenInDayState(filePath, dayState)) {
-        return [];
-      }
-
-      // Check deleted instances
-      const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
-      if (this.isDeletedInDayState(filePath, instanceId, taskData.taskId, dayState)) {
-        return [];
-      }
-
-      // Determine slot key
-      const slotKey = this.resolveSlotKey(taskData, dayState);
-
-      const instance: TaskInstance = {
-        task: taskData,
-        instanceId,
-        state: 'idle',
-        slotKey,
-        date: dateKey,
-        createdMillis: typeof data.createdMillis === 'number' ? data.createdMillis : undefined,
-      };
-
-      return [instance];
-    } catch {
-      // Skip files that can't be parsed
+    // Check hidden routines
+    if (isRoutine && this.isHiddenInDayState(filePath, dayState)) {
       return [];
     }
+
+    // Check deleted instances
+    const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
+    if (this.isDeletedInDayState(filePath, instanceId, taskData.taskId, dayState)) {
+      return [];
+    }
+
+    // Determine slot key
+    const slotKey = this.resolveSlotKey(taskData, dayState);
+
+    const instance: TaskInstance = {
+      task: taskData,
+      instanceId,
+      state: 'idle',
+      slotKey,
+      date: dateKey,
+      createdMillis: taskData.createdMillis,
+    };
+
+    return [instance];
   }
 
   private buildTaskData(filePath: string, data: Record<string, unknown>): TaskData {

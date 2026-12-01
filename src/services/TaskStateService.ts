@@ -1,0 +1,214 @@
+import type { DayState, DeletedInstance, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { SectionConfigService } from './SectionConfigService.js';
+import { DayStateService } from './DayStateService.js';
+import { generateInstanceId } from '../utils/id.js';
+import { calculateCrossDayDuration, formatTimeHMS } from '../utils/date.js';
+
+/**
+ * How `tco list` decides each row's state, ported from the plugin's board load:
+ * done rows from the execution log (TaskLoaderService.loadTodayExecutions /
+ * createTaskFromExecutions), then running timers on top
+ * (RunningTasksService.restoreForDate).
+ */
+
+function text(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function titleFromPath(path: string | undefined): string | undefined {
+  const filename = path?.split('/').pop();
+  if (!filename) return undefined;
+  return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
+}
+
+function timeToSeconds(time: string | undefined): number | undefined {
+  const match = time?.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (!match) return undefined;
+  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] ?? 0);
+}
+
+/** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */
+function resolveDurationSec(entry: TaskLogEntry): number | undefined {
+  if (typeof entry.durationSec === 'number' && Number.isFinite(entry.durationSec)) {
+    return Math.max(0, Math.floor(entry.durationSec));
+  }
+  const start = timeToSeconds(entry.startTime);
+  const stop = timeToSeconds(entry.stopTime);
+  if (start === undefined || stop === undefined) return undefined;
+  return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
+}
+
+function isLegacyDeletion(entry: DeletedInstance): boolean {
+  return !(entry.restoredAt && entry.restoredAt > 0) && !(entry.deletedAt && entry.deletedAt > 0);
+}
+
+/** Plugin TaskLoaderService.isVisibleInstance: not deleted, not hidden by instance or by path. */
+function isInstanceVisible(instanceId: string, path: string, taskId: string | undefined, dayState: DayState): boolean {
+  const deleted = dayState.deletedInstances.some(entry => {
+    if (!DayStateService.isDeleted(entry)) return false;
+    if (taskId && entry.taskId === taskId) return true;
+    if (entry.instanceId === instanceId) return true;
+    return entry.deletionType === 'permanent' && entry.path === path;
+  });
+  if (deleted) return false;
+  return !dayState.hiddenRoutines.some(entry => {
+    if (!DayStateService.isHidden(entry)) return false;
+    if (entry.instanceId === instanceId) return true;
+    return (entry.instanceId === null || entry.instanceId === undefined) && entry.path === path;
+  });
+}
+
+/**
+ * One done row per execution. Executions are grouped by title as the plugin
+ * does; a task file with at least one visible done row is listed only through
+ * those rows (no idle row), which is what `processedPaths` returns.
+ */
+export function buildDoneInstances(
+  executions: TaskLogEntry[],
+  tasks: TaskData[],
+  dateKey: string,
+  dayState: DayState,
+  sectionConfig: SectionConfigService,
+): { instances: TaskInstance[]; processedPaths: Set<string> } {
+  const instances: TaskInstance[] = [];
+  const processedPaths = new Set<string>();
+  const normalized = executions.map(entry => {
+    const taskPath = text(entry.taskPath);
+    const rawSlot = text(entry.slotKey);
+    return {
+      entry,
+      taskPath,
+      taskTitle: text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(taskPath) ?? 'Untitled task',
+      slotKey: rawSlot && sectionConfig.isValidSlotKey(rawSlot)
+        ? rawSlot
+        : sectionConfig.calculateSlotKeyFromTime(text(entry.startTime)) ?? 'none',
+    };
+  });
+
+  const seenTitles = new Set<string>();
+  for (const { taskTitle, taskPath } of normalized) {
+    if (seenTitles.has(taskTitle)) continue;
+    seenTitles.add(taskTitle);
+
+    const file = tasks.find(task => (taskPath && task.filePath === taskPath) || task.name === taskTitle);
+    const group = normalized.filter(execution => execution.taskTitle === taskTitle);
+    const task: TaskData = file ?? {
+      filePath: group[0].taskPath ?? `${taskTitle}.md`,
+      frontmatter: {},
+      name: taskTitle,
+      taskId: text(group[0].entry.taskId),
+    };
+
+    let created = 0;
+    for (const execution of group) {
+      const instanceId = text(execution.entry.instanceId) ??
+        generateInstanceId(task.taskId || task.filePath, dateKey);
+      if (!isInstanceVisible(instanceId, task.filePath, task.taskId, dayState)) continue;
+      instances.push({
+        task,
+        instanceId,
+        state: 'done',
+        slotKey: execution.slotKey,
+        date: dateKey,
+        startTime: text(execution.entry.startTime),
+        stopTime: text(execution.entry.stopTime),
+        durationSec: resolveDurationSec(execution.entry),
+      });
+      created += 1;
+    }
+    if (created > 0 && file) processedPaths.add(file.filePath);
+  }
+  return { instances, processedPaths };
+}
+
+/** Plugin RunningTasksService.restoreForDate › isHiddenRecord. */
+function isHiddenRecord(record: RunningTaskRecord, instances: TaskInstance[], hidden: HiddenRoutine[]): boolean {
+  const hasVisibleInstance = !!record.instanceId && instances.some(inst => inst.instanceId === record.instanceId);
+  return hidden.some(entry => {
+    if (!DayStateService.isHidden(entry)) return false;
+    const entryInstanceId = text(entry.instanceId);
+    if (entryInstanceId) {
+      return record.instanceId ? entryInstanceId === record.instanceId : entry.path === record.taskPath;
+    }
+    return !hasVisibleInstance && entry.path === record.taskPath;
+  });
+}
+
+/** Plugin RunningTasksService.restoreForDate › isDeletedRecord. */
+function isDeletedRecord(record: RunningTaskRecord, deleted: DeletedInstance[]): boolean {
+  return deleted.some(entry => {
+    if (!DayStateService.isDeleted(entry) && !(entry.deletionType === 'permanent' && isLegacyDeletion(entry))) {
+      return false;
+    }
+    const hasInstanceId = !!entry.instanceId;
+    if (hasInstanceId && record.instanceId && entry.instanceId === record.instanceId) return true;
+    if (!entry.path || entry.path !== record.taskPath) return false;
+    if (hasInstanceId) return !record.instanceId;
+    if (entry.deletionType === 'permanent') return true;
+    return entry.deletionType === 'temporary' && record.isRoutine === true;
+  });
+}
+
+/**
+ * Mark the rows that have a running timer, matching each record by instanceId,
+ * then by path, then by taskId (idle rows only), and add a row for a record
+ * whose task is not on the list that day. Mutates and extends `instances`.
+ */
+export function restoreRunningInstances(
+  records: RunningTaskRecord[],
+  instances: TaskInstance[],
+  tasks: TaskData[],
+  dateKey: string,
+  dayState: DayState,
+  sectionConfig: SectionConfigService,
+  now: Date,
+): void {
+  const deletedPaths = new Set(dayState.deletedInstances
+    .filter(entry => entry.deletionType === 'permanent' && (DayStateService.isDeleted(entry) || isLegacyDeletion(entry)))
+    .map(entry => entry.path)
+    .filter((path): path is string => typeof path === 'string'));
+
+  for (const record of records) {
+    if (record.date !== dateKey) continue;
+    if (deletedPaths.has(record.taskPath)) continue;
+    if (isHiddenRecord(record, instances, dayState.hiddenRoutines)) continue;
+    if (isDeletedRecord(record, dayState.deletedInstances)) continue;
+
+    const start = new Date(record.startTime);
+    const startTime = Number.isNaN(start.getTime()) ? undefined : formatTimeHMS(start);
+    const slotKey = record.slotKey || sectionConfig.getCurrentTimeSlot(now);
+
+    const running = instances.find(inst => !!record.instanceId && inst.instanceId === record.instanceId) ??
+      instances.find(inst => inst.state === 'idle' && inst.task.filePath === record.taskPath) ??
+      instances.find(inst => inst.state === 'idle' && !!record.taskId && inst.task.taskId === record.taskId);
+
+    if (running) {
+      if (running.slotKey !== slotKey) {
+        running.originalSlotKey ??= running.slotKey;
+        running.slotKey = slotKey;
+      }
+      running.state = 'running';
+      running.startTime = startTime;
+      running.stopTime = undefined;
+      running.durationSec = undefined;
+      if (record.instanceId) running.instanceId = record.instanceId;
+      running.originalSlotKey ??= record.originalSlotKey;
+      continue;
+    }
+
+    const task = tasks.find(candidate => candidate.filePath === record.taskPath);
+    if (!task) continue;
+    instances.push({
+      task,
+      instanceId: record.instanceId || generateInstanceId(task.taskId || task.filePath, dateKey),
+      state: 'running',
+      slotKey,
+      originalSlotKey: record.originalSlotKey,
+      date: dateKey,
+      startTime,
+      createdMillis: task.createdMillis,
+    });
+  }
+}

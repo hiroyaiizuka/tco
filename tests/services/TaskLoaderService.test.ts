@@ -11,6 +11,10 @@ import { formatDate } from '../../src/utils/date';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 
+// These cases cover which tasks are listed; execution state has its own tests.
+const noExecutions = { loadExecutionsForDate: async () => [] } as never;
+const noRunning = { loadForDate: async () => [] } as never;
+
 describe('TaskLoaderService', () => {
   let taskLoader: TaskLoaderService;
 
@@ -21,7 +25,7 @@ describe('TaskLoaderService', () => {
     const pathService = new PathService(settingsService.getSettings());
     const frontmatterService = new FrontmatterService(vault);
     const dayStateService = new DayStateService(vault, pathService);
-    taskLoader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+    taskLoader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
   });
 
   describe('loadTasksForDate', () => {
@@ -95,7 +99,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const instances = await loader.loadTasksForDate('2026-03-03');
         const legacyTask = instances.find(i => i.task.taskId === 'tc-task-legacy-start-time-001');
@@ -131,7 +135,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const instances = await loader.loadTasksForDate('2026-03-04');
         const isoTask = instances.find(i => i.task.taskId === 'tc-task-iso-scheduled-time-001');
@@ -192,7 +196,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const instances = await loader.loadTasksForDate('2026-03-02');
         const earlier = instances.find(i => i.task.taskId === 'tc-task-seconds-earlier');
@@ -256,6 +260,8 @@ describe('TaskLoaderService', () => {
         frontmatterService as never,
         dayStateService as never,
         settingsService as never,
+        noExecutions,
+        noRunning,
       );
 
       const instances = await loader.loadTasksForDate(dateKey);
@@ -310,7 +316,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const instances = await loader.loadTasksForDate('2026-02-26');
         const ids = instances.map(i => i.task.taskId);
@@ -349,7 +355,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const onCreatedDate = await loader.loadTasksForDate('2026-03-05');
         const onOtherDate = await loader.loadTasksForDate('2026-03-06');
@@ -383,7 +389,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const onTargetDate = await loader.loadTasksForDate('2026-03-15');
         const onOtherDate = await loader.loadTasksForDate('2026-03-16');
@@ -418,7 +424,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const today = formatDate(new Date());
         const instances = await loader.loadTasksForDate(today);
@@ -483,7 +489,7 @@ describe('TaskLoaderService', () => {
         const pathService = new PathService(settingsService.getSettings());
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
-        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+        const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
         const instances = await loader.loadTasksForDate('2026-02-26');
         const restoredDup = instances.filter(i => i.instanceId === duplicatedInstanceId);

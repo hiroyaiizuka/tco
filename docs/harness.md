@@ -18,6 +18,7 @@
 ## CLI E2E
 
 - 置き場：`e2e/**/*.test.ts`、設定は `jest.e2e.config.ts`（ランナーは jest のまま）。
+- 単体テスト（`npm test`）は `tests/setup-home.ts` が `os.homedir()` を一時フォルダに向ける。jest はテストファイルごとに `process.env` の写しを渡すので、`process.env.HOME` を変えるだけでは `os.homedir()` は本物のホームのままになる（`~/.tcorc` を書くテストが本物に書いてしまう）。
 - 各テストの前に `tests/fixtures/vault` を `os.tmpdir()` の下の一時フォルダ（`tco-e2e-*`）に複製し、終わったら消す。
 - 子プロセスに渡すのは、`--vault <複製のパス>`、`TCO_VAULT_PATH=<複製のパス>`、`HOME=<一時フォルダ>`（`~/.tcorc` を読ませないため）。ほかに渡すのは `PATH`・`USERPROFILE`（`HOME` と同じ一時フォルダ）・`TZ=Asia/Tokyo` だけで、ランナーの環境変数（本物の `HOME` や `TCO_VAULT_PATH`）は持ち込まない（`e2e/tco.ts` の `Sandbox`）。
 - なぜ：`~/.tcorc` の `vaultPath` は本物の Vault（Evergreens）を指していて、Evergreens の bot が毎日 tco を使っている。`--vault` の付け忘れ一つで本物の Vault に書くので、三つとも一時フォルダに向けて二重三重に塞ぐ。
@@ -26,11 +27,12 @@
 
 | テスト | 確かめること |
 | --- | --- |
-| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名を出す |
+| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名（start・stop を含む）を出す |
 | › list | `tco list 2026-02-15 --json` が exit 0 で、`date`・`tasks`・`count` を持つ JSON を返す |
 | › add → list | `tco add "e2e task" --date 2026-02-15 --json` で足したタスクが `list` に出て、タスクノートが Vault にできる |
 | › add → delete → list | `tco delete <taskId> --date 2026-02-15 --json` の後、`list` から消える |
 | › move の失敗 | 存在しない taskId の `move` が exit 1 で `{ "success": false }` を返す |
+| › add → start → stop | `start` の後の `list` で `running`、`stop` の後で `done`・`actualMinutes`。`running-task.json` は空配列、inbox に 1 行、`YYYY-MM-tasks.json` は作られず、`-state.json` は `metadata.lastUpdated` だけ変わる。2 回目の `start` は `alreadyRunning`、2 回目の `stop` は exit 1 |
 | › DayState の保全 | `comments`・`recipeProgress` を置いた `2026-02-state.json` に `move --slot` と `delete` を当てても、両方がそのまま残り、`TaskChute/Log` に書き込みの一時ファイルが残らない |
 
 ## 手で試すとき

@@ -13,7 +13,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string): str
   lines.push('');
 
   // Header
-  const header = padRow(['#', 'Time', 'Name', 'Slot', 'TaskId']);
+  const header = padRow(['#', 'Time', 'Name', 'Slot', 'State', 'TaskId']);
   lines.push(header);
   lines.push('-'.repeat(header.length));
 
@@ -27,6 +27,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string): str
       time,
       name.length > 30 ? name.slice(0, 27) + '...' : name,
       slot,
+      formatState(inst),
       taskId.length > 20 ? taskId.slice(0, 17) + '...' : taskId,
     ]));
   });
@@ -34,8 +35,19 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string): str
   return lines.join('\n');
 }
 
+/** "idle", "running 09:05", or "done 09:05-09:35 (30m)". */
+function formatState(inst: TaskInstance): string {
+  const hhmm = (time?: string): string => time?.slice(0, 5) ?? '--:--';
+  if (inst.state === 'running') return `running ${hhmm(inst.startTime)}`;
+  if (inst.state === 'done') {
+    const minutes = inst.durationSec === undefined ? '' : ` (${Math.floor(inst.durationSec / 60)}m)`;
+    return `done ${hhmm(inst.startTime)}-${hhmm(inst.stopTime)}${minutes}`;
+  }
+  return inst.state;
+}
+
 function padRow(cols: string[]): string {
-  const widths = [4, 6, 32, 16, 22];
+  const widths = [4, 6, 32, 16, 24, 22];
   return cols.map((col, i) => col.padEnd(widths[i] || 10)).join('  ');
 }
 

@@ -9,6 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・追加・移動・削除
+- タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -107,12 +108,14 @@ tco list --json
 ```
 Tasks for 2026-02-27 (3 tasks):
 
-#     Time    Name                              Slot              TaskId
----------------------------------------------------------------------------
-1     09:00   朝のメールチェック                  8:00-12:00        tc-task-abc12345...
-2     10:30   プロジェクトMTG                     8:00-12:00        tc-task-def67890...
-3     --:--   買い物リスト作成                     -                 tc-task-ghi24680...
+#     Time    Name                              Slot              State                     TaskId
+------------------------------------------------------------------------------------------------------------------
+1     09:00   朝のメールチェック                  8:00-12:00        done 09:02-09:17 (15m)    tc-task-abc12345...
+2     10:30   プロジェクトMTG                     8:00-12:00        running 10:31             tc-task-def67890...
+3     --:--   買い物リスト作成                     -                 idle                      tc-task-ghi24680...
 ```
+
+`state` は `idle`（未着手）・`running`（実行中）・`done`（終了）。同じ日に 2 回実行したタスクは、実行ごとに 1 行ずつ出ます。
 
 **JSON出力例：**
 
@@ -127,13 +130,19 @@ Tasks for 2026-02-27 (3 tasks):
       "scheduledTime": "09:00",
       "estimatedMinutes": 15,
       "slotKey": "8:00-12:00",
-      "state": "idle",
+      "state": "done",
+      "startTime": "09:02:10",
+      "stopTime": "09:17:40",
+      "actualMinutes": 15,
+      "durationSec": 930,
       "project": "Daily"
     }
   ],
   "count": 3
 }
 ```
+
+`startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
 ---
 
@@ -272,6 +281,72 @@ tco remind tc-task-abc12345 --clear
 
 ---
 
+### `tco start` - タスクを開始
+
+タスクのタイマーを始めます。Obsidian の TaskChute ビューを開いていれば、0.5 秒ほどで実行中として表示されます。
+
+```bash
+# 今日のタスクを開始
+tco start tc-task-abc12345
+
+# 過去の日に残っているタスクを開始（プラグインと同じく、今日に移してから開始）
+tco start tc-task-abc12345 --date 2026-02-26
+```
+
+- 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
+- もう実行中なら何も足さず、`alreadyRunning: true` で成功します。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始するのも、今は未対応です（exit 1）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "start",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "startTime": "2026-02-27T01:02:10.000Z",
+  "slotKey": "8:00-12:00",
+  "alreadyRunning": false
+}
+```
+
+---
+
+### `tco stop` - タスクを終了
+
+実行中のタスクを止めて、実績時間を実行ログに残します。
+
+```bash
+# 今日のタイマーを止める
+tco stop tc-task-abc12345
+
+# 日付を指定（日付をまたいで動いているタイマーは、開始した日を指定）
+tco stop tc-task-abc12345 --date 2026-02-26
+```
+
+- 実行中でなければ exit 1（`not running`）。
+- 日付をまたいだ実行も、開始から終了までの時間で数えます。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "stop",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "startTime": "10:02:10",
+  "stopTime": "10:17:40",
+  "durationSec": 930,
+  "actualMinutes": 15
+}
+```
+
+---
+
 ## AI Agent Integration
 
 `tco` は AIエージェントからの利用を想定して設計されています。
@@ -312,10 +387,14 @@ tco add "議事録を書く" --time 15:00 --estimate 30 --project "会議" --jso
 # 3. タスクを明日に延期
 tco move tc-task-xxx --date tomorrow --json
 
-# 4. 完了したタスクをルーチン化
+# 4. タスクを始めて、終えたら止める
+tco start tc-task-www --json
+tco stop tc-task-www --json
+
+# 5. 完了したタスクをルーチン化
 tco routinize tc-task-yyy --type daily --json
 
-# 5. 不要なタスクを削除
+# 6. 不要なタスクを削除
 tco delete tc-task-zzz --json
 ```
 
@@ -336,8 +415,13 @@ YourVault/
 │   │   └── ...
 │   └── Log/
 │       ├── 2026-02-state.json          # DayState（月次の日別状態）
+│       ├── running-task.json           # 実行中のタイマー（start が足し、stop が外す）
+│       ├── 2026-02-tasks.json          # 実行ログ（プラグインが書く。tco は読むだけ）
+│       ├── inbox/<deviceId>/2026-02.jsonl  # 実行ログの差分（stop が 1 行足し、プラグインが取り込む）
 │       └── ...
 ```
+
+`deviceId` は初めての `tco stop` のときに `tc-dev-tco-<uuid>` を作って `~/.tcorc` に保存します。
 
 ## Development
 

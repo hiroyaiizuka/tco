@@ -152,4 +152,66 @@ describe('ConfigService', () => {
       expect(service.validateObsidianVaultPath(vaultDir)).toBe(resolve(vaultDir));
     });
   });
+
+  describe('deviceId', () => {
+    let home: string;
+    let originalHome: string | undefined;
+
+    beforeEach(async () => {
+      home = await mkdtemp(join(tmpdir(), 'tco-config-device-'));
+      originalHome = process.env.HOME;
+      process.env.HOME = home;
+    });
+
+    afterEach(async () => {
+      process.env.HOME = originalHome;
+      await rm(home, { recursive: true, force: true });
+    });
+
+    const readRc = async (): Promise<Record<string, unknown>> => {
+      const { readFile } = await import('node:fs/promises');
+      return JSON.parse(await readFile(join(home, '.tcorc'), 'utf-8')) as Record<string, unknown>;
+    };
+
+    it('issues tc-dev-tco-<uuid> once and keeps vaultPath and other keys', async () => {
+      await writeFile(join(home, '.tcorc'), JSON.stringify({ vaultPath: '/vault', other: 1 }));
+      const service = new ConfigService();
+
+      const first = await service.getOrCreateDeviceId();
+      const second = await new ConfigService().getOrCreateDeviceId();
+
+      expect(first).toMatch(/^tc-dev-tco-[0-9a-f-]{36}$/);
+      expect(second).toBe(first);
+      expect(await readRc()).toEqual({ vaultPath: '/vault', other: 1, deviceId: first });
+    });
+
+    it('loadDeviceId never issues one', async () => {
+      await writeFile(join(home, '.tcorc'), JSON.stringify({ vaultPath: '/vault' }));
+
+      expect(await new ConfigService().loadDeviceId()).toBeNull();
+      expect(await readRc()).toEqual({ vaultPath: '/vault' });
+    });
+
+    it('saveConfig (tco init) keeps an existing deviceId', async () => {
+      await writeFile(join(home, '.tcorc'), JSON.stringify({ vaultPath: '/old', deviceId: 'tc-dev-tco-x' }));
+
+      await new ConfigService().saveConfig({ vaultPath: '/new' });
+
+      expect(await readRc()).toEqual({ vaultPath: '/new', deviceId: 'tc-dev-tco-x' });
+    });
+
+    it('refuses a deviceId that is not one safe folder name', async () => {
+      await writeFile(join(home, '.tcorc'), JSON.stringify({ vaultPath: '/v', deviceId: '../escape' }));
+
+      await expect(new ConfigService().getOrCreateDeviceId()).rejects.toThrow('Invalid deviceId');
+    });
+
+    it('does not overwrite a ~/.tcorc it cannot parse', async () => {
+      await writeFile(join(home, '.tcorc'), '{ broken');
+
+      await expect(new ConfigService().getOrCreateDeviceId()).rejects.toThrow('not valid JSON');
+      const { readFile } = await import('node:fs/promises');
+      expect(await readFile(join(home, '.tcorc'), 'utf-8')).toBe('{ broken');
+    });
+  });
 });

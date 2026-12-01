@@ -76,3 +76,19 @@ export function isValidTime(time: string): boolean {
   const m = parseInt(match[2], 10);
   return h >= 0 && h <= 23 && m >= 0 && m <= 59;
 }
+
+/** Local HH:mm:ss of a Date (the time format of the execution log). */
+export function formatTimeHMS(date: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/**
+ * Milliseconds from start to stop; a stop earlier than the start is taken as
+ * the next day. Same rule as the plugin's calculateCrossDayDuration
+ * (src/features/core/services/TaskExecutionService.ts).
+ */
+export function calculateCrossDayDuration(start: Date, stop: Date): number {
+  const duration = stop.getTime() - start.getTime();
+  return duration < 0 ? duration + 24 * 60 * 60 * 1000 : duration;
+}

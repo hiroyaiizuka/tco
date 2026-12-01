@@ -1,0 +1,114 @@
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { createServices, type ServiceContainer } from '../../src/cli';
+import { startCommand } from '../../src/commands/start';
+import { stopCommand } from '../../src/commands/stop';
+import { listCommand } from '../../src/commands/list';
+
+const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
+export const LOG = 'TaskChute/Log';
+
+export interface CommandRun {
+  exitCode: number | undefined;
+  body: Record<string, unknown>;
+}
+
+/**
+ * A copy of the fixture vault and a HOME of its own, so ~/.tcorc is the
+ * sandbox's (never the real one). Commands run in-process with an explicit clock.
+ */
+export class ExecutionSandbox {
+  workDir = '';
+  vault = '';
+  home = '';
+  private originalHome: string | undefined;
+  private logSpy?: jest.SpyInstance;
+  private exitSpy?: jest.SpyInstance;
+
+  async setUp(): Promise<void> {
+    this.workDir = await mkdtemp(join(tmpdir(), 'tco-exec-'));
+    this.vault = join(this.workDir, 'vault');
+    this.home = join(this.workDir, 'home');
+    await cp(FIXTURE_VAULT, this.vault, { recursive: true });
+    await mkdir(this.home);
+    this.originalHome = process.env.HOME;
+    process.env.HOME = this.home;
+    this.logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    this.exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+  }
+
+  async tearDown(): Promise<void> {
+    jest.restoreAllMocks();
+    process.env.HOME = this.originalHome;
+    await rm(this.workDir, { recursive: true, force: true });
+  }
+
+  async services(): Promise<ServiceContainer> {
+    return createServices(this.vault);
+  }
+
+  private async capture(run: (services: ServiceContainer) => Promise<void>): Promise<CommandRun> {
+    this.logSpy!.mockClear();
+    this.exitSpy!.mockClear();
+    await run(await this.services());
+    const exitCall = this.exitSpy!.mock.calls[0] as [number] | undefined;
+    const printed = this.logSpy!.mock.calls.at(-1)?.[0] as string | undefined;
+    return { exitCode: exitCall?.[0], body: printed ? JSON.parse(printed) as Record<string, unknown> : {} };
+  }
+
+  start(taskId: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => startCommand(services, taskId, { json: true, date }, now));
+  }
+
+  stop(taskId: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => stopCommand(services, taskId, { json: true, date }, now));
+  }
+
+  async list(date: string): Promise<Array<Record<string, unknown>>> {
+    const run = await this.capture(services => listCommand(services, date, { json: true }));
+    return run.body.tasks as Array<Record<string, unknown>>;
+  }
+
+  path(relative: string): string {
+    return join(this.vault, relative);
+  }
+
+  exists(relative: string): boolean {
+    return existsSync(this.path(relative));
+  }
+
+  async readJson<T = unknown>(relative: string): Promise<T> {
+    return JSON.parse(await readFile(this.path(relative), 'utf-8')) as T;
+  }
+
+  async readText(relative: string): Promise<string> {
+    return readFile(this.path(relative), 'utf-8');
+  }
+
+  async write(relative: string, content: string): Promise<void> {
+    await mkdir(dirname(this.path(relative)), { recursive: true });
+    await writeFile(this.path(relative), content, 'utf-8');
+  }
+
+  async writeJson(relative: string, value: unknown): Promise<void> {
+    await this.write(relative, JSON.stringify(value, null, 2));
+  }
+
+  async readTcorc(): Promise<Record<string, unknown>> {
+    return JSON.parse(await readFile(join(this.home, '.tcorc'), 'utf-8')) as Record<string, unknown>;
+  }
+
+  async writeTcorc(value: Record<string, unknown>): Promise<void> {
+    await writeFile(join(this.home, '.tcorc'), JSON.stringify(value), 'utf-8');
+  }
+}
+
+/** A local-time moment, so tests read the same in every TZ. */
+export function at(date: string, time: string): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const [hh, mm, ss] = time.split(':').map(Number);
+  return new Date(y, m - 1, d, hh, mm, ss ?? 0);
+}

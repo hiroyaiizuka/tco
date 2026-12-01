@@ -7,6 +7,10 @@ import { FrontmatterService } from './services/FrontmatterService.js';
 import { DayStateService } from './services/DayStateService.js';
 import { TaskLoaderService } from './services/TaskLoaderService.js';
 import { TaskMutationService } from './services/TaskMutationService.js';
+import { SectionConfigService } from './services/SectionConfigService.js';
+import { RunningTaskService } from './services/RunningTaskService.js';
+import { ExecutionLogService } from './services/ExecutionLogService.js';
+import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { addCommand } from './commands/add.js';
@@ -14,6 +18,8 @@ import { moveCommand } from './commands/move.js';
 import { deleteCommand } from './commands/delete.js';
 import { routinizeCommand } from './commands/routinize.js';
 import { remindCommand } from './commands/remind.js';
+import { startCommand } from './commands/start.js';
+import { stopCommand } from './commands/stop.js';
 import { parseStrictInteger } from './utils/number.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
@@ -26,9 +32,12 @@ export interface ServiceContainer {
   dayStateService: DayStateService;
   taskLoaderService: TaskLoaderService;
   taskMutationService: TaskMutationService;
+  runningTaskService: RunningTaskService;
+  executionLogService: ExecutionLogService;
+  taskExecutionService: TaskExecutionService;
 }
 
-async function createServices(vaultPath: string): Promise<ServiceContainer> {
+export async function createServices(vaultPath: string): Promise<ServiceContainer> {
   const configService = new ConfigService();
   const vault = new VaultService(vaultPath);
   const settingsService = new SettingsService(vault);
@@ -36,8 +45,23 @@ async function createServices(vaultPath: string): Promise<ServiceContainer> {
   const pathService = new PathService(settingsService.getSettings());
   const frontmatterService = new FrontmatterService(vault);
   const dayStateService = new DayStateService(vault, pathService);
-  const taskLoaderService = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService);
+  const runningTaskService = new RunningTaskService(vault, pathService);
+  // Reading the list never issues a device id; a broken ~/.tcorc only hides tco's unfolded inbox lines.
+  const executionLogService = new ExecutionLogService(vault, pathService, () => configService.loadDeviceId().catch(() => null));
+  const taskLoaderService = new TaskLoaderService(
+    vault, pathService, frontmatterService, dayStateService, settingsService, executionLogService, runningTaskService,
+  );
   const taskMutationService = new TaskMutationService(vault, pathService, frontmatterService, dayStateService);
+  const taskExecutionService = new TaskExecutionService(
+    configService,
+    taskLoaderService,
+    taskMutationService,
+    frontmatterService,
+    runningTaskService,
+    executionLogService,
+    dayStateService,
+    new SectionConfigService(settingsService.getSettings().customSections),
+  );
 
   return {
     configService,
@@ -48,6 +72,9 @@ async function createServices(vaultPath: string): Promise<ServiceContainer> {
     dayStateService,
     taskLoaderService,
     taskMutationService,
+    runningTaskService,
+    executionLogService,
+    taskExecutionService,
   };
 }
 
@@ -181,6 +208,30 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: { time?: string; clear: boolean }) => {
       await withServices(program, async (services, { json }) => {
         await remindCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco start <taskId>
+  program
+    .command('start')
+    .description('Start a task (records a running timer the plugin shows)')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
+    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await startCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco stop <taskId>
+  program
+    .command('stop')
+    .description('Stop a running task and log the execution')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date the timer runs on (default: today)')
+    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await stopCommand(services, taskId, { json, ...cmdOpts });
       });
     });
 
