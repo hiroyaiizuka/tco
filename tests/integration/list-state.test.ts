@@ -114,6 +114,27 @@ describe('tco list shows idle / running / done', () => {
     expect(await daily()).toEqual([expect.objectContaining({ state: 'done', stopTime: '09:45:00', durationSec: 2700 })]);
   });
 
+  it('snapshot entries are listed one per execution even when they share a key', async () => {
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [execution(), execution({ startTime: '14:00:00', stopTime: '14:10:00', durationSec: 600 })] } });
+
+    expect((await daily()).map(row => row.durationSec)).toEqual(expect.arrayContaining([1800, 600]));
+  });
+
+  it('a line the plugin folded (processedCursor) is not read again, so a deletion made in Obsidian stays', async () => {
+    await box.write(INBOX, deltaLine('upsert', '2026-02-26T00:30:00.000Z', execution({ recordedAt: undefined })));
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [] }, meta: { revision: 2, processedCursor: { [DEVICE]: 1 } } });
+
+    expect(await daily()).toEqual([expect.objectContaining({ state: 'idle' })]);
+  });
+
+  it('lines past processedCursor are still read', async () => {
+    await box.write(INBOX, deltaLine('upsert', '2026-02-26T00:30:00.000Z', execution({ recordedAt: undefined })) +
+    deltaLine('upsert', '2026-02-26T05:00:00.000Z', execution({ recordedAt: undefined, instanceId: 'inst-b', startTime: '14:00:00', stopTime: '14:10:00', durationSec: 600 })));
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [] }, meta: { processedCursor: { [DEVICE]: 1 } } });
+
+    expect(await daily()).toEqual([expect.objectContaining({ state: 'done', instanceId: 'inst-b' })]);
+  });
+
   it('another device\'s inbox is left to the plugin', async () => {
     const other = `${LOG}/inbox/tc-dev-other/2026-02.jsonl`;
     await box.write(other, deltaLine('upsert', '2026-02-26T00:30:00.000Z', execution()));

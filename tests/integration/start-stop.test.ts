@@ -26,7 +26,7 @@ describe('tco start / stop', () => {
         taskId: DAILY,
         instanceId: `${DAILY}::${DAY}`,
         date: DAY,
-        startTime: now.toISOString(),
+        startTime: '09:05:07',
         slotKey: '8:00-12:00',
         alreadyRunning: false,
       });
@@ -74,7 +74,18 @@ describe('tco start / stop', () => {
       const again = await box.start(DAILY, at(DAY, '09:10:00'));
 
       expect(again.exitCode).toBeUndefined();
-      expect(again.body).toMatchObject({ success: true, alreadyRunning: true, startTime: first.toISOString() });
+      expect(again.body).toMatchObject({ success: true, alreadyRunning: true, startTime: '09:05:07' });
+      expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
+      expect(first.getSeconds()).toBe(7);
+    });
+
+    it('a timer still running from before midnight counts as already running', async () => {
+      await box.start(DAILY, at(DAY, '23:50:00'));
+      await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('2026-02-26', '2026-02-27'));
+
+      const again = await box.start(DAILY, at('2026-02-27', '00:10:00'));
+
+      expect(again.body).toMatchObject({ success: true, alreadyRunning: true, date: DAY, startTime: '23:50:00' });
       expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
     });
 
@@ -210,6 +221,15 @@ describe('tco start / stop', () => {
 
       expect(again.exitCode).toBe(1);
       expect(String(again.body.error)).toContain('not running');
+    });
+
+    it('without --date after midnight, says which day the timer runs on', async () => {
+      await box.start(DAILY, at(DAY, '23:50:00'));
+
+      const run = await box.stop(DAILY, at('2026-02-27', '00:10:00'));
+
+      expect(run.exitCode).toBe(1);
+      expect(String(run.body.error)).toContain(`it is running on ${DAY}. Pass --date ${DAY}`);
     });
 
     it('counts a timer across midnight and logs it on the start day', async () => {

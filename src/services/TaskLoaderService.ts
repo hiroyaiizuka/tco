@@ -10,7 +10,7 @@ import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import { buildDoneInstances, restoreRunningInstances } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
-import { formatDate } from '../utils/date.js';
+import { formatDate, timeToSeconds } from '../utils/date.js';
 
 /**
  * TaskLoaderService - Heart of the `tco list` command.
@@ -308,32 +308,6 @@ export class TaskLoaderService {
     return result;
   }
 
-  private timeToSeconds(time: string): number | undefined {
-    const trimmed = time.trim();
-    if (!trimmed) return undefined;
-
-    const hhmmMatch = trimmed.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-    const isoMatch = trimmed.match(
-      /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/,
-    );
-    const match = hhmmMatch ?? isoMatch;
-    if (!match) return undefined;
-
-    const h = parseInt(match[1], 10);
-    const m = parseInt(match[2], 10);
-    const s = match[3] ? parseInt(match[3], 10) : 0;
-    if (
-      Number.isNaN(h) || Number.isNaN(m) || Number.isNaN(s) ||
-      h < 0 || h > 23 ||
-      m < 0 || m > 59 ||
-      s < 0 || s > 59
-    ) {
-      return undefined;
-    }
-
-    return h * 3600 + m * 60 + s;
-  }
-
   private sortInstances(instances: TaskInstance[], dayState: DayState): void {
     const slotKeys = this.sectionConfig.getSlotKeys();
     const slotIndex = (key: string): number => {
@@ -363,8 +337,8 @@ export class TaskLoaderService {
       const timeA = a.task.scheduledTime || '';
       const timeB = b.task.scheduledTime || '';
       if (timeA !== timeB) {
-        const timeValueA = this.timeToSeconds(timeA);
-        const timeValueB = this.timeToSeconds(timeB);
+        const timeValueA = timeToSeconds(timeA);
+        const timeValueB = timeToSeconds(timeB);
 
         if (timeValueA !== undefined && timeValueB !== undefined) {
           const diff = timeValueA - timeValueB;

@@ -36,8 +36,12 @@ export class RunningTaskService {
 
   /** Records for one board date; throws when the file exists but is not a JSON array. */
   async listForDate(dateKey: string): Promise<RunningTaskRecord[]> {
-    const entries = await this.readEntries();
-    return entries.filter(isRunningTaskRecord).filter(record => record.date === dateKey);
+    return (await this.listAll()).filter(record => record.date === dateKey);
+  }
+
+  /** Every record on every date; throws when the file exists but is not a JSON array. */
+  async listAll(): Promise<RunningTaskRecord[]> {
+    return (await this.readEntries()).filter(isRunningTaskRecord);
   }
 
   /** Append one record. */

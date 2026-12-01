@@ -15,7 +15,7 @@ export interface StartResult {
   taskTitle: string;
   instanceId: string;
   date: string;
-  startTime: string; // ISO 8601
+  startTime: string; // HH:mm:ss (local), like stop, list and the execution log
   slotKey: string;
   alreadyRunning: boolean;
 }
@@ -64,14 +64,15 @@ export class TaskExecutionService {
       throw new Error(`Cannot start a task on a future date (${boardDate}). Start it on ${todayKey} or earlier.`);
     }
 
-    const running = await this.findRunningByTaskId(taskId, [todayKey, boardDate]);
+    // Any date: a timer started before midnight is still running, and a second one would double-count.
+    const running = (await this.runningTaskService.listAll()).find(record => record.taskId === taskId);
     if (running) {
       return {
         taskId,
         taskTitle: running.taskTitle,
         instanceId: running.instanceId ?? generateInstanceId(taskId, running.date),
         date: running.date,
-        startTime: running.startTime,
+        startTime: formatTimeHMS(new Date(running.startTime)),
         slotKey: running.slotKey ?? '',
         alreadyRunning: true,
       };
@@ -79,9 +80,12 @@ export class TaskExecutionService {
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
     const instanceId = generateInstanceId(taskId, todayKey);
-    const todayExecutions = await this.executionLogService.loadExecutionsForDate(todayKey);
-    if (todayExecutions.some(entry => entry.instanceId === instanceId)) {
-      throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet.`);
+    if (boardDate !== todayKey) {
+      // findStartableInstance looked at boardDate; the timer lands on today.
+      const todayExecutions = await this.executionLogService.loadExecutionsForDate(todayKey);
+      if (todayExecutions.some(entry => entry.instanceId === instanceId)) {
+        throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet.`);
+      }
     }
 
     if (boardDate !== todayKey) {
@@ -108,7 +112,7 @@ export class TaskExecutionService {
       taskTitle: record.taskTitle,
       instanceId,
       date: todayKey,
-      startTime: record.startTime,
+      startTime: formatTimeHMS(now),
       slotKey,
       alreadyRunning: false,
     };
@@ -161,14 +165,6 @@ export class TaskExecutionService {
     };
   }
 
-  private async findRunningByTaskId(taskId: string, dates: string[]): Promise<RunningTaskRecord | undefined> {
-    for (const date of new Set(dates)) {
-      const found = (await this.runningTaskService.listForDate(date)).find(record => record.taskId === taskId);
-      if (found) return found;
-    }
-    return undefined;
-  }
-
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
     const instances = await this.taskLoaderService.loadTasksForDate(boardDate, now);
@@ -207,6 +203,11 @@ export class TaskExecutionService {
     if (byPath.length > 1) {
       throw new Error(`Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
-    throw new Error(`Task ${taskId} is not running on ${boardDate}.`);
+    const elsewhere = [...new Set((await this.runningTaskService.listAll())
+      .filter(record => record.taskId === taskId)
+      .map(record => record.date))];
+    throw new Error(elsewhere.length > 0
+      ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
+      : `Task ${taskId} is not running on ${boardDate}.`);
   }
 }

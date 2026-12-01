@@ -8,11 +8,6 @@ interface StartOptions {
   date?: string;
 }
 
-function hhmm(iso: string): string {
-  const date = new Date(iso);
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-}
-
 export async function startCommand(
   services: ServiceContainer,
   taskId: string,
@@ -38,9 +33,9 @@ export async function startCommand(
         alreadyRunning: result.alreadyRunning,
       }, true));
     } else if (result.alreadyRunning) {
-      console.log(`Already running: ${result.taskTitle} (since ${hhmm(result.startTime)})`);
+      console.log(`Already running: ${result.taskTitle} (since ${result.startTime.slice(0, 5)} on ${result.date})`);
     } else {
-      console.log(`Started ${result.taskTitle} at ${hhmm(result.startTime)}`);
+      console.log(`Started ${result.taskTitle} at ${result.startTime.slice(0, 5)}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

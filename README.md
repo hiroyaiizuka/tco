@@ -294,7 +294,8 @@ tco start tc-task-abc12345 --date 2026-02-26
 ```
 
 - 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
-- もう実行中なら何も足さず、`alreadyRunning: true` で成功します。
+- もう実行中なら（日付をまたいで動いているタイマーも含む）何も足さず、`alreadyRunning: true` で成功します。
+- `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
 - 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始するのも、今は未対応です（exit 1）。
 
 **JSON出力例：**
@@ -306,7 +307,7 @@ tco start tc-task-abc12345 --date 2026-02-26
   "taskId": "tc-task-abc12345",
   "instanceId": "tc-task-abc12345::2026-02-27",
   "date": "2026-02-27",
-  "startTime": "2026-02-27T01:02:10.000Z",
+  "startTime": "10:02:10",
   "slotKey": "8:00-12:00",
   "alreadyRunning": false
 }
@@ -326,7 +327,7 @@ tco stop tc-task-abc12345
 tco stop tc-task-abc12345 --date 2026-02-26
 ```
 
-- 実行中でなければ exit 1（`not running`）。
+- 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 
 **JSON出力例：**

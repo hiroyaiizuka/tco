@@ -20,24 +20,20 @@ function randomBase36(length: number): string {
 }
 
 /**
- * Lay the delta lines tco wrote over the snapshot's executions for one day,
- * the way the plugin's LogReconciler folds an inbox: an execution is keyed by
- * computeExecutionInstanceKey, an upsert merges into the entry with the same
- * key, a delete removes it, and for one key the later recordedAt wins. A line
- * the plugin already folded finds its own copy in the snapshot and changes
- * nothing, so it does not matter which lines were folded.
+ * Lay the delta lines of tco's inbox that the plugin has not folded yet over
+ * the snapshot's executions for one day, the way the plugin's LogReconciler
+ * applies an inbox: an upsert merges into the entry with the same
+ * computeExecutionInstanceKey (or is added), a delete removes it, and for one
+ * key the later recordedAt wins. Snapshot entries are kept as they are, one
+ * per execution, even when two share a key.
  */
 export function mergeExecutions(
   snapshotEntries: TaskLogEntry[],
-  records: ExecutionLogDeltaRecord[],
+  unfoldedRecords: ExecutionLogDeltaRecord[],
   dateKey: string,
 ): TaskLogEntry[] {
-  const byKey = new Map<string, TaskLogEntry>();
-  for (const entry of snapshotEntries) {
-    byKey.set(computeExecutionInstanceKey(entry), entry);
-  }
-
-  const relevant = records
+  const entries = [...snapshotEntries];
+  const relevant = unfoldedRecords
     .filter(record => record.dateKey === dateKey && (record.op === 'upsert' || record.op === 'delete'))
     .filter(record => isObject(record.payload))
     .map((record, index) => ({ record, index }))
@@ -55,16 +51,24 @@ export function mergeExecutions(
     if (typeof entry.instanceId !== 'string' || entry.instanceId.trim().length === 0) continue;
 
     const key = computeExecutionInstanceKey(entry);
-    const existing = byKey.get(key);
-    const isNewer = !existing || (entry.recordedAt ?? '') >= (existing.recordedAt ?? '');
-    if (!isNewer) continue;
+    const index = entries.findIndex(existing => computeExecutionInstanceKey(existing) === key);
+    const existing = index >= 0 ? entries[index] : undefined;
+    if (existing && (entry.recordedAt ?? '') < (existing.recordedAt ?? '')) continue;
     if (record.op === 'delete') {
-      byKey.delete(key);
+      if (index >= 0) entries.splice(index, 1);
+    } else if (existing) {
+      entries[index] = { ...existing, ...entry };
     } else {
-      byKey.set(key, { ...existing, ...entry });
+      entries.push(entry);
     }
   }
-  return [...byKey.values()];
+  return entries;
+}
+
+/** The lines the plugin has not folded: those past the snapshot's cursor for that device (all of them if the cursor overshoots, as the plugin then replays). */
+export function unfoldedRecords(records: unknown[], cursor: number): ExecutionLogDeltaRecord[] {
+  const start = cursor > 0 && cursor <= records.length ? cursor : 0;
+  return records.slice(start).filter(isObject) as unknown as ExecutionLogDeltaRecord[];
 }
 
 /**
@@ -84,15 +88,19 @@ export class ExecutionLogService {
 
   /**
    * The executions of one day: the snapshot, plus the lines in tco's own inbox
-   * the plugin has not folded yet (nobody folds them while Obsidian is closed).
+   * past the snapshot's processedCursor, which the plugin has not folded yet
+   * (nobody folds them while Obsidian is closed). Folded lines are not read
+   * again, so a deletion or edit made in Obsidian stays.
    * A missing or unreadable file counts as empty, as in the plugin's loadTodayExecutions.
    */
   async loadExecutionsForDate(dateKey: string): Promise<TaskLogEntry[]> {
     const monthKey = dateKey.slice(0, 7);
-    const snapshot = await this.readSnapshotEntries(monthKey, dateKey);
+    const snapshot = await this.readSnapshot(monthKey);
+    const entries = snapshot ? this.entriesOf(snapshot, dateKey) : [];
     const deviceId = await this.loadDeviceId();
-    const records = deviceId ? await this.readDeltaRecords(this.getDeltaPath(deviceId, monthKey)) : [];
-    return mergeExecutions(snapshot, records, dateKey);
+    if (!deviceId) return entries;
+    const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey));
+    return mergeExecutions(entries, unfoldedRecords(records, this.cursorOf(snapshot, deviceId)), dateKey);
   }
 
   /** Append one upsert line for a finished execution to tco's inbox; returns the line written. */
@@ -120,28 +128,40 @@ export class ExecutionLogService {
     return `${this.pathService.getLogDataPath()}/${INBOX_FOLDER}/${deviceId}/${monthKey}.jsonl`;
   }
 
-  private async readSnapshotEntries(monthKey: string, dateKey: string): Promise<TaskLogEntry[]> {
+  private async readSnapshot(monthKey: string): Promise<Record<string, unknown> | null> {
     const path = `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
     try {
-      if (!this.vault.fileExists(path)) return [];
+      if (!this.vault.fileExists(path)) return null;
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
-      if (!isObject(parsed) || !isObject(parsed.taskExecutions)) return [];
-      const entries = parsed.taskExecutions[dateKey];
-      return Array.isArray(entries) ? entries.filter(isObject) as TaskLogEntry[] : [];
+      return isObject(parsed) ? parsed : null;
     } catch {
-      return [];
+      return null;
     }
   }
 
-  private async readDeltaRecords(path: string): Promise<ExecutionLogDeltaRecord[]> {
+  private entriesOf(snapshot: Record<string, unknown>, dateKey: string): TaskLogEntry[] {
+    const executions = snapshot.taskExecutions;
+    const entries = isObject(executions) ? executions[dateKey] : undefined;
+    return Array.isArray(entries) ? entries.filter(isObject) as TaskLogEntry[] : [];
+  }
+
+  /** How many of this device's lines the plugin has folded into the snapshot (meta.processedCursor). */
+  private cursorOf(snapshot: Record<string, unknown> | null, deviceId: string): number {
+    const meta = snapshot?.meta;
+    const cursors = isObject(meta) ? meta.processedCursor : undefined;
+    const cursor = isObject(cursors) ? cursors[deviceId] : undefined;
+    return typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : 0;
+  }
+
+  /** Every line that parses as JSON, counted the way the plugin counts its cursor. */
+  private async readDeltaLines(path: string): Promise<unknown[]> {
     try {
       if (!this.vault.fileExists(path)) return [];
       const lines = (await this.vault.readFile(path)).split(/\r?\n/).filter(line => line.trim().length > 0);
-      const records: ExecutionLogDeltaRecord[] = [];
+      const records: unknown[] = [];
       for (const line of lines) {
         try {
-          const parsed: unknown = JSON.parse(line);
-          if (isObject(parsed)) records.push(parsed as unknown as ExecutionLogDeltaRecord);
+          records.push(JSON.parse(line));
         } catch {
           // The plugin skips a line it cannot parse; so does tco.
         }

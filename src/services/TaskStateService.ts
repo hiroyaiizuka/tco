@@ -2,7 +2,7 @@ import type { DayState, DeletedInstance, HiddenRoutine, RunningTaskRecord, TaskD
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
-import { calculateCrossDayDuration, formatTimeHMS } from '../utils/date.js';
+import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
 
 /**
  * How `tco list` decides each row's state, ported from the plugin's board load:
@@ -21,12 +21,6 @@ function titleFromPath(path: string | undefined): string | undefined {
   const filename = path?.split('/').pop();
   if (!filename) return undefined;
   return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
-}
-
-function timeToSeconds(time: string | undefined): number | undefined {
-  const match = time?.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
-  if (!match) return undefined;
-  return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] ?? 0);
 }
 
 /** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */

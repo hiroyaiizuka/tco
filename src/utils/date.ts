@@ -92,3 +92,25 @@ export function calculateCrossDayDuration(start: Date, stop: Date): number {
   const duration = stop.getTime() - start.getTime();
   return duration < 0 ? duration + 24 * 60 * 60 * 1000 : duration;
 }
+
+/**
+ * Seconds since midnight of "H:mm", "HH:mm:ss", or the time part of an ISO
+ * datetime; undefined when it is not a valid time of day.
+ */
+export function timeToSeconds(time: string | undefined): number | undefined {
+  const trimmed = time?.trim();
+  if (!trimmed) return undefined;
+
+  const hhmmMatch = trimmed.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  const isoMatch = trimmed.match(
+    /^\d{4}-\d{2}-\d{2}T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?$/,
+  );
+  const match = hhmmMatch ?? isoMatch;
+  if (!match) return undefined;
+
+  const h = parseInt(match[1], 10);
+  const m = parseInt(match[2], 10);
+  const s = match[3] ? parseInt(match[3], 10) : 0;
+  if (h > 23 || m > 59 || s > 59) return undefined;
+  return h * 3600 + m * 60 + s;
+}
