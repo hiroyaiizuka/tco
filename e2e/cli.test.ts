@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { Sandbox } from './tco';
 
 interface ListedTask {
@@ -82,5 +82,23 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(status).toBe(1);
     expect(body.success).toBe(false);
     expect(body.error).toContain('Task not found');
+  });
+
+  it('move と delete の後も、プラグインだけが使う日のキー（comments・recipeProgress）が state.json に残る', () => {
+    const statePath = sandbox.path('TaskChute', 'Log', '2026-02-state.json');
+    const state = JSON.parse(readFileSync(statePath, 'utf8')) as { days: Record<string, Record<string, unknown>> };
+    const pluginOnly = {
+      comments: [{ id: 'c1', at: 1, text: '今日のコメント', updatedAt: 1 }],
+      recipeProgress: { 'x::Recipe/a.md': { recipePath: 'Recipe/a.md', checkedStepIds: ['s1'], updatedAt: 2 } },
+    };
+    Object.assign(state.days['2026-02-26'], pluginOnly);
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+
+    expect(sandbox.json('move', 'tc-task-daily-001', '--from', '2026-02-26', '--slot', '16:00-0:00').status).toBe(0);
+    expect(sandbox.json('delete', 'tc-task-weekly-001', '--date', '2026-02-26').status).toBe(0);
+
+    const after = JSON.parse(readFileSync(statePath, 'utf8')) as { days: Record<string, Record<string, unknown>> };
+    expect(after.days['2026-02-26']).toMatchObject(pluginOnly);
+    expect(readdirSync(sandbox.path('TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
   });
 });
