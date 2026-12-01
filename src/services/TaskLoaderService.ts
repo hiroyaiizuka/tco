@@ -50,7 +50,7 @@ export class TaskLoaderService {
     for (const task of tasks) {
       if (processedPaths.has(task.filePath)) continue;
       try {
-        instances.push(...this.instancesForTask(task, dateKey, dayState));
+        instances.push(...this.instancesForTask(task, dateKey, dayState, now));
       } catch {
         // Skip a note whose frontmatter cannot be evaluated
       }
@@ -87,6 +87,7 @@ export class TaskLoaderService {
     taskData: TaskData,
     dateKey: string,
     dayState: DayState,
+    now: Date,
   ): TaskInstance[] {
     const filePath = taskData.filePath;
     const data = taskData.frontmatter;
@@ -110,7 +111,7 @@ export class TaskLoaderService {
       if (targetDate) {
         shouldShow = targetDate === dateKey;
       } else {
-        shouldShow = dateKey === formatDate(new Date());
+        shouldShow = dateKey === formatDate(now);
       }
     } else {
       // Non-routine: show on target_date, or creation date

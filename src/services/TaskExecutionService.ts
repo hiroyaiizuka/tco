@@ -80,17 +80,8 @@ export class TaskExecutionService {
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
     const instanceId = generateInstanceId(taskId, todayKey);
-    if (boardDate !== todayKey) {
-      // findStartableInstance looked at boardDate; the timer lands on today.
-      const todayExecutions = await this.executionLogService.loadExecutionsForDate(todayKey);
-      if (todayExecutions.some(entry => entry.instanceId === instanceId)) {
-        throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet.`);
-      }
-    }
-
-    if (boardDate !== todayKey) {
-      await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
-    }
+    const crossDay = boardDate !== todayKey;
+    if (crossDay) await this.assertFreeToday(taskId, instanceId, todayKey, now);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
     const record: RunningTaskRecord = {
@@ -104,7 +95,19 @@ export class TaskExecutionService {
       isRoutine: target.task.isRoutine === true,
       taskId,
     };
-    await this.runningTaskService.add(record);
+    if (crossDay) {
+      // As the plugin does: the task moves to today, then its timer starts there.
+      const previousTargetDate = target.task.frontmatter.target_date;
+      await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
+      try {
+        await this.runningTaskService.add(record);
+      } catch (err) {
+        await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: previousTargetDate });
+        throw err;
+      }
+    } else {
+      await this.runningTaskService.add(record);
+    }
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {
@@ -165,6 +168,18 @@ export class TaskExecutionService {
     };
   }
 
+  /** A task moved from a past day must not already have run or be running on today's board. */
+  private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
+    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId);
+    if (rows.some(inst => inst.state === 'running')) {
+      throw new Error(`Task ${taskId} is already running on ${todayKey}.`);
+    }
+    const executions = await this.executionLogService.loadExecutionsForDate(todayKey);
+    if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
+      throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet.`);
+    }
+  }
+
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
     const instances = await this.taskLoaderService.loadTasksForDate(boardDate, now);
@@ -204,7 +219,7 @@ export class TaskExecutionService {
       throw new Error(`Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
     const elsewhere = [...new Set((await this.runningTaskService.listAll())
-      .filter(record => record.taskId === taskId)
+      .filter(record => record.taskId === taskId || (!!task && record.taskPath === task.filePath))
       .map(record => record.date))];
     throw new Error(elsewhere.length > 0
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`

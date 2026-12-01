@@ -2,6 +2,7 @@ import type { DayState, DeletedInstance, HiddenRoutine, RunningTaskRecord, TaskD
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { text } from '../utils/logKeys.js';
 import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
 
 /**
@@ -10,12 +11,6 @@ import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../util
  * createTaskFromExecutions), then running timers on top
  * (RunningTasksService.restoreForDate).
  */
-
-function text(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
 
 function titleFromPath(path: string | undefined): string | undefined {
   const filename = path?.split('/').pop();

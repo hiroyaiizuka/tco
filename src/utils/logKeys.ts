@@ -1,15 +1,16 @@
+/** A trimmed non-empty string, or undefined. */
+export function text(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 /**
  * Port of the plugin's computeExecutionInstanceKey (src/utils/logKeys.ts):
  * the key that identifies one execution in the log, preferring instanceId so
  * duplicated instances of one task are not merged.
  */
 export function computeExecutionInstanceKey(entry: Record<string, unknown>): string {
-  const text = (value: unknown): string | null => {
-    if (typeof value !== 'string') return null;
-    const trimmed = value.trim();
-    return trimmed.length > 0 ? trimmed : null;
-  };
-
   const instanceId = text(entry.instanceId);
   if (instanceId) return instanceId;
 

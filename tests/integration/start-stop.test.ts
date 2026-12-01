@@ -1,4 +1,4 @@
-import { unlink } from 'node:fs/promises';
+import { chmod, unlink } from 'node:fs/promises';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 
 const DAILY = 'tc-task-daily-001';
@@ -122,6 +122,34 @@ describe('tco start / stop', () => {
       expect((await box.list(DAY)).find(task => task.taskId === DAILY)).toBeUndefined();
     });
 
+    it('a past-day start does not add a second timer when today already has one from Obsidian', async () => {
+      await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('target_date: "2026-02-26"', 'isRoutine: true\nroutine_type: daily\nroutine_start: "2026-01-01"'));
+      await box.writeJson(RUNNING, [{
+        date: '2026-02-27', taskTitle: 'daily-task', taskPath: DAILY_PATH,
+        startTime: at('2026-02-27', '09:00:00').toISOString(), slotKey: '8:00-12:00', instanceId: 'plugin-random-id',
+      }]);
+
+      const run = await box.start(DAILY, at('2026-02-27', '10:00:00'), DAY);
+
+      expect(run.exitCode).toBe(1);
+      expect(String(run.body.error)).toContain('already running on 2026-02-27');
+      expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
+    });
+
+    it('puts target_date back when the timer cannot be written', async () => {
+      const before = await box.readText(DAILY_PATH);
+      await box.writeJson(RUNNING, []);
+      await chmod(box.path(RUNNING), 0o444);
+
+      const run = await box.start(DAILY, at('2026-02-27', '10:00:00'), DAY);
+
+      await chmod(box.path(RUNNING), 0o644);
+      expect(run.exitCode).toBe(1);
+      expect(await box.readText(DAILY_PATH)).toContain('2026-02-26');
+      expect(await box.readText(DAILY_PATH)).not.toContain('2026-02-27');
+      expect(before).toContain('2026-02-26');
+    });
+
     it('refuses a task that is not listed on that day', async () => {
       const run = await box.start(DAILY, at('2026-02-27', '09:00:00'));
 
@@ -211,6 +239,30 @@ describe('tco start / stop', () => {
       const lines = (await box.readText(inbox)).trimEnd().split('\n');
       expect(lines[0]).toBe('{"existing":true}');
       expect(JSON.parse(lines[1])).toMatchObject({ deviceId: 'tc-dev-tco-fixed', payload: { durationSec: 60 } });
+    });
+
+    it('starts a fresh line when the last inbox line was cut short', async () => {
+      await box.writeTcorc({ vaultPath: '/v', deviceId: 'tc-dev-tco-fixed' });
+      const inbox = `${LOG}/inbox/tc-dev-tco-fixed/2026-02.jsonl`;
+      await box.write(inbox, '{"cut":');
+      await box.start(DAILY, at(DAY, '09:00:00'));
+
+      await box.stop(DAILY, at(DAY, '09:01:00'));
+
+      const lines = (await box.readText(inbox)).split('\n');
+      expect(lines[0]).toBe('{"cut":');
+      expect(JSON.parse(lines[1])).toMatchObject({ op: 'upsert', payload: { durationSec: 60 } });
+    });
+
+    it('names the day of an Obsidian timer (no taskId) found by path', async () => {
+      await box.writeJson(RUNNING, [{
+        date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH,
+        startTime: at(DAY, '23:30:00').toISOString(), slotKey: '16:00-0:00', instanceId: 'plugin-random-id',
+      }]);
+
+      const run = await box.stop(DAILY, at('2026-02-27', '00:10:00'));
+
+      expect(String(run.body.error)).toContain(`Pass --date ${DAY}`);
     });
 
     it('a second stop exits 1 with "not running"', async () => {

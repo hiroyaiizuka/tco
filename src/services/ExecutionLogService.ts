@@ -118,7 +118,11 @@ export class ExecutionLogService {
       recordedAt: now.toISOString(),
       payload: { ...payload },
     };
-    await this.vault.appendFile(this.getDeltaPath(deviceId, monthKey), `${JSON.stringify(record)}\n`);
+    const path = this.getDeltaPath(deviceId, monthKey);
+    // A last line cut short (crash, sync conflict) has no newline; start on a fresh line so ours still parses.
+    const existing = this.vault.fileExists(path) ? await this.vault.readFile(path) : '';
+    const separator = existing.length > 0 && !existing.endsWith('\n') ? '\n' : '';
+    await this.vault.appendFile(path, `${separator}${JSON.stringify(record)}\n`);
     return record;
   }
 
