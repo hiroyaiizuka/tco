@@ -135,14 +135,25 @@ Tasks for 2026-02-27 (3 tasks):
       "stopTime": "09:17:40",
       "actualMinutes": 15,
       "durationSec": 930,
-      "project": "Daily"
+      "project": "Daily",
+      "comments": [
+        { "id": "tc-comment-…", "at": 1772154000000, "text": "返信 3 件目まで" }
+      ],
+      "executionComment": "思ったより早く終わった",
+      "focusLevel": 4,
+      "energyLevel": 3
     }
   ],
-  "count": 3
+  "count": 3,
+  "dayComments": [
+    { "id": "tc-comment-…", "at": 1772150000000, "text": "今日は午前に集中する" }
+  ]
 }
 ```
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
+
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。表の形式では、コメントの件数だけを `💬2` と `Comments for the day: 1` で出します。
 
 ---
 
@@ -296,7 +307,7 @@ tco start tc-task-abc12345 --date 2026-02-26
 - 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
 - もう実行中なら（日付をまたいで動いているタイマーも含む）何も足さず、`alreadyRunning: true` で成功します。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
-- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始するのも、今は未対応です（exit 1）。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始するのも、今は未対応です（exit 1。後で入る `tco duplicate` を案内します）。
 
 **JSON出力例：**
 
@@ -325,10 +336,14 @@ tco stop tc-task-abc12345
 
 # 日付を指定（日付をまたいで動いているタイマーは、開始した日を指定）
 tco stop tc-task-abc12345 --date 2026-02-26
+
+# 止めると同時に実行後コメントと集中度・元気度（0〜5）を残す
+tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 4 --energy 3
 ```
 
 - 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
+- `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
 
 **JSON出力例：**
 
@@ -342,7 +357,80 @@ tco stop tc-task-abc12345 --date 2026-02-26
   "startTime": "10:02:10",
   "stopTime": "10:17:40",
   "durationSec": 930,
-  "actualMinutes": 15
+  "actualMinutes": 15,
+  "executionComment": null,
+  "focusLevel": null,
+  "energyLevel": null
+}
+```
+
+---
+
+### `tco comment` - 実行中コメント・今日のコメント
+
+実行中のタスクに、やりながらのメモを残します（プラグインの「実行中のタスクにコメントを残す」）。`--day` ならタスクではなくその日のコメント（プラグインの「今日のコメント」）です。
+
+```bash
+# 実行中のタスクにコメント
+tco comment tc-task-abc12345 "返信 3 件目まで"
+
+# 今日のコメント（送った時刻の日に残る）
+tco comment --day "今日は午前に集中する"
+
+# 日を指定（実行中コメントはタイマーが動いている日、--day は残す日）
+tco comment --day "前日の振り返り" --date 2026-02-26
+```
+
+- 実行中でなければ exit 1（プラグインも実行中のタスクにしか付けられません）。AI タスク（`ai_task: true`）も exit 1 です。
+- 空のコメントは exit 1。前後の空白は取ります。
+- 日次状態（`YYYY-MM-state.json`）のその日の `comments` に 1 件足すだけで、ほかのコメントや項目には触れません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "comment",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "comment": { "id": "tc-comment-…", "at": 1772154000000, "text": "返信 3 件目まで" }
+}
+```
+
+`--day` では `taskId`・`instanceId` が付きません。
+
+---
+
+### `tco review` - 実行後コメント
+
+終えた実行に、振り返りのコメントと集中度・元気度（0〜5 の整数）を残します（プラグインの「コメントを残す」）。
+
+```bash
+# 今日いちばん最後に終えた実行に
+tco review tc-task-abc12345 --comment "次は先にテストを書く" --focus 4 --energy 3
+
+# 日と実行を指定（同じ日に何度か実行したとき）
+tco review tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-02-26 --energy 2
+```
+
+- `--comment`・`--focus`・`--energy` のどれか 1 つは必須。指定した物だけ書き換え、指定しない物は今の値を保ちます。`--comment ""` でコメントを空にできます。
+- 0〜5 の整数以外（`6`・`-1`・`1.5` など）は exit 1 で、何も書きません。
+- その日に終えた実行が無ければ exit 1。
+- 実行ログには自分の inbox に 1 行足すだけで、プラグインが次に読み込んだときに取り込みます。プロジェクトノートへの書き写し（プラグインが行う物）は、まだしません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "review",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "executionComment": "次は先にテストを書く",
+  "focusLevel": 4,
+  "energyLevel": 3
 }
 ```
 
@@ -390,7 +478,8 @@ tco move tc-task-xxx --date tomorrow --json
 
 # 4. タスクを始めて、終えたら止める
 tco start tc-task-www --json
-tco stop tc-task-www --json
+tco comment tc-task-www "ここまでで半分" --json
+tco stop tc-task-www --comment "見積もりより 10 分長かった" --focus 4 --energy 3 --json
 
 # 5. 完了したタスクをルーチン化
 tco routinize tc-task-yyy --type daily --json

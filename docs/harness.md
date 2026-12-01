@@ -33,7 +33,12 @@
 | › add → delete → list | `tco delete <taskId> --date 2026-02-15 --json` の後、`list` から消える |
 | › move の失敗 | 存在しない taskId の `move` が exit 1 で `{ "success": false }` を返す |
 | › add → start → stop | `start` の後の `list` で `running`、`stop` の後で `done`・`actualMinutes`。`running-task.json` は空配列、inbox に 1 行、`YYYY-MM-tasks.json` は作られず、`-state.json` は `metadata.lastUpdated` だけ変わる。2 回目の `start` は `alreadyRunning`、2 回目の `stop` は exit 1 |
+| › add → start → comment → stop --comment → review → comment --day | `comment` の後の `list` でその行の `comments` が 1 件、`stop --comment 終わった --focus 4 --energy 3` の後で `executionComment`・`focusLevel`・`energyLevel`、`review --comment` の後で書き換わり、inbox は 2 行、`YYYY-MM-tasks.json` は作られない。`review --focus 6` は exit 1。`comment --day` は `dayComments` に出る。`-state.json` は `comments` と `metadata.lastUpdated` 以外そのまま |
 | › DayState の保全 | `comments`・`recipeProgress` を置いた `2026-02-state.json` に `move --slot` と `delete` を当てても、両方がそのまま残り、`TaskChute/Log` に書き込みの一時ファイルが残らない |
+
+## 守ること
+
+- 単体テストは HOME を一時フォルダにし `os.homedir()` を差し替える（`tests/setup-home.ts`）。PR #3 の作業中、jest がファイルごとに `process.env` を複製するため `os.homedir()` が本物の HOME を返し、テストが本物の `~/.tcorc` に deviceId を書いた。本物の HOME に届くテストを書かない。
 
 ## 手で試すとき
 

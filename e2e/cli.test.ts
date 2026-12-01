@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -42,7 +42,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const { status, body } = sandbox.json<ListBody>('list', DATE);
 
     expect(status).toBe(0);
-    expect(body).toEqual({ date: DATE, tasks: [], count: 0 });
+    expect(body).toEqual({ date: DATE, tasks: [], count: 0, dayComments: [] });
   });
 
   it('add で足したタスクが list に出て、Vault にタスクノートができる', () => {
@@ -150,5 +150,65 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
     expect(after.metadata.lastUpdated).not.toBe(state.metadata.lastUpdated);
     expect({ ...after, metadata: { ...after.metadata, lastUpdated: 'x' } }).toEqual({ ...state, metadata: { ...state.metadata, lastUpdated: 'x' } });
+  });
+
+  it('add → start → comment → stop --comment --focus --energy → review → comment --day、list に出てファイルはプラグインの読む形だけ変わる', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const month = today.slice(0, 7);
+    const logDir = sandbox.path('TaskChute', 'Log');
+    const statePath = join(logDir, `${month}-state.json`);
+    const state = {
+      days: { [today]: { hiddenRoutines: [], deletedInstances: [], duplicatedInstances: [], slotOverrides: {}, orders: {},
+        comments: [{ id: 'c1', at: 1, text: '既存', updatedAt: 1 }], recipeProgress: { r: 1 }, futureDayField: { kept: true } } },
+      metadata: { version: '1.0', lastUpdated: '2000-01-01T00:00:00.000Z', pluginMeta: 'kept' },
+      futureTopLevel: [1, 2],
+    };
+    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    type Row = Record<string, unknown> & { taskId: string; comments: Array<{ text: string }> };
+    const row = (taskId: string): Row => (sandbox.json<{ tasks: Row[] }>('list', today).body.tasks.find(task => task.taskId === taskId))!;
+
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e comment', '--date', today).body.taskId;
+    expect(sandbox.json('start', taskId).status).toBe(0);
+
+    const commented = sandbox.json<Record<string, unknown>>('comment', taskId, '途中のメモ');
+    expect(commented.status).toBe(0);
+    expect(commented.body).toMatchObject({ success: true, action: 'comment', taskId, date: today, comment: { text: '途中のメモ' } });
+    expect(row(taskId).comments).toEqual([expect.objectContaining({ text: '途中のメモ' })]);
+
+    const stopped = sandbox.json<Record<string, unknown>>('stop', taskId, '--comment', '終わった', '--focus', '4', '--energy', '3');
+    expect(stopped.status).toBe(0);
+    expect(row(taskId)).toMatchObject({ state: 'done', executionComment: '終わった', focusLevel: 4, energyLevel: 3 });
+
+    const reviewed = sandbox.json<Record<string, unknown>>('review', taskId, '--comment', '振り返り');
+    expect(reviewed.status).toBe(0);
+    expect(reviewed.body).toMatchObject({ success: true, action: 'review', taskId, executionComment: '振り返り', focusLevel: 4, energyLevel: 3 });
+    expect(row(taskId)).toMatchObject({ executionComment: '振り返り', focusLevel: 4, energyLevel: 3 });
+    expect(row(taskId).comments).toHaveLength(1);
+
+    const badLevel = sandbox.json<{ success: boolean; error: string }>('review', taskId, '--focus', '6');
+    expect(badLevel.status).toBe(1);
+    expect(badLevel.body).toEqual({ success: false, error: '--focus must be an integer from 0 to 5 (got "6").' });
+
+    const day = sandbox.json<Record<string, unknown>>('comment', '--day', '今日のふりかえり');
+    expect(day.status).toBe(0);
+    const listed = sandbox.json<{ dayComments: Array<{ text: string }> }>('list', today).body;
+    expect(listed.dayComments.map(comment => comment.text)).toEqual(['既存', '今日のふりかえり']);
+
+    const { deviceId } = JSON.parse(readFileSync(join(sandbox.home, '.tcorc'), 'utf8')) as { deviceId: string };
+    const lines = readFileSync(join(logDir, 'inbox', deviceId, `${month}.jsonl`), 'utf8').trimEnd().split('\n');
+    expect(lines).toHaveLength(2);
+    const [stopLine, reviewLine] = lines.map(line => JSON.parse(line) as { payload: Record<string, unknown> });
+    expect(stopLine.payload).toMatchObject({ executionComment: '終わった', focusLevel: 4, energyLevel: 3, isCompleted: true });
+    expect(reviewLine.payload).toEqual({ ...stopLine.payload, executionComment: '振り返り' });
+    expect(existsSync(join(logDir, `${month}-tasks.json`))).toBe(false);
+
+    const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
+    expect(after.days[today].comments.map(comment => comment.text)).toEqual(['既存', '途中のメモ', '今日のふりかえり']);
+    const strip = (file: typeof state) => ({
+      ...file,
+      days: { [today]: { ...file.days[today], comments: [] } },
+      metadata: { ...file.metadata, lastUpdated: 'x' },
+    });
+    expect(strip(after)).toEqual(strip(state));
   });
 });

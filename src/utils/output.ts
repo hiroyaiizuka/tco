@@ -1,11 +1,15 @@
-import type { TaskInstance } from '../types/index.js';
+import type { DayComment, TaskInstance } from '../types/index.js';
+import { visibleComments } from './dayComments.js';
 
 /**
- * Format task instances as a human-readable table.
+ * Format task instances as a human-readable table. Comments show as counts
+ * only (`💬2` on a task's row, and a line for the day's); `--json` has the text.
  */
-export function formatTaskTable(instances: TaskInstance[], dateKey: string): string {
+export function formatTaskTable(instances: TaskInstance[], dateKey: string, comments: DayComment[] = []): string {
+  const dayCount = visibleComments(comments).length;
+  const dayLine = dayCount > 0 ? `\nComments for the day: ${dayCount}` : '';
   if (instances.length === 0) {
-    return `No tasks for ${dateKey}.`;
+    return `No tasks for ${dateKey}.${dayLine}`;
   }
 
   const lines: string[] = [];
@@ -18,6 +22,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string): str
   lines.push('-'.repeat(header.length));
 
   instances.forEach((inst, i) => {
+    const count = visibleComments(comments, inst.instanceId).length;
     const time = inst.task.scheduledTime || '--:--';
     const name = inst.task.name;
     const slot = inst.slotKey === 'none' ? '-' : inst.slotKey;
@@ -27,12 +32,12 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string): str
       time,
       name.length > 30 ? name.slice(0, 27) + '...' : name,
       slot,
-      formatState(inst),
+      count > 0 ? `${formatState(inst)} 💬${count}` : formatState(inst),
       taskId.length > 20 ? taskId.slice(0, 17) + '...' : taskId,
     ]));
   });
 
-  return lines.join('\n');
+  return lines.join('\n') + dayLine;
 }
 
 /** "idle", "running 09:05", or "done 09:05-09:35 (30m)". */

@@ -6,9 +6,17 @@ import { createServices, type ServiceContainer } from '../../src/cli';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
 import { listCommand } from '../../src/commands/list';
+import { commentCommand } from '../../src/commands/comment';
+import { reviewCommand } from '../../src/commands/review';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
+
+export interface ReviewArgs {
+  comment?: string;
+  focus?: string;
+  energy?: string;
+}
 
 export interface CommandRun {
   exitCode: number | undefined;
@@ -63,8 +71,24 @@ export class ExecutionSandbox {
     return this.capture(services => startCommand(services, taskId, { json: true, date }, now));
   }
 
-  stop(taskId: string, now: Date, date?: string): Promise<CommandRun> {
-    return this.capture(services => stopCommand(services, taskId, { json: true, date }, now));
+  stop(taskId: string, now: Date, date?: string, review: ReviewArgs = {}): Promise<CommandRun> {
+    return this.capture(services => stopCommand(services, taskId, { json: true, date, ...review }, now));
+  }
+
+  comment(taskId: string, text: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => commentCommand(services, taskId, text, { json: true, date }, now));
+  }
+
+  dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => commentCommand(services, undefined, undefined, { json: true, date, day: text }, now));
+  }
+
+  review(taskId: string, now: Date, args: ReviewArgs & { date?: string; instance?: string }): Promise<CommandRun> {
+    return this.capture(services => reviewCommand(services, taskId, { json: true, ...args }, now));
+  }
+
+  async listBody(date: string): Promise<Record<string, unknown>> {
+    return (await this.capture(services => listCommand(services, date, { json: true }))).body;
   }
 
   async list(date: string): Promise<Array<Record<string, unknown>>> {

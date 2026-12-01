@@ -1,4 +1,4 @@
-import type { RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { ExecutionReview, RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
@@ -29,6 +29,13 @@ export interface StopResult {
   stopTime: string; // HH:mm:ss
   durationSec: number;
   actualMinutes: number;
+  executionComment?: string;
+  focusLevel?: number;
+  energyLevel?: number;
+}
+
+export function hasReview(review: ExecutionReview): boolean {
+  return review.executionComment !== undefined || review.focusLevel !== undefined || review.energyLevel !== undefined;
 }
 
 /**
@@ -118,8 +125,11 @@ export class TaskExecutionService {
     };
   }
 
-  /** Stop the timer `taskId` has on `boardDate` and log the execution. */
-  async stop(taskId: string, boardDate: string, now: Date): Promise<StopResult> {
+  /**
+   * Stop the timer `taskId` has on `boardDate` and log the execution. A review
+   * (comment, focus, energy) goes into the same inbox line, as one upsert.
+   */
+  async stop(taskId: string, boardDate: string, now: Date, review: ExecutionReview = {}): Promise<StopResult> {
     const record = await this.findRunningRecord(taskId, boardDate);
     const start = new Date(record.startTime);
     if (Number.isNaN(start.getTime())) {
@@ -139,6 +149,7 @@ export class TaskExecutionService {
       stopTime: formatTimeHMS(now),
       durationSec,
       deviceId,
+      ...(hasReview(review) ? { ...review, isCompleted: true } : {}),
     };
 
     // Log first, then drop the timer: if tco dies in between, the timer is
@@ -162,6 +173,9 @@ export class TaskExecutionService {
       stopTime: payload.stopTime!,
       durationSec,
       actualMinutes: Math.floor(durationSec / 60),
+      executionComment: payload.executionComment,
+      focusLevel: payload.focusLevel,
+      energyLevel: payload.energyLevel,
     };
   }
 
@@ -185,7 +199,7 @@ export class TaskExecutionService {
     }
     const executions = await this.executionLogService.loadExecutionsForDate(todayKey);
     if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
-      throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet.`);
+      throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet. To run it once more, use "tco duplicate" (coming in a later release).`);
     }
   }
 
@@ -197,7 +211,7 @@ export class TaskExecutionService {
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
     if (rows.some(inst => inst.state === 'done')) {
-      throw new Error(`Task ${taskId} is already done on ${boardDate}. Starting it again the same day is not supported yet.`);
+      throw new Error(`Task ${taskId} is already done on ${boardDate}. Starting it again the same day is not supported yet. To run it once more, use "tco duplicate" (coming in a later release).`);
     }
     if (rows.some(inst => inst.state === 'running')) {
       throw new Error(`Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
@@ -209,7 +223,7 @@ export class TaskExecutionService {
   }
 
   /** Plugin order: instanceId, then taskId, then taskPath; a fallback must match exactly one record. */
-  private async findRunningRecord(taskId: string, boardDate: string): Promise<RunningTaskRecord> {
+  async findRunningRecord(taskId: string, boardDate: string): Promise<RunningTaskRecord> {
     const records = await this.runningTaskService.listForDate(boardDate);
     const baseId = generateInstanceId(taskId, boardDate);
     const exact = records.find(record => record.instanceId === baseId);

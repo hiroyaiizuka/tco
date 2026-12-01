@@ -7,3 +7,12 @@ export function parseStrictInteger(value: string): number {
   if (!/^-?\d+$/.test(trimmed)) return Number.NaN;
   return Number(trimmed);
 }
+
+/** A focus or energy level as the plugin's star picker stores it: an integer from 0 to 5. */
+export function parseLevel(value: string, option: string): number {
+  const level = parseStrictInteger(value);
+  if (!Number.isInteger(level) || level < 0 || level > 5) {
+    throw new Error(`${option} must be an integer from 0 to 5 (got "${value}").`);
+  }
+  return level;
+}

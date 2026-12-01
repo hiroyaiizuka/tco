@@ -2,8 +2,9 @@ import type { ServiceContainer } from '../cli.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
+import { parseReviewFlags, type ReviewFlags } from './review.js';
 
-interface StopOptions {
+interface StopOptions extends ReviewFlags {
   json: boolean;
   date?: string;
 }
@@ -18,8 +19,9 @@ export async function stopCommand(
     if (!isValidTaskId(taskId)) {
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
+    const review = parseReviewFlags(options);
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.stop(taskId, boardDate, now);
+    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review);
 
     if (options.json) {
       console.log(formatOutput({
@@ -32,6 +34,9 @@ export async function stopCommand(
         stopTime: result.stopTime,
         durationSec: result.durationSec,
         actualMinutes: result.actualMinutes,
+        executionComment: result.executionComment ?? null,
+        focusLevel: result.focusLevel ?? null,
+        energyLevel: result.energyLevel ?? null,
       }, true));
     } else {
       console.log(`Stopped ${result.taskTitle} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`);

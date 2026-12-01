@@ -1,4 +1,4 @@
-import type { DayState, DeletedInstance, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { DayState, DeletedInstance, ExecutionReview, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
@@ -27,6 +27,19 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   const stop = timeToSeconds(entry.stopTime);
   if (start === undefined || stop === undefined) return undefined;
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
+}
+
+/** The comment and levels left on an execution, as the plugin's log view reads them. */
+function reviewOf(entry: TaskLogEntry): ExecutionReview {
+  const level = (value: unknown): number | undefined =>
+    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
+  const review: ExecutionReview = {};
+  if (typeof entry.executionComment === 'string') review.executionComment = entry.executionComment;
+  const focus = level(entry.focusLevel);
+  if (focus !== undefined) review.focusLevel = focus;
+  const energy = level(entry.energyLevel);
+  if (energy !== undefined) review.energyLevel = energy;
+  return review;
 }
 
 function isLegacyDeletion(entry: DeletedInstance): boolean {
@@ -98,6 +111,7 @@ export function buildDoneInstances(
         startTime: text(execution.entry.startTime),
         stopTime: text(execution.entry.stopTime),
         durationSec: resolveDurationSec(execution.entry),
+        ...reviewOf(execution.entry),
       });
       created += 1;
     }

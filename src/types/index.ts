@@ -79,6 +79,9 @@ export interface TaskInstance {
   startTime?: string; // HH:mm:ss (local)
   stopTime?: string; // HH:mm:ss (local), done only
   durationSec?: number; // done only
+  executionComment?: string; // done only
+  focusLevel?: number; // done only, 0-5
+  energyLevel?: number; // done only, 0-5
 }
 
 // ============================================================================
@@ -113,7 +116,18 @@ export interface TaskLogEntry {
   startTime?: string; // HH:mm:ss
   stopTime?: string; // HH:mm:ss
   durationSec?: number;
+  isCompleted?: boolean;
+  executionComment?: string;
+  focusLevel?: number;
+  energyLevel?: number;
   [key: string]: unknown;
+}
+
+/** What is left on a finished execution (the plugin's leave-comment modal); levels are 0-5. */
+export interface ExecutionReview {
+  executionComment?: string;
+  focusLevel?: number;
+  energyLevel?: number;
 }
 
 /** One line of `<log>/inbox/<deviceId>/YYYY-MM.jsonl` (plugin: ExecutionLogDeltaWriter.ExecutionLogDeltaRecord). */

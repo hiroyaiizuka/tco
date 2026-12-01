@@ -1,6 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import { resolveDate } from '../utils/date.js';
 import { formatTaskTable, formatOutput } from '../utils/output.js';
+import { commentView, normalizeDayComments, visibleComments } from '../utils/dayComments.js';
 
 export async function listCommand(
   services: ServiceContainer,
@@ -9,6 +10,7 @@ export async function listCommand(
 ): Promise<void> {
   const dateKey = resolveDate(dateArg);
   let instances = await services.taskLoaderService.loadTasksForDate(dateKey);
+  const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
 
   // Filter by slot if specified
   if (options.slot) {
@@ -34,9 +36,14 @@ export async function listCommand(
       stopTime: i.stopTime ?? null,
       actualMinutes: i.durationSec === undefined ? null : Math.floor(i.durationSec / 60),
       durationSec: i.durationSec ?? null,
+      comments: visibleComments(comments, i.instanceId).map(commentView),
+      executionComment: i.executionComment ?? null,
+      focusLevel: i.focusLevel ?? null,
+      energyLevel: i.energyLevel ?? null,
     }));
-    console.log(formatOutput({ date: dateKey, tasks: output, count: output.length }, true));
+    const dayComments = visibleComments(comments).map(commentView);
+    console.log(formatOutput({ date: dateKey, tasks: output, count: output.length, dayComments }, true));
   } else {
-    console.log(formatTaskTable(instances, dateKey));
+    console.log(formatTaskTable(instances, dateKey, comments));
   }
 }

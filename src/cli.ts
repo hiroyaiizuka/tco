@@ -11,6 +11,7 @@ import { SectionConfigService } from './services/SectionConfigService.js';
 import { RunningTaskService } from './services/RunningTaskService.js';
 import { ExecutionLogService } from './services/ExecutionLogService.js';
 import { TaskExecutionService } from './services/TaskExecutionService.js';
+import { CommentService } from './services/CommentService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { addCommand } from './commands/add.js';
@@ -20,6 +21,8 @@ import { routinizeCommand } from './commands/routinize.js';
 import { remindCommand } from './commands/remind.js';
 import { startCommand } from './commands/start.js';
 import { stopCommand } from './commands/stop.js';
+import { commentCommand } from './commands/comment.js';
+import { reviewCommand } from './commands/review.js';
 import { parseStrictInteger } from './utils/number.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
@@ -35,6 +38,7 @@ export interface ServiceContainer {
   runningTaskService: RunningTaskService;
   executionLogService: ExecutionLogService;
   taskExecutionService: TaskExecutionService;
+  commentService: CommentService;
 }
 
 export async function createServices(vaultPath: string): Promise<ServiceContainer> {
@@ -62,6 +66,9 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     dayStateService,
     new SectionConfigService(settingsService.getSettings().customSections),
   );
+  const commentService = new CommentService(
+    configService, dayStateService, executionLogService, taskExecutionService, taskMutationService,
+  );
 
   return {
     configService,
@@ -75,6 +82,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     runningTaskService,
     executionLogService,
     taskExecutionService,
+    commentService,
   };
 }
 
@@ -229,9 +237,44 @@ export function createProgram(): Command {
     .description('Stop a running task and log the execution')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the timer runs on (default: today)')
-    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+    .option('--comment <text>', 'Comment on the execution (as the plugin\'s "Leave a comment")')
+    .option('--focus <0-5>', 'Focus level, 0-5')
+    .option('--energy <0-5>', 'Energy level, 0-5')
+    .action(async (taskId: string, cmdOpts: { date?: string; comment?: string; focus?: string; energy?: string }) => {
       await withServices(program, async (services, { json }) => {
         await stopCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco comment <taskId> <text> | tco comment --day <text>
+  program
+    .command('comment')
+    .description('Comment on a running task, or with --day on the day')
+    .argument('[taskId]', 'Task ID of the running task')
+    .argument('[text]', 'Comment text')
+    .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
+    .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
+    .action(async (taskId: string | undefined, text: string | undefined, cmdOpts: { day?: string; date?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await commentCommand(services, taskId, text, { json, ...cmdOpts });
+      });
+    });
+
+  // tco review <taskId>
+  program
+    .command('review')
+    .description('Leave a comment and focus/energy levels on a finished execution')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date the task ran (default: today)')
+    .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)')
+    .option('--comment <text>', 'Comment on the execution')
+    .option('--focus <0-5>', 'Focus level, 0-5')
+    .option('--energy <0-5>', 'Energy level, 0-5')
+    .action(async (taskId: string, cmdOpts: {
+      date?: string; instance?: string; comment?: string; focus?: string; energy?: string;
+    }) => {
+      await withServices(program, async (services, { json }) => {
+        await reviewCommand(services, taskId, { json, ...cmdOpts });
       });
     });
 
