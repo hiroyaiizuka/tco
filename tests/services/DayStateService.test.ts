@@ -143,6 +143,37 @@ describe('DayStateService', () => {
         await rm(tempRoot, { recursive: true, force: true });
       }
     });
+
+    it('should not carry __proto__ through with the keys it does not validate', async () => {
+      const tempRoot = await mkdtemp(join(tmpdir(), 'tco-daystate-extra-pp-'));
+      const vaultRoot = join(tempRoot, 'vault');
+      const monthPath = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+
+      try {
+        await mkdir(join(vaultRoot, 'TaskChute', 'Log'), { recursive: true });
+        // Raw JSON: an object literal would turn "__proto__" into a prototype, not an own key.
+        const raw = `{
+          "__proto__": { "polluted": 1 },
+          "days": { "2026-02-26": { "__proto__": { "polluted": 2 }, "comments": [] } },
+          "metadata": { "__proto__": { "polluted": 3 }, "version": "1.0", "lastUpdated": "x" }
+        }`;
+        await writeFile(monthPath, raw, 'utf-8');
+
+        const ppService = new DayStateService(
+          new VaultService(vaultRoot),
+          new PathService({ useOrderBasedSort: true, slotKeys: {} }),
+        );
+        await ppService.updateDay('2026-02-26', () => undefined);
+
+        const written = await readFile(monthPath, 'utf-8');
+        expect(written).not.toContain('__proto__');
+        expect(written).not.toContain('polluted');
+        expect(JSON.parse(written).days['2026-02-26'].comments).toEqual([]);
+        expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+      } finally {
+        await rm(tempRoot, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('monthKey validation', () => {

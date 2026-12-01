@@ -1,6 +1,6 @@
 import { VaultService } from '../../src/services/VaultService';
 import { resolve as pathResolve } from 'path';
-import { mkdtemp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -131,6 +131,95 @@ describe('VaultService', () => {
       } finally {
         await rm(tempRoot, { recursive: true, force: true });
       }
+    });
+  });
+
+  describe('writeFile', () => {
+    let tempRoot: string;
+    let vaultRoot: string;
+    let vault: VaultService;
+
+    beforeEach(async () => {
+      tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-write-'));
+      vaultRoot = join(tempRoot, 'vault');
+      await mkdir(join(vaultRoot, 'TaskChute', 'Log'), { recursive: true });
+      vault = new VaultService(vaultRoot);
+    });
+
+    afterEach(async () => {
+      await rm(tempRoot, { recursive: true, force: true });
+    });
+
+    it('creates missing directories and leaves only the target file', async () => {
+      await vault.writeFile('TaskChute/New/dir/state.json', '{"a":1}');
+
+      expect(await readFile(join(vaultRoot, 'TaskChute', 'New', 'dir', 'state.json'), 'utf-8')).toBe('{"a":1}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'New', 'dir'))).toEqual(['state.json']);
+    });
+
+    it('replaces an existing file, keeps its mode, and leaves no temp file', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+      await writeFile(target, 'old content that is longer than the new one', 'utf-8');
+      await chmod(target, 0o600);
+
+      await vault.writeFile('TaskChute/Log/2026-02-state.json', 'new');
+
+      expect(await readFile(target, 'utf-8')).toBe('new');
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
+    });
+
+    it('writes through a symlink inside the vault instead of replacing the link', async () => {
+      const real = join(vaultRoot, 'TaskChute', 'Log', 'real.json');
+      const link = join(vaultRoot, 'TaskChute', 'Log', 'link.json');
+      await writeFile(real, 'old', 'utf-8');
+      await symlink(real, link);
+
+      await vault.writeFile('TaskChute/Log/link.json', 'new');
+
+      expect((await lstat(link)).isSymbolicLink()).toBe(true);
+      expect(await readFile(real, 'utf-8')).toBe('new');
+    });
+
+    it('keeps the old file whole when writing the new content fails partway', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+      await writeFile(target, '{"days":{"old":true}}', 'utf-8');
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const realWriteFile = fsPromises.writeFile;
+      const spy = jest.spyOn(fsPromises, 'writeFile').mockImplementationOnce(async (path, data, options) => {
+        await realWriteFile(path, String(data).slice(0, 5), options);
+        throw new Error('ENOSPC: no space left on device');
+      });
+
+      try {
+        await expect(vault.writeFile('TaskChute/Log/2026-02-state.json', '{"days":{"new":true}}'))
+          .rejects.toThrow('ENOSPC');
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(await readFile(target, 'utf-8')).toBe('{"days":{"old":true}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
+    });
+
+    it('refuses to replace a read-only file, as an in-place write did', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+      await writeFile(target, 'protected', 'utf-8');
+      await chmod(target, 0o444);
+
+      await expect(vault.writeFile('TaskChute/Log/2026-02-state.json', 'new')).rejects.toThrow('EACCES');
+
+      expect(await readFile(target, 'utf-8')).toBe('protected');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
+    });
+
+    it('removes the temp file when the final rename fails', async () => {
+      await mkdir(join(vaultRoot, 'TaskChute', 'Log', 'occupied.json', 'child'), { recursive: true });
+
+      await expect(vault.writeFile('TaskChute/Log/occupied.json', 'x')).rejects.toThrow();
+
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['occupied.json']);
     });
   });
 });

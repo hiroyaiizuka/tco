@@ -31,6 +31,7 @@
 | › add → list | `tco add "e2e task" --date 2026-02-15 --json` で足したタスクが `list` に出て、タスクノートが Vault にできる |
 | › add → delete → list | `tco delete <taskId> --date 2026-02-15 --json` の後、`list` から消える |
 | › move の失敗 | 存在しない taskId の `move` が exit 1 で `{ "success": false }` を返す |
+| › DayState の保全 | `comments`・`recipeProgress` を置いた `2026-02-state.json` に `move --slot` と `delete` を当てても、両方がそのまま残り、`TaskChute/Log` に書き込みの一時ファイルが残らない |
 
 ## 手で試すとき
 

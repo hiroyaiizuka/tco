@@ -1,6 +1,7 @@
-import { readFile, writeFile, readdir, stat, mkdir, rename } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
+import { access, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
+import { constants, existsSync, realpathSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 
 /**
  * VaultService - File system abstraction for Obsidian Vault access.
@@ -53,11 +54,33 @@ export class VaultService {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
   }
 
-  /** Write file content */
+  /**
+   * Write file content atomically: write a sibling temp file, then rename it
+   * over the target, so a concurrent reader (Obsidian) never sees half a file.
+   */
   async writeFile(vaultRelativePath: string, content: string): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     await this.ensureDir(absPath);
-    await writeFile(absPath, content, 'utf-8');
+    // Behave as the in-place write did: write through a symlink, keep the file's mode,
+    // and fail with EACCES on a read-only file (rename alone would replace it).
+    const targetPath = existsSync(absPath) ? realpathSync(absPath) : absPath;
+    let existingMode: number | undefined;
+    if (existsSync(targetPath)) {
+      await access(targetPath, constants.W_OK);
+      existingMode = (await stat(targetPath)).mode & 0o7777;
+    }
+    const tmpPath = join(
+      dirname(targetPath),
+      `.${basename(targetPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`,
+    );
+    try {
+      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      if (existingMode !== undefined) await chmod(tmpPath, existingMode);
+      await rename(tmpPath, targetPath);
+    } catch (err) {
+      await unlink(tmpPath).catch(() => undefined);
+      throw err;
+    }
   }
 
   /** Check if file exists */

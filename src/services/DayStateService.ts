@@ -1,7 +1,7 @@
 import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import { isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
+import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -13,6 +13,34 @@ function createEmptyDayState(): DayState {
     slotOverrides: {},
     orders: {},
   };
+}
+
+const DAY_KEYS_TCO_VALIDATES = new Set([
+  'hiddenRoutines',
+  'deletedInstances',
+  'duplicatedInstances',
+  'slotOverrides',
+  'slotOverridesMeta',
+  'orders',
+  'ordersMeta',
+]);
+const MONTH_KEYS_TCO_VALIDATES = new Set(['days', 'metadata']);
+const METADATA_KEYS_TCO_VALIDATES = new Set(['version', 'lastUpdated']);
+
+/**
+ * Carry every key tco does not validate (comments, recipeProgress, keys the
+ * plugin adds later) through unchanged, so writing the month back keeps them.
+ */
+function copyKeysOutside(
+  source: Record<string, unknown>,
+  validated: ReadonlySet<string>,
+  target: Record<string, unknown>,
+): void {
+  if (Array.isArray(source)) return;
+  for (const [key, value] of Object.entries(source)) {
+    if (validated.has(key) || DANGEROUS_KEYS.has(key)) continue;
+    target[key] = value;
+  }
 }
 
 function cloneDayState(state: DayState): DayState {
@@ -125,6 +153,7 @@ export class DayStateService {
 
     if (state && typeof state === 'object') {
       const record = state as { days?: Record<string, unknown>; metadata?: Record<string, unknown> };
+      copyKeysOutside(state as Record<string, unknown>, MONTH_KEYS_TCO_VALIDATES, normalized);
       if (record.days && typeof record.days === 'object') {
         for (const [key, value] of Object.entries(record.days)) {
           if (!isValidDayKey(key)) continue;
@@ -135,6 +164,7 @@ export class DayStateService {
         const meta = record.metadata as { version?: unknown; lastUpdated?: unknown };
         if (typeof meta.version === 'string') normalized.metadata.version = meta.version;
         if (typeof meta.lastUpdated === 'string') normalized.metadata.lastUpdated = meta.lastUpdated;
+        copyKeysOutside(record.metadata, METADATA_KEYS_TCO_VALIDATES, normalized.metadata);
       }
     }
 
@@ -200,6 +230,8 @@ export class DayStateService {
         );
       }
     }
+
+    copyKeysOutside(record, DAY_KEYS_TCO_VALIDATES, day);
 
     return day;
   }
