@@ -1,5 +1,5 @@
-import { readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
-import { existsSync, realpathSync } from 'node:fs';
+import { access, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
+import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 
@@ -61,9 +61,14 @@ export class VaultService {
   async writeFile(vaultRelativePath: string, content: string): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     await this.ensureDir(absPath);
-    // Write through a symlink and keep the file's mode, as an in-place write did.
+    // Behave as the in-place write did: write through a symlink, keep the file's mode,
+    // and fail with EACCES on a read-only file (rename alone would replace it).
     const targetPath = existsSync(absPath) ? realpathSync(absPath) : absPath;
-    const existingMode = existsSync(targetPath) ? (await stat(targetPath)).mode & 0o7777 : undefined;
+    let existingMode: number | undefined;
+    if (existsSync(targetPath)) {
+      await access(targetPath, constants.W_OK);
+      existingMode = (await stat(targetPath)).mode & 0o7777;
+    }
     const tmpPath = join(
       dirname(targetPath),
       `.${basename(targetPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`,

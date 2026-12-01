@@ -27,7 +27,10 @@ const DAY_KEYS_TCO_VALIDATES = new Set([
 const MONTH_KEYS_TCO_VALIDATES = new Set(['days', 'metadata']);
 const METADATA_KEYS_TCO_VALIDATES = new Set(['version', 'lastUpdated']);
 
-/** Copy, unchanged, every key tco does not validate, so writing the file back never drops what the plugin stored. */
+/**
+ * Carry every key tco does not validate (comments, recipeProgress, keys the
+ * plugin adds later) through unchanged, so writing the month back keeps them.
+ */
 function copyKeysOutside(
   source: Record<string, unknown>,
   validated: ReadonlySet<string>,
@@ -36,7 +39,7 @@ function copyKeysOutside(
   if (Array.isArray(source)) return;
   for (const [key, value] of Object.entries(source)) {
     if (validated.has(key) || DANGEROUS_KEYS.has(key)) continue;
-    target[key] = structuredClone(value);
+    target[key] = value;
   }
 }
 

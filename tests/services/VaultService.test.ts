@@ -203,6 +203,17 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
     });
 
+    it('refuses to replace a read-only file, as an in-place write did', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+      await writeFile(target, 'protected', 'utf-8');
+      await chmod(target, 0o444);
+
+      await expect(vault.writeFile('TaskChute/Log/2026-02-state.json', 'new')).rejects.toThrow('EACCES');
+
+      expect(await readFile(target, 'utf-8')).toBe('protected');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
+    });
+
     it('removes the temp file when the final rename fails', async () => {
       await mkdir(join(vaultRoot, 'TaskChute', 'Log', 'occupied.json', 'child'), { recursive: true });
 
