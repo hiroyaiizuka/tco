@@ -113,6 +113,21 @@ export interface SlotOverrideEntry {
   updatedAt: number;
 }
 
+/** A comment on the day or on a running task instance (same shape as the plugin's DayComment). */
+export interface DayComment {
+  id: string;
+  at: number;
+  text: string;
+  instanceId?: string;
+  updatedAt: number;
+  deletedAt?: number;
+}
+
+/**
+ * The plugin writes more keys into each day than tco reads (comments,
+ * recipeProgress, and whatever it adds later). The index signature keeps
+ * them on the object so a tco write never drops them.
+ */
 export interface DayState {
   hiddenRoutines: HiddenRoutine[];
   deletedInstances: DeletedInstance[];
@@ -121,6 +136,9 @@ export interface DayState {
   slotOverridesMeta?: Record<string, SlotOverrideEntry>;
   orders: Record<string, number>;
   ordersMeta?: Record<string, { order: number; updatedAt: number }>;
+  comments?: DayComment[];
+  recipeProgress?: Record<string, unknown>;
+  [key: string]: unknown;
 }
 
 export interface MonthlyDayStateFile {
@@ -128,7 +146,9 @@ export interface MonthlyDayStateFile {
   metadata: {
     version: string;
     lastUpdated: string;
+    [key: string]: unknown;
   };
+  [key: string]: unknown;
 }
 
 // ============================================================================
