@@ -24,7 +24,7 @@ export class FrontmatterService {
     content: string;
   } {
     const result = matter(raw);
-    const data = normalizeSexagesimal(result.data as Record<string, unknown>);
+    const data = normalizeSexagesimal(cloneData(result.data));
     return { data, content: result.content };
   }
 
@@ -35,7 +35,7 @@ export class FrontmatterService {
   ): Promise<void> {
     const raw = await this.vault.readFile(vaultRelativePath);
     const result = matter(raw);
-    const data = normalizeSexagesimal(result.data as Record<string, unknown>);
+    const data = normalizeSexagesimal(cloneData(result.data));
 
     // Apply updates
     for (const [key, value] of Object.entries(updates)) {
@@ -59,6 +59,15 @@ export class FrontmatterService {
     const output = matter.stringify(bodyContent, frontmatter);
     await this.vault.writeFile(vaultRelativePath, output);
   }
+}
+
+/**
+ * gray-matter caches its result per input string and hands back the same
+ * object, so mutating `data` would change what the next parse of that text
+ * returns. Work on a copy; tco only ever sets top-level keys.
+ */
+function cloneData(data: unknown): Record<string, unknown> {
+  return { ...(data as Record<string, unknown> | undefined) };
 }
 
 /**
