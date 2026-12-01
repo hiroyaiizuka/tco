@@ -1,160 +1,61 @@
-# tco - TaskChute for Obsidian CLI
+# tco（TaskChute for Obsidian CLI）開発ハーネス
 
-## Project overview
+AGENTS.md は地図。詳しい手順は docs/ に、過去の経緯は開発メモリに置き、ここは 100 行以内に保つ。
 
-- **Name**: tco (TaskChute for Obsidian CLI)
-- **Purpose**: AIエージェント（Claude Code、Cline/Cody等）がCLI経由でObsidianのTaskChuteプラグインを操作できるようにするCLIツール
-- **Target**: Node.js CLI (TypeScript → バンドルされたJavaScript)
-- **Data access**: Obsidian Vault内のファイル（Markdownファイル、dayState等のプラグインデータ）を直接読み書き
-- **Entry point**: `src/index.ts` → `dist/tco` (CLI実行ファイル)
+tco は、AI エージェントが TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を、Obsidian を開かずに直接読み書きする CLI。Obsidian プラグインではない。
 
-## Active specifications
-(なし - プロジェクト初期化段階)
+## 正本の置き場
 
-## Project rules
-- ソースコードは `/Users/hiroyaiizuka/Desktop/tco/src/` に配置
-- コードを実装したら、`npm test`、`npm run lint`、`npm run build` を実行してエラーがないことを確認
-- 要件定義や仕様書は `/Users/hiroyaiizuka/Desktop/tco/.kiro/steering/` に作成
-- 一時的なドキュメントや実装チェックリストは `/Users/hiroyaiizuka/Desktop/tco/tmp/` に作成
-- メモリーノートは `/Users/hiroyaiizuka/Desktop/tco/memory/` に作成
+- 何を作るか・受入条件・コマンド一覧：`docs/product-plan.md`
+- 層と設計判断・プラグインのデータ形式の要約：`docs/architecture.md`
+- 検証の手順と E2E ケース：`docs/harness.md`
+- チケットと PR の進め方：`docs/linear-workflow.md`
+- README は利用者向けだけにする。
 
-## 基本方針
-- 不明な点は積極的に質問する
-- 質問する時は常にAskUserQuestionを使って回答させる
-- **選択肢にはそれぞれ、推奨度と理由を提示する**
-  - 推奨度は5段階評価
+## 進め方
 
-## Basic Memory ワークフロー
+- 英語で考え、日本語で報告する。分からないことは聞く。選択肢には⭐（1〜5）と理由を付ける。
+- 入口は pstack の `/pstack:poteto-mode`。作業に合う playbook を選ばせる。
+- 実装の前に受入条件を確かめる。直すときは再現ケースを先に作る。
+- 足したテストは、修正を戻すと落ちることを確かめる。戻しても通るテストは回帰テストではない。
+- 対症療法で出荷しない。回避策を入れるなら、成り立つ前提と崩れる条件を PR 本文に書く。
+- 1 チケット＝1 ブランチ（worktree）＝1 エージェント。1 セッションで複数のチケットを渡り歩かない。
+- 本人の判断が要るときは、問い・選択肢・推奨と理由を PR 本文の「本人の判断（未決）」節に書き、推奨で進める。後から直せないもの（保存形式・コマンド名・オプション名・`--json` のフィールド）は実装せずに止めて聞く。
 
-メモリの読み書き・検索・構造の詳細は **memory-manager スキル** に集約。
+## 完了の条件（全部通るまで完了と言わない）
 
-- **セッション開始時**: `memory/corrections/lessons.md` を読む
+1. `npm run check`（lint → typecheck → 単体テスト → build）。lint の無効化や広い抑制で逃げない。
+2. `npm run test:e2e`（ビルド済み `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす）。実機（Obsidian）の E2E は無い。
+3. PR を作る前に `/code-review high origin/main...HEAD`。範囲を省いた素の `/code-review` は打たない（push 済みのブランチでは対象が空のまま 0 件で通る）。指摘は同じブランチで直し、直したら 1 からやり直す。
+4. PR 本文は `visual-pr` スキルで書く。
 
-### メモリ構造
+## コードの約束
 
-```
-memory/
-├── schemas/           # スキーマ定義（触らない）
-├── events/            # 実装ログ・機能追加
-├── bugfixes/          # バグ調査と修正
-├── investigations/    # アーキテクチャ探索・原因調査
-├── designs/           # 設計決定・ADR
-├── corrections/       # 失敗と教訓の蒸留
-│   ├── inbox.md       # ミスをすぐ書く
-│   ├── lessons.md     # 蒸留された教訓
-│   └── graduated.md   # 仕組み化済み
-├── reviews/           # コードレビュー所見
-└── archive/           # 古いメモ
-```
+- 層は `src/cli.ts`（commander の登録と配線だけ）→ `src/commands/`（1 コマンド 1 ファイル、入出力）→ `src/services/`（Vault の読み書きとデータの規則）→ `src/utils/`。ロジックを `cli.ts` に書かない。
+- 全コマンドが `--json` を持つ。失敗は `{ "success": false, "error": ... }` を出して exit 1。成功は exit 0。
+- 何度実行しても壊れない（冪等）。消す・上書きするは既定でやらない（`--permanent` などの明示の指定でだけ）。
+- Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc`）。パスは `src/utils/security.ts` を通す。
+- ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
+- 依存を足す前に、必要性とバンドルの増え方を PR に書く。
+- 整形は eslint（`@stylistic`、2 スペース・シングルクォート・セミコロンあり）が持つ。編集のたびに Claude のフックが、コミットのたびに pre-commit が `eslint --fix` をかける。まとめて整えるのは `npm run format`。
 
-### 記録ルール
+## 触らないもの
 
-| 何をした | カテゴリ | 保存先 | type |
-|---------|----------|--------|------|
-| 機能実装・リファクタリング | event | `events/` | event |
-| バグ修正 | bugfix | `bugfixes/` | bugfix |
-| コード調査・分析 | investigation | `investigations/` | investigation |
-| 設計決定・技術選定 | design | `designs/` | design |
-| コードレビュー | review | `reviews/` | review |
-| ミス・失敗 | correction | `corrections/inbox.md` に追記 | correction |
+- `dist/`、`node_modules/`、`e2e-results/`、`artifacts/`、`memory/`、`test-vault/`、`tmp/` をコミットしない。
+- タグ打ち・リリース・main への直接 push は本人の指示があるときだけ。
+- `/Users/hiroyaiizuka/Desktop/tco` は本番の実行ファイルの置き場（`npm link` 元）。worktree から触らない。
 
-### 検索
-```bash
-/Users/hiroyaiizuka/.local/bin/bm -p tco-memory tool search-notes "{検索語}"
-```
+## 開発メモリ
 
-## Environment & tooling
+- セッション開始時に `bm tool read-note corrections/lessons --project tco-memory` を読む（ファイルは開きに行かない。`memory/` は git 管理外で worktree には無い）。
+- 探すときは `bm tool search-notes '<語>' --project tco-memory`。
+- 終わったら `memory-manager` スキルで残す。ミスはその場で `corrections/inbox` に足す。
 
-- Node.js: current LTS (Node 18+ recommended)
-- **Package manager: npm**
-- **Bundler: esbuild** (TypeScript → JavaScript バンドル)
-- **CLI framework**: commander.js (または同等のCLIフレームワーク)
-- **TypeScript**: strict mode
+## このプロジェクトで絶対に守ること
 
-## File & folder conventions
-
-- ソースは `src/` に配置。`src/index.ts` をCLIエントリポイントとする
-- **ファイル構成例**:
-  ```
-  src/
-    index.ts            # CLI エントリポイント (commander セットアップ)
-    commands/           # 各サブコマンドの実装
-      task.ts           # タスク操作 (list, add, complete, start, etc.)
-      routine.ts        # ルーチン操作
-      day.ts            # 日次操作 (today, summary, etc.)
-      config.ts         # 設定操作
-    services/           # ビジネスロジック
-      vault-reader.ts   # Vault ファイル読み取り
-      vault-writer.ts   # Vault ファイル書き込み
-      task-service.ts   # タスク操作ロジック
-      daystate-service.ts # DayState 読み書き
-    parsers/            # ファイルパーサー
-      markdown-parser.ts  # Markdown/frontmatter パーサー
-      daystate-parser.ts  # DayState JSON パーサー
-    types/              # TypeScript 型定義
-      task.ts           # タスク関連の型
-      config.ts         # 設定関連の型
-    utils/              # ユーティリティ
-      path.ts           # パス解決
-      date.ts           # 日付ヘルパー
-      output.ts         # CLI出力フォーマッター
-  ```
-- **ビルド成果物をコミットしない**: `node_modules/`, `dist/` はgit管理外
-- 外部依存は最小限に
-
-## CLI design principles
-
-- **AIエージェントフレンドリー**: 出力はJSON (`--json` フラグ) とhuman-readable の両方をサポート
-- **冪等性**: 同じコマンドを複数回実行しても安全
-- **Non-destructive**: デフォルトでは破壊的操作を行わない。`--force` フラグで明示的に許可
-- **Vault path**: `--vault` オプションまたは環境変数 `TCO_VAULT_PATH` でVaultパスを指定
-- **出力形式**: デフォルトはhuman-readable、`--json` でJSON出力
-
-## TaskChute data model
-
-CLI が操作するデータ:
-- **Markdown タスクファイル**: Vault内のMarkdownファイルに含まれるタスク（frontmatter + 本文）
-- **DayState**: プラグインのデータディレクトリに保存される日次状態JSON
-- **ルーチン定義**: frontmatter内のルーチンスケジュール定義
-- **実行ログ**: `<logDataPath>/YYYY-MM-tasks.json` 形式のタスク実行記録
-
-## Testing
-
-```bash
-npm install
-npm run build    # production bundle
-npm run dev      # esbuild --watch
-npm test         # Jest (ts-jest)
-npm run lint     # ESLint
-```
-- テストは `tests/` ディレクトリに配置
-- ユニットテスト: parsers, services のロジックテスト
-- 統合テスト: CLI コマンドの入出力テスト
-
-## Security & privacy
-
-- Vault内のファイルのみ操作。Vault外のファイルにはアクセスしない
-- ネットワーク通信なし（完全ローカル動作）
-- ユーザーデータの収集・送信なし
-
-## Coding conventions
-
-- TypeScript with `"strict": true`
-- `src/index.ts` はCLIセットアップのみ。ロジックは各モジュールへ委譲
-- ファイルが200-300行を超えたら分割を検討
-- `async/await` を使用し、エラーは適切にハンドリング
-- CLI出力にはプロセス終了コードを正しく設定（0=成功, 1=エラー）
-
-## Agent do/don't
-
-**Do**
-- コマンドIDは安定させる（リリース後に変更しない）
-- JSON出力モードを全コマンドでサポート
-- エラーメッセージを明確にし、修正方法を示す
-- Vault内のファイルを変更する前にバックアップを考慮
-
-**Don't**
-- ネットワーク通信を行わない
-- Vault外のファイルを操作しない
-- ユーザーの確認なく破壊的操作を行わない
-- 大量のファイルを一括操作する際にメモリを浪費しない
+- 本物の Vault（`~/Desktop/Evergreens`、`~/Documents/株式会社Levers` など）に tco を書き込みで動かさない。Evergreens の bot が毎日 tco を使っている。`~/.tcorc` の `vaultPath` は本物の Vault を指しているので、裸の `tco` / `node dist/tco.js` を打たない。試すときは必ず `--vault <一時フォルダの見本 Vault>` を付け、`TCO_VAULT_PATH` と `HOME` も一時フォルダに向ける。
+- テストは一時フォルダに複製した見本 Vault（`tests/fixtures/vault` の複製）だけで回す。
+- Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。
+- 保存形式の正本は TaskChute プラグインのコード（`~/orca/taskchute-for-obsidian`、読むだけ）。形式で迷ったらそこを読み、推測で書かない。
+- リリース済みのコマンド名・オプション名と `--json` の出力フィールドは変えない・消さない（足すのは可）。
+- ネットワーク通信をしない。利用者のデータを外へ送らない。

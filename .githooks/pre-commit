@@ -1,0 +1,14 @@
+#!/bin/sh
+set -eu
+
+# 調査用の使い捨てファイルはコミットに入れない（Mappy で何度か混入した）。
+temps=$(git diff --cached --name-only --diff-filter=AM \
+  | grep -E '(^|/)(tmp-[^/]*|[^/]*-probe[^/]*|probe[^/]*)\.(test\.(ts|mjs)|ts|mjs)$' || true)
+if [ -n "$temps" ]; then
+  echo "調査用の一時ファイルが staged です。外してからコミットしてください:" >&2
+  printf '  %s\n' $temps >&2
+  exit 1
+fi
+
+# ステージしたファイルを整えてから lint する。型・テスト・ビルドは CI（.github/workflows/check.yml）が見る。
+node scripts/precommit.mjs
