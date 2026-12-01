@@ -28,9 +28,11 @@ export class RoutineService {
         ? rawWeekdays.map(c => this.toWeekday(c)).filter((v): v is number => v !== undefined)
         : undefined;
       const legacyType = fm.routine_type;
-      const legacySet = legacyType === 'weekdays' ? [1, 2, 3, 4, 5]
-        : legacyType === 'weekends' ? [0, 6]
-        : undefined;
+      const legacySet = legacyType === 'weekdays'
+        ? [1, 2, 3, 4, 5]
+        : legacyType === 'weekends'
+          ? [0, 6]
+          : undefined;
 
       if (weekday !== undefined) rule.weekday = weekday;
       if (weekdays && weekdays.length > 0) rule.weekdaySet = weekdays;
@@ -198,7 +200,11 @@ export class RoutineService {
     return value
       .map(c => this.toWeekday(c))
       .filter((w): w is number => typeof w === 'number')
-      .filter(w => { if (seen.has(w)) return false; seen.add(w); return true; })
+      .filter(w => {
+        if (seen.has(w)) return false;
+        seen.add(w);
+        return true;
+      })
       .sort((a, b) => a - b);
   }
 
@@ -208,13 +214,19 @@ export class RoutineService {
     const result: Array<number | 'last'> = [];
     for (const candidate of value) {
       if (candidate === 'last') {
-        if (!seen.has('last')) { seen.add('last'); result.push('last'); }
+        if (!seen.has('last')) {
+          seen.add('last');
+          result.push('last');
+        }
         continue;
       }
       const parsed = this.toPositiveInt(candidate, undefined);
       if (parsed && parsed >= 1 && parsed <= 5) {
         const key = String(parsed);
-        if (!seen.has(key)) { seen.add(key); result.push(parsed as RoutineWeek); }
+        if (!seen.has(key)) {
+          seen.add(key);
+          result.push(parsed as RoutineWeek);
+        }
       }
     }
     return result;
@@ -267,9 +279,9 @@ export class RoutineService {
     const day = parseInt(m[3], 10);
     const parsed = new Date(year, month - 1, day);
     if (
-      parsed.getFullYear() !== year
-      || parsed.getMonth() + 1 !== month
-      || parsed.getDate() !== day
+      parsed.getFullYear() !== year ||
+      parsed.getMonth() + 1 !== month ||
+      parsed.getDate() !== day
     ) {
       return null;
     }

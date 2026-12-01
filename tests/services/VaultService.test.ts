@@ -97,7 +97,7 @@ describe('VaultService', () => {
         expect(trashFiles.length).toBe(2);
 
         const trashContents = await Promise.all(
-          trashFiles.map(async (name) => readFile(join(vaultRoot, '.trash', name), 'utf-8')),
+          trashFiles.map(async name => readFile(join(vaultRoot, '.trash', name), 'utf-8')),
         );
         expect(trashContents).toContain('older-trash');
         expect(trashContents).toContain('newly-deleted');
