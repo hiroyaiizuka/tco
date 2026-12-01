@@ -83,4 +83,24 @@ describe('SectionConfigService', () => {
       expect(svc.isValidSlotKey('invalid')).toBe(false);
     });
   });
+
+  describe('getCurrentTimeSlot (same rule as the plugin)', () => {
+    it.each([
+      [0, 0, '0:00-8:00'],
+      [7, 59, '0:00-8:00'],
+      [8, 0, '8:00-12:00'],
+      [15, 59, '12:00-16:00'],
+      [16, 0, '16:00-0:00'],
+      [23, 59, '16:00-0:00'],
+    ])('%i:%i is in %s', (hour, minute, slot) => {
+      const svc = new SectionConfigService();
+      expect(svc.getCurrentTimeSlot(new Date(2026, 1, 26, hour, minute, 30))).toBe(slot);
+    });
+
+    it('follows custom sections', () => {
+      const svc = new SectionConfigService([{ hour: 0, minute: 0 }, { hour: 9, minute: 30 }]);
+      expect(svc.getCurrentTimeSlot(new Date(2026, 1, 26, 9, 29))).toBe('0:00-9:30');
+      expect(svc.getCurrentTimeSlot(new Date(2026, 1, 26, 9, 30))).toBe('9:30-0:00');
+    });
+  });
 });

@@ -75,4 +75,27 @@ scheduled_time: "14:30"
       expect(normalizeReminderTime('25:00')).toBeUndefined();
     });
   });
+
+  describe('updateFrontmatter does not leak into later parses', () => {
+    it('a second note with the same text still reads its own values', async () => {
+      const { mkdtemp, cp, rm } = await import('node:fs/promises');
+      const { tmpdir } = await import('node:os');
+      const { join } = await import('node:path');
+      const dir = await mkdtemp(join(tmpdir(), 'tco-fm-'));
+      try {
+        await cp(FIXTURE_VAULT, dir, { recursive: true });
+        const copyVault = new VaultService(dir);
+        const service = new FrontmatterService(copyVault);
+        const raw = await copyVault.readFile('TaskChute/Task/daily-task.md');
+        await copyVault.writeFile('TaskChute/Task/twin.md', raw);
+
+        await service.updateFrontmatter('TaskChute/Task/daily-task.md', { target_date: '2030-01-01' });
+
+        const twin = await service.parseFrontmatter('TaskChute/Task/twin.md');
+        expect(twin.data.target_date).toBe('2026-02-26');
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  });
 });

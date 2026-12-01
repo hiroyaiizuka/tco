@@ -98,12 +98,50 @@ export class DayStateService {
     return cloneDayState(month.days[dateStr]);
   }
 
+  /**
+   * Make the plugin reload without changing any DayState: re-read the month
+   * file, set only metadata.lastUpdated, and write it back (atomically). The
+   * plugin watches `*-state.json` and, 500 ms after a change it did not write,
+   * reloads the board, which re-reads running-task.json and folds the inbox
+   * (TaskChuteView.setupEventListeners / scheduleExternalStateChangeProcessing).
+   *
+   * Never creates the file, and leaves a file it cannot parse alone. Returns
+   * whether it wrote.
+   */
+  async touchMonth(monthKey: string, now: Date): Promise<boolean> {
+    const path = this.getStatePath(monthKey);
+    if (!this.vault.fileExists(path)) return false;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(await this.vault.readFile(path));
+    } catch {
+      return false;
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+    const metadata = (parsed as Record<string, unknown>).metadata;
+    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
+    (metadata as Record<string, unknown>).lastUpdated = now.toISOString();
+    await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));
+    this.cache.delete(monthKey);
+    return true;
+  }
+
   /** Check if a deleted instance is actually deleted (deletedAt >= restoredAt) */
   static isDeleted(entry: DeletedInstance): boolean {
     const deletedAt = entry.deletedAt ?? 0;
     if (deletedAt === 0) return false;
     const restoredAt = entry.restoredAt ?? 0;
     return deletedAt >= restoredAt;
+  }
+
+  /** Whether a day's deletions remove this instance: by taskId, by instanceId, or a permanent deletion of the path. */
+  static isInstanceDeleted(dayState: DayState, path: string, instanceId: string, taskId: string | undefined): boolean {
+    return dayState.deletedInstances.some(entry => {
+      if (!DayStateService.isDeleted(entry)) return false;
+      if (taskId && entry.taskId === taskId) return true;
+      if (entry.instanceId === instanceId) return true;
+      return entry.deletionType === 'permanent' && entry.path === path;
+    });
   }
 
   /** Check if a hidden routine is actually hidden */

@@ -74,6 +74,11 @@ export class SectionConfigService {
     return this.slotKeysCache[this.getSlotIndex(minutes)];
   }
 
+  /** The slot the given moment falls in (plugin: SectionConfigService.getCurrentTimeSlot). */
+  getCurrentTimeSlot(date: Date): string {
+    return this.slotKeysCache[this.getSlotIndex(date.getHours() * 60 + date.getMinutes())];
+  }
+
   isValidSlotKey(slotKey: string): boolean {
     if (slotKey === 'none') return true;
     return this.slotKeysCache.includes(slotKey);

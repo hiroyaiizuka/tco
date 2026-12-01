@@ -1,4 +1,4 @@
-import { access, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
@@ -81,6 +81,16 @@ export class VaultService {
       await unlink(tmpPath).catch(() => undefined);
       throw err;
     }
+  }
+
+  /**
+   * Append to a file, creating it and its folder when missing. Only ever adds
+   * bytes at the end, so lines another writer already put there stay as they are.
+   */
+  async appendFile(vaultRelativePath: string, content: string): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    await mkdir(dirname(absPath), { recursive: true });
+    await appendFile(absPath, content, 'utf-8');
   }
 
   /** Check if file exists */

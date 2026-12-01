@@ -14,7 +14,11 @@ src/
 │   ├─ FrontmatterService   タスクノートの frontmatter
 │   ├─ DayStateService      月ごとの日次状態 JSON
 │   ├─ TaskLoaderService / RoutineService / SectionConfigService   その日の一覧を組む
-│   └─ TaskMutationService  足す・動かす・消す
+│   ├─ TaskStateService     一覧の各行が idle / running / done のどれか（プラグインの読み込みの写し）
+│   ├─ TaskMutationService  足す・動かす・消す
+│   ├─ RunningTaskService   running-task.json の読み書き
+│   ├─ ExecutionLogService  実行ログ（スナップショット＋自分の inbox）を読む・inbox に足す
+│   └─ TaskExecutionService start / stop
 ├─ types/        型（プラグインのデータ形式を写したもの）
 └─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー
 ```
@@ -29,7 +33,9 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 | --- | --- | --- | --- |
 | タスクノート | `TaskChute/Task/<名前>.md` | frontmatter に `taskId`・`target_date`・`scheduled_time`・`estimatedMinutes`・`reminder_time`・`isRoutine`・`routine_*`・`project` | `src/features/core/services/TaskLoaderService.ts`、`src/types/TaskFields.ts` |
 | 日次状態 | `TaskChute/Log/YYYY-MM-state.json` | `days[日付]` に `orders`・`slotOverrides`・`deletedInstances`・`hiddenRoutines`・`duplicatedInstances` | `src/services/DayStatePersistenceService.ts`、`src/services/dayState/` |
-| 実行ログ | `TaskChute/Log/YYYY-MM-tasks.json` | 実行の記録（start/stop で使う予定） | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
+| 実行中のタイマー | `TaskChute/Log/running-task.json` | `RunningTaskRecord` の配列。`start` が足し、`stop` が外す | `src/features/core/services/RunningTasksService.ts` |
+| 実行ログ（スナップショット） | `TaskChute/Log/YYYY-MM-tasks.json` | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
+| 実行ログ（差分） | `TaskChute/Log/inbox/<deviceId>/YYYY-MM.jsonl` | 1 行 1 件の delta。tco の `stop` は自分の deviceId の inbox に追記だけする。プラグインが畳んでスナップショットに入れる | `src/features/log/services/ExecutionLogDeltaWriter.ts`、`LogReconciler.ts` |
 | 設定 | `.obsidian/plugins/taskchute-plus/data.json` | フォルダの場所・時間帯の区切り・リマインダーの既定 | `src/settings/` |
 | ルーチン | タスクノートの frontmatter | 毎日・毎週・毎月の規則 | `src/features/routine/`、`src/types/routine.ts` |
 
@@ -41,3 +47,6 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 
 - 2026-12-02 開発ハーネス（obsidian-plugin-harness）を CLI 向けに当てた。実機の Obsidian を使う E2E は持ち込まず、ビルド済み `dist/tco.js` を一時フォルダの見本 Vault に対して子プロセスで動かす CLI E2E（`e2e/`）に置き換えた。理由：tco は Obsidian の中で動かず、守りたいのは「CLI の出力」と「Vault に書いた形式」だから。HOME も一時フォルダに向け、`~/.tcorc` が指す本物の Vault に届かないようにする。崩れる条件：tco が Obsidian の CLI ソケットやプラグインの API を呼ぶようになったとき。
 - 2026-12-02 整形は `@stylistic` を 2 スペース・シングルクォート・セミコロンありにして、既存のコードに合わせた（テンプレートはタブ）。理由：全体の再整形で差分が埋もれないようにする。
+- 2026-12-02 `tco start` / `tco stop` はプラグインが読み戻すファイルにだけ書く。start は `running-task.json` に記録を足し、stop は自分の inbox（`inbox/<deviceId>/YYYY-MM.jsonl`）に upsert を 1 行追記して記録を外す。スナップショット `YYYY-MM-tasks.json` は書かない（revision と processedCursor はプラグインのもの）。書いた後は月の `-state.json` の `metadata.lastUpdated` だけを変えて書き直し、開いている Obsidian に再読込させる（ファイルが無ければ作らない）。`deviceId` は Vault ではなく `~/.tcorc` に置く。理由：プラグインの書き手と同じ経路に乗せれば、同期・畳み込み・表示はプラグインがやる。崩れる条件：プラグインが state.json の監視をやめる、inbox の形式（schemaVersion 1）を変える、instanceId 以外で実行を突き合わせるようになる。
+- 2026-12-02 stop は「inbox に追記 → 記録を外す」の順にした（プラグインは逆順）。途中で落ちても記録が残り、もう一度 stop すれば同じ instanceId の upsert で上書きされるので、実行が消えない。
+- 2026-12-02 `tco list` の done は、スナップショットに自分の inbox のまだ畳まれていない行を重ねて決める（`computeExecutionInstanceKey` が同じなら recordedAt の新しい方、delete は打ち消し）。Obsidian が閉じている間は誰も畳まないため。「まだ畳まれていない」は、スナップショットの `meta.processedCursor[自分の deviceId]` より後ろの行（プラグインの LogReconciler と同じ数え方。cursor が行数を超えたら全行）。畳まれた行を読み直さないので、Obsidian で消した・直した実行が tco の一覧で戻らない。ほかの端末の inbox は読まない。

@@ -72,9 +72,60 @@ export interface TaskInstance {
   instanceId: string;
   state: 'idle' | 'running' | 'done' | 'paused';
   slotKey: string;
+  originalSlotKey?: string;
   date: string; // YYYY-MM-DD
   createdMillis?: number;
   order?: number;
+  startTime?: string; // HH:mm:ss (local)
+  stopTime?: string; // HH:mm:ss (local), done only
+  durationSec?: number; // done only
+}
+
+// ============================================================================
+// Execution (running-task.json and the execution log)
+// ============================================================================
+
+/** One entry of `<log>/running-task.json` (plugin: RunningTasksService.RunningTaskRecord). */
+export interface RunningTaskRecord {
+  date: string;
+  taskTitle: string;
+  taskPath: string;
+  startTime: string; // ISO 8601
+  slotKey?: string;
+  originalSlotKey?: string;
+  instanceId?: string;
+  taskDescription?: string;
+  isRoutine?: boolean;
+  taskId?: string;
+}
+
+/** One execution in `YYYY-MM-tasks.json` or a delta payload (plugin: types/ExecutionLog.TaskLogEntry). */
+export interface TaskLogEntry {
+  entryId?: string;
+  deviceId?: string;
+  recordedAt?: string;
+  taskId?: string;
+  taskTitle?: string;
+  taskName?: string;
+  taskPath?: string;
+  instanceId?: string;
+  slotKey?: string;
+  startTime?: string; // HH:mm:ss
+  stopTime?: string; // HH:mm:ss
+  durationSec?: number;
+  [key: string]: unknown;
+}
+
+/** One line of `<log>/inbox/<deviceId>/YYYY-MM.jsonl` (plugin: ExecutionLogDeltaWriter.ExecutionLogDeltaRecord). */
+export interface ExecutionLogDeltaRecord {
+  schemaVersion: number;
+  op: 'upsert' | 'delete' | 'summary';
+  entryId: string;
+  deviceId: string;
+  monthKey: string;
+  dateKey: string;
+  recordedAt: string;
+  payload: TaskLogEntry;
 }
 
 // ============================================================================

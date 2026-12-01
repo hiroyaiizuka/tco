@@ -30,6 +30,10 @@ export async function listCommand(
       filePath: i.task.filePath,
       date: i.date,
       state: i.state,
+      startTime: i.startTime ?? null,
+      stopTime: i.stopTime ?? null,
+      actualMinutes: i.durationSec === undefined ? null : Math.floor(i.durationSec / 60),
+      durationSec: i.durationSec ?? null,
     }));
     console.log(formatOutput({ date: dateKey, tasks: output, count: output.length }, true));
   } else {
