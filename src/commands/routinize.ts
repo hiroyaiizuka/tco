@@ -31,14 +31,14 @@ function parseWeekdays(value: string): number[] {
 }
 
 function parseWeeks(value: string): Array<number | 'last'> {
-  return value.split(',').map((s) => {
+  return value.split(',').map(s => {
     const trimmed = s.trim();
     return trimmed === 'last' ? 'last' : parseStrictInteger(trimmed);
   });
 }
 
 function parseMonthdays(value: string): Array<number | 'last'> {
-  return value.split(',').map((s) => {
+  return value.split(',').map(s => {
     const trimmed = s.trim();
     return trimmed === 'last' ? 'last' : parseStrictInteger(trimmed);
   });

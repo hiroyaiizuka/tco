@@ -43,8 +43,8 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
     result.customSections = raw.customSections;
   }
 
-  if (typeof raw.defaultReminderMinutes === 'number'
-      && raw.defaultReminderMinutes >= 0 && raw.defaultReminderMinutes <= MAX_REMIND_MINUTES) {
+  if (typeof raw.defaultReminderMinutes === 'number' &&
+    raw.defaultReminderMinutes >= 0 && raw.defaultReminderMinutes <= MAX_REMIND_MINUTES) {
     result.defaultReminderMinutes = raw.defaultReminderMinutes;
   }
 

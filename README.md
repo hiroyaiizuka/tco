@@ -341,25 +341,27 @@ YourVault/
 
 ## Development
 
+開発者向けの決まりは `AGENTS.md` と `docs/` にあります。Node は 22 以上（`.nvmrc`）。
+
 ```bash
-# 依存関係のインストール
-npm install
+# 依存関係のインストールと、コミット前フックの有効化
+npm ci
+npm run hooks:install
 
 # 開発モード（ファイル変更を監視して自動ビルド）
 npm run dev
 
-# プロダクションビルド
-npm run build
+# まとめて確かめる（lint → 型チェック → テスト → ビルド）
+npm run check
 
-# テスト実行
-npm test
+# CLI E2E（ビルドしてから、一時フォルダに複製した見本 Vault に対して dist/tco.js を動かす）
+npm run test:e2e
 
-# Lint
-npm run lint
-
-# 型チェック
-npm run typecheck
+# 整形（eslint --fix）
+npm run format
 ```
+
+試すときは本物の Vault を使わず、`--vault` に一時フォルダの見本 Vault を渡してください（手順は `docs/harness.md`）。
 
 ## License
 

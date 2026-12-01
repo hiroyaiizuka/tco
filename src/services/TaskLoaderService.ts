@@ -73,7 +73,8 @@ export class TaskLoaderService {
         const targetDate = this.normalizeDateValue(data.target_date);
         const routineStart = this.normalizeDateValue(data.routine_start);
         const movedTargetDate = targetDate && targetDate !== routineStart
-          ? targetDate : undefined;
+          ? targetDate
+          : undefined;
         const rule = RoutineService.parseFrontmatter(data);
         shouldShow = RoutineService.isDue(dateKey, rule, movedTargetDate);
       } else if (isRoutine && !routineEnabled) {
@@ -184,9 +185,9 @@ export class TaskLoaderService {
     const d = parseInt(match[3], 10);
     const parsed = new Date(y, m - 1, d);
     if (
-      parsed.getFullYear() !== y
-      || parsed.getMonth() + 1 !== m
-      || parsed.getDate() !== d
+      parsed.getFullYear() !== y ||
+      parsed.getMonth() + 1 !== m ||
+      parsed.getDate() !== d
     ) {
       return undefined;
     }
@@ -299,10 +300,10 @@ export class TaskLoaderService {
     const m = parseInt(match[2], 10);
     const s = match[3] ? parseInt(match[3], 10) : 0;
     if (
-      Number.isNaN(h) || Number.isNaN(m) || Number.isNaN(s)
-      || h < 0 || h > 23
-      || m < 0 || m > 59
-      || s < 0 || s > 59
+      Number.isNaN(h) || Number.isNaN(m) || Number.isNaN(s) ||
+      h < 0 || h > 23 ||
+      m < 0 || m > 59 ||
+      s < 0 || s > 59
     ) {
       return undefined;
     }
@@ -323,10 +324,10 @@ export class TaskLoaderService {
         // Sort by order if enabled and available
         const orderKeyA = `${a.task.taskId || a.task.filePath}::${a.slotKey}`;
         const orderKeyB = `${b.task.taskId || b.task.filePath}::${b.slotKey}`;
-        const orderA = (Object.hasOwn(dayState.orders, orderKeyA) ? dayState.orders[orderKeyA] : undefined)
-          ?? (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyA) ? dayState.ordersMeta[orderKeyA]?.order : undefined);
-        const orderB = (Object.hasOwn(dayState.orders, orderKeyB) ? dayState.orders[orderKeyB] : undefined)
-          ?? (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyB) ? dayState.ordersMeta[orderKeyB]?.order : undefined);
+        const orderA = (Object.hasOwn(dayState.orders, orderKeyA) ? dayState.orders[orderKeyA] : undefined) ??
+          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyA) ? dayState.ordersMeta[orderKeyA]?.order : undefined);
+        const orderB = (Object.hasOwn(dayState.orders, orderKeyB) ? dayState.orders[orderKeyB] : undefined) ??
+          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyB) ? dayState.ordersMeta[orderKeyB]?.order : undefined);
 
         if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
         if (orderA !== undefined) return -1;

@@ -31,11 +31,11 @@ export function isSafeKey(key: string): boolean {
 
 const TASK_ID_RE = /^tc-task-[a-z0-9][a-z0-9_-]*$/;
 export function isValidTaskId(taskId: string): boolean {
-  return taskId.length > 0
-    && taskId.length <= MAX_TASK_NAME_LENGTH
-    && !DANGEROUS_KEYS.has(taskId)
-    && isSafeString(taskId)
-    && TASK_ID_RE.test(taskId);
+  return taskId.length > 0 &&
+    taskId.length <= MAX_TASK_NAME_LENGTH &&
+    !DANGEROUS_KEYS.has(taskId) &&
+    isSafeString(taskId) &&
+    TASK_ID_RE.test(taskId);
 }
 
 const MONTH_KEY_RE = /^\d{4}-(0[1-9]|1[0-2])$/;

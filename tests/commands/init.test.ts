@@ -64,7 +64,7 @@ describe('initCommand', () => {
 
     const result = await Promise.race([
       initCommand(undefined, { json: false }).then(() => 'completed'),
-      new Promise<'timeout'>((resolve) => setTimeout(() => resolve('timeout'), 50)),
+      new Promise<'timeout'>(resolve => setTimeout(() => resolve('timeout'), 50)),
     ]);
 
     expect(result).toBe('completed');
