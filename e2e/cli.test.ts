@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -210,5 +210,39 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       metadata: { ...file.metadata, lastUpdated: 'x' },
     });
     expect(strip(after)).toEqual(strip(state));
+  });
+
+  it('add → show --json に全キー → start → show で running → comment → show に comments、show は何も書かない', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    type Shown = Record<string, unknown> & { instances: Array<Record<string, unknown> & { comments: Array<{ text: string }> }> };
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e show', '--date', today, '--estimate', '25').body.taskId;
+
+    const shown = sandbox.json<Shown>('show', taskId);
+    expect(shown.status).toBe(0);
+    expect(Object.keys(shown.body)).toEqual([
+      'success', 'taskId', 'name', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
+      'projectPath', 'reminderTime', 'isRoutine', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
+    ]);
+    expect(shown.body).toMatchObject({
+      success: true, taskId, name: 'e2e show', filePath: 'TaskChute/Task/e2e show.md', estimatedMinutes: 25,
+      isRoutine: false, routine: null, targetDate: today, date: today, shownOnDate: true,
+    });
+    expect(shown.body.instances).toEqual([expect.objectContaining({ taskId, state: 'idle' })]);
+    expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);
+
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    expect(sandbox.json<Shown>('show', taskId).body.instances[0].state).toBe('running');
+
+    expect(sandbox.json('comment', taskId, '途中').status).toBe(0);
+    const commented = sandbox.json<Shown>('show', taskId, '--date', today).body;
+    expect(commented.instances[0].comments.map(comment => comment.text)).toEqual(['途中']);
+
+    const human = sandbox.run('show', taskId);
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain('e2e show');
+    expect(human.stdout).toMatch(/running \d{2}:\d{2}.*💬1/);
+
+    const missing = sandbox.json<{ success: boolean; error: string }>('show', 'tc-task-missing');
+    expect(missing).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-missing' } });
   });
 });

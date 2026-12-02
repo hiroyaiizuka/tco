@@ -8,6 +8,7 @@ import { stopCommand } from '../../src/commands/stop';
 import { listCommand } from '../../src/commands/list';
 import { commentCommand } from '../../src/commands/comment';
 import { reviewCommand } from '../../src/commands/review';
+import { showCommand } from '../../src/commands/show';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -85,6 +86,17 @@ export class ExecutionSandbox {
 
   review(taskId: string, now: Date, args: ReviewArgs & { date?: string; instance?: string }): Promise<CommandRun> {
     return this.capture(services => reviewCommand(services, taskId, { json: true, ...args }, now));
+  }
+
+  show(taskId: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => showCommand(services, taskId, { json: true, date }, now));
+  }
+
+  /** What `tco show` prints without --json. */
+  async showText(taskId: string, now: Date, date?: string): Promise<string> {
+    this.logSpy!.mockClear();
+    await showCommand(await this.services(), taskId, { json: false, date }, now);
+    return this.logSpy!.mock.calls.at(-1)?.[0] as string;
   }
 
   async listBody(date: string): Promise<Record<string, unknown>> {

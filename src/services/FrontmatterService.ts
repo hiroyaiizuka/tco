@@ -95,6 +95,12 @@ function normalizeSexagesimal(data: Record<string, unknown>): Record<string, unk
   return data;
 }
 
+/** A note's text after the frontmatter, ending in exactly one newline ("" when there is none). */
+export function noteBody(content: string): string {
+  const trimmed = content.replace(/(\r?\n)+$/, '');
+  return trimmed === '' ? '' : `${trimmed}\n`;
+}
+
 /**
  * Normalize a reminder_time value to HH:mm string.
  * Handles both string and number (YAML sexagesimal) values.

@@ -14,6 +14,7 @@ import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { CommentService } from './services/CommentService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
+import { showCommand } from './commands/show.js';
 import { addCommand } from './commands/add.js';
 import { moveCommand } from './commands/move.js';
 import { deleteCommand } from './commands/delete.js';
@@ -139,6 +140,18 @@ export function createProgram(): Command {
     .action(async (date?: string, cmdOpts?: { slot?: string }) => {
       await withServices(program, async (services, { json }) => {
         await listCommand(services, date, { json, slot: cmdOpts?.slot });
+      });
+    });
+
+  // tco show <taskId>
+  program
+    .command('show')
+    .description('Show one task: its note, routine rule, and rows on a date (reads only)')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date to show the task\'s rows for (default: today)')
+    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await showCommand(services, taskId, { json, ...cmdOpts });
       });
     });
 

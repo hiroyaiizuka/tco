@@ -8,7 +8,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
-- タスクの一覧表示・追加・移動・削除
+- タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・移動・削除
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
@@ -154,6 +154,76 @@ Tasks for 2026-02-27 (3 tasks):
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
 `comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+
+---
+
+### `tco show` - タスク 1 つの全容
+
+1 つのタスクについて、ノートの frontmatter と本文、ルーチンの規則、その日の状態（`tco list` の行）とコメントを 1 回で出します。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 今日の状態と一緒に表示
+tco show tc-task-abc12345
+
+# 日付を指定（その日に出ないタスクなら instances は空）
+tco show tc-task-abc12345 --date 2026-03-01
+
+# JSON形式で出力
+tco show tc-task-abc12345 --json
+```
+
+**出力例（人向け）：**
+
+```
+weekly-routine
+  taskId     tc-task-weekly-001
+  path       TaskChute/Task/weekly-routine.md
+  scheduled  14:00
+  estimate   -
+  project    -
+  reminder   -
+  target     -
+  routine    Every week on Thu, from 2026-01-01
+
+On 2026-02-26:
+  idle  [12:00-16:00]
+
+Body:
+  # Weekly Routine (Thursday)
+```
+
+本文は先頭 20 行まで出し、残りは `… (+N lines)` と行数だけ出します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "taskId": "tc-task-weekly-001",
+  "name": "weekly-routine",
+  "filePath": "TaskChute/Task/weekly-routine.md",
+  "frontmatter": { "taskId": "tc-task-weekly-001", "isRoutine": true, "routine_type": "weekly", "routine_weekday": 4, "…": "…" },
+  "body": "\n# Weekly Routine (Thursday)\n",
+  "scheduledTime": "14:00",
+  "estimatedMinutes": null,
+  "project": null,
+  "projectPath": null,
+  "reminderTime": null,
+  "isRoutine": true,
+  "routine": { "type": "weekly", "interval": 1, "start": "2026-01-01", "enabled": true, "weekday": 4 },
+  "targetDate": null,
+  "date": "2026-02-26",
+  "instances": [
+    { "taskId": "tc-task-weekly-001", "instanceId": "tc-task-weekly-001::2026-02-26", "state": "idle", "comments": [], "…": "…" }
+  ],
+  "shownOnDate": true
+}
+```
+
+- `frontmatter` はノートの frontmatter そのまま。`body` は frontmatter を除いた本文で、末尾の改行は 1 つにそろえます（本文が無ければ `""`）。
+- `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
+- `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。`shownOnDate` はその日の一覧に出るかどうか。
+- 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
 ---
 
