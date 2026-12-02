@@ -246,7 +246,10 @@ describe('tco ai link / ai unlink', () => {
       expect(stdout).toBe('Unlinked ai-review from the human task "2026-03-01".');
     });
 
-    it('warns that a note with a time goes back to the automatic run', async () => {
+    it('warns that a note with a time goes back to the automatic run, unless it is a disabled routine', async () => {
+      await box.write(AI_PATH, aiNote([...LINK_LINES('daily-task'), 'scheduled_time: "07:00"', 'routine_enabled: false']));
+      expect((await tco('ai', 'unlink', AI)).body).not.toHaveProperty('warning');
+
       await box.write(AI_PATH, aiNote([...LINK_LINES('daily-task'), 'scheduled_time: "07:00"']));
 
       expect((await tco('ai', 'unlink', AI)).body).toMatchObject({ success: true, changed: true,

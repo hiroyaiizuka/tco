@@ -110,8 +110,9 @@ function runWarning(note: TaskNote): string | undefined {
   return undefined;
 }
 
-/** Without its link, a note with a time is a candidate of the automatic run again. */
+/** Without its link, a note with a time is a candidate of the automatic run again (never a disabled routine: it is not due). */
 function unlinkWarning(note: TaskNote): string | undefined {
+  if (note.frontmatter.isRoutine === true && note.frontmatter.routine_enabled === false) return undefined;
   const time = automaticRunTime(note.frontmatter);
   if (time === undefined) return undefined;
   return `${note.title} is scheduled at ${time}. Without the link the plugin's automatic run takes it again: ` +
