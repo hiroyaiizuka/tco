@@ -20,7 +20,7 @@ export async function startCommand(
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.start(taskId, boardDate, now, options.instance?.trim());
+    const result = await services.taskExecutionService.start(taskId, boardDate, now, options.instance);
 
     if (options.json) {
       console.log(formatOutput({

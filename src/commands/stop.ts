@@ -22,7 +22,7 @@ export async function stopCommand(
     }
     const review = parseReviewFlags(options);
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review, options.instance?.trim());
+    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review, options.instance);
 
     if (options.json) {
       console.log(formatOutput({

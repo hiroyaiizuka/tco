@@ -28,6 +28,7 @@ import { commentCommand } from './commands/comment.js';
 import { reviewCommand } from './commands/review.js';
 import { duplicateCommand } from './commands/duplicate.js';
 import { parseStrictInteger } from './utils/number.js';
+import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
 export interface ServiceContainer {
@@ -257,7 +258,7 @@ export function createProgram(): Command {
     .description('Start a task (records a running timer the plugin shows)')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
-    .option('--instance <instanceId>', 'Row to start, such as a duplicate (default: the task\'s own row)')
+    .option('--instance <instanceId>', 'Row to start, such as a duplicate (default: the task\'s own row)', parseInstanceIdOption)
     .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await startCommand(services, taskId, { json, ...cmdOpts });
@@ -270,7 +271,7 @@ export function createProgram(): Command {
     .description('Stop a running task and log the execution')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the timer runs on (default: today)')
-    .option('--instance <instanceId>', 'Timer to stop, such as a duplicate\'s (default: the task\'s own)')
+    .option('--instance <instanceId>', 'Timer to stop, such as a duplicate\'s (default: the task\'s own)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution (as the plugin\'s "Leave a comment")')
     .option('--focus <0-5>', 'Focus level, 0-5')
     .option('--energy <0-5>', 'Energy level, 0-5')
@@ -290,7 +291,7 @@ export function createProgram(): Command {
     .argument('[text...]', 'Comment text (words are joined with spaces)')
     .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
-    .option('--instance <instanceId>', 'Running row to comment on, such as a duplicate (default: the task\'s own)')
+    .option('--instance <instanceId>', 'Running row to comment on, such as a duplicate (default: the task\'s own)', parseInstanceIdOption)
     .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await commentCommand(services, taskId, words, { json, ...cmdOpts });
@@ -303,7 +304,7 @@ export function createProgram(): Command {
     .description('Leave a comment and focus/energy levels on a finished execution')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task ran (default: today)')
-    .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)')
+    .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution')
     .option('--focus <0-5>', 'Focus level, 0-5')
     .option('--energy <0-5>', 'Energy level, 0-5')

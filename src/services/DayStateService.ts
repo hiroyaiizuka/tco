@@ -157,13 +157,23 @@ export class DayStateService {
     return deletedAt >= restoredAt;
   }
 
-  /** Whether a day's deletions remove this instance: by taskId, by instanceId, or a permanent deletion of the path. */
-  static isInstanceDeleted(dayState: DayState, path: string, instanceId: string, taskId: string | undefined): boolean {
+  /**
+   * Whether a day's deletions remove this instance (plugin DayStateStoreService.isDeleted):
+   * an entry naming the instance, or a permanent deletion of the task or its note. A
+   * temporary entry naming another instance (a duplicate, a run) removes only that one.
+   * `aliasId` is the plugin's ID for the same row (`<path>_<date>_base`); tco names it `<taskId>::<date>`.
+   */
+  static isInstanceDeleted(
+    dayState: DayState,
+    path: string,
+    instanceId: string,
+    taskId: string | undefined,
+    aliasId?: string,
+  ): boolean {
     return dayState.deletedInstances.some(entry => {
       if (!DayStateService.isDeleted(entry)) return false;
-      if (taskId && entry.taskId === taskId) return true;
-      if (entry.instanceId === instanceId) return true;
-      return entry.deletionType === 'permanent' && entry.path === path;
+      if (entry.instanceId && (entry.instanceId === instanceId || entry.instanceId === aliasId)) return true;
+      return entry.deletionType === 'permanent' && ((!!taskId && entry.taskId === taskId) || entry.path === path);
     });
   }
 

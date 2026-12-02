@@ -235,10 +235,12 @@ export class TaskExecutionService {
 
   /** The timers of the tasks' own rows: a record whose instanceId is a duplicate of its day is left out. */
   private async withoutDuplicates(records: RunningTaskRecord[]): Promise<RunningTaskRecord[]> {
-    const duplicates = new Set<string>();
-    for (const date of new Set(records.filter(record => record.instanceId).map(record => record.date))) {
-      for (const entry of (await this.dayStateService.loadDay(date)).duplicatedInstances) duplicates.add(entry.instanceId);
-    }
+    const dates = [...new Set(records.filter(record => record.instanceId).map(record => record.date))];
+    const perDate = await Promise.all(dates.map(date => this.dayStateService.loadDay(date)
+      .then(day => day.duplicatedInstances.map(entry => entry.instanceId))
+      // A month whose state file cannot be read names no duplicates; its timers count as the tasks' own, as before.
+      .catch(() => [] as string[])));
+    const duplicates = new Set(perDate.flat());
     return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
   }
 
@@ -261,8 +263,12 @@ export class TaskExecutionService {
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
+    const idleDuplicates = rows.filter(inst => inst.isDuplicate === true && inst.state === 'idle').map(inst => inst.instanceId);
     if (rows.some(inst => inst.state === 'done')) {
-      throw new Error(`Task ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
+      const next = idleDuplicates.length > 0 && boardDate === formatDate(now)
+        ? `Start the duplicate waiting there: tco start ${taskId} --instance ${idleDuplicates[0]}`
+        : runOnceMore(taskId, boardDate, formatDate(now));
+      throw new Error(`Task ${taskId} is already done on ${boardDate}. ${next}`);
     }
     if (rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true)) {
       throw new Error(`Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);

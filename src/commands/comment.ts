@@ -39,7 +39,7 @@ export async function commentCommand(
       if (!isValidTaskId(taskId)) {
         throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
       }
-      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now, options.instance?.trim());
+      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now, options.instance);
     }
 
     if (options.json) {

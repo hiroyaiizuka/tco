@@ -217,6 +217,31 @@ describe('tco duplicate', () => {
       expect((shown.body.instances as Array<Record<string, unknown>>).map(row => row.isDuplicate)).toEqual([false, true]);
     });
 
+    it('keeps the task and its other duplicates when Obsidian deletes one duplicate', async () => {
+      const first = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      const second = (await box.duplicate(DAILY, at(DAY, '10:01:00'))).body.instanceId as string;
+      // TaskMutationService.deleteInstance: a temporary entry naming the duplicate, and its record removed.
+      await editDay(d => {
+        d.deletedInstances = [{ instanceId: first, path: DAILY_PATH, deletionType: 'temporary', timestamp: 5, deletedAt: 5, taskId: DAILY }];
+        d.duplicatedInstances = d.duplicatedInstances.filter(entry => entry.instanceId !== first);
+      });
+
+      expect((await rowsOf(DAILY)).map(row => [row.instanceId, row.isDuplicate])).toEqual([
+        [`${DAILY}::${DAY}`, false], [second, true],
+      ]);
+    });
+
+    it('hides a routine row Obsidian deleted for the day under its own instanceId', async () => {
+      await editDay(d => {
+        d.deletedInstances = [{
+          instanceId: `TaskChute/Task/routine-task.md_${DAY}_base`, path: 'TaskChute/Task/routine-task.md',
+          deletionType: 'temporary', deletedAt: 5, taskId: 'tc-task-routine-001',
+        }];
+      });
+
+      expect(await rowsOf('tc-task-routine-001')).toEqual([]);
+    });
+
     it('writes an order key whose part after the first "::" is the slot, which the plugin keeps', async () => {
       await box.duplicate(DAILY, at(DAY, '10:00:00'));
 
@@ -318,6 +343,30 @@ describe('tco duplicate', () => {
       expect(String(notRunning.body.error)).toBe(`${dupId} of ${DAILY} is not running on ${DAY}.`);
       expect(String(pastDay.body.error)).toContain('a duplicate starts on its own day only');
       expect([done, unknown, notRunning, pastDay].map(run => run.exitCode)).toEqual([1, 1, 1, 1]);
+    });
+
+    it('points a start of a done task at the duplicate already waiting', async () => {
+      await box.start(DAILY, at(DAY, '09:00:00'));
+      await box.stop(DAILY, at(DAY, '09:30:00'));
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+
+      const run = await box.start(DAILY, at(DAY, '10:05:00'));
+
+      expect(String(run.body.error)).toBe(
+        `Task ${DAILY} is already done on ${DAY}. Start the duplicate waiting there: tco start ${DAILY} --instance ${dupId}`,
+      );
+    });
+
+    it('still starts a task when another month\'s state file cannot be read', async () => {
+      await box.writeJson(RUNNING, [{
+        date: '2026-01-31', taskTitle: 'routine-task', taskPath: 'TaskChute/Task/routine-task.md',
+        startTime: at('2026-01-31', '23:00:00').toISOString(), instanceId: 'tc-task-routine-001::2026-01-31', taskId: 'tc-task-routine-001',
+      }]);
+      await box.write(`${LOG}/2026-01-state.json`, '{ broken');
+
+      const run = await box.start(DAILY, at(DAY, '10:00:00'));
+
+      expect(run.body).toMatchObject({ success: true, instanceId: `${DAILY}::${DAY}`, alreadyRunning: false });
     });
 
     it('never acts on another task\'s timer named by --instance', async () => {

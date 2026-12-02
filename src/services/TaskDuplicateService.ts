@@ -3,7 +3,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { duplicateOrders } from './TaskOrder.js';
+import { applyOrders, duplicateOrders } from './TaskOrder.js';
 import { generateDuplicateInstanceId } from '../utils/id.js';
 import { isValidTime } from '../utils/date.js';
 
@@ -101,16 +101,7 @@ export class TaskDuplicateService {
       if (!day.duplicatedInstances.some(existing => existing.instanceId === instanceId)) {
         day.duplicatedInstances.push(entry);
       }
-      // TaskOrderManager.buildOrderMeta: each written key gets a later updatedAt than any it had.
-      const meta = { ...day.ordersMeta };
-      let cursor = now.getTime();
-      for (const [key, order] of Object.entries(orders)) {
-        const updatedAt = Math.max(cursor, (meta[key]?.updatedAt ?? -1) + 1);
-        day.orders[key] = order;
-        meta[key] = { order, updatedAt };
-        cursor = updatedAt + 1;
-      }
-      day.ordersMeta = meta;
+      applyOrders(day, orders, now);
     });
 
     return {

@@ -46,7 +46,11 @@ describe('duplicateOrders (plugin assignDuplicateOrder)', () => {
     const b = row('b', 'idle');
     const saved = dayState({ 'tc-task-a::8:00-12:00': 100, 'tc-task-b::8:00-12:00': 101 });
 
-    expect(duplicateOrders([a, b], saved, SLOTS, a, duplicateOf(a))).toEqual({ [`${DUP}::8:00-12:00`]: 150 });
+    // The plugin saves the renumbered rows on its next save; without `b`, a reload would put the duplicate first.
+    expect(duplicateOrders([a, b], saved, SLOTS, a, duplicateOf(a))).toEqual({
+      'tc-task-b::8:00-12:00': 200,
+      [`${DUP}::8:00-12:00`]: 150,
+    });
   });
 
   it('numbers done rows by start time, whatever orders were saved for them', () => {
@@ -82,7 +86,11 @@ describe('duplicateOrders (plugin assignDuplicateOrder)', () => {
     const a = row('a', 'idle', { slotKey: '9:00-13:00' });
     const b = row('b', 'idle', { slotKey: '9:00-13:00' }, '10:00');
 
-    // Unordered peers are numbered by calculateSimpleOrder's seed (100, 200 by name); none of them is saved.
-    expect(duplicateOrders([a, b], dayState({}), SLOTS, a, duplicateOf(a))).toEqual({ [`${DUP}::9:00-13:00`]: 150 });
+    // Unordered peers are numbered by calculateSimpleOrder's seed (100, 200 by name).
+    expect(duplicateOrders([a, b], dayState({}), SLOTS, a, duplicateOf(a))).toEqual({
+      'tc-task-a::9:00-13:00': 100,
+      'tc-task-b::9:00-13:00': 200,
+      [`${DUP}::9:00-13:00`]: 150,
+    });
   });
 });

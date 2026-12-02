@@ -146,9 +146,10 @@ function calculateSimpleOrder(targetIndex: number, peers: Row[]): number {
 /**
  * The orders to save for a duplicate of `source` placed in `duplicate.slotKey`:
  * the plugin's assignDuplicateOrder over the board's orders (saved ones, the rest
- * as ensureOrdersForSlot fills them in). The duplicate's order is always written;
- * the source's too when it has none saved, so a reload keeps the pair together
- * (rows without a saved order are placed around the saved ones, never between them).
+ * as ensureOrdersForSlot fills them in). Saved with the duplicate's order: the
+ * source's when it has none saved, so a reload keeps the pair together (rows
+ * without a saved order are placed around the saved ones, never between them),
+ * and every row calculateSimpleOrder renumbered, which the plugin saves later.
  */
 export function duplicateOrders(
   instances: TaskInstance[],
@@ -178,8 +179,30 @@ export function duplicateOrders(
   const sourceIndex = targetSlot === sourceSlot ? sortedPeers.indexOf(sourceRow) : -1;
   const insertIndex = sourceIndex >= 0 ? sourceIndex + 1 : sortedPeers.length;
 
+  const before = new Map(peers.map(row => [row, row.order]));
+  const duplicateOrder = calculateSimpleOrder(insertIndex, peers);
+
   const orders: Record<string, number> = {};
+  for (const row of peers) {
+    if (row.order !== undefined && row.order !== before.get(row)) orders[orderKeyOf(row.inst)] = row.order;
+  }
   if (sourceSaved === undefined && sourceRow.order !== undefined) orders[orderKeyOf(source)] = sourceRow.order;
-  orders[orderKeyOf({ ...duplicate, slotKey: targetSlot })] = calculateSimpleOrder(insertIndex, peers);
+  orders[orderKeyOf({ ...duplicate, slotKey: targetSlot })] = duplicateOrder;
   return orders;
+}
+
+/**
+ * Write `orders` into a day with their ordersMeta (plugin TaskOrderManager.buildOrderMeta):
+ * each key gets an updatedAt past now and past the one it had, so a merge keeps it.
+ */
+export function applyOrders(day: DayState, orders: Record<string, number>, now: Date): void {
+  const meta = { ...day.ordersMeta };
+  let cursor = now.getTime();
+  for (const [key, order] of Object.entries(orders)) {
+    const updatedAt = Math.max(cursor, (meta[key]?.updatedAt ?? -1) + 1);
+    day.orders[key] = order;
+    meta[key] = { order, updatedAt };
+    cursor = updatedAt + 1;
+  }
+  day.ordersMeta = meta;
 }
