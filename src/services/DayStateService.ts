@@ -2,6 +2,7 @@ import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } fr
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
+import { formatDate } from '../utils/date.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -107,12 +108,32 @@ export class DayStateService {
    * reloads the board, which re-reads running-task.json and folds the inbox
    * (TaskChuteView.setupEventListeners / scheduleExternalStateChangeProcessing).
    *
-   * Never creates the file, and leaves a file it cannot parse alone. Returns
+   * The current month with no file yet gets the plugin's empty month: the
+   * plugin reloads on the file's create as on its modify, and with no file at
+   * all the board never learns of tco's write. The create never replaces a
+   * file the plugin wrote in the meantime; that one is touched instead. An
+   * earlier month with no file is poked through the current month. A file it
+   * cannot parse, or cannot create, is left alone: the write tco poked for is
+   * already done, and the board picks it up on its next reload. Returns
    * whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
-    if (!this.vault.fileExists(path)) return false;
+    if (!this.vault.fileExists(path)) {
+      // Any month's state file makes the view reload, so a month without one is
+      // poked through the current month: an earlier month's file may only not
+      // have synced here yet, and an empty one made now could win over it.
+      const currentMonth = this.getMonthKey(formatDate(now));
+      if (monthKey !== currentMonth) return this.touchMonth(currentMonth, now);
+      const empty = this.normalizeMonthlyState({});
+      empty.metadata.lastUpdated = now.toISOString();
+      const created = await this.vault.createFile(path, JSON.stringify(empty, null, 2)).catch(() => undefined);
+      if (created === undefined) return false;
+      if (created) {
+        this.cache.delete(monthKey);
+        return true;
+      }
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(await this.vault.readFile(path));

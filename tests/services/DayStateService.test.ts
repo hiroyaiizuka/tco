@@ -3,7 +3,7 @@ import { VaultService } from '../../src/services/VaultService';
 import { PathService } from '../../src/services/PathService';
 import { resolve, join } from 'path';
 import type { DeletedInstance, HiddenRoutine } from '../../src/types';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
@@ -59,6 +59,59 @@ describe('DayStateService', () => {
         const written = JSON.parse(await readFile(path, 'utf-8')) as { days: Record<string, Record<string, unknown>> };
         expect(written.days['2026-02-26'].comments).toEqual(savedByPlugin.comments);
         expect(written.days['2026-02-26'].orders).toEqual({ 'tc-task-a::8:00-12:00': 1 });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('touchMonth', () => {
+    it('reports no poke, rather than failing, when the month file cannot be created', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const vaultService = new VaultService(workDir);
+        jest.spyOn(vaultService, 'createFile').mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+
+        expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', new Date('2026-12-02T12:00:00.000Z'))).toBe(false);
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it('pokes an earlier month without a file through the current month, creating neither twice', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const service = new DayStateService(new VaultService(workDir), pathService);
+        // Noon UTC is 2026-12-02 in Tokyo and in UTC alike.
+        const now = new Date('2026-12-02T12:00:00.000Z');
+
+        expect(await service.touchMonth('2026-11', now)).toBe(true);
+
+        expect(await readdir(logDir)).toEqual(['2026-12-state.json']);
+        expect(JSON.parse(await readFile(join(logDir, '2026-12-state.json'), 'utf-8'))).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it('touches, and does not replace, a month file the plugin created after tco looked for it', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const path = join(logDir, '2026-12-state.json');
+        const savedByPlugin = { days: { '2026-12-01': { comments: [{ id: 'p', at: 1, text: 'from the plugin', updatedAt: 1 }] } }, metadata: { version: '1.0', lastUpdated: 'x' } };
+        const vaultService = new VaultService(workDir);
+        // The plugin saves the month right after tco found no file there.
+        jest.spyOn(vaultService, 'fileExists').mockImplementationOnce(() => false);
+        await writeFile(path, JSON.stringify(savedByPlugin));
+        const now = new Date('2026-12-02T00:00:00.000Z');
+
+        expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', now)).toBe(true);
+
+        expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ ...savedByPlugin, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
       } finally {
         await rm(workDir, { recursive: true, force: true });
       }

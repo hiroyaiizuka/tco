@@ -25,9 +25,10 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 ## 完了の条件（全部通るまで完了と言わない）
 
 1. `npm run check`（lint → typecheck → 単体テスト → build）。lint の無効化や広い抑制で逃げない。
-2. `npm run test:e2e`（ビルド済み `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす）。実機（Obsidian）の E2E は無い。
-3. PR を作る前に `/code-review high origin/main...HEAD`。範囲を省いた素の `/code-review` は打たない（push 済みのブランチでは対象が空のまま 0 件で通る）。指摘は同じブランチで直し、直したら 1 からやり直す。
-4. PR 本文は `visual-pr` スキルで書く。
+2. `npm run test:e2e`（ビルド済み `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす）。
+3. 実機 E2E：CI の `plugin-e2e` ジョブ（本物の Obsidian＋TaskChute プラグインの画面に tco の結果が出るか）が緑。手元では回さない（`npm run test:plugin-e2e` を打たない。`docs/harness.md`）。push して CI の結果で見る。
+4. PR を作る前に `/code-review high origin/main...HEAD`。範囲を省いた素の `/code-review` は打たない（push 済みのブランチでは対象が空のまま 0 件で通る）。指摘は同じブランチで直し、直したら 1 からやり直す。
+5. PR 本文は `visual-pr` スキルで書く。
 
 ## コードの約束
 
@@ -55,7 +56,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 - 本物の Vault（`~/Desktop/Evergreens`、`~/Documents/株式会社Levers` など）に tco を書き込みで動かさない。Evergreens の bot が毎日 tco を使っている。`~/.tcorc` の `vaultPath` は本物の Vault を指しているので、裸の `tco` / `node dist/tco.js` を打たない。試すときは必ず `--vault <一時フォルダの見本 Vault>` を付け、`TCO_VAULT_PATH` と `HOME` も一時フォルダに向ける。
 - テストは一時フォルダに複製した見本 Vault（`tests/fixtures/vault` の複製）だけで回す。
-- Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。
+- 手元（この Mac）で Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。実機で確かめるのは CI の `plugin-e2e` だけ（専用の一時 HOME で起動する）。
 - 保存形式の正本は TaskChute プラグインのコード（`~/orca/taskchute-for-obsidian`、読むだけ）。形式で迷ったらそこを読み、推測で書かない。
 - リリース済みのコマンド名・オプション名と `--json` の出力フィールドは変えない・消さない（足すのは可）。
-- ネットワーク通信をしない。利用者のデータを外へ送らない。
+- tco はネットワーク通信をしない。利用者のデータを外へ送らない（CI の `plugin-e2e` が Obsidian とプラグインの固定版を取ってくるのは試験の準備で、tco の動作ではない）。

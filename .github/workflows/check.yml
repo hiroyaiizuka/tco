@@ -40,3 +40,30 @@ jobs:
       - run: npm ci
       # build してから、dist/tco.js を一時フォルダの見本 Vault に対して子プロセスで動かす
       - run: npm run test:e2e
+
+  # 本物の Obsidian（固定版の AppImage）に TaskChute の固定リリースを入れ、仮想ディスプレイで起動して、
+  # tco の start / stop / comment / review が画面に出ることを確かめる。手元（Mac）では回さない（docs/harness.md）。
+  plugin-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      # キャッシュの共有ライブラリはランナーの OS の版（ubuntu24 など）向けなので、鍵に入れる
+      - id: image
+        run: echo "os=$ImageOS" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v6
+        with:
+          path: ~/.cache/obsidian-plugin-e2e
+          key: obsidian-plugin-e2e-${{ steps.image.outputs.os }}-${{ hashFiles('e2e-plugin/obsidian/paths.ts', 'e2e-plugin/obsidian/libs.ts') }}
+      # global-setup が tco を build し、Obsidian とプラグインを取ってくる（キャッシュにあれば使う）
+      - run: xvfb-run -a npm run test:plugin-e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: plugin-e2e-results
+          path: e2e-results/plugin/

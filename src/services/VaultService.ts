@@ -1,7 +1,25 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink, link, open } from 'node:fs/promises';
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
+
+/** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
+function tempPathFor(absPath: string): string {
+  return join(dirname(absPath), `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
+}
+
+/** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
+async function writeExclusive(absPath: string, content: string): Promise<void> {
+  const handle = await open(absPath, 'wx');
+  try {
+    await handle.writeFile(content, 'utf-8');
+    await handle.close();
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await unlink(absPath).catch(() => undefined);
+    throw err;
+  }
+}
 
 /**
  * VaultService - File system abstraction for Obsidian Vault access.
@@ -55,6 +73,36 @@ export class VaultService {
   }
 
   /**
+   * Create a file that is not there yet, whole or not at all: the content goes
+   * to a temp file that is then hard-linked to the target, which fails if
+   * anything already sits there. Where link() fails otherwise (exFAT, network
+   * and synced folders have no hard links) it falls back to an exclusive write
+   * of the target, still never replacing a file, and removes what it wrote if
+   * that write fails partway. Returns false, touching nothing, when another
+   * writer created the file first.
+   */
+  async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
+    const absPath = this.resolve(vaultRelativePath);
+    await this.ensureDir(absPath);
+    const tmpPath = tempPathFor(absPath);
+    try {
+      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      try {
+        await link(tmpPath, absPath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
+        await writeExclusive(absPath, content);
+      }
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw err;
+    } finally {
+      await unlink(tmpPath).catch(() => undefined);
+    }
+  }
+
+  /**
    * Write file content atomically: write a sibling temp file, then rename it
    * over the target, so a concurrent reader (Obsidian) never sees half a file.
    */
@@ -69,10 +117,7 @@ export class VaultService {
       await access(targetPath, constants.W_OK);
       existingMode = (await stat(targetPath)).mode & 0o7777;
     }
-    const tmpPath = join(
-      dirname(targetPath),
-      `.${basename(targetPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`,
-    );
+    const tmpPath = tempPathFor(targetPath);
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
       if (existingMode !== undefined) await chmod(tmpPath, existingMode);

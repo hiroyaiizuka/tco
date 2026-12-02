@@ -134,6 +134,81 @@ describe('VaultService', () => {
     });
   });
 
+  describe('createFile', () => {
+    let tempRoot: string;
+    let vaultRoot: string;
+    let vault: VaultService;
+
+    beforeEach(async () => {
+      tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-create-'));
+      vaultRoot = join(tempRoot, 'vault');
+      await mkdir(join(vaultRoot, 'TaskChute', 'Log'), { recursive: true });
+      vault = new VaultService(vaultRoot);
+    });
+
+    afterEach(async () => {
+      await rm(tempRoot, { recursive: true, force: true });
+    });
+
+    it('creates a missing file whole and leaves no temp file', async () => {
+      expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+
+      expect(await readFile(join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json'), 'utf-8')).toBe('{"days":{}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+
+    it('falls back to an exclusive write where the file system has no hard links', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const spy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+
+      try {
+        expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+        expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"other":1}')).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(await readFile(target, 'utf-8')).toBe('{"days":{}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+
+    it('leaves no half-written file when the fallback write fails partway', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const realOpen = fsPromises.open;
+      const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
+      const openSpy = jest.spyOn(fsPromises, 'open').mockImplementationOnce(async (path, flags) => {
+        const handle = await realOpen(path, flags);
+        jest.spyOn(handle, 'writeFile').mockImplementationOnce(async data => {
+          await handle.write(String(data).slice(0, 3));
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        });
+        return handle;
+      });
+
+      try {
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('ENOSPC');
+      } finally {
+        linkSpy.mockRestore();
+        openSpy.mockRestore();
+      }
+
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+    });
+
+    it('leaves a file that is already there untouched (another writer got there first)', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+      await writeFile(target, '{"days":{"2026-12-01":{"comments":[1]}}}', 'utf-8');
+
+      expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(false);
+
+      expect(await readFile(target, 'utf-8')).toBe('{"days":{"2026-12-01":{"comments":[1]}}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+  });
+
   describe('writeFile', () => {
     let tempRoot: string;
     let vaultRoot: string;
