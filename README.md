@@ -12,6 +12,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
+- エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -80,7 +81,23 @@ tco init /path/to/your/obsidian-vault
 |-----------|------|
 | `--vault <path>` | Obsidian Vault のパスを指定 |
 | `--json` | 出力をJSON形式にする（AIエージェント連携向け） |
+| `--dry-run` | 書くコマンドを、読みは全部行って書く直前で止める。書く予定のファイルを出す（下の「書かずに試す」） |
 | `-h, --help` | ヘルプを表示 |
+
+### 書かずに試す：`--dry-run` と `TCO_READONLY=1`
+
+書くコマンド（`init` `add` `move` `delete` `routinize` `remind` `edit` `duplicate` `start` `stop` `comment` `review` `reset` `restore`）は、`--dry-run` を付けると Vault にも `~/.tcorc` にも何も書かず（フォルダも作らず）、いつもの成功の出力に `dryRun: true` と `plannedWrites` を足して exit 0 で返します。`plannedWrites` は書く予定の順の `{ op, path, bytes? }` で、`op` は `write`（丸ごと書く）・`append`（追記）・`create`（無い時だけ作る）・`trash`（`.trash/` へ移す）・`rename`、`path` は絶対パスです。deviceId がまだ無ければ作らず、inbox のパスには `<new deviceId>` と出ます。人向けの出力は各行の頭に `[dry-run]` が付き、最後に書く予定のファイルの一覧が出ます。書けないファイル・フォルダ（読み取り専用など）への書きは、本番と同じく `EACCES` で失敗します（`TCO_READONLY=1` は書けるかを見ずに拒否します）。
+
+```bash
+tco add "新しいタスク" --time 10:00 --dry-run --json
+# {
+#   "success": true, "taskId": "tc-task-...", ...,
+#   "dryRun": true,
+#   "plannedWrites": [{ "op": "create", "path": "/path/to/vault/TaskChute/Task/新しいタスク.md", "bytes": 120 }]
+# }
+```
+
+環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
 
 ## Commands
 
@@ -696,6 +713,28 @@ tco restore tc-task-abc12345 --date 2026-02-26
   "restored": { "deletedInstances": 1, "hiddenRoutines": 0 }
 }
 ```
+
+### `tco doctor` - 使う Vault と書き先の確認
+
+tco がどの Vault を使い、どこを読み書きするかを、何も書かずに出します（deviceId も作りません）。
+
+```bash
+tco doctor
+tco doctor --json
+```
+
+出す物：
+
+| キー | 中身 |
+| --- | --- |
+| `vault` | 使う Vault の絶対パス `path`、どこから来たか `source`（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、`~/.tcorc` のパス `configPath` |
+| `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
+| `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
+| `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly` |
+| `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
+
+人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。
 
 ---
 

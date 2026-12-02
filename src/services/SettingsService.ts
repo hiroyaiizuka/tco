@@ -2,7 +2,9 @@ import type { TaskChuteSettings } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/security.js';
 
-const SETTINGS_PATH = '.obsidian/plugins/taskchute-plus/data.json';
+/** The TaskChute plugin's folder in the vault. */
+export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
+export const SETTINGS_PATH = `${PLUGIN_DIR}/data.json`;
 
 const DEFAULT_SETTINGS: TaskChuteSettings = {
   useOrderBasedSort: true,

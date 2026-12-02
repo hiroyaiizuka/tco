@@ -21,6 +21,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
 - `tco duplicate <taskId> --json` の後の `tco list --json` に、元の行のすぐ後ろに `isDuplicate: true` の行が 1 つ増える（`--time` ならその時刻、`--slot` ならその時間帯）。その複製は `tco start` / `stop` / `comment` の `--instance <instanceId>` で動かせ、running-task.json の記録と実行ログの instanceId は複製の物になる。`--instance` を付けなければ元（複製でない方）を選ぶ。その日に出ていないタスクは exit 1。
 - `tco edit <taskId> --title --time --estimate --project --json` の後の `tco show --json` で `frontmatter.title`・`scheduledTime`・`estimatedMinutes`・`project` が新しい値になり、ほかの frontmatter のキーと順序はそのまま。`--body` / `--body-file`（`-` で stdin）の後は `body` だけが変わる。`--no-time` の後は `scheduledTime` が `null`。同じ項目の書く／消すを両方、または何も指定しないと exit 1。出力の `before` / `after` に `bodyLength`・`bodyHead`。
+- `tco doctor --json` が、使う Vault の絶対パスとその出どころ（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、プラグインの版とフォルダ、deviceId と inbox、今月のログファイル、`checks`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数を含む）を返す。Vault が無い・Obsidian の Vault でない・プラグインのフォルダが Vault の外を指す時だけ exit 1。何も書かない（deviceId も作らない）。
+- 書くコマンドに `--dry-run` を付けると、Vault にも `~/.tcorc` にも何も書かず、成功の出力に `dryRun: true` と `plannedWrites`（`{ op, path, bytes? }`）が足されて exit 0。続く `tco list` に変化が無い。
+- `TCO_READONLY=1` では、書くコマンドが `{ success: false, error: "TCO_READONLY is set; refusing to write", plannedWrites }` で exit 1（書く物が無ければいつもどおり）。`--dry-run` と両方なら `--dry-run` の出力。読むだけのコマンドはどちらでもいつもどおり。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -45,12 +48,21 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
+| `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す。読むだけ |
+
+全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
 
 `tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate` を出し、最上位に `dayComments` を出す。
 
 ## 次に来る予定
 
 - 実行後コメントをプロジェクトノートにも書き写す（プラグインの ProjectNoteSyncService と同じ）。
+
+## 後回し
+
+- list の並びを state 優先（done→running→idle）までプラグインに合わせる。
+- hiddenRoutines の _base id への対応。
+- TaskExecutionService（339 行）の分割。
 
 ## マイルストーン
 

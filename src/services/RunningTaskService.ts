@@ -25,7 +25,8 @@ export class RunningTaskService {
     private readonly pathService: PathService,
   ) {}
 
-  private get dataPath(): string {
+  /** `<log>/running-task.json`. */
+  get dataPath(): string {
     return `${this.pathService.getLogDataPath()}/running-task.json`;
   }
 

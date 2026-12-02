@@ -2,6 +2,7 @@ import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, 
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
+import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -51,7 +52,7 @@ export class VaultService {
       throw new Error(`Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
     }
     if (this.enforceRealpathBoundary) {
-      const nearestExisting = this.findNearestExistingAncestor(resolved);
+      const nearestExisting = nearestExistingAncestor(resolved);
       const nearestRealPath = realpathSync(nearestExisting);
       const realRel = relative(this.vaultRealPath, nearestRealPath);
       const realOutside = realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel);
@@ -143,6 +144,17 @@ export class VaultService {
     return existsSync(this.resolve(vaultRelativePath));
   }
 
+  /** Whether writeFile could write this file, at the target of a symlink as writeFile does (utils/writable.ts). Writes nothing. */
+  async canWrite(vaultRelativePath: string): Promise<boolean> {
+    const absPath = this.resolve(vaultRelativePath);
+    return canWriteFile(existsSync(absPath) ? realpathSync(absPath) : absPath);
+  }
+
+  /** Whether appendFile could add to this file, which it does in place. Writes nothing. */
+  async canAppend(vaultRelativePath: string): Promise<boolean> {
+    return canWriteInPlace(this.resolve(vaultRelativePath));
+  }
+
   /** List all .md files in a directory (recursive) */
   async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
@@ -193,7 +205,7 @@ export class VaultService {
     const fileName = vaultRelativePath.split('/').pop()!;
     const trashDir = this.resolve('.trash');
     await mkdir(trashDir, { recursive: true });
-    const trashPath = this.getAvailableTrashPath(fileName, trashDir);
+    const trashPath = this.getAvailableTrashPath(fileName);
     await this.moveFile(vaultRelativePath, trashPath);
     return trashPath;
   }
@@ -209,18 +221,6 @@ export class VaultService {
     return { ctime: s.ctimeMs, mtime: s.mtimeMs, size: s.size };
   }
 
-  private findNearestExistingAncestor(candidatePath: string): string {
-    let current = candidatePath;
-    while (!existsSync(current)) {
-      const parent = pathResolve(current, '..');
-      if (parent === current) {
-        return current;
-      }
-      current = parent;
-    }
-    return current;
-  }
-
   private async moveFile(fromVaultRelativePath: string, toVaultRelativePath: string): Promise<void> {
     const absSource = this.resolve(fromVaultRelativePath);
     const absDest = this.resolve(toVaultRelativePath);
@@ -228,7 +228,13 @@ export class VaultService {
     await rename(absSource, absDest);
   }
 
-  private getAvailableTrashPath(fileName: string, trashDir: string): string {
+  /** Whether `.trash/<name>` is taken. A plain existsSync: an entry that links out of the vault is taken, not an error. */
+  protected isTrashNameTaken(name: string): boolean {
+    return existsSync(join(this.resolve('.trash'), name));
+  }
+
+  /** `.trash/<name>`, or `<name>-1`, `-2`... when taken. */
+  protected getAvailableTrashPath(fileName: string): string {
     const extIndex = fileName.lastIndexOf('.');
     const hasExtension = extIndex > 0;
     const baseName = hasExtension ? fileName.slice(0, extIndex) : fileName;
@@ -236,7 +242,7 @@ export class VaultService {
 
     let candidate = fileName;
     let suffix = 1;
-    while (existsSync(join(trashDir, candidate))) {
+    while (this.isTrashNameTaken(candidate)) {
       candidate = `${baseName}-${suffix}${extension}`;
       suffix += 1;
     }

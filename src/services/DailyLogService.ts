@@ -1,5 +1,6 @@
 import type { TaskLogEntry } from '../types/index.js';
-import { executionsOf, isObject, type MonthLog } from './ExecutionLogService.js';
+import { executionsOf, type MonthLog } from './ExecutionLogService.js';
+import { isObject } from '../utils/object.js';
 import { computeExecutionInstanceKey } from '../utils/logKeys.js';
 import { isFiniteNumber } from '../utils/number.js';
 import { isValidDayKey } from '../utils/security.js';

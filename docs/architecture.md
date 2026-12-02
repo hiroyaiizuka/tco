@@ -9,6 +9,8 @@ src/
 ├─ services/     Vault の読み書きとデータの規則
 │   ├─ ConfigService        ~/.tcorc と Vault のパスの解決（--vault > TCO_VAULT_PATH > ~/.tcorc）
 │   ├─ VaultService         Vault 内のファイルの読み書き（Vault の外へは出ない）
+│   ├─ PlannedVaultService  --dry-run / TCO_READONLY の Vault。書きを WritePlan に記録するだけで、後の読みは記録した中身を見る
+│   ├─ DoctorService        tco doctor の診断（読むだけ）
 │   ├─ SettingsService      プラグインの設定 .obsidian/plugins/taskchute-plus/data.json を読む
 │   ├─ PathService          設定からタスク・ログのフォルダを決める
 │   ├─ FrontmatterService   タスクノートの frontmatter
@@ -24,7 +26,7 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える）
 │   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー
+└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -48,6 +50,8 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-02 `--dry-run` と `TCO_READONLY=1` は、書きを 2 か所でだけ止める。Vault は `createServices` が `VaultService` の代わりに `PlannedVaultService`（書くメソッドを全部上書きし、`WritePlan` に `{ op, path, bytes }` を記録するだけ。フォルダも作らない）を組み、`~/.tcorc` は `ConfigService` に同じ `WritePlan` を渡して `writeRaw` で記録だけにする。各コマンドには if を入れない。記録した中身は同じ実行の後の読みに見せる（overlay）ので、書いてから読み直すコマンドも本番と同じ道を通る。deviceId が無ければ作らず、本物と同じ長さの仮の id（`tc-dev-tco-00000000-…`）で進めて、`plannedWrites` には `<new deviceId>` と出す。出力は `cli.ts` の `withWrites`（`utils/writeGuard.ts` の `runWriting`）の 1 か所で直す：コマンドの成功の出力（`--json` なら `success: true` の JSON、人向けなら stdout の全行）を実行が終わるまで預かり、dry-run なら `dryRun: true` と `plannedWrites` を足して、readonly なら拒否と exit 1 に差し替える。失敗の出力（`success: false`、stderr）はそのまま通す。readonly でも書く予定が 0 件なら拒否しない（拒む物が無い）。`TCO_READONLY` は空と `0` 以外の値をすべて立っているとみなす（`true` などの綴り違いで書きが通らないように、安全側に倒す）。dry-run の書きも、書けないファイル・フォルダには本番と同じく `EACCES` で失敗する（`utils/writable.ts`。readonly は見ずに拒否する）。readonly は、成功の出力が見つからなくても書く予定があれば拒否する。`--dry-run` と `TCO_READONLY` の下では読むだけのコマンド（`withServices`）も `PlannedVaultService` で動かし（出力はいつもどおり）、万一書こうとしたら readonly と同じく拒否する（書くか読むかの振り分けを cli.ts の登録に頼り切らない）。`plannedWrites` の `path` は絶対パス（Vault の中も `~/.tcorc` も同じ形にするため。`tco add` の `filePath` などは今まで通り Vault からの相対）。`VaultService` に書くメソッドが足されて `PlannedVaultService` が上書きしていなければ、`tests/services/PlannedVaultService.test.ts` が落ちる。崩れる条件：コマンドが `console.log` 以外で成功を出すようになる、Vault や `~/.tcorc` を `VaultService`・`ConfigService` を通さずに書くようになる。
 
 - 2026-12-02 実機 E2E（`e2e-plugin/`）を足した。CI（Linux・xvfb）で固定版の Obsidian に TaskChute の固定リリース（`3.0.9-beta.7`）を入れて起動し、tco の start / stop / comment / review が画面に出ることを確かめる。理由：tco の芯は「プラグインに正しく出ること」で、ファイルの形だけでは poke で読み直すか・instanceId が採用されるか・畳み込みで消えないかまでは分からない。起動まわりはハーネスの写しで、Obsidian は必ず専用の一時 HOME と `--user-data-dir` で動かし、手元（Mac）では起動しない（2026-11-29 の `~/.obsidian-cli.sock` の事故）。崩れる条件：オーナーが使うプラグインの版が上がったのに `PLUGIN_RELEASE` を上げないまま（古い版で緑になる）。
 - 2026-12-02 開発ハーネス（obsidian-plugin-harness）を CLI 向けに当てた。実機の Obsidian を使う E2E は持ち込まず、ビルド済み `dist/tco.js` を一時フォルダの見本 Vault に対して子プロセスで動かす CLI E2E（`e2e/`）に置き換えた。理由：tco は Obsidian の中で動かず、守りたいのは「CLI の出力」と「Vault に書いた形式」だから。HOME も一時フォルダに向け、`~/.tcorc` が指す本物の Vault に届かないようにする。崩れる条件：tco が Obsidian の CLI ソケットやプラグインの API を呼ぶようになったとき。

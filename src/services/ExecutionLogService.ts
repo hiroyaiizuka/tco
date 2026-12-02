@@ -1,17 +1,15 @@
 import { randomBytes } from 'node:crypto';
+import { posix } from 'node:path';
 import type { ExecutionLogDeltaRecord, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { isValidDeviceId } from './ConfigService.js';
+import { isObject } from '../utils/object.js';
 
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
 function randomBase36(length: number): string {
@@ -170,6 +168,26 @@ export class ExecutionLogService {
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
   }
 
+  /**
+   * This device's inbox for a month as the plugin counts it: the lines that
+   * parse, the snapshot's processedCursor for the device, and how many lines
+   * past it the plugin has not folded yet. Throws when the inbox cannot be read.
+   */
+  async inboxStatus(deviceId: string, monthKey: string): Promise<{
+    folder: string; path: string; lines: number; processedCursor: number; unfoldedLines: number;
+  }> {
+    const path = this.getDeltaPath(deviceId, monthKey);
+    const records = await this.readDeltaLines(path, true);
+    const processedCursor = this.cursorOf(await this.readSnapshot(monthKey, false), deviceId);
+    return {
+      folder: posix.dirname(path),
+      path,
+      lines: records.length,
+      processedCursor,
+      unfoldedLines: unfoldedRecords(records, processedCursor).length,
+    };
+  }
+
   /** Append one upsert line for a finished execution to tco's inbox; returns the line written. */
   async appendUpsert(deviceId: string, dateKey: string, payload: TaskLogEntry, now: Date): Promise<ExecutionLogDeltaRecord> {
     return this.append('upsert', deviceId, dateKey, payload, now);
@@ -227,8 +245,13 @@ export class ExecutionLogService {
     return `${this.pathService.getLogDataPath()}/${INBOX_FOLDER}/${deviceId}/${monthKey}.jsonl`;
   }
 
+  /** The plugin's monthly snapshot `<log>/YYYY-MM-tasks.json`. */
+  getSnapshotPath(monthKey: string): string {
+    return `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
+  }
+
   private async readSnapshot(monthKey: string, strict: boolean): Promise<Record<string, unknown> | null> {
-    const path = `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
+    const path = this.getSnapshotPath(monthKey);
     try {
       if (!this.vault.fileExists(path)) return null;
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));

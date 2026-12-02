@@ -57,7 +57,8 @@ export class DayStateService {
     private readonly pathService: PathService,
   ) {}
 
-  private getStatePath(monthKey: string): string {
+  /** `<log>/YYYY-MM-state.json`. */
+  getStatePath(monthKey: string): string {
     if (!isValidMonthKey(monthKey)) {
       throw new Error(`Invalid month key format: "${monthKey}". Expected YYYY-MM.`);
     }
