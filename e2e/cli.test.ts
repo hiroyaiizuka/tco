@@ -170,10 +170,10 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const taskId = sandbox.json<{ taskId: string }>('add', 'e2e comment', '--date', today).body.taskId;
     expect(sandbox.json('start', taskId).status).toBe(0);
 
-    const commented = sandbox.json<Record<string, unknown>>('comment', taskId, '途中のメモ');
+    const commented = sandbox.json<Record<string, unknown>>('comment', taskId, '途中の', 'メモ');
     expect(commented.status).toBe(0);
-    expect(commented.body).toMatchObject({ success: true, action: 'comment', taskId, date: today, comment: { text: '途中のメモ' } });
-    expect(row(taskId).comments).toEqual([expect.objectContaining({ text: '途中のメモ' })]);
+    expect(commented.body).toMatchObject({ success: true, action: 'comment', taskId, date: today, comment: { text: '途中の メモ' } });
+    expect(row(taskId).comments).toEqual([expect.objectContaining({ text: '途中の メモ' })]);
 
     const stopped = sandbox.json<Record<string, unknown>>('stop', taskId, '--comment', '終わった', '--focus', '4', '--energy', '3');
     expect(stopped.status).toBe(0);
@@ -203,7 +203,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(existsSync(join(logDir, `${month}-tasks.json`))).toBe(false);
 
     const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
-    expect(after.days[today].comments.map(comment => comment.text)).toEqual(['既存', '途中のメモ', '今日のふりかえり']);
+    expect(after.days[today].comments.map(comment => comment.text)).toEqual(['既存', '途中の メモ', '今日のふりかえり']);
     const strip = (file: typeof state) => ({
       ...file,
       days: { [today]: { ...file.days[today], comments: [] } },

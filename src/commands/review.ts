@@ -1,29 +1,13 @@
 import type { ServiceContainer } from '../cli.js';
-import type { ExecutionReview } from '../types/index.js';
 import { formatDate, resolveDate } from '../utils/date.js';
-import { parseLevel } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
-
-export interface ReviewFlags {
-  comment?: string;
-  focus?: string;
-  energy?: string;
-}
+import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
 
 interface ReviewOptions extends ReviewFlags {
   json: boolean;
   date?: string;
   instance?: string;
-}
-
-/** The flags given, checked; the comment is trimmed as the plugin trims it. */
-export function parseReviewFlags(flags: ReviewFlags): ExecutionReview {
-  const review: ExecutionReview = {};
-  if (flags.comment !== undefined) review.executionComment = flags.comment.trim();
-  if (flags.focus !== undefined) review.focusLevel = parseLevel(flags.focus, '--focus');
-  if (flags.energy !== undefined) review.energyLevel = parseLevel(flags.energy, '--energy');
-  return review;
 }
 
 export async function reviewCommand(

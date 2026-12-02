@@ -8,6 +8,7 @@ import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 
 export interface StartResult {
@@ -32,10 +33,6 @@ export interface StopResult {
   executionComment?: string;
   focusLevel?: number;
   energyLevel?: number;
-}
-
-export function hasReview(review: ExecutionReview): boolean {
-  return review.executionComment !== undefined || review.focusLevel !== undefined || review.energyLevel !== undefined;
 }
 
 /**

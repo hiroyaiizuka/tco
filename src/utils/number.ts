@@ -8,6 +8,9 @@ export function parseStrictInteger(value: string): number {
   return Number(trimmed);
 }
 
+export const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+
 /** A focus or energy level as the plugin's star picker stores it: an integer from 0 to 5. */
 export function parseLevel(value: string, option: string): number {
   const level = parseStrictInteger(value);

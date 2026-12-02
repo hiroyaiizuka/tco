@@ -26,7 +26,7 @@ export async function commentCommand(
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
     let result;
     if (options.day !== undefined) {
-      if (taskId !== undefined) throw new Error('Pass either <taskId> <text> or --day <text>, not both.');
+      if (taskId !== undefined) throw new Error('Pass either <taskId> <text> or --day <text>, not both. Quote a --day comment that has spaces.');
       result = await services.commentService.commentOnDay(dateKey, options.day, now);
     } else {
       if (taskId === undefined || text === undefined) {

@@ -83,6 +83,19 @@ describe('tco comment / review', () => {
       expect(await box.readJson(STATE)).toEqual(before);
     });
 
+    it('refuses a timer whose instance the day deleted, as the plugin shows no row for it', async () => {
+      await box.start(DAILY, at(DAY, '09:00:00'));
+      const state = await box.readJson<StateFile>(STATE);
+      state.days[DAY].deletedInstances = [{ instanceId: INSTANCE, deletionType: 'temporary', deletedAt: 1 }];
+      await box.writeJson(STATE, state);
+
+      const run = await box.comment(DAILY, 'lost', at(DAY, '09:10:00'));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body.error).toBe(`Task ${DAILY} is not shown as running on ${DAY} (its timer is hidden or deleted there).`);
+      expect(await box.readJson(STATE)).toEqual(state);
+    });
+
     it('refuses a blank comment', async () => {
       await box.start(DAILY, at(DAY, '09:00:00'));
 
@@ -271,6 +284,22 @@ describe('tco comment / review', () => {
 
       expect(latest.body.instanceId).toBe('late');
       expect(named.body.instanceId).toBe('early');
+    });
+
+    it('counts a run past midnight as stopping after the day\'s other runs', async () => {
+      const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [
+          { ...base, instanceId: 'overnight', startTime: '23:00:00', stopTime: '00:30:00', durationSec: 5400 },
+          { ...base, instanceId: 'morning', startTime: '10:00:00', stopTime: '11:00:00', durationSec: 3600 },
+        ] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      const run = await box.review(DAILY, at('2026-02-27', '08:00:00'), { comment: 'late night', date: DAY });
+
+      expect(run.body.instanceId).toBe('overnight');
     });
 
     it.each(['6', '-1', '1.5', 'high'])('refuses --focus %s and writes nothing', async focus => {

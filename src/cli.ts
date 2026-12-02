@@ -67,7 +67,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     new SectionConfigService(settingsService.getSettings().customSections),
   );
   const commentService = new CommentService(
-    configService, dayStateService, executionLogService, taskExecutionService, taskMutationService,
+    configService, dayStateService, executionLogService, taskExecutionService, taskMutationService, taskLoaderService,
   );
 
   return {
@@ -251,12 +251,12 @@ export function createProgram(): Command {
     .command('comment')
     .description('Comment on a running task, or with --day on the day')
     .argument('[taskId]', 'Task ID of the running task')
-    .argument('[text]', 'Comment text')
+    .argument('[text...]', 'Comment text (words are joined with spaces)')
     .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
-    .action(async (taskId: string | undefined, text: string | undefined, cmdOpts: { day?: string; date?: string }) => {
+    .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string }) => {
       await withServices(program, async (services, { json }) => {
-        await commentCommand(services, taskId, text, { json, ...cmdOpts });
+        await commentCommand(services, taskId, words.length > 0 ? words.join(' ') : undefined, { json, ...cmdOpts });
       });
     });
 

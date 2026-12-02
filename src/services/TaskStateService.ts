@@ -3,6 +3,7 @@ import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
+import { isFiniteNumber } from '../utils/number.js';
 import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
 
 /**
@@ -31,14 +32,10 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
 
 /** The comment and levels left on an execution, as the plugin's log view reads them. */
 function reviewOf(entry: TaskLogEntry): ExecutionReview {
-  const level = (value: unknown): number | undefined =>
-    typeof value === 'number' && Number.isFinite(value) ? value : undefined;
   const review: ExecutionReview = {};
   if (typeof entry.executionComment === 'string') review.executionComment = entry.executionComment;
-  const focus = level(entry.focusLevel);
-  if (focus !== undefined) review.focusLevel = focus;
-  const energy = level(entry.energyLevel);
-  if (energy !== undefined) review.energyLevel = energy;
+  if (isFiniteNumber(entry.focusLevel)) review.focusLevel = entry.focusLevel;
+  if (isFiniteNumber(entry.energyLevel)) review.energyLevel = entry.energyLevel;
   return review;
 }
 

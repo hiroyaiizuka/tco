@@ -2,10 +2,13 @@ import type { DayComment, ExecutionReview, TaskLogEntry } from '../types/index.j
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
+import type { TaskExecutionService } from './TaskExecutionService.js';
+import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { hasReview, type TaskExecutionService } from './TaskExecutionService.js';
 import { createDayComment } from '../utils/dayComments.js';
+import { timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
+import { hasReview } from '../utils/review.js';
 
 export interface CommentResult {
   taskId?: string;
@@ -39,6 +42,7 @@ export class CommentService {
     private readonly executionLogService: ExecutionLogService,
     private readonly taskExecutionService: TaskExecutionService,
     private readonly taskMutationService: TaskMutationService,
+    private readonly taskLoaderService: TaskLoaderService,
   ) {}
 
   /** Comment on the timer `taskId` runs on `boardDate` (the plugin's leave-running-comment). */
@@ -48,9 +52,14 @@ export class CommentService {
     if (!record.instanceId) {
       throw new Error(`The running record of ${taskId} has no instanceId (started in an older plugin); comment on it in Obsidian.`);
     }
-    // canCommentWhileRunning: an AI task's run keeps its own log, and its row shows no comments.
-    const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    if (task?.frontmatter.ai_task === true) {
+    // canCommentWhileRunning: only a row the board shows as running, and not an AI
+    // task's (its run keeps its own log). A hidden or deleted timer has no row.
+    const rows = await this.taskLoaderService.loadTasksForDate(record.date, now);
+    const row = rows.find(inst => inst.state === 'running' && inst.instanceId === record.instanceId);
+    if (!row) {
+      throw new Error(`Task ${taskId} is not shown as running on ${record.date} (its timer is hidden or deleted there).`);
+    }
+    if (row.task.frontmatter.ai_task === true) {
       throw new Error(`Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
     }
     const comment = createDayComment(body, now, record.instanceId);
@@ -123,7 +132,7 @@ export class CommentService {
     const target = instanceId
       ? executions.find(entry => entry.instanceId === instanceId)
       : executions.reduce<TaskLogEntry | undefined>(
-          (latest, entry) => (!latest || (text(entry.stopTime) ?? '') >= (text(latest.stopTime) ?? '') ? entry : latest),
+          (latest, entry) => (!latest || stopMoment(entry) >= stopMoment(latest) ? entry : latest),
           undefined,
         );
     if (!target) {
@@ -137,6 +146,17 @@ export class CommentService {
     }
     return target;
   }
+}
+
+/**
+ * When an execution of the day stopped, in seconds from that day's midnight: a
+ * run that went past midnight stops the next day (stopTime earlier than startTime).
+ */
+function stopMoment(entry: TaskLogEntry): number {
+  const start = timeToSeconds(text(entry.startTime));
+  const stop = timeToSeconds(text(entry.stopTime));
+  if (stop === undefined) return -1;
+  return start !== undefined && stop < start ? stop + 24 * 60 * 60 : stop;
 }
 
 /** The plugin trims a comment and drops a blank one. */

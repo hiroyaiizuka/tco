@@ -2,7 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
-import { parseReviewFlags, type ReviewFlags } from './review.js';
+import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
 
 interface StopOptions extends ReviewFlags {
   json: boolean;

@@ -1,13 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import type { DayComment } from '../types/index.js';
+import { isFiniteNumber } from './number.js';
 
 /**
  * The comments kept in a day of `YYYY-MM-state.json` (`days[dateKey].comments`),
  * read the way the plugin reads them (src/services/dayState/comments.ts).
  */
-
-const isFiniteNumber = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value);
 
 /** One stored comment, or null when the plugin would drop it (normalizeDayComment). */
 export function normalizeDayComment(value: unknown): DayComment | null {
