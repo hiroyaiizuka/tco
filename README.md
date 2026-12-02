@@ -118,6 +118,10 @@ tco list 2026-03-01
 # スロットでフィルタリング
 tco list --slot "8:00-12:00"
 
+# AI タスク（TaskChute Pro）だけ／それ以外だけ（プラグインのボード表示 AI / 人間と同じ）
+tco list --ai
+tco list --human
+
 # JSON形式で出力
 tco list --json
 ```
@@ -249,6 +253,8 @@ Body:
 - `frontmatter` はノートの frontmatter を書いたままの値で出します（引用符なしの日付・時刻も `"2026-02-26"`・`"09:55"` のように書いた文字列のまま）。`body` は frontmatter を除いた本文で、改行は LF、末尾の改行は 1 つにそろえます（本文が無ければ `""`）。
 - `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
+- `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
+- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
 - 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
@@ -750,7 +756,7 @@ tco doctor --json
 | `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
 | `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
 | `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
-| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly` |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）。AI の check はライセンスを見ず、AI も起動しません |
 | `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
 
 人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。

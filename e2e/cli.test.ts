@@ -1,5 +1,5 @@
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { Sandbox, runTco } from './tco';
 
 interface ListedTask {
@@ -300,7 +300,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(shown.status).toBe(0);
     expect(Object.keys(shown.body)).toEqual([
       'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
-      'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
+      'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate', 'ai', 'lastAiRun',
     ]);
     expect(shown.body).toMatchObject({
       success: true, taskId, name: 'e2e show', filePath: 'TaskChute/Task/e2e show.md', estimatedMinutes: 25,
@@ -589,5 +589,51 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const refused = sandbox.json<{ success: boolean; error: string }>('add', 'e2e no ai', '--prompt', 'x', '--recipe', 'r');
     expect(refused).toEqual({ status: 1, body: { success: false, error: '--prompt, --recipe require --ai.' } });
     expect(readdirSync(sandbox.path('TaskChute', 'Task')).sort()).toEqual(notes);
+  });
+
+  it('add --ai → show --json に ai、list --ai に出る。AI/Logs に置いた実行ログが show の lastAiRun と doctor の ai-logs に出て、どれも何も書かない', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const added = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e show ai', '--date', today, '--ai', '--host', 'cursor',
+      '--args', '--fast', '--cwd', 'repo', '--prompt', '# Goal\nline two');
+    expect(added.status).toBe(0);
+    const { taskId, filePath } = added.body;
+    const month = today.slice(0, 7);
+    const logPath = `TaskChute/AI/Logs/${month}/${today.replace(/-/g, '')}-090000-e2e-show-ai.md`;
+    mkdirSync(dirname(sandbox.path(logPath)), { recursive: true });
+    writeFileSync(sandbox.path(logPath), ['---', `task_path: ${JSON.stringify(filePath)}`, 'task_name: "e2e show ai"', 'host: cursor',
+      'status: succeeded', 'mode: terminal', `started_at: "${today}T00:00:00.000Z"`, `ended_at: "${today}T00:01:00.000Z"`, 'exit_code: 0',
+      '---', '', '## Transcript', ''].join('\n'));
+    const snapshot = (): Record<string, number> => Object.fromEntries(
+      (readdirSync(sandbox.root, { recursive: true }) as string[]).map(path => [path, statSync(join(sandbox.root, path)).mtimeMs]));
+    const before = snapshot();
+
+    const shown = sandbox.json<{ ai: unknown; lastAiRun: unknown }>('show', taskId);
+    expect(shown.status).toBe(0);
+    expect(shown.body.ai).toEqual({
+      host: 'cursor', args: ['--fast'], cwd: 'repo', recipe: null, prompt: '# Goal\nline two', promptMarkers: true, linked: null,
+    });
+    expect(shown.body.lastAiRun).toEqual({
+      logPath, status: 'succeeded', mode: 'terminal', startedAt: `${today}T00:00:00.000Z`, endedAt: `${today}T00:01:00.000Z`,
+      exitCode: 0, costUsd: null, numTurns: null, error: null,
+    });
+    expect(sandbox.run('show', taskId).stdout).toContain('  host       cursor\n');
+
+    const ai = sandbox.json<{ tasks: Array<{ taskId: string; aiHost?: string }> }>('list', today, '--ai').body.tasks;
+    expect(ai).toEqual([expect.objectContaining({ taskId, aiHost: 'cursor' })]);
+    const human = sandbox.json<{ tasks: Array<{ taskId: string }> }>('list', today, '--human').body.tasks;
+    expect(human.map(task => task.taskId)).not.toContain(taskId);
+    const both = sandbox.json<{ success: boolean }>('list', today, '--ai', '--human');
+    expect(both).toEqual({ status: 1, body: { success: false, error: 'option \'--ai\' cannot be used with option \'--human\'' } });
+
+    const doctor = sandbox.json<{ checks: Array<{ id: string; ok: boolean; message: string }> }>('doctor');
+    expect(doctor.status).toBe(0);
+    expect(doctor.body.checks.filter(check => check.id.startsWith('ai-')).map(check => [check.id, check.ok, check.message])).toEqual([
+      ['ai-setting', true, expect.stringContaining('aiTaskEnabled is not set')],
+      ['ai-logs', true, 'TaskChute/AI/Logs: 1 month folder(s), 1 run note(s)'],
+      ['ai-tasks', true, expect.stringMatching(/^1 AI task note\(s\): 0 linked/)],
+      ['ai-prompt-markers', true, 'No AI task note has incomplete prompt markers'],
+      ['ai-host', true, 'Every AI task note names claude, codex or cursor in ai_task_host'],
+    ]);
+    expect(snapshot()).toEqual(before);
   });
 });
