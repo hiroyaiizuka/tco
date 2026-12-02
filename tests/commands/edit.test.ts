@@ -114,6 +114,10 @@ describe('editCommand', () => {
       writeFileSync(join(d, 'big.md'), 'x'.repeat(1024 * 1024 + 1));
       return join(d, 'big.md');
     }, 'larger than'],
+    ['not UTF-8', (d: string) => {
+      writeFileSync(join(d, 'sjis.md'), Buffer.from([0x82, 0xa0, 0x0a]));
+      return join(d, 'sjis.md');
+    }, 'is not UTF-8 text.'],
   ])('refuses a --body-file that is %s', async (_, path, message) => {
     const edit = await run({ bodyFile: path(dir) });
 

@@ -63,6 +63,7 @@ describe('setTopLevelKeys', () => {
   it('replaces an entry in place and leaves every other line as written', () => {
     expect(edit(RAW, [['title', 'new: name']])).toBe(RAW.replace('title: old', 'title: \'new: name\''));
     expect(edit(RAW, [['quoted key', 2]])).toBe(RAW.replace('"quoted key": 1', 'quoted key: 2'));
+    expect(edit('---\n"project":"Foo"\n---\n', [['project', 'Bar']])).toBe('---\nproject: Bar\n---\n');
   });
 
   it('removes a whole entry: a block sequence, a block scalar with blank lines, a Japanese key', () => {

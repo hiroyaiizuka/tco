@@ -49,13 +49,13 @@ function withoutEol(line: string): string {
   return line.replace(/\r?\n$/, '');
 }
 
-// A top-level `key:` line: a quoted key, or a plain one that does not start like a sequence, comment or indicator.
-const KEY_RE = /^("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"?:\-[\]{},&*!|>%@`][^:]*?)[ \t]*:(?:[ \t]|$)/;
+// A top-level `key:` line: a quoted key (`"k":v` needs no space), or a plain one that does not start like a sequence, comment or indicator.
+const KEY_RE = /^(?:("(?:[^"\\]|\\.)*"|'(?:[^']|'')*')[ \t]*:|([^\s#'"?:\-[\]{},&*!|>%@`][^:]*?)[ \t]*:(?=[ \t]|$))/;
 
 function keyOf(line: string): string | undefined {
   const match = withoutEol(line).match(KEY_RE);
   if (!match) return undefined;
-  const key = match[1];
+  const key = match[1] ?? match[2];
   if (key.startsWith('\'')) return key.slice(1, -1).replace(/''/g, '\'');
   if (key.startsWith('"')) {
     try {

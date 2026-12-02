@@ -136,8 +136,19 @@ async function readBodyFile(path: string, readStdin: () => Promise<string>): Pro
     throw new Error(`Cannot read --body-file "${path}": ${reason}`);
   }
   if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
-  // A BOM belongs to the file, not to the body that goes after the note's frontmatter.
-  return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '');
+  return decodeBody(await readFile(path), `--body-file "${path}"`);
+}
+
+/**
+ * UTF-8 only: text in another encoding (Shift_JIS, …) is refused rather than
+ * written over the body as U+FFFD. A BOM belongs to the file, not to the body, and is dropped.
+ */
+function decodeBody(bytes: Uint8Array, source: string): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new Error(`${source} is not UTF-8 text.`);
+  }
 }
 
 async function readAllStdin(): Promise<string> {
@@ -150,7 +161,7 @@ async function readAllStdin(): Promise<string> {
     if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
     chunks.push(buffer);
   }
-  return Buffer.concat(chunks).toString('utf8');
+  return decodeBody(Buffer.concat(chunks), 'stdin');
 }
 
 const SHOWN: Record<string, keyof NoteFields> = {

@@ -350,7 +350,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(readFileSync(notePath, 'utf8')).toBe(`${frontmatter}\n---\n# 新しい本文\n\n- 手順 1\n`);
     expect(sandbox.json<Shown>('show', taskId, '--date', DATE).body.body).toBe('# 新しい本文\n\n- 手順 1\n');
 
-    const piped = runTco(sandbox, ['edit', taskId, '--body-file', '-', '--json'], 'from stdin\n');
+    const piped = runTco(sandbox, ['edit', taskId, '--body-file', '-', '--json'], '\uFEFFfrom stdin\n');
     expect(piped.status).toBe(0);
     expect(readFileSync(notePath, 'utf8')).toBe(`${frontmatter}\n---\nfrom stdin\n`);
 
