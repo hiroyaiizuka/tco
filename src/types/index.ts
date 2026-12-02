@@ -84,6 +84,8 @@ export interface TaskInstance {
   energyLevel?: number; // done only, 0-5
   /** A row from `duplicatedInstances` (the plugin's "Duplicate selected task"). */
   isDuplicate?: boolean;
+  /** running only: the running-task.json records the board shows as this row (not printed). */
+  timers?: RunningTaskRecord[];
 }
 
 // ============================================================================
@@ -153,6 +155,8 @@ export interface DeletedInstance {
   path?: string;
   deletionType?: 'temporary' | 'permanent';
   deletedAt?: number;
+  /** Written by older plugins instead of (and by newer ones beside) deletedAt. */
+  timestamp?: number;
   restoredAt?: number;
   taskId?: string;
 }

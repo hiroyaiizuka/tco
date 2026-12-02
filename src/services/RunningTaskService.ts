@@ -62,6 +62,15 @@ export class RunningTaskService {
     return removed;
   }
 
+  /** Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went. */
+  async removeRecords(records: RunningTaskRecord[]): Promise<number> {
+    return this.remove(candidate => records.some(record =>
+      candidate.date === record.date &&
+      candidate.startTime === record.startTime &&
+      candidate.taskPath === record.taskPath &&
+      candidate.instanceId === record.instanceId));
+  }
+
   /**
    * Every entry in the file. Missing or empty is an empty array; anything that
    * is not a JSON array throws, so a write never replaces a file tco cannot read.

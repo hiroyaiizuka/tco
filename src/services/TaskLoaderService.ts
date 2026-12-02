@@ -1,4 +1,4 @@
-import type { TaskData, TaskInstance, DayState } from '../types/index.js';
+import type { TaskData, TaskInstance, DayState, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -42,8 +42,10 @@ export class TaskLoaderService {
     return (await this.loadDay(dateKey, now)).instances;
   }
 
-  /** The day's instances, every task note in the folder (due that day or not), and the day's state they were built from. */
-  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[]; dayState: DayState }> {
+  /** The day's instances, every task note in the folder (due that day or not), and the day's executions and state they were built from. */
+  async loadDay(dateKey: string, now: Date = new Date()): Promise<{
+    instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
+  }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
@@ -70,7 +72,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return { instances, tasks, dayState };
+    return { instances, tasks, executions, dayState };
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */

@@ -1,7 +1,7 @@
 import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
-import type { ExecutionLogService } from './ExecutionLogService.js';
+import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -142,13 +142,11 @@ export class CommentService {
           undefined,
         );
     if (row) {
-      // Same id and same times: a legacy entry without an instanceId gets the id a tco run has.
-      const entry = entries.find(candidate => text(candidate.instanceId) === row.instanceId &&
-        text(candidate.startTime) === row.startTime && text(candidate.stopTime) === row.stopTime);
+      const { entry, sharingId } = entryOfRow(entries, row);
       // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
       if (!entry) throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
       // The plugin merges an upsert into the first entry with its instanceId; with two, that may be the other run.
-      if (entries.filter(candidate => text(candidate.instanceId) === row.instanceId).length > 1) {
+      if (sharingId > 1) {
         throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; leave its comment in Obsidian.`);
       }
       return entry;
@@ -170,21 +168,6 @@ function stopMoment(row: TaskInstance): number {
   const stop = timeToSeconds(row.stopTime);
   if (stop === undefined) return -1;
   return start !== undefined && stop < start ? stop + 24 * 60 * 60 : stop;
-}
-
-/**
- * The line's recordedAt. The plugin and tco keep the entry whose recordedAt
- * sorts last as a string, so stay past the stored one even when this clock is
- * behind it (the next whole second also sorts past a stored value without milliseconds).
- */
-function recordedAfter(stored: string | undefined, now: Date): Date {
-  if (!stored || now.toISOString() > stored) return now;
-  const parsed = Date.parse(stored);
-  const next = new Date(Math.floor(parsed / 1000) * 1000 + 1000);
-  if (!Number.isFinite(parsed) || next.toISOString() <= stored) {
-    throw new Error(`The execution's recordedAt "${stored}" sorts after now; the review would not take effect. Leave it in Obsidian.`);
-  }
-  return next;
 }
 
 /** The plugin trims a comment and drops a blank one. */

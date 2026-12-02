@@ -46,12 +46,8 @@ export function reviewOf(entry: TaskLogEntry): ExecutionReview {
   return review;
 }
 
-function isLegacyDeletion(entry: DeletedInstance): boolean {
-  return !(entry.restoredAt && entry.restoredAt > 0) && !(entry.deletedAt && entry.deletedAt > 0);
-}
-
 /** Plugin TaskLoaderService.isVisibleInstance: not deleted, not hidden by instance or by path. */
-function isInstanceVisible(instanceId: string, path: string, taskId: string | undefined, dayState: DayState): boolean {
+export function isInstanceVisible(instanceId: string, path: string, taskId: string | undefined, dayState: DayState): boolean {
   if (DayStateService.isInstanceDeleted(dayState, path, instanceId, taskId)) return false;
   return !dayState.hiddenRoutines.some(entry => {
     if (!DayStateService.isHidden(entry)) return false;
@@ -140,7 +136,7 @@ function isHiddenRecord(record: RunningTaskRecord, instances: TaskInstance[], hi
 /** Plugin RunningTasksService.restoreForDate › isDeletedRecord. */
 function isDeletedRecord(record: RunningTaskRecord, deleted: DeletedInstance[]): boolean {
   return deleted.some(entry => {
-    if (!DayStateService.isDeleted(entry) && !(entry.deletionType === 'permanent' && isLegacyDeletion(entry))) {
+    if (!DayStateService.isDeleted(entry) && !(entry.deletionType === 'permanent' && DayStateService.isLegacyDeletion(entry))) {
       return false;
     }
     const hasInstanceId = !!entry.instanceId;
@@ -167,7 +163,7 @@ export function restoreRunningInstances(
   now: Date,
 ): void {
   const deletedPaths = new Set(dayState.deletedInstances
-    .filter(entry => entry.deletionType === 'permanent' && (DayStateService.isDeleted(entry) || isLegacyDeletion(entry)))
+    .filter(entry => entry.deletionType === 'permanent' && (DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry)))
     .map(entry => entry.path)
     .filter((path): path is string => typeof path === 'string'));
 
@@ -199,6 +195,7 @@ export function restoreRunningInstances(
       running.energyLevel = undefined;
       if (record.instanceId) running.instanceId = record.instanceId;
       running.originalSlotKey ??= record.originalSlotKey;
+      running.timers = [...(running.timers ?? []), record];
       continue;
     }
 
@@ -213,6 +210,7 @@ export function restoreRunningInstances(
       date: dateKey,
       startTime,
       createdMillis: task.createdMillis,
+      timers: [record],
     });
   }
 }
