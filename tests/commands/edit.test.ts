@@ -76,6 +76,7 @@ describe('editCommand', () => {
     [{ estimate: '1441' }, 'Invalid estimate value: "1441"'],
     [{ body: 'a', bodyFile: '-' }, '--body and --body-file cannot be used together.'],
     [{ body: 'a\0b' }, 'The body must not contain null bytes.'],
+    [{ bodyFile: '-' }, '--body-file got nothing on stdin; use --body \'\' to clear the body.'],
   ])('refuses %j and reads nothing', async (options, message) => {
     const edit = await run(options);
 
@@ -103,7 +104,7 @@ describe('editCommand', () => {
 
     expect(await run({ bodyFile: file })).toHaveBeenCalledWith(TASK_ID, { body: '# From file\n\ntext\n' });
     expect(await run({ bodyFile: '-' }, true, 'piped\n')).toHaveBeenCalledWith(TASK_ID, { body: 'piped\n' });
-    expect(await run({ bodyFile: '-' }, true, '')).toHaveBeenCalledWith(TASK_ID, { body: '' });
+    expect(await run({ body: '' })).toHaveBeenCalledWith(TASK_ID, { body: '' });
   });
 
   it.each([

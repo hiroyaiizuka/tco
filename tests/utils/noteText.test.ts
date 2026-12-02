@@ -20,7 +20,7 @@ describe('splitNote / joinNote', () => {
   });
 
   it('keeps CRLF line ends, an empty frontmatter and a file ending at the closing line', () => {
-    for (const raw of ['---\r\ntitle: a\r\n---\r\nbody\r\n', '---\n---\n', '---\nx: 1\n---']) {
+    for (const raw of ['---\r\ntitle: a\r\n---\r\nbody\r\n', '---\n---\n', '---\nx: 1\n---', '\uFEFF---\nx: 1\n---\n']) {
       expect(joinNote(splitNote(raw))).toBe(raw);
     }
     expect(splitNote('---\r\ntitle: a\r\n---\r\nbody\r\n')).toMatchObject({ eol: '\r\n', body: 'body\r\n' });

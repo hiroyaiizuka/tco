@@ -46,9 +46,10 @@ const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'proje
  * - scheduled_time: setScheduledTime(…, { preferNew: true }) (ScheduledTimeModal) writes it and
  *   drops the legacy 開始時刻; clearing drops both and leaves reminder_time alone.
  * - project: ProjectController writes it and drops project_path either way, so a stale path
- *   (which the plugin's loader prefers over `project`) never outlives the change.
+ *   (which the plugin's loader prefers over `project`) never outlives the change. The value is the
+ *   bare name as `tco add` writes it; a note already on that project (`[[name]]` too) keeps its line.
  */
-function frontmatterUpdates(request: EditRequest): Array<[string, unknown]> {
+function frontmatterUpdates(request: EditRequest, before: Record<string, unknown>): Array<[string, unknown]> {
   const updates: Array<[string, unknown]> = [];
   const value = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
   if (request.title !== undefined) updates.push(['title', request.title]);
@@ -56,8 +57,16 @@ function frontmatterUpdates(request: EditRequest): Array<[string, unknown]> {
     updates.push(['scheduled_time', value(request.scheduledTime)], [LEGACY_TIME, undefined]);
   }
   if (request.estimatedMinutes !== undefined) updates.push(['estimatedMinutes', value(request.estimatedMinutes)]);
-  if (request.project !== undefined) updates.push(['project', value(request.project)], ['project_path', undefined]);
+  if (request.project !== undefined && (request.project === null || projectName(before.project) !== request.project)) {
+    updates.push(['project', value(request.project)], ['project_path', undefined]);
+  }
   return updates;
+}
+
+/** The plugin's extractProjectTitle: the name inside the first `[[…]]`, or the whole value. */
+function projectName(value: unknown): string | undefined {
+  if (typeof value !== 'string' || value === '') return undefined;
+  return value.match(/\[\[([^\]]+)\]\]/u)?.[1] ?? value;
 }
 
 function loadFrontmatter(lines: string[]): Record<string, unknown> {
@@ -75,7 +84,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     scheduledTime: text(data.scheduled_time) ?? text(data[LEGACY_TIME]),
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
-    bodyLength: [...body].length,
+    bodyLength: body.length,
     bodyHead: bodyHead(body),
   };
 }
@@ -138,7 +147,7 @@ export class TaskEditService {
     const before = loadFrontmatter(note.lines);
 
     // A field already holding the value (or already absent) is left as written.
-    const updates = frontmatterUpdates(request).filter(([key, v]) =>
+    const updates = frontmatterUpdates(request, before).filter(([key, v]) =>
       (v === undefined ? Object.hasOwn(before, key) : before[key] !== v));
     const lines = setTopLevelKeys(note.lines, updates, note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.

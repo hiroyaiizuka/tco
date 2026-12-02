@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import type { ServiceContainer } from '../cli.js';
 import type { EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
-import { isValidTime } from '../utils/date.js';
+import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
@@ -72,11 +72,9 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   if (options.time === false) {
     request.scheduledTime = null;
   } else if (options.time !== undefined) {
-    if (!isValidTime(options.time)) {
-      throw new Error(`Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
-    }
-    const [h, m] = options.time.split(':');
-    request.scheduledTime = `${h.padStart(2, '0')}:${m}`;
+    const time = normalizeReminderTime(options.time);
+    if (!time) throw new Error(`Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
+    request.scheduledTime = time;
   }
   if (options.estimate === false) {
     request.estimatedMinutes = null;
@@ -96,6 +94,10 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   const body = options.bodyFile === undefined ? options.body : await readBodyFile(options.bodyFile, readStdin);
   if (body !== undefined) {
     if (body.includes('\0')) throw new Error('The body must not contain null bytes.');
+    // Clearing the body is spelled out (--body ''); an empty file or pipe is more likely a mistake.
+    if (body === '' && options.bodyFile !== undefined) {
+      throw new Error(`--body-file ${options.bodyFile === '-' ? 'got nothing on stdin' : `"${options.bodyFile}" is empty`}; use --body '' to clear the body.`);
+    }
     request.body = body === '' || body.endsWith('\n') ? body : `${body}\n`;
   }
 

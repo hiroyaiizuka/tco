@@ -17,7 +17,8 @@ export interface NoteParts {
   eol: string;
 }
 
-const OPEN_RE = /^---[ \t]*(\r?\n)/;
+// gray-matter (and so every other tco command) reads a note that starts with a BOM; keep it in `open`.
+const OPEN_RE = /^\uFEFF?---[ \t]*(\r?\n)/;
 const CLOSE_RE = /^---[ \t]*\r?\n?$/;
 
 export function splitNote(raw: string): NoteParts {
