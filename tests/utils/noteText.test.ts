@@ -84,10 +84,16 @@ describe('setTopLevelKeys', () => {
     expect(edit(RAW, [['project_path', undefined]])).toBe(RAW);
   });
 
-  it('keeps an indented comment after an entry it rewrites, but not one inside a block scalar\'s text', () => {
+  it('keeps an indented comment after a value it rewrites, removes it with its key, and treats a block scalar\'s "#" lines as text', () => {
     const raw = '---\ntarget_date: 2026-02-26\n  # keep me\n\ntags:\n  - task\n---\n';
     expect(edit(raw, [['target_date', '2026-03-01']])).toBe(raw.replace('target_date: 2026-02-26\n', 'target_date: \'2026-03-01\'\n'));
-    expect(edit(raw, [['target_date', undefined]])).toBe(raw.replace('target_date: 2026-02-26\n', ''));
+    expect(edit(raw, [['target_date', undefined]])).toBe(raw.replace('target_date: 2026-02-26\n  # keep me\n', ''));
+    // A quoted scalar or a flow collection closed on the key's line keeps its comments too (tco writes dates quoted).
+    const closed = '---\ntarget_date: \'2026-02-26\'\n  # keep me\ntags: [task]\n  # keep2\n---\n';
+    expect(edit(closed, [['target_date', '2026-02-27'], ['tags', ['task', 'x']]]))
+      .toBe('---\ntarget_date: \'2026-02-27\'\n  # keep me\ntags:\n  - task\n  - x\n  # keep2\n---\n');
+    // Removing a key after a block scalar does not hand its comment to that scalar's text.
+    expect(edit('---\ndesc: |\n  text\ny: 2\n  # c\n---\n', [['y', undefined]])).toBe('---\ndesc: |\n  text\n---\n');
     expect(edit('---\nnotes: |\n  text\n  # also text\nx: 1\n---\n', [['notes', undefined]])).toBe('---\nx: 1\n---\n');
     expect(edit('---\nnotes:\n  - |\n    text\n    # also text\nx: 1\n---\n', [['notes', undefined]])).toBe('---\nx: 1\n---\n');
     expect(edit('---\nnote: "a\n  # b"\nx: 1\n---\n', [['note', 'c']])).toBe('---\nnote: c\nx: 1\n---\n');

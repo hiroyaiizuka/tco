@@ -75,33 +75,37 @@ function continues(line: string): boolean {
   return text.trim() === '' || /^[ \t]/.test(text) || /^-(?:[ \t]|$)/.test(text);
 }
 
-/**
- * A value that starts on the key's line as a plain scalar (`key: 2026-02-26`):
- * an indented `# ...` line below it can only be a comment. After a block or
- * quoted scalar, a sequence or a flow collection it may be the value's own text.
- */
-function startsPlainScalar(line: string): boolean {
-  const value = withoutEol(line).slice(withoutEol(line).match(KEY_RE)?.[0].length ?? 0).trim();
-  return /^[^\s"'|>[{&!*#]/.test(value);
+function blankOrComment(line: string): boolean {
+  const text = withoutEol(line).trim();
+  return text === '' || text.startsWith('#');
+}
+
+/** The value is all on the key's line: the lines below it add nothing (comments, not a block scalar's text). */
+function valueOnKeyLine(entry: string[]): boolean {
+  if (entry.length === 1) return true;
+  if (!entry.slice(1).every(blankOrComment)) return false;
+  try {
+    const load = (text: string): unknown => yaml.safeLoad(text, { schema: asWrittenSchema() });
+    return isDeepStrictEqual(load(entry[0]), load(entry.join('')));
+  } catch {
+    return false;
+  }
 }
 
 /**
- * Where a top-level key's entry sits in `lines`: [start, end), trailing blank
- * lines left out, and after a plain scalar trailing comments too (they are not
- * the value's, so rewriting the entry keeps them).
+ * Where a top-level key's entry sits in `lines`: [start, end) to replace it,
+ * [start, removeEnd) to remove it; trailing blank lines are left out of both.
+ * Indented comments under a value that sits on the key's line are not the
+ * value's: a rewrite keeps them, a removal takes them with the key.
  */
-function entrySpan(lines: string[], key: string): [number, number] | undefined {
+function entrySpan(lines: string[], key: string): { start: number; end: number; removeEnd: number } | undefined {
   const start = lines.findIndex(line => keyOf(line) === key);
   if (start === -1) return undefined;
-  let end = start + 1;
-  while (end < lines.length && continues(lines[end])) end++;
-  const plain = startsPlainScalar(lines[start]);
-  const outside = (line: string): boolean => {
-    const text = withoutEol(line).trim();
-    return text === '' || (plain && text.startsWith('#'));
-  };
-  while (end > start + 1 && outside(lines[end - 1])) end--;
-  return [start, end];
+  let removeEnd = start + 1;
+  while (removeEnd < lines.length && continues(lines[removeEnd])) removeEnd++;
+  while (removeEnd > start + 1 && withoutEol(lines[removeEnd - 1]).trim() === '') removeEnd--;
+  const end = valueOnKeyLine(lines.slice(start, removeEnd)) ? start + 1 : removeEnd;
+  return { start, end, removeEnd };
 }
 
 // YAML 1.1's printable set, as js-yaml checks it when loading.
@@ -134,11 +138,12 @@ export function setTopLevelKeys(
   const next = [...lines];
   for (const [key, value] of updates) {
     const span = entrySpan(next, key);
-    const replacement = value === undefined ? [] : entryLines(key, value, eol);
-    if (span) {
-      next.splice(span[0], span[1] - span[0], ...replacement);
+    if (!span) {
+      if (value !== undefined) next.push(...entryLines(key, value, eol));
+    } else if (value === undefined) {
+      next.splice(span.start, span.removeEnd - span.start);
     } else {
-      next.push(...replacement);
+      next.splice(span.start, span.end - span.start, ...entryLines(key, value, eol));
     }
   }
   return next;

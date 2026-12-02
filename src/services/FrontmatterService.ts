@@ -29,7 +29,7 @@ export class FrontmatterService {
     const result = matter(raw);
     const data = normalizeSexagesimal(cloneData(result.data));
     // The plugin reads `title: 10:30` or `title: 2026-02-26` as the string written; keep that string.
-    if (data.title !== undefined && typeof data.title !== 'string') {
+    if (typeof data.title === 'number' || data.title instanceof Date) {
       const written = this.readAsWritten(raw).data.title;
       if (typeof written === 'string') data.title = written;
     }

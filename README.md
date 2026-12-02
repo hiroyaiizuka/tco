@@ -119,7 +119,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `state` は `idle`（未着手）・`running`（実行中）・`done`（終了）。同じ日に 2 回実行したタスクは、実行ごとに 1 行ずつ出ます。
 
-`name` はタスクノートのファイル名、`title` は TaskChute が画面に出す表示名（frontmatter の `title`、無ければ `name`）です。人向けの表示と `start` / `stop` / `duplicate` のメッセージは `title` を出します。
+`name` はタスクノートのファイル名、`title` は TaskChute の表示名（frontmatter の `title`、無ければ `name`）です。人向けの表示と `start` / `stop` / `duplicate` のメッセージは `title` を出します。終えた行は、TaskChute の画面では実行ログに残った名前（終えた時の表示名）が出るので、後から title を変えると `title` と食い違います。
 
 **JSON出力例：**
 
