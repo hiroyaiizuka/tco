@@ -41,15 +41,15 @@ test('after tco and Obsidian both start, stop and comment, every run and comment
   for (const task of [byTco, byObsidian, handedOver]) {
     await expect.poll(() => rowState(rowOf(task.filePath)), task.name).toBe('done');
   }
-  expect(runningRecords(vaultDir)).toEqual([]);
+  await expect.poll(() => runningRecords(vaultDir)).toEqual([]);
 
   await expect.poll(() => snapshotEntries(vaultDir, today).map(entry => entry.taskPath).sort()).toEqual(
     [byTco.filePath, byObsidian.filePath, handedOver.filePath].sort(),
   );
-  expect(snapshotEntries(vaultDir, today).find(entry => entry.instanceId === started.instanceId)).toMatchObject({
+  await expect.poll(() => snapshotEntries(vaultDir, today).find(entry => entry.instanceId === started.instanceId)).toMatchObject({
     executionComment: 'Went better than planned', focusLevel: 4, energyLevel: 3,
   });
-  expect(dayComments(vaultDir, today).map(comment => [comment.text, comment.instanceId ?? null])).toEqual([
+  await expect.poll(() => dayComments(vaultDir, today).map(comment => [comment.text, comment.instanceId ?? null])).toEqual([
     ['Outline done', started.instanceId],
     ['Finish the draft before lunch', null],
   ]);

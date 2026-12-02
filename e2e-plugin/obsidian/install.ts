@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
-import { OBSIDIAN_VERSION, cacheRoot } from './paths';
+import { OBSIDIAN_APPIMAGE_SHA256, OBSIDIAN_VERSION, cacheRoot } from './paths';
 
 /**
  * Returns the path of an extracted Obsidian executable, downloading the
@@ -36,6 +37,11 @@ export async function ensureObsidian(): Promise<string> {
     Readable.fromWeb(response.body as ReadableStream<Uint8Array>),
     fs.createWriteStream(partial),
   );
+  const digest = createHash('sha256').update(fs.readFileSync(partial)).digest('hex');
+  if (digest !== OBSIDIAN_APPIMAGE_SHA256) {
+    fs.rmSync(partial);
+    throw new Error(`${url} has sha256 ${digest}, not the pinned ${OBSIDIAN_APPIMAGE_SHA256}. Nothing was run.`);
+  }
   fs.renameSync(partial, appImage);
   fs.chmodSync(appImage, 0o755);
 

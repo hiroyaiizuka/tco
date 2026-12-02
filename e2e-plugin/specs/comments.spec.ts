@@ -24,7 +24,7 @@ test('tco comment on a running task shows under its 💬', async ({ obsidian, tc
   await expect.poll(() => rowState(row)).toBe('running');
   tco.json('comment', task.taskId, 'Outline done');
   tco.json('comment', task.taskId, 'Asked for review');
-  expect(dayComments(vaultDir, today).map(comment => [comment.text, comment.instanceId])).toEqual([
+  await expect.poll(() => dayComments(vaultDir, today).map(comment => [comment.text, comment.instanceId])).toEqual([
     ['Outline done', started.instanceId],
     ['Asked for review', started.instanceId],
   ]);

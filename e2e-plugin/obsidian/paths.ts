@@ -7,6 +7,8 @@ import path from 'node:path';
  * qualify — some tags (v1.13.8) are Android-only.
  */
 export const OBSIDIAN_VERSION = '1.13.7';
+/** sha256 of Obsidian-<OBSIDIAN_VERSION>.AppImage; bump it with the version (`gh release view v<version> -R obsidianmd/obsidian-releases --json assets`). */
+export const OBSIDIAN_APPIMAGE_SHA256 = 'e0d8e0a611624de8c9c7dcd8a9e648279fb0a0d552faa1312b7e4f3a5fa72663';
 
 /**
  * The TaskChute plugin release the suite installs: the build the owner runs in

@@ -22,8 +22,9 @@ test('tco start turns the row running, on the instance tco recorded', async ({ o
   await expect.poll(() => timer.textContent()).not.toBe(first);
 
   // The plugin's restoreForDate adopts the record's instanceId for the row.
-  const records = runningRecords(vaultDir).filter(record => record.taskPath === task.filePath);
-  expect(records).toEqual([expect.objectContaining({ instanceId: started.instanceId, taskId: task.taskId })]);
+  await expect.poll(() => runningRecords(vaultDir).filter(record => record.taskPath === task.filePath)).toEqual([
+    expect.objectContaining({ instanceId: started.instanceId, taskId: task.taskId }),
+  ]);
   await expect(row).toHaveAttribute('data-instance-id', started.instanceId);
 });
 
@@ -41,11 +42,10 @@ test('tco stop turns the row done with its duration, and the plugin folds the ru
   await expect.poll(() => rowState(row)).toBe('done');
   await expect(row.locator('.task-duration')).toHaveText(/^\d\d:\d\d$/);
   await expect(row).toHaveAttribute('data-instance-id', started.instanceId);
-  expect(runningRecords(vaultDir)).toEqual([]);
+  await expect.poll(() => runningRecords(vaultDir)).toEqual([]);
 
   // tco wrote one line to its own inbox; the plugin folded it into YYYY-MM-tasks.json.
-  const tcoLines = inboxLines(vaultDir, today).filter(line => isTcoDevice(line.folder));
-  expect(tcoLines).toEqual([expect.objectContaining({ op: 'upsert', payload: expect.objectContaining({ instanceId: started.instanceId }) })]);
+  await expect.poll(() => inboxLines(vaultDir, today).filter(line => isTcoDevice(line.folder))).toEqual([expect.objectContaining({ op: 'upsert', payload: expect.objectContaining({ instanceId: started.instanceId }) })]);
   await expect.poll(() => snapshotEntries(vaultDir, today).filter(entry => entry.instanceId === started.instanceId)).toEqual([
     expect.objectContaining({ taskId: task.taskId, taskPath: task.filePath, startTime: stopped.startTime, stopTime: stopped.stopTime }),
   ]);

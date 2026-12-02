@@ -2,6 +2,7 @@ import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } fr
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
+import { formatDate } from '../utils/date.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -107,15 +108,21 @@ export class DayStateService {
    * reloads the board, which re-reads running-task.json and folds the inbox
    * (TaskChuteView.setupEventListeners / scheduleExternalStateChangeProcessing).
    *
-   * A month with no file yet gets the plugin's empty month: the plugin reloads
-   * on the file's create as on its modify, and with no file at all the board
-   * never learns of tco's write. The create never replaces a file the plugin
-   * wrote in the meantime; that one is touched instead. A file it cannot parse
-   * is left alone. Returns whether it wrote.
+   * The current month with no file yet gets the plugin's empty month: the
+   * plugin reloads on the file's create as on its modify, and with no file at
+   * all the board never learns of tco's write. The create never replaces a
+   * file the plugin wrote in the meantime; that one is touched instead. An
+   * earlier month with no file is poked through the current month. A file it
+   * cannot parse is left alone. Returns whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
     if (!this.vault.fileExists(path)) {
+      // Any month's state file makes the view reload, so a month without one is
+      // poked through the current month: an earlier month's file may only not
+      // have synced here yet, and an empty one made now could win over it.
+      const currentMonth = formatDate(now).slice(0, 7);
+      if (monthKey !== currentMonth) return this.touchMonth(currentMonth, now);
       const empty = this.normalizeMonthlyState({});
       empty.metadata.lastUpdated = now.toISOString();
       if (await this.vault.createFile(path, JSON.stringify(empty, null, 2))) {

@@ -3,7 +3,7 @@ import { VaultService } from '../../src/services/VaultService';
 import { PathService } from '../../src/services/PathService';
 import { resolve, join } from 'path';
 import type { DeletedInstance, HiddenRoutine } from '../../src/types';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
@@ -66,6 +66,24 @@ describe('DayStateService', () => {
   });
 
   describe('touchMonth', () => {
+    it('pokes an earlier month without a file through the current month, creating neither twice', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const service = new DayStateService(new VaultService(workDir), pathService);
+        // Noon UTC is 2026-12-02 in Tokyo and in UTC alike.
+        const now = new Date('2026-12-02T12:00:00.000Z');
+
+        expect(await service.touchMonth('2026-11', now)).toBe(true);
+
+        expect(await readdir(logDir)).toEqual(['2026-12-state.json']);
+        expect(JSON.parse(await readFile(join(logDir, '2026-12-state.json'), 'utf-8'))).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
     it('touches, and does not replace, a month file the plugin created after tco looked for it', async () => {
       const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
       try {

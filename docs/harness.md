@@ -63,7 +63,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 
 ### 固定版の上げ方
 
-- Obsidian：`e2e-plugin/obsidian/paths.ts` の `OBSIDIAN_VERSION`。AppImage がある版だけ（Android だけのタグがある）。
+- Obsidian：`e2e-plugin/obsidian/paths.ts` の `OBSIDIAN_VERSION` と `OBSIDIAN_APPIMAGE_SHA256` を一緒に変える（値は `gh release view v<版> -R obsidianmd/obsidian-releases --json assets` の `digest`）。AppImage がある版だけ（Android だけのタグがある）。
 - TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。今はオーナーが Evergreens で使っている `3.0.9-beta.7`（Pre-release）。
 - どちらも、CI のキャッシュの鍵は `paths.ts`・`libs.ts` のハッシュと OS なので、上げれば取り直す。
 

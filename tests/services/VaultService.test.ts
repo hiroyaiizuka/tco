@@ -157,6 +157,23 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
     });
 
+    it('falls back to an exclusive write where the file system has no hard links', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const spy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+
+      try {
+        expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+        expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"other":1}')).toBe(false);
+      } finally {
+        spy.mockRestore();
+      }
+
+      expect(await readFile(target, 'utf-8')).toBe('{"days":{}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+
     it('leaves a file that is already there untouched (another writer got there first)', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
       await writeFile(target, '{"days":{"2026-12-01":{"comments":[1]}}}', 'utf-8');

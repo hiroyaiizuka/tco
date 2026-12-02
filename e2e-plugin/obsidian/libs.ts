@@ -53,15 +53,16 @@ export function ensureSharedLibraries(executable: string): string {
   const debs = path.join(cacheRoot(), 'debs');
   fs.mkdirSync(debs, { recursive: true });
   const unknown: string[] = [];
-  const wanted = new Set<string[]>();
+  // Keyed by the candidate list, so libraries from one package fetch it once.
+  const wanted = new Map<string, string[]>();
   for (const library of missing) {
     const candidates = PACKAGES_BY_LIBRARY[library];
-    if (candidates) wanted.add(candidates);
+    if (candidates) wanted.set(candidates.join(' '), candidates);
     else unknown.push(library);
   }
 
   console.log(`[e2e] Fetching shared libraries: ${missing.join(', ')}`);
-  for (const candidates of wanted) {
+  for (const candidates of wanted.values()) {
     candidates.some(pkg => download(pkg, debs));
   }
   for (const deb of fs.readdirSync(debs).filter(f => f.endsWith('.deb'))) {
