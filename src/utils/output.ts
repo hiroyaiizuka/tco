@@ -2,9 +2,11 @@ import type { DayComment, TaskInstance } from '../types/index.js';
 import { commentView, dayComments, instanceComments } from './dayComments.js';
 import { displayTitle } from './taskTitle.js';
 import { isAiTask } from './aiTask.js';
+import { aiTaskHost } from './aiTaskRead.js';
 
 /** One row of `tco list --json`; `tco show --json` lists its instances in the same shape. */
 export function taskRow(i: TaskInstance, comments: DayComment[]) {
+  const ai = isAiTask(i.task.frontmatter);
   return {
     taskId: i.task.taskId,
     name: i.task.name,
@@ -29,7 +31,8 @@ export function taskRow(i: TaskInstance, comments: DayComment[]) {
     focusLevel: i.focusLevel ?? null,
     energyLevel: i.energyLevel ?? null,
     isDuplicate: i.isDuplicate === true,
-    isAiTask: isAiTask(i.task.frontmatter),
+    isAiTask: ai,
+    ...(ai ? { aiHost: aiTaskHost(i.task.frontmatter) } : {}),
   };
 }
 

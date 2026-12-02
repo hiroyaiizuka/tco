@@ -17,6 +17,8 @@ const NON_WRITING = new Set([
   'canWrite',
   'canAppend',
   'getAvailableTrashPath',
+  // Lists only the AI run log folders, which no tco command writes into.
+  'listFolders',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
 ]);

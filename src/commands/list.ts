@@ -2,11 +2,12 @@ import type { ServiceContainer } from '../cli.js';
 import { resolveDate } from '../utils/date.js';
 import { formatTaskTable, formatOutput, taskRow } from '../utils/output.js';
 import { commentView, dayComments, normalizeDayComments } from '../utils/dayComments.js';
+import { isAiTask } from '../utils/aiTask.js';
 
 export async function listCommand(
   services: ServiceContainer,
   dateArg?: string,
-  options: { json: boolean; slot?: string } = { json: false },
+  options: { json: boolean; slot?: string; ai?: boolean; human?: boolean } = { json: false },
 ): Promise<void> {
   const dateKey = resolveDate(dateArg);
   let instances = await services.taskLoaderService.loadTasksForDate(dateKey);
@@ -15,6 +16,10 @@ export async function listCommand(
   // Filter by slot if specified
   if (options.slot) {
     instances = instances.filter(i => i.slotKey === options.slot);
+  }
+  // The plugin's board views (matchesAiTaskBoardView): ai shows only AI task notes, human hides them.
+  if (options.ai || options.human) {
+    instances = instances.filter(i => isAiTask(i.task.frontmatter) === (options.ai === true));
   }
 
   if (options.json) {

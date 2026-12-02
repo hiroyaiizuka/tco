@@ -94,6 +94,21 @@ describe('tco doctor', () => {
           message: `No deviceId in ${join(sandbox.home, '.tcorc')} yet; the first start/stop/comment/reset creates one`,
         },
         { id: 'readonly', ok: true, message: 'TCO_READONLY is not set: write commands write' },
+        {
+          id: 'ai-setting',
+          ok: true,
+          message: 'aiTaskEnabled is not set in .obsidian/plugins/taskchute-plus/data.json (the plugin\'s default is off). ' +
+            'AI tasks run only in the plugin, with its Pro AI setting on; tco never starts them',
+        },
+        { id: 'ai-logs', ok: true, message: 'TaskChute/AI/Logs not present (the plugin creates it on the first AI run)' },
+        {
+          id: 'ai-tasks',
+          ok: true,
+          message: '0 AI task note(s): 0 linked to a task by obsidian_sync, 0 with a scheduled_time and no link ' +
+            '(the plugin\'s automatic run may start these)',
+        },
+        { id: 'ai-prompt-markers', ok: true, message: 'No AI task note has incomplete prompt markers' },
+        { id: 'ai-host', ok: true, message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor)' },
       ],
       tco: { version: '0.1.0', node: process.version, readonly: false },
     });

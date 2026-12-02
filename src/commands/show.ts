@@ -2,13 +2,16 @@ import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { isValidTaskId } from '../utils/security.js';
-import { formatDate, resolveDate } from '../utils/date.js';
+import { formatDate, formatTimeHMS, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
+import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
+import type { AiRunSummary } from '../services/AiRunLogService.js';
 
 const BODY_PREVIEW_LINES = 20;
+const PROMPT_PREVIEW_LINES = 5;
 
 /**
  * Everything about one task: its note, its routine rule, and its rows on a day
@@ -35,7 +38,10 @@ export async function showCommand(
     const notePaths = new Set(tasks.map(candidate => candidate.filePath));
     const instances = day.filter(i =>
       i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
-    const note = await services.frontmatterService.readNote(task.filePath);
+    const raw = await services.vault.readFile(task.filePath);
+    const note = services.frontmatterService.noteFromText(raw);
+    const ai = readAiTaskView(note.frontmatter, raw);
+    const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -60,9 +66,11 @@ export async function showCommand(
         date: dateKey,
         instances: instances.map(i => taskRow(i, comments)),
         shownOnDate: instances.length > 0,
+        ai,
+        lastAiRun,
       }, true));
     } else {
-      console.log(formatDetail({ taskId, task, body: note.body, routine, dateKey, instances, comments }));
+      console.log(formatDetail({ taskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun }));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -75,6 +83,17 @@ export async function showCommand(
   }
 }
 
+/** The note's last AI run; a log folder tco cannot read is a warning on stderr, not a failed show. */
+async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task']): Promise<AiRunSummary | null> {
+  try {
+    return await services.aiRunLogService.latestRun(task);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`Warning: cannot read the AI run logs in ${services.aiRunLogService.logsPath}, so lastAiRun is null: ${msg}`);
+    return null;
+  }
+}
+
 interface Detail {
   taskId: string;
   task: TaskInstance['task'];
@@ -83,9 +102,11 @@ interface Detail {
   dateKey: string;
   instances: TaskInstance[];
   comments: DayComment[];
+  ai: AiTaskView | null;
+  lastAiRun: AiRunSummary | null;
 }
 
-function formatDetail({ taskId, task, body, routine, dateKey, instances, comments }: Detail): string {
+function formatDetail({ taskId, task, body, routine, dateKey, instances, comments, ai, lastAiRun }: Detail): string {
   const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value || '-'}`;
   const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project || task.projectPath;
   const lines = [
@@ -98,6 +119,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
     field('reminder', task.reminderTime),
     field('target', task.targetDate),
     field('routine', routine ? describeRoutine(routine) : undefined),
+    ...(ai ? ['', ...formatAi(ai, lastAiRun, field)] : []),
     '',
     `On ${dateKey}:`,
   ];
@@ -116,6 +138,36 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
   lines.push(...bodyLines.slice(0, BODY_PREVIEW_LINES).map(line => `  ${line}`));
   if (bodyLines.length > BODY_PREVIEW_LINES) lines.push(`  … (+${bodyLines.length - BODY_PREVIEW_LINES} lines)`);
   return lines.join('\n');
+}
+
+/** An AI task's lines: what the plugin would run, where, what it is linked to, its last run and the prompt's first lines. */
+function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: string, value: string | undefined) => string): string[] {
+  const linked = ai.linked
+    ? `"${ai.linked.taskTitle}" (${ai.linked.matchType}${ai.linked.enabled ? '' : ', disabled'})`
+    : undefined;
+  const lastRun = run
+    ? `${run.status ?? '(no status)'}, ${localTime(run.startedAt)}${run.endedAt ? ` - ${localTime(run.endedAt)}` : ''} (${run.logPath})`
+    : 'none';
+  const lines = [
+    'AI task (run by the plugin; tco does not start it):',
+    field('host', ai.host),
+    field('cwd', ai.cwd ?? undefined),
+    field('linked', linked),
+    field('last run', lastRun),
+    '  prompt:',
+  ];
+  const prompt = ai.prompt?.split('\n') ?? [];
+  if (prompt.length === 0) lines.push('    (empty)');
+  lines.push(...prompt.slice(0, PROMPT_PREVIEW_LINES).map(line => `    ${line}`));
+  if (prompt.length > PROMPT_PREVIEW_LINES) lines.push(`    … (+${prompt.length - PROMPT_PREVIEW_LINES} lines)`);
+  return lines;
+}
+
+/** An ISO time as local "YYYY-MM-DD HH:mm", or as written when it is not one. */
+function localTime(iso: string): string {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return iso;
+  return `${formatDate(time)} ${formatTimeHMS(time).slice(0, 5)}`;
 }
 
 // --- The routine rule in words ---
