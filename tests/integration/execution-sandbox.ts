@@ -14,6 +14,7 @@ import { restoreCommand } from '../../src/commands/restore';
 import { deleteCommand } from '../../src/commands/delete';
 import { logCommand } from '../../src/commands/log';
 import { duplicateCommand } from '../../src/commands/duplicate';
+import { aiScheduleCommand } from '../../src/commands/aiSchedule';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -100,6 +101,10 @@ export class ExecutionSandbox {
 
   duplicate(taskId: string, now: Date, options: { date?: string; time?: string; slot?: string } = {}): Promise<CommandRun> {
     return this.capture(services => duplicateCommand(services, taskId, { json: true, ...options }, now));
+  }
+
+  aiSchedule(taskId: string, now: Date, at?: string): Promise<CommandRun> {
+    return this.capture(services => aiScheduleCommand(services, taskId, { json: true, at }, now));
   }
 
   dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {

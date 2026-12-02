@@ -18,6 +18,7 @@ import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { TaskEditService } from './services/TaskEditService.js';
+import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
@@ -39,6 +40,8 @@ import { doctorCommand } from './commands/doctor.js';
 import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
+import { aiScheduleCommand } from './commands/aiSchedule.js';
+import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
@@ -61,6 +64,7 @@ export interface ServiceContainer {
   taskRestoreService: TaskRestoreService;
   taskEditService: TaskEditService;
   aiRunLogService: AiRunLogService;
+  aiScheduleService: AiScheduleService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -118,6 +122,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskRestoreService,
     taskEditService,
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
+    aiScheduleService: new AiScheduleService(vault, taskLoaderService),
   };
 }
 
@@ -460,6 +465,24 @@ export function createProgram(): Command {
       await editCommand(services, taskId, { json, ...cmdOpts, given, help: edit.helpInformation() });
     });
   });
+
+  // tco ai <subcommand>: AI tasks. tco writes and reads their data; the plugin runs them.
+  const ai = program
+    .command('ai')
+    .description('AI tasks (ai_task: true): tco writes and reads their data, TaskChute in Obsidian runs them');
+
+  // tco ai schedule <taskId>
+  ai
+    .command('schedule')
+    .description(`Schedule an AI task for today at a time, for the plugin's automatic run. ${AI_SCHEDULE_NOTE} ` +
+      `A routine needs --at: the time becomes its time on every day it is due. ${AI_SCHEDULE_ROUTINE_ONLY_TODAY}`)
+    .argument('<taskId>', 'Task ID')
+    .option('--at <HH:mm>', 'Time to run it today (default: now; required for a routine)')
+    .action(async (taskId: string, cmdOpts: { at?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiScheduleCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
 
   return program;
 }
