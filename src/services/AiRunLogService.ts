@@ -24,6 +24,26 @@ export interface AiLogsInventory {
 }
 
 const MONTH_FOLDER = /^\d{4}-\d{2}$/;
+const MAX_NAME_LENGTH = 60;
+
+/** The task name in a log note's file name (AiTaskLogWriter.sanitizeTaskName). */
+function sanitizeTaskName(name: string): string {
+  const cleaned = name
+    .replace(/[\\/:*?"<>|#^[\]]/g, '-')
+    .replace(/\p{C}/gu, '-')
+    .replace(/\s+/g, '-')
+    .replace(/-+/g, '-')
+    .slice(0, MAX_NAME_LENGTH)
+    .replace(/^[-.]+/, '')
+    .replace(/[-.]+$/, '');
+  return cleaned.length > 0 ? cleaned : 'task';
+}
+
+/** `YYYYMMDD-HHmmss-<name>.md`, or `…-<name>-2.md` when that was taken: the plugin's names for this task's logs. */
+function logFileName(taskName: string): RegExp {
+  const name = sanitizeTaskName(taskName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^\\d{8}-\\d{6}-${name}(?:-\\d+)?\\.md$`, 'u');
+}
 
 function text(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
@@ -67,11 +87,15 @@ export class AiRunLogService {
    * note's path, or, in a log without a `task_path`, whose `task_name` is its
    * name. Months are read newest first, stopping at the first that has one.
    * A log note whose frontmatter does not parse or has no `started_at` date is skipped.
+   * Only notes named after the task are read: the plugin names a log after
+   * the note's name when the run started, which a log of this path shares.
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
+    const named = logFileName(task.name);
     for (const month of await this.monthFolders()) {
       let latest: { run: AiRunSummary; at: number } | null = null;
-      for (const logPath of (await this.vault.listMarkdownFiles(month)).sort()) {
+      const logs = (await this.vault.listMarkdownFiles(month)).filter(path => named.test(path.slice(path.lastIndexOf('/') + 1)));
+      for (const logPath of logs.sort()) {
         const found = await this.readRun(logPath);
         if (!found || !this.isRunOf(found.frontmatter, task)) continue;
         if (!latest || found.at > latest.at) latest = { run: found.run, at: found.at };

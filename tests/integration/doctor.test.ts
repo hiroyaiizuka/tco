@@ -97,7 +97,7 @@ describe('tco doctor', () => {
         {
           id: 'ai-setting',
           ok: true,
-          message: 'aiTaskEnabled is not set (the plugin\'s default is off) in .obsidian/plugins/taskchute-plus/data.json. ' +
+          message: 'aiTaskEnabled is not set in .obsidian/plugins/taskchute-plus/data.json (the plugin\'s default is off). ' +
             'AI tasks run only in the plugin, with its Pro AI setting on; tco never starts them',
         },
         { id: 'ai-logs', ok: true, message: 'TaskChute/AI/Logs not present (the plugin creates it on the first AI run)' },

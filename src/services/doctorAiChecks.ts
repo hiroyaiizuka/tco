@@ -10,22 +10,23 @@ import { isObject } from '../utils/object.js';
 
 type Check = (id: DoctorCheckId, ok: boolean, message: string) => void;
 
-/** `aiTaskEnabled` in the plugin's data.json: true, false, or null when it is not set or unreadable. */
-async function aiTaskEnabled(vault: VaultService): Promise<boolean | null> {
+/** `aiTaskEnabled` in the plugin's data.json, in words. */
+async function aiTaskEnabled(vault: VaultService): Promise<string> {
+  if (!vault.fileExists(SETTINGS_PATH)) return `not set (no ${SETTINGS_PATH}; the plugin's default is off)`;
+  let settings: unknown;
   try {
-    const settings: unknown = JSON.parse(await vault.readFile(SETTINGS_PATH));
-    return isObject(settings) && typeof settings.aiTaskEnabled === 'boolean' ? settings.aiTaskEnabled : null;
+    settings = JSON.parse(await vault.readFile(SETTINGS_PATH));
   } catch {
-    return null;
+    return `unknown (${SETTINGS_PATH} does not parse; see plugin-settings)`;
   }
+  if (!isObject(settings) || typeof settings.aiTaskEnabled !== 'boolean') return `not set in ${SETTINGS_PATH} (the plugin's default is off)`;
+  return `${settings.aiTaskEnabled ? 'on' : 'off'} in ${SETTINGS_PATH}`;
 }
 
 /** ai-setting and ai-logs: information only, except a log folder that cannot be listed. */
 export async function checkAiSettingAndLogs(vault: VaultService, pathService: PathService, check: Check): Promise<void> {
-  const enabled = await aiTaskEnabled(vault);
-  const value = enabled === null ? 'not set (the plugin\'s default is off)' : enabled ? 'on' : 'off';
   check('ai-setting', true,
-    `aiTaskEnabled is ${value} in ${SETTINGS_PATH}. AI tasks run only in the plugin, with its Pro AI setting on; tco never starts them`);
+    `aiTaskEnabled is ${await aiTaskEnabled(vault)}. AI tasks run only in the plugin, with its Pro AI setting on; tco never starts them`);
   try {
     const logs = await new AiRunLogService(vault, pathService).inventory();
     check('ai-logs', true, logs.exists

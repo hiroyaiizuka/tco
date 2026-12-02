@@ -34,6 +34,11 @@ export function knownAiTaskHost(value: unknown): AiTaskHost | null {
   return AI_TASK_HOSTS.find(host => host === normalized) ?? null;
 }
 
+/** The host the plugin runs an AI task note with: its `ai_task_host` when known, else claude. */
+export function aiTaskHost(frontmatter: Record<string, unknown>): AiTaskHost {
+  return knownAiTaskHost(frontmatter.ai_task_host) ?? 'claude';
+}
+
 /** Array entries are argv tokens as written (non-strings dropped); a string is split like a shell. */
 function readArgs(value: unknown): string[] {
   if (typeof value === 'string') return tokenizeArgString(value);
@@ -104,7 +109,7 @@ export function readAiTaskView(frontmatter: Record<string, unknown>, content: st
   const recipe = frontmatter.recipe;
   const { prompt, markers } = extractPrompt(content);
   return {
-    host: knownAiTaskHost(frontmatter.ai_task_host) ?? 'claude',
+    host: aiTaskHost(frontmatter),
     args: readArgs(frontmatter.ai_task_args),
     cwd: typeof cwd === 'string' && cwd.trim().length > 0 ? cwd : null,
     recipe: typeof recipe === 'string' ? normalizeRecipeReference(recipe) ?? null : null,

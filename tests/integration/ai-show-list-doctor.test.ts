@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, unlink } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
 import { listCommand, type BoardView } from '../../src/commands/list';
 import { doctorCommand } from '../../src/commands/doctor';
@@ -142,6 +142,27 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       expect(read.mock.calls.length).toBeGreaterThan(0);
     });
 
+    it('reads only the logs named after the note as the plugin names them, a taken name\'s -2 included', async () => {
+      const path = 'TaskChute/Task/AI #1  digest.md';
+      await box.write(path, aiNote('tc-task-ai-named', [], ['# x']));
+      await box.write(`${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,
+        runLog({ task_path: path, status: 'succeeded', started_at: '2026-02-20T00:00:00Z' }));
+      await box.write(`${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md`,
+        runLog({ task_path: path, status: 'failed', started_at: '2026-02-20T00:00:01Z' }));
+      await box.write(`${LOGS}/2026-02/20260221-090000-AI-1-digest-old.md`,
+        runLog({ task_path: path, status: 'stopped', started_at: '2026-02-21T00:00:00Z' }));
+      const services = await box.services();
+      const read = jest.spyOn(services.vault, 'readFile');
+
+      const run = await new AiRunLogService(services.vault, services.pathService).latestRun({ filePath: path, name: 'AI #1  digest' });
+
+      expect(run).toMatchObject({ status: 'failed', logPath: `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md` });
+      expect(read.mock.calls.map(([read]) => read).sort()).toEqual([
+        `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md`,
+        `${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,
+      ]);
+    });
+
     it('prints the host, cwd, link, last run and the prompt\'s first five lines', async () => {
       await writeLogs();
 
@@ -256,6 +277,16 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       expect(body.success).toBe(true);
       expect(jest.mocked(process.exit)).not.toHaveBeenCalled();
       expect(body.checks.find(c => c.id === 'ai-setting')?.message).toMatch(/^aiTaskEnabled is off in /);
+    });
+
+    it('says aiTaskEnabled is unknown when data.json does not parse, and not set when there is none', async () => {
+      const setting = async (): Promise<string | undefined> => (await aiChecks()).find(c => c.id === 'ai-setting')?.message;
+
+      await box.write('.obsidian/plugins/taskchute-plus/data.json', '{ "aiTaskEnabled": true,');
+      expect(await setting()).toMatch(/^aiTaskEnabled is unknown \(\.obsidian\/plugins\/taskchute-plus\/data\.json does not parse; see plugin-settings\)\. /);
+
+      await unlink(box.path('.obsidian/plugins/taskchute-plus/data.json'));
+      expect(await setting()).toMatch(/^aiTaskEnabled is not set \(no \.obsidian\/plugins\/taskchute-plus\/data\.json; the plugin's default is off\)\. /);
     });
   });
 

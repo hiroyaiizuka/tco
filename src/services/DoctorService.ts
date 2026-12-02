@@ -220,8 +220,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
         : `${broken.length} note(s) have ${DATE_KEYS.join('/')} as a date-time (YYYY-MM-DDT... or with a time), not YYYY-MM-DD: ${firstPaths(broken)}`);
       checkAiNotes(scan.ai, check);
     } catch (err) {
-      const message = `Cannot list the notes in ${taskFolder.path}: ${errorMessage(err)}`;
-      for (const id of ['frontmatter-dates', 'ai-tasks', 'ai-prompt-markers', 'ai-host'] as const) check(id, false, message);
+      check('frontmatter-dates', false, `Cannot list the notes in ${taskFolder.path}: ${errorMessage(err)}`);
     }
   }
   const unwritable: string[] = [];
