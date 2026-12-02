@@ -181,7 +181,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
 
 ---
 

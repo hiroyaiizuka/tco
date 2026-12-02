@@ -46,14 +46,9 @@ export class FrontmatterService {
   }
 
   /**
-   * A note as written, for showing it: an unquoted date or HH:mm in the
+   * A note's text as written, for showing it: an unquoted date or HH:mm in the
    * frontmatter stays the string in the file (see asWrittenSchema).
    */
-  async readNote(vaultRelativePath: string): Promise<{ frontmatter: Record<string, unknown>; body: string }> {
-    return this.noteFromText(await this.vault.readFile(vaultRelativePath));
-  }
-
-  /** readNote on a note's text already read. */
   noteFromText(raw: string): { frontmatter: Record<string, unknown>; body: string } {
     const { data, content } = this.readAsWritten(raw);
     return { frontmatter: data, body: noteBody(content) };

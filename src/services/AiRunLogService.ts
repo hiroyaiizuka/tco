@@ -53,6 +53,23 @@ function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/** The YYYY-MM folders of the AI run logs, newest first. */
+async function monthFolders(vault: VaultService, logsPath: string): Promise<string[]> {
+  return (await vault.listFolders(logsPath))
+    .filter(name => MONTH_FOLDER.test(name))
+    .sort()
+    .reverse()
+    .map(name => `${logsPath}/${name}`);
+}
+
+/** How many month folders and run notes the AI log folder holds (tco doctor's ai-logs). */
+export async function aiLogsInventory(vault: VaultService, logsPath: string): Promise<AiLogsInventory> {
+  const months = await monthFolders(vault, logsPath);
+  let notes = 0;
+  for (const month of months) notes += (await vault.listMarkdownFiles(month)).length;
+  return { path: logsPath, exists: vault.fileExists(logsPath), months: months.length, notes };
+}
+
 /**
  * The AI run log notes under <base>/TaskChute/AI/Logs/YYYY-MM/, read only.
  * tco never writes them: the plugin does, when it runs an AI task.
@@ -64,22 +81,8 @@ export class AiRunLogService {
     private readonly frontmatter: FrontmatterService,
   ) {}
 
-  /** The YYYY-MM folders, newest first. */
-  private async monthFolders(): Promise<string[]> {
-    const logs = this.pathService.getAiLogsPath();
-    return (await this.vault.listFolders(logs))
-      .filter(name => MONTH_FOLDER.test(name))
-      .sort()
-      .reverse()
-      .map(name => `${logs}/${name}`);
-  }
-
-  async inventory(): Promise<AiLogsInventory> {
-    const path = this.pathService.getAiLogsPath();
-    const months = await this.monthFolders();
-    let notes = 0;
-    for (const month of months) notes += (await this.vault.listMarkdownFiles(month)).length;
-    return { path, exists: this.vault.fileExists(path), months: months.length, notes };
+  get logsPath(): string {
+    return this.pathService.getAiLogsPath();
   }
 
   /**
@@ -92,7 +95,7 @@ export class AiRunLogService {
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
     const named = logFileName(task.name.normalize('NFC'));
-    for (const month of await this.monthFolders()) {
+    for (const month of await monthFolders(this.vault, this.logsPath)) {
       let latest: { run: AiRunSummary; at: number } | null = null;
       const logs = (await this.vault.listMarkdownFiles(month)).filter(path => named.test(path.slice(path.lastIndexOf('/') + 1).normalize('NFC')));
       for (const logPath of logs.sort()) {

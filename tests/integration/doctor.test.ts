@@ -108,7 +108,7 @@ describe('tco doctor', () => {
             '(the plugin\'s automatic run may start these)',
         },
         { id: 'ai-prompt-markers', ok: true, message: 'No AI task note has incomplete prompt markers' },
-        { id: 'ai-host', ok: true, message: 'Every AI task note names claude, codex or cursor in ai_task_host' },
+        { id: 'ai-host', ok: true, message: 'Every AI task note names claude, codex, cursor in ai_task_host' },
       ],
       tco: { version: '0.1.0', node: process.version, readonly: false },
     });

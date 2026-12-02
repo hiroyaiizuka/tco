@@ -41,8 +41,7 @@ export async function showCommand(
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
-    // A log folder tco cannot list (tco doctor's ai-logs says why) leaves the rest of show as it is.
-    const lastAiRun = ai ? await services.aiRunLogService.latestRun(task).catch(() => null) : null;
+    const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -81,6 +80,17 @@ export async function showCommand(
       console.error(`Error: ${msg}`);
     }
     process.exit(1);
+  }
+}
+
+/** The note's last AI run; a log folder tco cannot read is a warning on stderr, not a failed show. */
+async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task']): Promise<AiRunSummary | null> {
+  try {
+    return await services.aiRunLogService.latestRun(task);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(`Warning: cannot read the AI run logs in ${services.aiRunLogService.logsPath}, so lastAiRun is null: ${msg}`);
+    return null;
   }
 }
 

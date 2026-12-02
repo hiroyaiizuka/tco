@@ -179,6 +179,8 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
 
         expect(run.exitCode).toBeUndefined();
         expect(run.body).toMatchObject({ success: true, taskId: AI, lastAiRun: null, ai: expect.objectContaining({ host: 'codex' }) });
+        expect(jest.mocked(console.error)).toHaveBeenCalledWith(
+          expect.stringMatching(/^Warning: cannot read the AI run logs in TaskChute\/AI\/Logs, so lastAiRun is null: /));
       } finally {
         await chmod(box.path(LOGS), 0o755);
       }
