@@ -5,10 +5,10 @@ import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import { reviewOf } from './TaskStateService.js';
 import { createDayComment } from '../utils/dayComments.js';
 import { timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
-import { isFiniteNumber, toFiveScale } from '../utils/number.js';
 import { hasReview } from '../utils/review.js';
 
 export interface CommentResult {
@@ -105,23 +105,25 @@ export class CommentService {
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
+    const shown = reviewOf(payload);
     return {
       taskId,
       instanceId: text(payload.instanceId)!,
       date: dateKey,
-      executionComment: typeof payload.executionComment === 'string' ? payload.executionComment : null,
-      focusLevel: isFiniteNumber(payload.focusLevel) ? toFiveScale(payload.focusLevel) : null,
-      energyLevel: isFiniteNumber(payload.energyLevel) ? toFiveScale(payload.energyLevel) : null,
+      executionComment: shown.executionComment ?? null,
+      focusLevel: shown.focusLevel ?? null,
+      energyLevel: shown.energyLevel ?? null,
     };
   }
 
   private async appendComment(dateKey: string, comment: DayComment): Promise<void> {
     await this.dayStateService.updateDay(dateKey, day => {
-      const existing: unknown = day.comments;
-      if (existing !== undefined && !Array.isArray(existing)) {
-        throw new Error(`days.${dateKey}.comments in the state file is not an array; fix it in Obsidian first.`);
+      // null reads as no comments, as in the plugin; anything else that is not a list is left for a person.
+      const existing: unknown = day.comments ?? [];
+      if (!Array.isArray(existing)) {
+        throw new Error(`days.${dateKey}.comments in the state file is not a list; fix the file before adding a comment.`);
       }
-      day.comments = [...(existing ?? []), comment];
+      day.comments = [...(existing as DayComment[]), comment];
     });
   }
 

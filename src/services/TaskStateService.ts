@@ -31,7 +31,7 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
 }
 
 /** The comment and levels left on an execution, as the plugin's log view reads them. */
-function reviewOf(entry: TaskLogEntry): ExecutionReview {
+export function reviewOf(entry: TaskLogEntry): ExecutionReview {
   const review: ExecutionReview = {};
   if (typeof entry.executionComment === 'string') review.executionComment = entry.executionComment;
   if (isFiniteNumber(entry.focusLevel)) review.focusLevel = toFiveScale(entry.focusLevel);

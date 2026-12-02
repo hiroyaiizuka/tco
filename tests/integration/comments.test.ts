@@ -130,6 +130,18 @@ describe('tco comment', () => {
       expect(state.days[DAY].comments).toBeUndefined();
     });
 
+    it('adds to a day whose comments are null, as the plugin does', async () => {
+      const state = await box.readJson<StateFile>(STATE);
+      state.days[DAY].comments = null;
+      await box.writeJson(STATE, state);
+
+      const run = await box.dayComment('first', at(DAY, '08:00:00'));
+
+      expect(run.exitCode).toBeUndefined();
+      const after = await box.readJson<StateFile>(STATE);
+      expect(after.days[DAY].comments).toEqual([expect.objectContaining({ text: 'first' })]);
+    });
+
     it('takes --date over the day it is sent', async () => {
       await box.dayComment('for the 26th', at('2026-02-27', '08:00:00'), DAY);
 
