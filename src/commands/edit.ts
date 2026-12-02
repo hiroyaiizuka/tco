@@ -90,16 +90,17 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
   const time = result.after.scheduledTime === null ? null : normalizeReminderTime(result.after.scheduledTime);
   if (!result.ai || !result.changed.includes('ai_task') || !time) return undefined;
   const fix = 'Clear the time with --no-time or move it with --time HH:mm now to avoid it.';
-  let onToday: boolean;
+  let rows: Array<{ state: string }>;
   try {
-    onToday = (await services.taskLoaderService.loadTasksForDate(formatDate(now), now))
-      .some(instance => instance.task.filePath === result.filePath);
+    rows = (await services.taskLoaderService.loadTasksForDate(formatDate(now), now))
+      .filter(instance => instance.task.filePath === result.filePath);
   } catch {
     // The note is already written: say what may happen rather than report a failure.
     return `tco could not read today's board; if this task is on today and its scheduled_time ${time} has passed, ` +
       `the plugin may start the AI run within 60 seconds while Obsidian is open and Pro is enabled. ${fix}`;
   }
-  if (!onToday) return undefined;
+  // The plugin's run starts only when every row of the task today is idle (one started or done marks the day run).
+  if (rows.length === 0 || rows.some(row => row.state !== 'idle')) return undefined;
   const [hour, minute] = time.split(':').map(Number);
   if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) {
     return `This task has scheduled_time ${time} earlier than now; if Obsidian is open and Pro is enabled, ` +
@@ -264,7 +265,7 @@ function describe(result: EditResult): string {
     }
   }
   if (result.ai && result.changed.includes('ai_task')) {
-    lines.push(aiTaskNotice(result.ai.host, result.after.scheduledTime ?? undefined));
+    lines.push(aiTaskNotice(result.ai.host, normalizeReminderTime(result.after.scheduledTime ?? '') ?? undefined));
   } else if (!result.ai && result.changed.includes('ai_task')) {
     lines.push('  Now a human task; the body, its Prompt section included, stays.');
   }

@@ -133,6 +133,16 @@ describe('tco edit, AI-task options, through the command line', () => {
       expect(await toAi(['--date', '2026-02-27', '--time', '09:00'], at('10:00'))).not.toHaveProperty('warning');
       expect(await toAi(['--date', DAY], at('10:00'))).not.toHaveProperty('warning');
       expect(await toAi(['--date', DAY, '--time', '09:00'], at('10:00'), { time: false })).not.toHaveProperty('warning');
+      const finished = (await tco('add', 'Finished', '--date', DAY, '--time', '09:00')).body.taskId as string;
+      jest.mocked(console.log).mockClear();
+      await box.start(finished, at('09:30'));
+      await box.stop(finished, at('09:40'));
+      const log = jest.mocked(console.log);
+      log.mockClear();
+      await editCommand(await box.services(), finished, { json: true, ai: true }, async () => '', at('10:00'));
+      const done = JSON.parse(log.mock.calls.at(-1)?.[0] as string) as Record<string, unknown>;
+      expect(done).toMatchObject({ success: true, changed: ['ai_task', 'ai_task_host', 'body'] });
+      expect(done).not.toHaveProperty('warning');
       const again = await toAi(['--date', DAY, '--time', '09:00', '--ai'], at('10:00'));
       expect(again).toMatchObject({ changed: [] });
       expect(again).not.toHaveProperty('warning');
