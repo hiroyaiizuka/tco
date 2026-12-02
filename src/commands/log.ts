@@ -1,8 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import type { TaskLogEntry } from '../types/index.js';
 import { dayLog, isExecutionLogEntryCompleted, monthDays, type DailySummary, type DayLog } from '../services/DailyLogService.js';
-import { resolveDurationSec, reviewOf, titleFromPath } from '../services/TaskStateService.js';
-import { formatDate, resolveDate } from '../utils/date.js';
+import { executionTitle, resolveDurationSec, reviewOf } from '../services/TaskStateService.js';
+import { formatDate, resolveDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidMonthKey } from '../utils/security.js';
@@ -45,12 +45,11 @@ const MONTH_WIDTHS = [10, 5, 4];
 function executionRow(entry: TaskLogEntry) {
   const durationSec = resolveDurationSec(entry);
   const review = reviewOf(entry);
-  const taskPath = text(entry.taskPath);
   return {
     instanceId: text(entry.instanceId) ?? null,
     taskId: text(entry.taskId) ?? null,
-    taskTitle: text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(taskPath) ?? null,
-    taskPath: taskPath ?? null,
+    taskTitle: executionTitle(entry) ?? null,
+    taskPath: text(entry.taskPath) ?? null,
     slotKey: text(entry.slotKey) ?? null,
     startTime: text(entry.startTime) ?? null,
     stopTime: text(entry.stopTime) ?? null,
@@ -79,7 +78,7 @@ function printDay(day: DayLog, json: boolean): void {
         padRow(['Time', 'Min', 'Task', 'Comment'], DAY_WIDTHS),
         padRow(['-----------', '---', '----', '-------'], DAY_WIDTHS),
         ...rows.map(row => padRow([
-          `${row.startTime?.slice(0, 5) ?? '--:--'}-${row.stopTime?.slice(0, 5) ?? '--:--'}`,
+          `${hhmm(row.startTime)}-${hhmm(row.stopTime)}`,
           row.actualMinutes === null ? '-' : String(row.actualMinutes),
           truncate(row.taskTitle ?? '(untitled)', 30),
           row.executionComment?.replace(/\s+/g, ' ') ?? '',
@@ -128,6 +127,14 @@ function describeCompletion(summary: DailySummary): string {
 
 function describeSummary(summary: DailySummary): string {
   return `${summary.totalMinutes}m, ${describeCompletion(summary)}`;
+}
+
+/** "09:05" from any time the log may hold (H:mm, HH:mm:ss, an ISO datetime), or "--:--". */
+function hhmm(time: string | null): string {
+  const seconds = timeToSeconds(time ?? undefined);
+  if (seconds === undefined) return '--:--';
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}`;
 }
 
 function plural(count: number, noun: string): string {

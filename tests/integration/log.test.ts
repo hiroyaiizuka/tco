@@ -171,6 +171,37 @@ describe('tco log', () => {
       expect(body).toMatchObject({ summary, summarySource: 'snapshot' });
     });
 
+    it('keeps the snapshot\'s summary when the unfolded lines change nothing, as the plugin folds them', async () => {
+      await box.writeTcorc({ deviceId: DEVICE });
+      const summary = { totalMinutes: 99, totalTasks: 6, completedTasks: 3, procrastinatedTasks: 3, completionRate: 0.5 };
+      await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: FOUR_EXECUTIONS }, dailySummary: { [DAY]: summary } });
+      await box.write(INBOX, [
+        inboxLine('delete', DAY, '2026-02-26T03:00:00.000Z', { instanceId: 'no-such-run' }),
+        inboxLine('upsert', DAY, '2026-02-26T03:00:00.000Z', { instanceId: '  ', durationSec: 60 }),
+      ].join('\n') + '\n');
+
+      const { body } = await day();
+
+      expect(body.executions).toHaveLength(4);
+      expect(body).toMatchObject({ summary, summarySource: 'snapshot' });
+    });
+
+    it('counts a duration written as a string, as the plugin\'s sum does', async () => {
+      await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [{ instanceId: 'i-s', durationSec: '600' }, { instanceId: 'i-t', durationSec: 'n/a' }] } });
+
+      const { body } = await day();
+
+      expect(body.summary.totalMinutes).toBe(10);
+    });
+
+    it('prints times the log holds without zero padding or as ISO datetimes', async () => {
+      await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [
+        { instanceId: 'i-p', taskTitle: 'P', startTime: '9:05', stopTime: '2026-02-26T09:35:00', durationSec: 1800 },
+      ] } });
+
+      expect(await box.logText(DAY, NOW)).toContain('09:05-09:35  30     P');
+    });
+
     it('prints a table and a summary line', async () => {
       await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: FOUR_EXECUTIONS }, dailySummary: { [DAY]: { totalTasks: 5 } } });
 
@@ -255,6 +286,16 @@ describe('tco log', () => {
       expect(forMonth.exitCode).toBe(1);
       expect(forMonth.body.success).toBe(false);
       expect((forMonth.body as unknown as { error: string }).error).toContain(SNAPSHOT);
+    });
+
+    it('names tco\'s inbox when it cannot be read', async () => {
+      await box.writeTcorc({ deviceId: DEVICE });
+      await box.write(`${INBOX}/not-a-file`, '');
+
+      const run = await day();
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toEqual({ success: false, error: expect.stringContaining(`Execution log inbox cannot be read: ${INBOX}`) as string });
     });
 
     it.each([

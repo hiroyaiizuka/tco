@@ -31,9 +31,12 @@ export function mergeExecutions(
   snapshotEntries: TaskLogEntry[],
   unfoldedRecords: ExecutionLogDeltaRecord[],
   dateKey: string,
-): TaskLogEntry[] {
+): DayExecutions {
   const entries = [...snapshotEntries];
-  const relevant = recordsForDate(unfoldedRecords, dateKey)
+  let changed = false;
+  const relevant = unfoldedRecords
+    .filter(record => record.dateKey === dateKey && (record.op === 'upsert' || record.op === 'delete'))
+    .filter(record => isObject(record.payload))
     .map((record, index) => ({ record, index }))
     .sort((a, b) => (a.record.recordedAt ?? '').localeCompare(b.record.recordedAt ?? '') || a.index - b.index)
     .map(({ record }) => record);
@@ -53,20 +56,16 @@ export function mergeExecutions(
     const existing = index >= 0 ? entries[index] : undefined;
     if (existing && (entry.recordedAt ?? '') < (existing.recordedAt ?? '')) continue;
     if (record.op === 'delete') {
-      if (index >= 0) entries.splice(index, 1);
+      if (index < 0) continue;
+      entries.splice(index, 1);
     } else if (existing) {
       entries[index] = { ...existing, ...entry };
     } else {
       entries.push(entry);
     }
+    changed = true;
   }
-  return entries;
-}
-
-/** The upsert and delete lines for one day, the only ones that change its executions. */
-export function recordsForDate(records: ExecutionLogDeltaRecord[], dateKey: string): ExecutionLogDeltaRecord[] {
-  return records.filter(record =>
-    record.dateKey === dateKey && (record.op === 'upsert' || record.op === 'delete') && isObject(record.payload));
+  return { entries, changed };
 }
 
 /** The lines the plugin has not folded: those past the snapshot's cursor for that device (all of them if the cursor overshoots, as the plugin then replays). */
@@ -85,8 +84,14 @@ export interface MonthLog {
   unfolded: ExecutionLogDeltaRecord[];
 }
 
+export interface DayExecutions {
+  entries: TaskLogEntry[];
+  /** Whether a line of tco's inbox changed them: the days the plugin recomputes the summary of when it folds (LogReconciler mutatedDates). */
+  changed: boolean;
+}
+
 /** The snapshot's executions of one day, with tco's unfolded lines laid over them. */
-export function executionsOf(month: MonthLog, dateKey: string): TaskLogEntry[] {
+export function executionsOf(month: MonthLog, dateKey: string): DayExecutions {
   const executions = month.snapshot?.taskExecutions;
   const entries = isObject(executions) ? executions[dateKey] : undefined;
   const snapshotEntries = Array.isArray(entries) ? entries.filter(isObject) as TaskLogEntry[] : [];
@@ -116,20 +121,20 @@ export class ExecutionLogService {
    * A missing or unreadable file counts as empty, as in the plugin's loadTodayExecutions.
    */
   async loadExecutionsForDate(dateKey: string): Promise<TaskLogEntry[]> {
-    return executionsOf(await this.loadMonth(dateKey.slice(0, 7)), dateKey);
+    return executionsOf(await this.loadMonth(dateKey.slice(0, 7)), dateKey).entries;
   }
 
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
-   * snapshot that cannot be read or parsed throws an error naming the file
-   * instead of counting as empty.
+   * snapshot that cannot be read or parsed, or an inbox that cannot be read,
+   * throws an error naming the file instead of counting as empty.
    */
   async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
     if (!isValidMonthKey(monthKey)) throw new Error(`Invalid month key: "${monthKey}"`);
     const snapshot = await this.readSnapshot(monthKey, options.strict === true);
     const deviceId = await this.loadDeviceId();
     if (!deviceId) return { snapshot, unfolded: [] };
-    const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey));
+    const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), options.strict === true);
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
   }
 
@@ -186,7 +191,7 @@ export class ExecutionLogService {
   }
 
   /** Every line that parses as JSON, counted the way the plugin counts its cursor. */
-  private async readDeltaLines(path: string): Promise<unknown[]> {
+  private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
     try {
       if (!this.vault.fileExists(path)) return [];
       const lines = (await this.vault.readFile(path)).split(/\r?\n/).filter(line => line.trim().length > 0);
@@ -199,8 +204,10 @@ export class ExecutionLogService {
         }
       }
       return records;
-    } catch {
-      return [];
+    } catch (err) {
+      if (!strict) return [];
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Execution log inbox cannot be read: ${path} (${reason})`);
     }
   }
 }

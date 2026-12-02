@@ -13,10 +13,15 @@ import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../util
  * (RunningTasksService.restoreForDate).
  */
 
-export function titleFromPath(path: string | undefined): string | undefined {
+function titleFromPath(path: string | undefined): string | undefined {
   const filename = path?.split('/').pop();
   if (!filename) return undefined;
   return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
+}
+
+/** The task's title as an execution recorded it: taskTitle, legacy taskName, or the note's file name. */
+export function executionTitle(entry: TaskLogEntry): string | undefined {
+  return text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(text(entry.taskPath));
 }
 
 /** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */
@@ -73,7 +78,7 @@ export function buildDoneInstances(
     return {
       entry,
       taskPath,
-      taskTitle: text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(taskPath) ?? 'Untitled task',
+      taskTitle: executionTitle(entry) ?? 'Untitled task',
       slotKey: rawSlot && sectionConfig.isValidSlotKey(rawSlot)
         ? rawSlot
         : sectionConfig.calculateSlotKeyFromTime(text(entry.startTime)) ?? 'none',

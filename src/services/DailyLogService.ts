@@ -1,5 +1,5 @@
 import type { TaskLogEntry } from '../types/index.js';
-import { executionsOf, recordsForDate, type MonthLog } from './ExecutionLogService.js';
+import { executionsOf, type MonthLog } from './ExecutionLogService.js';
 import { computeExecutionInstanceKey } from '../utils/logKeys.js';
 import { isFiniteNumber } from '../utils/number.js';
 import { isValidDayKey } from '../utils/security.js';
@@ -39,11 +39,16 @@ export function isExecutionLogEntryCompleted(entry: TaskLogEntry): boolean {
   return typeof entry.isCompleted === 'boolean' ? entry.isCompleted : true;
 }
 
-/** Plugin minutesFromLogEntries (src/utils/executionLogUtils.ts): whole minutes of durationSec (or legacy duration), summed. */
+/**
+ * Plugin minutesFromLogEntries (src/utils/executionLogUtils.ts): whole minutes
+ * of durationSec (or legacy duration), summed. Unlike a row's actualMinutes it
+ * does not fall back to stop − start. A value that is not a number counts as
+ * 0 where the plugin's sum would turn NaN.
+ */
 export function minutesFromLogEntries(entries: TaskLogEntry[]): number {
   return entries.reduce((sum, entry) => {
-    const duration = entry.durationSec ?? entry.duration ?? 0;
-    return sum + (isFiniteNumber(duration) ? Math.floor(duration / 60) : 0);
+    const minutes = Math.floor(Number(entry.durationSec ?? entry.duration ?? 0) / 60);
+    return sum + (Number.isFinite(minutes) ? minutes : 0);
   }, 0);
 }
 
@@ -98,14 +103,14 @@ function byStartTime(entries: TaskLogEntry[]): TaskLogEntry[] {
 
 /**
  * One day. The snapshot's summary is used as it is unless tco's unfolded
- * inbox lines change that day: the plugin recomputes the summary when it folds
- * them, so tco does the same now (keeping the recorded totalTasks).
+ * inbox lines change that day's executions: the plugin recomputes the summary
+ * when it folds them, so tco does the same now (keeping the recorded totalTasks).
  */
 export function dayLog(month: MonthLog, dateKey: string): DayLog {
-  const executions = byStartTime(executionsOf(month, dateKey));
+  const { entries, changed } = executionsOf(month, dateKey);
+  const executions = byStartTime(entries);
   const raw = snapshotSummaryOf(month, dateKey);
-  const unchanged = recordsForDate(month.unfolded, dateKey).length === 0;
-  const recorded = raw && unchanged ? readSnapshotSummary(raw) : undefined;
+  const recorded = raw && !changed ? readSnapshotSummary(raw) : undefined;
   if (recorded) return { date: dateKey, executions, summary: recorded, summarySource: 'snapshot' };
   const totalTasks = raw && isFiniteNumber(raw.totalTasks) ? raw.totalTasks : undefined;
   return { date: dateKey, executions, summary: computeDailySummary(executions, totalTasks), summarySource: 'computed' };
