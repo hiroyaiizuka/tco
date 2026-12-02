@@ -5,11 +5,10 @@ import { PlannedVaultService } from './PlannedVaultService.js';
 import { PLANNED_DEVICE_ID, WritePlan, displayPlannedPath } from '../utils/writePlan.js';
 import { PLUGIN_DIR, SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
-import { FrontmatterService } from './FrontmatterService.js';
 import { RunningTaskService } from './RunningTaskService.js';
 import { DayStateService } from './DayStateService.js';
 import { ExecutionLogService } from './ExecutionLogService.js';
-import { isObject } from '../utils/object.js';
+import { DATE_KEYS, errorMessage, fileStatus, jsonObjectProblem, notesWithDateTimes, pluginVersion, type FileStatus } from './doctorProbes.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
 import { isReadonlyEnv } from '../utils/writeGuard.js';
 
@@ -42,11 +41,6 @@ export interface DoctorCheck {
 /** The checks without which no command can run: exit 1. */
 export const FATAL_CHECKS: ReadonlySet<DoctorCheckId> = new Set(['vault-exists', 'obsidian-vault', 'paths-inside-vault']);
 
-export interface FileStatus {
-  path: string;
-  exists: boolean;
-}
-
 export interface DoctorReport {
   vault: { path: string | null; source: VaultPathSource | null; configPath: string };
   plugin: {
@@ -72,56 +66,6 @@ export interface DoctorReport {
   } | null;
   checks: DoctorCheck[];
   tco: { version: string; node: string; readonly: boolean };
-}
-
-function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
-}
-
-/** The plugin's version from its manifest.json, or null when there is none to read. */
-async function pluginVersion(vault: VaultService): Promise<string | null> {
-  try {
-    const manifest: unknown = JSON.parse(await vault.readFile(`${PLUGIN_DIR}/manifest.json`));
-    return isObject(manifest) && typeof manifest.version === 'string' ? manifest.version : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The frontmatter dates the plugin reads as plain days (YYYY-MM-DD). */
-const DATE_KEYS = ['target_date', 'routine_start', 'routine_end'] as const;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T/;
-
-/**
- * Notes whose date keys hold a date-time (`2026-02-10T00:00:00.000Z`, as a
- * YAML dump of a Date writes), read as written. A note that does not parse is
- * skipped: it is not this check's to report.
- */
-async function notesWithDateTimes(vault: VaultService, taskFolder: string): Promise<string[]> {
-  const frontmatterService = new FrontmatterService(vault);
-  const found: string[] = [];
-  for (const path of await vault.listMarkdownFiles(taskFolder)) {
-    try {
-      const { frontmatter } = await frontmatterService.readNote(path);
-      if (DATE_KEYS.some(key => typeof frontmatter[key] === 'string' && DATE_TIME.test(frontmatter[key]))) found.push(path);
-    } catch {
-      // Unreadable note or frontmatter.
-    }
-  }
-  return found.sort();
-}
-
-/** Why a file is not a JSON object, or null when it is one. */
-async function jsonObjectProblem(vault: VaultService, path: string): Promise<string | null> {
-  try {
-    return isObject(JSON.parse(await vault.readFile(path))) ? null : `Failed to parse ${path}: not a JSON object`;
-  } catch (err) {
-    return `Failed to parse ${path}: ${errorMessage(err)}`;
-  }
-}
-
-function fileStatus(vault: VaultService, path: string): FileStatus {
-  return { path, exists: vault.fileExists(path) };
 }
 
 /**
