@@ -15,6 +15,7 @@ const NON_WRITING = new Set([
   'resolve',
   'toVaultRelative',
   'canWrite',
+  'canAppend',
   'getAvailableTrashPath',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',

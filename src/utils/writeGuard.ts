@@ -91,7 +91,10 @@ export async function runWriting(
   if (mode === 'readonly') {
     for (const line of held) print(line);
   } else if (held.length === 0) {
-    return;
+    if (plan.writes.length === 0) return;
+    print(json
+      ? formatOutput({ success: true, dryRun: true, plannedWrites: plan.writes }, true)
+      : formatPlannedWrites(plan.writes).map(line => `[dry-run] ${line}`).join('\n'));
   } else if (json) {
     for (const line of held) {
       print(formatOutput({ ...successObject(line), dryRun: true, plannedWrites: plan.writes }, true));

@@ -2,7 +2,7 @@ import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, 
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
-import { canWriteFile, nearestExistingAncestor } from '../utils/writable.js';
+import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -144,9 +144,15 @@ export class VaultService {
     return existsSync(this.resolve(vaultRelativePath));
   }
 
-  /** Whether writeFile could write this file (utils/writable.ts canWriteFile). Writes nothing. */
+  /** Whether writeFile could write this file, at the target of a symlink as writeFile does (utils/writable.ts). Writes nothing. */
   async canWrite(vaultRelativePath: string): Promise<boolean> {
-    return canWriteFile(this.resolve(vaultRelativePath));
+    const absPath = this.resolve(vaultRelativePath);
+    return canWriteFile(existsSync(absPath) ? realpathSync(absPath) : absPath);
+  }
+
+  /** Whether appendFile could add to this file, which it does in place. Writes nothing. */
+  async canAppend(vaultRelativePath: string): Promise<boolean> {
+    return canWriteInPlace(this.resolve(vaultRelativePath));
   }
 
   /** List all .md files in a directory (recursive) */

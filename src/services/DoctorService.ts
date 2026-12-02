@@ -7,6 +7,7 @@ import { RunningTaskService } from './RunningTaskService.js';
 import { DayStateService } from './DayStateService.js';
 import { ExecutionLogService, isObject } from './ExecutionLogService.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
+import { isReadonlyEnv } from '../utils/writeGuard.js';
 
 /** Every check, in the order doctor reports them. */
 export const DOCTOR_CHECKS = [
@@ -82,6 +83,15 @@ async function pluginVersion(vault: VaultService): Promise<string | null> {
   }
 }
 
+/** Why a file is not a JSON object, or null when it is one. */
+async function jsonObjectProblem(vault: VaultService, path: string): Promise<string | null> {
+  try {
+    return isObject(JSON.parse(await vault.readFile(path))) ? null : `Failed to parse ${path}: not a JSON object`;
+  } catch (err) {
+    return `Failed to parse ${path}: ${errorMessage(err)}`;
+  }
+}
+
 function fileStatus(vault: VaultService, path: string): FileStatus {
   return { path, exists: vault.fileExists(path) };
 }
@@ -101,7 +111,8 @@ export async function diagnose(options: DiagnoseOptions): Promise<DoctorReport> 
 interface DiagnoseOptions {
   vault?: string;
   version: string;
-  readonly: boolean;
+  /** The value of TCO_READONLY, as utils/writeGuard.ts reads it. */
+  readonlyEnv: string | undefined;
   now: Date;
 }
 
@@ -124,8 +135,9 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   } catch (err) {
     check('device-id', false, errorMessage(err));
   }
-  const readonlyValue = process.env.TCO_READONLY;
-  check('readonly', true, options.readonly
+  const readonlyValue = options.readonlyEnv;
+  const readonly = isReadonlyEnv({ TCO_READONLY: readonlyValue });
+  check('readonly', true, readonly
     ? `TCO_READONLY=${readonlyValue}: write commands are refused`
     : `TCO_READONLY is ${readonlyValue === undefined ? 'not set' : `"${readonlyValue}"`}: write commands write`);
 
@@ -135,7 +147,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     device: { deviceId, inbox: null },
     log: null,
     checks,
-    tco: { version: options.version, node: process.version, readonly: options.readonly },
+    tco: { version: options.version, node: process.version, readonly },
   };
 
   if (!vaultPath) {
@@ -205,20 +217,23 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     ? `TaskChute plugin ${plugin.version ?? '(version unknown)'} at ${PLUGIN_DIR}`
     : `TaskChute plugin not found at ${PLUGIN_DIR}; tco uses the default folders`);
   const defaults = `tco uses the default folders (${plugin.taskFolder.path}, ${plugin.logDataPath.path})`;
-  try {
-    if (settingsFileExists && !isObject(JSON.parse(await vault.readFile(SETTINGS_PATH)))) throw new Error('not a JSON object');
-    check('plugin-settings', true, settingsFileExists ? `${SETTINGS_PATH} parses` : `No ${SETTINGS_PATH}; ${defaults}`);
-  } catch (err) {
-    check('plugin-settings', false, `Failed to parse ${SETTINGS_PATH}: ${errorMessage(err)}; ${defaults}, which may not be the plugin's`);
-  }
+  const settingsProblem = settingsFileExists ? await jsonObjectProblem(vault, SETTINGS_PATH) : null;
+  check('plugin-settings', settingsProblem === null, settingsProblem
+    ? `${settingsProblem}; ${defaults}, which may not be the plugin's`
+    : settingsFileExists ? `${SETTINGS_PATH} parses` : `No ${SETTINGS_PATH}; ${defaults}`);
 
   const { taskFolder, logDataPath } = plugin;
-  check('task-folder', taskFolder.exists, taskFolder.exists
-    ? `${taskFolder.path} found`
-    : `${taskFolder.path} does not exist; tco list shows no tasks`);
+  const taskFolderWritable = await vault.canWrite(`${taskFolder.path}/.tco-probe.md`);
+  check('task-folder', taskFolder.exists && taskFolderWritable, !taskFolder.exists
+    ? `${taskFolder.path} does not exist; tco list shows no tasks`
+    : taskFolderWritable ? `${taskFolder.path} found` : `${taskFolder.path} is not writable; tco add and the like fail`);
   const unwritable: string[] = [];
   for (const file of [log.runningTaskJson, log.stateJson]) {
     if (!(await vault.canWrite(file.path))) unwritable.push(file.path);
+  }
+  if (deviceId) {
+    const inboxFile = executionLogService.getDeltaPath(deviceId, month);
+    if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile);
   }
   check('log-writable', unwritable.length === 0, unwritable.length === 0
     ? `${logDataPath.path} is writable${logDataPath.exists ? '' : ' (tco creates it on the first write)'}`
@@ -235,12 +250,8 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   }
 
   for (const [id, file] of [['state-json', stateJson], ['tasks-json', tasksJson]] as const) {
-    try {
-      if (file.exists && !isObject(JSON.parse(await vault.readFile(file.path)))) throw new Error('not a JSON object');
-      check(id, true, file.exists ? `${file.path} parses` : `${file.path} not present yet`);
-    } catch (err) {
-      check(id, false, `Failed to parse ${file.path}: ${errorMessage(err)}`);
-    }
+    const problem = file.exists ? await jsonObjectProblem(vault, file.path) : null;
+    check(id, problem === null, problem ?? (file.exists ? `${file.path} parses` : `${file.path} not present yet`));
   }
 
   if (deviceId) {

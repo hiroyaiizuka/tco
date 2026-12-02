@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { posix } from 'node:path';
 import type { ExecutionLogDeltaRecord, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -182,7 +183,7 @@ export class ExecutionLogService {
     const records = await this.readDeltaLines(path, true);
     const processedCursor = this.cursorOf(await this.readSnapshot(monthKey, false), deviceId);
     return {
-      folder: path.slice(0, path.lastIndexOf('/')),
+      folder: posix.dirname(path),
       path,
       lines: records.length,
       processedCursor,

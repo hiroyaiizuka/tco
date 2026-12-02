@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { VaultService } from './VaultService.js';
 import type { WritePlan } from './WritePlan.js';
-import { canWriteIn, canWriteInPlace, permissionDenied } from '../utils/writable.js';
+import { canWriteIn, permissionDenied } from '../utils/writable.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
   const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, '${absPath}'`);
@@ -64,7 +64,7 @@ export class PlannedVaultService extends VaultService {
    */
   private async assertWritable(vaultRelativePath: string, inPlace = false): Promise<void> {
     if (!this.plan.checkAccess) return;
-    const ok = inPlace ? await canWriteInPlace(this.resolve(vaultRelativePath)) : await this.canWrite(vaultRelativePath);
+    const ok = inPlace ? await this.canAppend(vaultRelativePath) : await this.canWrite(vaultRelativePath);
     if (!ok) throw permissionDenied(this.resolve(vaultRelativePath));
   }
 

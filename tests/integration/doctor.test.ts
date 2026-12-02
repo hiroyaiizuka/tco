@@ -147,6 +147,25 @@ describe('tco doctor', () => {
     });
   });
 
+  (asRoot ? it.skip : it)('flags this device\'s inbox file and a task folder tco cannot write to', async () => {
+    await sandbox.writeTcorc({ deviceId: DEVICE });
+    const inboxFile = `${LOG}/inbox/${DEVICE}/2026-02.jsonl`;
+    await sandbox.write(inboxFile, '');
+    await chmod(sandbox.path(inboxFile), 0o444);
+    await chmod(sandbox.path('TaskChute/Task'), 0o555);
+    try {
+      const { exitCode, body } = await doctor();
+
+      expect(exitCode).toBeUndefined();
+      expect((body.checks as Check[]).filter(c => !c.ok)).toEqual([
+        { id: 'task-folder', ok: false, message: 'TaskChute/Task is not writable; tco add and the like fail' },
+        { id: 'log-writable', ok: false, message: `Cannot write ${inboxFile}` },
+      ]);
+    } finally {
+      await chmod(sandbox.path('TaskChute/Task'), 0o755);
+    }
+  });
+
   it('flags a running-task.json, a state.json and a tasks.json that do not parse', async () => {
     await sandbox.write(`${LOG}/running-task.json`, '[{"date":');
     await sandbox.write(`${LOG}/2026-02-state.json`, '{ nope');

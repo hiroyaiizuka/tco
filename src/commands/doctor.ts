@@ -1,6 +1,5 @@
 import { diagnose, FATAL_CHECKS, type DoctorReport } from '../services/DoctorService.js';
 import { formatOutput } from '../utils/output.js';
-import { isReadonlyEnv } from '../utils/writeGuard.js';
 import { TCO_VERSION } from '../utils/version.js';
 
 interface DoctorOptions {
@@ -40,7 +39,7 @@ function formatDoctor(report: DoctorReport): string {
 
 /** Show which vault tco would use, where it reads and writes, and what looks wrong. Writes nothing. */
 export async function doctorCommand(options: DoctorOptions, now: Date = new Date()): Promise<void> {
-  const report = await diagnose({ vault: options.vault, version: TCO_VERSION, readonly: isReadonlyEnv(), now });
+  const report = await diagnose({ vault: options.vault, version: TCO_VERSION, readonlyEnv: process.env.TCO_READONLY, now });
   const fatal = report.checks.find(c => !c.ok && FATAL_CHECKS.has(c.id));
   if (options.json) {
     console.log(formatOutput(fatal ? { success: false, error: fatal.message, ...report } : { success: true, ...report }, true));

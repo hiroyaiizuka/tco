@@ -125,12 +125,13 @@ async function runWithServices(program: Command, mode: WriteMode, fn: ServicesFn
 }
 
 /**
- * Services for a command that only reads. --dry-run changes nothing. Under
- * TCO_READONLY they are the planned ones all the same, so a read path that
- * starts writing is refused there instead of let through.
+ * Services for a command that only reads; its output is as usual. Under
+ * --dry-run or TCO_READONLY they are the planned ones all the same, so a read
+ * path that starts writing is refused there instead of let through.
  */
 async function withServices(program: Command, fn: ServicesFn): Promise<void> {
-  await runWithServices(program, writeModeOf(false), fn);
+  const { dryRun } = program.opts<GlobalOptions>();
+  await runWithServices(program, writeModeOf(dryRun) === 'live' ? 'live' : 'readonly', fn);
 }
 
 /** Run a command that writes, under --dry-run / TCO_READONLY when set (utils/writeGuard.ts). */
