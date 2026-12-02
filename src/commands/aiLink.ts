@@ -11,9 +11,9 @@ interface AiLinkOptions {
   match?: string;
 }
 
-/** --to trimmed, as the plugin keeps the title; --match exact (the default) or contains. Checked before the vault is read. */
+/** --to trimmed, as the plugin keeps the title, and NFC, as Obsidian names files; --match exact (the default) or contains. Checked before the vault is read. */
 function linkRequest(options: AiLinkOptions): { taskTitle: string; matchType: AiLinkMatchType } {
-  const taskTitle = options.to?.trim() ?? '';
+  const taskTitle = options.to?.normalize('NFC').trim() ?? '';
   if (taskTitle === '') throw new Error('--to must name the human task (its display name); it must not be empty.');
   if (!isSafeString(taskTitle)) throw new Error('--to must not contain control characters.');
   if (taskTitle.length > MAX_TASK_NAME_LENGTH) {
@@ -41,7 +41,7 @@ export async function aiLinkCommand(
       console.log(formatOutput({
         success: true,
         action: 'ai-link',
-        taskId: result.taskId,
+        taskId,
         linked: result.linked,
         matchedHumanTasks: result.matchedHumanTasks,
         changed: result.changed,

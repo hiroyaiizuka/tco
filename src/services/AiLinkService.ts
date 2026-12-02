@@ -1,11 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import type { TaskMutationService } from './TaskMutationService.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink, type AiTaskLink } from '../utils/aiTaskRead.js';
 import { text } from '../utils/logKeys.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
+import { isObject } from '../utils/object.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { displayTitle } from '../utils/taskTitle.js';
 
@@ -18,10 +18,9 @@ export interface HumanTaskMatch {
 }
 
 export interface AiLinkResult {
-  taskId: string;
   /** The AI task's display name, for the human output. */
   title: string;
-  /** `obsidian_sync` as the plugin reads it from the note after the command (null: none it can use). */
+  /** `obsidian_sync` as the plugin reads it from the note after the command. */
   linked: AiTaskLink | null;
   /** Human task notes in the task folder whose display name the link matches, in folder order. */
   matchedHumanTasks: HumanTaskMatch[];
@@ -30,9 +29,10 @@ export interface AiLinkResult {
   warnings: string[];
 }
 
-/** A task note as the plugin reads it: frontmatter as written (an unquoted date stays a string). */
+/** A note in the task folder as the plugin reads it: frontmatter as written (an unquoted date stays a string). */
 interface TaskNote {
   filePath: string;
+  /** {} when the note has no frontmatter block, or one YAML cannot read (Obsidian then has none either). */
   frontmatter: Record<string, unknown>;
   /** resolveTaskDisplayTitle: the trimmed `title`, else the file name (NFC, as Obsidian names files). */
   title: string;
@@ -41,66 +41,71 @@ interface TaskNote {
 }
 
 const SYNC_KEY = 'obsidian_sync';
+const LINK_KEYS = ['enabled', 'taskTitle', 'matchType'];
 
 /** The plugin's matchesObsidianTaskTitle: exact is case-sensitive equality, contains is one way (the task's name holds the link's). */
 function matchesLinkTitle(title: string, link: AiTaskLink): boolean {
   return link.matchType === 'exact' ? title === link.taskTitle : title.includes(link.taskTitle);
 }
 
-/** The note read as written; null when it has a frontmatter block YAML cannot read. */
-function readNote(filePath: string, raw: string): TaskNote | null {
-  let frontmatter: Record<string, unknown>;
+function readNote(filePath: string, raw: string): TaskNote {
+  let frontmatter: Record<string, unknown> = {};
   try {
     frontmatter = loadFrontmatter(splitNote(raw).lines);
   } catch {
-    if (/^\uFEFF?---/.test(raw)) return null;
-    frontmatter = {};
+    // No block, no closing line, or YAML Obsidian cannot read either: the note has no frontmatter.
   }
   const name = filePath.split('/').pop()!.replace(/\.md$/, '').normalize('NFC').trim();
   return { filePath, frontmatter, title: displayTitle({ frontmatter, name }), isTask: isPluginTaskFile(raw, frontmatter) };
 }
 
-/** An AI routine the plugin can start from a link (AiTaskObsidianLinkCoordinator.findMatchingTarget). */
-function startableByLink(note: TaskNote): boolean {
-  return isAiTask(note.frontmatter) && note.frontmatter.isRoutine === true && note.frontmatter.routine_enabled !== false;
+/**
+ * Why the plugin would not start this note: AiTaskObsidianLinkCoordinator.findMatchingTarget takes
+ * only an enabled AI routine the plugin lists as a task, the first that matches in the day's list.
+ */
+function notStartableByLink(note: TaskNote): string | undefined {
+  if (!isAiTask(note.frontmatter)) return 'is not an AI task';
+  if (note.frontmatter.isRoutine !== true) return 'is not a routine';
+  if (note.frontmatter.routine_enabled === false) return 'is a disabled routine';
+  return note.isTask ? undefined : 'is not a task note the plugin lists';
 }
 
-/** The link the note held before, when the new one replaces a different one. */
+/** What the new link replaced, when it was more than a different way of writing the same link. */
 function replacedWarning(note: TaskNote, requested: AiTaskLink): string | undefined {
-  if (!Object.hasOwn(note.frontmatter, SYNC_KEY)) return undefined;
+  const before = note.frontmatter[SYNC_KEY];
+  if (before === undefined) return undefined;
   const previous = readAiTaskLink(note.frontmatter);
   if (!previous) return 'Replaced an obsidian_sync the plugin could not read as a link.';
-  if (isDeepStrictEqual(previous, requested)) return undefined;
-  return `Replaced the earlier link to "${previous.taskTitle}" (${previous.matchType}${previous.enabled ? '' : ', disabled'}).`;
+  if (!isDeepStrictEqual(previous, requested)) {
+    return `Replaced the earlier link to "${previous.taskTitle}" (${previous.matchType}${previous.enabled ? '' : ', disabled'}).`;
+  }
+  const dropped = isObject(before) ? Object.keys(before).filter(key => !LINK_KEYS.includes(key)) : [];
+  return dropped.length > 0 ? `Rewrote obsidian_sync with only ${LINK_KEYS.join(', ')}; dropped ${dropped.join(', ')}.` : undefined;
 }
 
 /**
- * Why the plugin would not start this note the way a link promises: it starts only an enabled AI
- * routine from a linked human task, and its automatic run leaves out every linked note
- * (AiTaskAmbientCandidateFinder), routine or not.
+ * How the plugin will run this note now: a link starts only an enabled AI routine, and the
+ * automatic run (AiTaskAmbientCandidateFinder) leaves out every linked note, routine or not.
  */
 function runWarning(note: TaskNote): string | undefined {
-  const { frontmatter, title } = note;
-  if (frontmatter.isRoutine !== true) {
-    return `${title} is not a routine. The plugin starts only an AI routine from a linked human task, ` +
+  const why = notStartableByLink(note);
+  if (why) {
+    return `${note.title} ${why}. The plugin starts only an enabled AI routine from a linked human task, ` +
       'and leaves linked notes out of its automatic run, so this task now runs only with ▶ in Obsidian.';
   }
-  if (frontmatter.routine_enabled === false) {
-    return `${title} is a disabled routine. The plugin starts only an enabled AI routine from a linked human task.`;
-  }
-  const time = text(frontmatter.scheduled_time) ?? text(frontmatter['開始時刻']);
+  const time = text(note.frontmatter.scheduled_time) ?? text(note.frontmatter['開始時刻']);
   if (time !== undefined) {
-    return `${title} has scheduled_time ${time}. The plugin leaves linked notes out of its automatic run, ` +
+    return `${note.title} has scheduled_time ${time}. The plugin leaves linked notes out of its automatic run, ` +
       'so it no longer starts at that time, only when the human task starts.';
   }
   return undefined;
 }
 
-function matchWarning(link: AiTaskLink, matches: HumanTaskMatch[]): string | undefined {
+function matchWarning(note: TaskNote, link: AiTaskLink, matches: HumanTaskMatch[]): string | undefined {
   if (matches.length === 0) {
     const how = link.matchType === 'exact' ? 'named' : 'whose name contains';
-    return `No human task matches "${link.taskTitle}" (${link.matchType}): no task in the task folder is ${how} it yet. ` +
-      'The plugin starts this task when such a task starts.';
+    const then = notStartableByLink(note) ? '' : ' The plugin starts this task when such a task starts.';
+    return `No human task matches "${link.taskTitle}" (${link.matchType}): no task in the task folder is ${how} it yet.${then}`;
   }
   if (matches.length > 1) {
     return `${matches.length} human tasks match "${link.taskTitle}" (${link.matchType}). Starting any of them starts this task; ` +
@@ -109,11 +114,15 @@ function matchWarning(link: AiTaskLink, matches: HumanTaskMatch[]): string | und
   return undefined;
 }
 
-/** Other AI routines a matching human task would start: the plugin starts only the first of them in the day's list. */
-function rivalWarning(others: TaskNote[], matches: HumanTaskMatch[]): string | undefined {
+/**
+ * Other AI routines a human task this link matches would also start (one matching now, or one
+ * named exactly the link's title): the plugin starts only the first of them in the day's list.
+ */
+function rivalWarning(others: TaskNote[], requested: AiTaskLink, matches: HumanTaskMatch[]): string | undefined {
+  const titles = [requested.taskTitle, ...matches.map(match => match.title)];
   const rivals = others.filter(other => {
-    const link = startableByLink(other) ? readAiTaskLink(other.frontmatter) : null;
-    return link?.enabled === true && matches.some(match => matchesLinkTitle(match.title, link));
+    const link = notStartableByLink(other) ? null : readAiTaskLink(other.frontmatter);
+    return link?.enabled === true && titles.some(title => matchesLinkTitle(title, link));
   });
   if (rivals.length === 0) return undefined;
   return `${rivals.map(rival => rival.title).join(', ')} ${rivals.length === 1 ? 'is' : 'are'} also linked to a matching human task. ` +
@@ -130,26 +139,26 @@ export class AiLinkService {
   constructor(
     private readonly vault: VaultService,
     private readonly pathService: PathService,
-    private readonly taskMutationService: TaskMutationService,
   ) {}
 
-  /** `taskTitle` is trimmed and not empty. */
+  /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. */
   async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType): Promise<AiLinkResult> {
-    const { note, raw } = await this.aiNote(taskId);
+    const notes = await this.taskNotes();
+    const note = this.aiNote(notes, taskId);
+    const others = notes.filter(other => other !== note);
     const requested: AiTaskLink = { enabled: true, taskTitle, matchType };
-    const { changed, linked } = await this.write(note, raw, requested);
-
-    const others = await this.otherNotes(note.filePath);
     const matchedHumanTasks = others
       .filter(other => other.isTask && !isAiTask(other.frontmatter) && matchesLinkTitle(other.title, requested))
       .map(other => ({ taskId: text(other.frontmatter.taskId) ?? null, title: other.title }));
+
+    const { changed, linked } = await this.write(note, requested);
     const warnings = [
       changed ? replacedWarning(note, requested) : undefined,
       runWarning(note),
-      matchWarning(requested, matchedHumanTasks),
-      rivalWarning(others, matchedHumanTasks),
+      matchWarning(note, requested, matchedHumanTasks),
+      rivalWarning(others, requested, matchedHumanTasks),
     ].filter((warning): warning is string => warning !== undefined);
-    return { taskId, title: note.title, linked, matchedHumanTasks, changed, warnings };
+    return { title: note.title, linked, matchedHumanTasks, changed, warnings };
   }
 
   /**
@@ -157,30 +166,27 @@ export class AiLinkService {
    * `previous` is the link the plugin read from it before, if any.
    */
   async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null }> {
-    const { note, raw } = await this.aiNote(taskId);
-    const { changed } = await this.write(note, raw, undefined);
+    const note = this.aiNote(await this.taskNotes(), taskId);
+    const { changed } = await this.write(note, undefined);
     return { title: note.title, changed, previous: readAiTaskLink(note.frontmatter) };
   }
 
-  /** The AI task note, found the way `tco edit` finds a note, read as written. */
-  private async aiNote(taskId: string): Promise<{ note: TaskNote; raw: string }> {
-    const found = await this.taskMutationService.findTaskByTaskId(taskId);
-    if (!found) throw new Error(`Task not found: ${taskId}`);
-    const raw = await this.vault.readFile(found.filePath);
-    const note = readNote(found.filePath, raw);
-    if (!note) throw new Error(`The frontmatter of ${found.filePath} cannot be read as YAML; nothing was written.`);
+  private aiNote(notes: TaskNote[], taskId: string): TaskNote {
+    const note = notes.find(candidate => candidate.frontmatter.taskId === taskId);
+    if (!note) throw new Error(`Task not found: ${taskId}`);
     if (!isAiTask(note.frontmatter)) throw new Error(`${note.title} is not an AI task.`);
-    return { note, raw };
+    return note;
   }
 
   /**
-   * Sets (or, with undefined, removes) the note's `obsidian_sync` line by line. editKeys checks the
-   * YAML holds exactly that; the link is then read back as the plugin reads it (readAiTaskLink), so
-   * a value the plugin would not take as a link is never written.
+   * Sets (or, with undefined, removes) the note's `obsidian_sync` line by line, as `tco edit` does
+   * (editKeys checks the YAML then holds exactly that and every other key is unchanged); the link is
+   * read back as the plugin reads it (readAiTaskLink), so one the plugin would not take is never written.
    */
-  private async write(note: TaskNote, raw: string, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
+  private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
+    const raw = await this.vault.readFile(note.filePath);
     const parts = splitNote(raw);
-    const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
+    const { lines, after } = editKeys(parts.lines, loadFrontmatter(parts.lines), [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
     if (value !== undefined && !isDeepStrictEqual(linked, value)) {
       throw new Error(`tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
@@ -190,14 +196,12 @@ export class AiLinkService {
     return { changed: next !== raw, linked };
   }
 
-  /** Every other note in the task folder whose frontmatter reads, in folder order. */
-  private async otherNotes(exceptPath: string): Promise<TaskNote[]> {
+  /** Every note in the task folder, in folder order; one that cannot be read is skipped. */
+  private async taskNotes(): Promise<TaskNote[]> {
     const notes: TaskNote[] = [];
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      if (filePath === exceptPath) continue;
       const raw = await this.vault.readFile(filePath).catch(() => null);
-      const note = raw === null ? null : readNote(filePath, raw);
-      if (note) notes.push(note);
+      if (raw !== null) notes.push(readNote(filePath, raw));
     }
     return notes;
   }

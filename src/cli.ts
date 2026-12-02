@@ -127,7 +127,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskEditService,
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
-    aiLinkService: new AiLinkService(vault, pathService, taskMutationService),
+    aiLinkService: new AiLinkService(vault, pathService),
   };
 }
 
