@@ -149,9 +149,14 @@ export class DayStateService {
     return true;
   }
 
+  /** When the entry was deleted; an entry from an older plugin has only `timestamp` (plugin: getEffectiveDeletedAt). */
+  static deletedAtOf(entry: DeletedInstance): number {
+    return entry.deletedAt ?? entry.timestamp ?? 0;
+  }
+
   /** Check if a deleted instance is actually deleted (deletedAt >= restoredAt) */
   static isDeleted(entry: DeletedInstance): boolean {
-    const deletedAt = entry.deletedAt ?? 0;
+    const deletedAt = DayStateService.deletedAtOf(entry);
     if (deletedAt === 0) return false;
     const restoredAt = entry.restoredAt ?? 0;
     return deletedAt >= restoredAt;

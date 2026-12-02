@@ -151,6 +151,8 @@ export interface DeletedInstance {
   path?: string;
   deletionType?: 'temporary' | 'permanent';
   deletedAt?: number;
+  /** Written by older plugins instead of (and by newer ones beside) deletedAt. */
+  timestamp?: number;
   restoredAt?: number;
   taskId?: string;
 }

@@ -264,6 +264,51 @@ describe('tco reset', () => {
     expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope' });
   });
 
+  it('a timer the board matches by taskId (record without instanceId, old path) is the one removed', async () => {
+    await box.writeJson(RUNNING, [{
+      date: DAY, taskTitle: 'old name', taskPath: 'TaskChute/Task/old name.md', startTime: at(DAY, '09:00:00').toISOString(), taskId: DAILY,
+    }]);
+    expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'running' })]);
+
+    const run = await box.reset(DAILY, at(DAY, '09:10:00'));
+
+    expect(run.body).toMatchObject({ was: 'running' });
+    expect(await box.readJson(RUNNING)).toEqual([]);
+  });
+
+  it('a task idle on the day but running on the day before (started before midnight) points to that date', async () => {
+    await box.writeJson(RUNNING, [{
+      date: '2026-02-25', taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at('2026-02-25', '23:50:00').toISOString(),
+      instanceId: `${DAILY}::2026-02-25`, taskId: DAILY,
+    }]);
+
+    const run = await box.reset(DAILY, at(DAY, '00:10:00'));
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toBe(`Task ${DAILY} is idle on ${DAY} but running on 2026-02-25. Pass --date 2026-02-25.`);
+    expect(await box.readJson(RUNNING)).toHaveLength(1);
+
+    const there = await box.reset(DAILY, at(DAY, '00:10:00'), { date: '2026-02-25' });
+    expect(there.body).toMatchObject({ was: 'running', date: '2026-02-25' });
+    expect(await box.readJson(RUNNING)).toEqual([]);
+  });
+
+  it('checks every row before writing: a row it must refuse leaves the other row untouched', async () => {
+    await box.writeJson(SNAPSHOT, snapshot([execution({ recordedAt: 'not a date' })]));
+    await box.writeJson(RUNNING, [{
+      date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at(DAY, '10:00:00').toISOString(),
+      slotKey: '8:00-12:00', instanceId: 'inst-b', isRoutine: false, taskId: DAILY,
+    }]);
+    const stateBefore = await box.readText(STATE);
+
+    const run = await box.reset(DAILY, at(DAY, '10:30:00'));
+
+    expect(run.exitCode).toBe(1);
+    expect(await box.readJson(RUNNING)).toHaveLength(1);
+    expect(box.exists(INBOX)).toBe(false);
+    expect(await box.readText(STATE)).toBe(stateBefore);
+  });
+
   it('only resets the date given: a run on another day stays', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     await box.stop(DAILY, at(DAY, '09:30:00'));

@@ -22,9 +22,10 @@ export function restoredAtFor(takenOffAt: number | undefined, prevRestoredAt: nu
 /**
  * Bring back a task deleted from one day, the way the plugin's
  * TaskChuteView.restoreDeletedTask does: stamp `restoredAt` on its deletion
- * tombstones in `deletedInstances`, and on the path-level `hiddenRoutines` of
- * its note (a routine's deletion writes both). The entries stay, so the
- * restore syncs to other devices. Hidden entries of one instance are left.
+ * tombstones in `deletedInstances`, and with them on the path-level
+ * `hiddenRoutines` of its note (a routine's deletion writes both). The entries
+ * stay, so the restore syncs to other devices. Hidden entries of one instance
+ * are left, and so is a hide with no deletion beside it (a moved routine).
  *
  * A permanent deletion moved the note to the trash; tco leaves moving it back
  * to a person, and restores the tombstone once the note is back.
@@ -46,20 +47,20 @@ export class TaskRestoreService {
     const trashed = deleted.find(entry => entry.deletionType === 'permanent');
     if (trashed && !task) {
       const name = trashed.path?.split('/').pop() ?? `${taskId}.md`;
-      throw new Error(`Task ${taskId} was deleted permanently on ${dateKey}; its note went to the trash (.trash/${name}). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
+      throw new Error(`Task ${taskId} was deleted permanently on ${dateKey}; its note "${name}" went to the trash (.trash/ in the vault, perhaps with a number added, or the system trash). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
     }
     if (!task && day.deletedInstances.every(entry => !isOwn(entry))) throw new Error(`Task not found: ${taskId}`);
 
-    const paths = new Set([task?.filePath, ...deleted.map(entry => entry.path)].filter((path): path is string => !!path));
     const restored = { deletedInstances: 0, hiddenRoutines: 0 };
-    const hasHidden = day.hiddenRoutines.some(entry => !entry.instanceId && paths.has(entry.path) && DayStateService.isHidden(entry));
-    if (deleted.length === 0 && !hasHidden) return { taskId, date: dateKey, restored };
+    // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.
+    if (deleted.length === 0) return { taskId, date: dateKey, restored };
+    const paths = new Set([task?.filePath, ...deleted.map(entry => entry.path)].filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
     await this.dayStateService.updateDay(dateKey, state => {
       for (const entry of state.deletedInstances) {
         if (!entry || !isOwn(entry) || !DayStateService.isDeleted(entry)) continue;
-        entry.restoredAt = restoredAtFor(entry.deletedAt, entry.restoredAt, nowMs);
+        entry.restoredAt = restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
         restored.deletedInstances += 1;
       }
       for (const entry of state.hiddenRoutines) {

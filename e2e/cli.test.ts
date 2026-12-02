@@ -226,7 +226,8 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(sandbox.json('delete', 'tc-task-daily-001', '--date', day, '--permanent').status).toBe(0);
     const permanent = sandbox.json<{ success: boolean; error: string }>('restore', 'tc-task-daily-001', '--date', day);
     expect(permanent.status).toBe(1);
-    expect(permanent.body.error).toContain('.trash/daily-task.md');
+    expect(permanent.body.error).toContain('"daily-task.md" went to the trash (.trash/');
+    expect(existsSync(sandbox.path('.trash', 'daily-task.md'))).toBe(true);
   });
 
   it('add → start → comment → stop --comment --focus --energy → review → comment --day、list に出てファイルはプラグインの読む形だけ変わる', () => {

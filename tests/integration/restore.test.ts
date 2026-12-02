@@ -54,15 +54,44 @@ describe('tco restore', () => {
   });
 
   it('leaves a hidden entry of one instance alone', async () => {
+    await box.delete(ROUTINE, DAY);
     const state = await box.readJson<StateFile>(STATE);
     const ofInstance = { path: ROUTINE_PATH, instanceId: 'dup-1', hiddenAt: 5 };
-    state.days[DAY].hiddenRoutines.push({ path: ROUTINE_PATH, instanceId: null, hiddenAt: 5 }, ofInstance);
+    state.days[DAY].hiddenRoutines.push(ofInstance);
     await box.writeJson(STATE, state);
 
     const run = await box.restore(ROUTINE, at(DAY, '12:00:00'));
 
-    expect(run.body).toMatchObject({ restored: { deletedInstances: 0, hiddenRoutines: 1 } });
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 1 } });
     expect((await box.readJson<StateFile>(STATE)).days[DAY].hiddenRoutines[1]).toEqual(ofInstance);
+  });
+
+  it('a routine moved off the day (a path-level hide with no deletion) is not brought back', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].hiddenRoutines.push({ path: ROUTINE_PATH, instanceId: null, hiddenAt: 5 });
+    await box.writeJson(STATE, state);
+    const before = await box.readText(STATE);
+
+    const run = await box.restore(ROUTINE, at(DAY, '12:00:00'));
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 0, hiddenRoutines: 0 } });
+    expect(await box.readText(STATE)).toBe(before);
+    expect(await listed(ROUTINE)).toBe(false);
+  });
+
+  it('a tombstone from an older plugin, with only `timestamp`, counts as a deletion and is restored past it', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    const timestamp = at(DAY, '23:00:00').getTime();
+    state.days[DAY].deletedInstances.push({ taskId: DAILY, path: DAILY_PATH, instanceId: `${DAILY}::${DAY}`, deletionType: 'temporary', timestamp });
+    await box.writeJson(STATE, state);
+    expect(await listed(DAILY)).toBe(false);
+
+    const run = await box.restore(DAILY, at(DAY, '12:00:00'));
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect((await box.readJson<StateFile>(STATE)).days[DAY].deletedInstances[0].restoredAt).toBe(timestamp + 1);
+    expect(await listed(DAILY)).toBe(true);
   });
 
   it('restoredAt is past now, the previous restore, and the deletion (deletedAt + 1)', () => {
@@ -140,7 +169,8 @@ describe('tco restore', () => {
 
     expect(run.exitCode).toBe(1);
     expect(run.body.success).toBe(false);
-    expect(run.body.error).toContain('.trash/daily-task.md');
+    expect(run.body.error).toContain('"daily-task.md" went to the trash (.trash/');
+    expect(run.body.error).toContain(`Move it back to ${DAILY_PATH}`);
     expect(await box.readText(STATE)).toBe(before);
     expect(box.exists('.trash/daily-task.md')).toBe(true);
   });

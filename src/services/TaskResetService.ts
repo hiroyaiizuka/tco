@@ -1,10 +1,11 @@
-import type { DayState, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
+import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import { DayStateService } from './DayStateService.js';
 import { recordedAfter } from './ExecutionLogService.js';
+import { isInstanceVisible } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 
@@ -19,10 +20,13 @@ export interface ResetResult {
   resetInstances: Array<{ instanceId: string; was: ResetState }>;
 }
 
-/** What reset does to one row: drop its timer, and take its execution off the log. */
+/** Everything one row's reset writes, worked out before anything is written. */
 interface ResetPlan {
   row: TaskInstance;
-  logged: TaskLogEntry[];
+  /** The timers in running-task.json that show as this row. */
+  timers: RunningTaskRecord[];
+  /** The recordedAt of the delete line, when the row has an execution in the log. */
+  deleteAt?: Date;
 }
 
 /**
@@ -47,36 +51,39 @@ export class TaskResetService {
   ) {}
 
   async reset(taskId: string, dateKey: string, now: Date, instanceId?: string): Promise<ResetResult> {
-    const { instances, tasks } = await this.taskLoaderService.loadDay(dateKey, now);
+    const { instances, tasks, executions } = await this.taskLoaderService.loadDay(dateKey, now);
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const taskPath = tasks.find(task => task.taskId === taskId)?.filePath;
     const targets = await this.pickTargets(taskId, dateKey, rows, taskPath, instanceId);
 
     if (targets.length === 0) {
       if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
+      await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
       const idle = instanceId !== undefined ? rows.find(row => row.instanceId === instanceId.trim()) : rows[0];
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
-    // Check every row before writing anything.
-    const entries = await this.executionLogService.loadExecutionsForDate(dateKey);
-    const plans = targets.map(row => this.plan(taskId, dateKey, row, entries));
+    const records = targets.some(row => row.state === 'running') ? await this.runningTaskService.listForDate(dateKey) : [];
+    const plans = targets.map(row => planReset(taskId, dateKey, row, executions, records, now));
 
-    const logged = plans.filter(plan => plan.logged.length > 0);
-    if (logged.length > 0) {
+    const deletes = plans.filter(plan => plan.deleteAt);
+    if (deletes.length > 0) {
       const deviceId = await this.configService.getOrCreateDeviceId();
-      for (const { row, logged: stored } of logged) {
-        const latest = stored.map(entry => text(entry.recordedAt)).sort().at(-1);
+      for (const { row, deleteAt } of deletes) {
         await this.executionLogService.appendDelete(deviceId, dateKey, {
           instanceId: row.instanceId,
           taskId: row.task.taskId,
           taskPath: row.task.filePath,
-        }, recordedAfter(latest, now));
+        }, deleteAt!);
       }
     }
-    for (const { row } of plans.filter(plan => plan.row.state === 'running')) {
-      await this.runningTaskService.remove(record => record.date === dateKey &&
-        (record.instanceId ? record.instanceId === row.instanceId : record.taskPath === row.task.filePath));
+    const timers = plans.flatMap(plan => plan.timers);
+    if (timers.length > 0) {
+      await this.runningTaskService.remove(candidate => timers.some(timer =>
+        candidate.date === timer.date &&
+        candidate.startTime === timer.startTime &&
+        candidate.taskPath === timer.taskPath &&
+        candidate.instanceId === timer.instanceId));
     }
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
@@ -116,31 +123,56 @@ export class TaskResetService {
 
   private async assertOnTheDay(taskId: string, dateKey: string, taskPath: string | undefined, instanceId: string): Promise<void> {
     const day = await this.dayStateService.loadDay(dateKey);
-    if (isTakenOff(day, taskId, taskPath, instanceId)) {
+    if (!isInstanceVisible(instanceId, taskPath ?? '', taskId, day)) {
       throw new Error(`Task ${taskId} is deleted or hidden on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
     }
   }
 
-  /** The log entries the row's reset must delete; refuses what a delete line cannot reach. */
-  private plan(taskId: string, dateKey: string, row: TaskInstance, entries: TaskLogEntry[]): ResetPlan {
-    const logged = entries.filter(entry => text(entry.instanceId) === row.instanceId);
-    if (row.state === 'done' && logged.length === 0) {
-      // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
-      throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);
+  /** A timer started before midnight runs on the day it started; idle here is not "nothing to undo". */
+  private async assertNotRunningElsewhere(taskId: string, dateKey: string, taskPath: string | undefined): Promise<void> {
+    const records = await this.runningTaskService.listAll().catch(() => []);
+    const dates = [...new Set(records
+      .filter(record => record.date !== dateKey && (record.taskId === taskId || (!record.taskId && !!taskPath && record.taskPath === taskPath)))
+      .map(record => record.date))];
+    if (dates.length > 0) {
+      throw new Error(`Task ${taskId} is idle on ${dateKey} but running on ${dates.join(', ')}. Pass --date ${dates[0]}.`);
     }
-    if (logged.length > 1) {
-      // One delete line removes the first entry with its instanceId; the other would stay.
-      throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
-    }
-    return { row, logged };
   }
 }
 
-/** Whether the day's DayState takes the task's instance off the board (deleted, or hidden by instance or by path). */
-function isTakenOff(day: DayState, taskId: string, taskPath: string | undefined, instanceId: string): boolean {
-  if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId)) return true;
-  return day.hiddenRoutines.some(entry => DayStateService.isHidden(entry) &&
-    (entry.instanceId === instanceId || (!entry.instanceId && !!taskPath && entry.path === taskPath)));
+/**
+ * What resetting `row` writes, or why it cannot: its timers (the records the
+ * board matches to it, as RunningTasksService.restoreForDate does) and, when
+ * the log has its execution, the delete line's recordedAt.
+ */
+function planReset(
+  taskId: string,
+  dateKey: string,
+  row: TaskInstance,
+  executions: TaskLogEntry[],
+  records: RunningTaskRecord[],
+  now: Date,
+): ResetPlan {
+  const timers = row.state !== 'running'
+    ? []
+    : records.filter(record => record.instanceId
+        ? record.instanceId === row.instanceId
+        : record.taskPath === row.task.filePath || (!!record.taskId && record.taskId === row.task.taskId));
+  if (row.state === 'running' && timers.length === 0) {
+    throw new Error(`Cannot find the timer of ${taskId} on ${dateKey} in running-task.json; reset it in Obsidian.`);
+  }
+
+  const logged = executions.filter(entry => text(entry.instanceId) === row.instanceId);
+  if (row.state === 'done' && logged.length === 0) {
+    // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
+    throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);
+  }
+  if (logged.length > 1) {
+    // One delete line removes the first entry with its instanceId; the other would stay.
+    throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
+  }
+  const deleteAt = logged.length === 1 ? recordedAfter(text(logged[0].recordedAt), now) : undefined;
+  return { row, timers, deleteAt };
 }
 
 function describeCandidates(rows: TaskInstance[]): string {
