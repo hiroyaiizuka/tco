@@ -15,12 +15,6 @@ import { formatDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
 
 /**
- * TaskLoaderService - Heart of the `tco list` command.
- * Loads tasks for a given date by scanning TaskChute/Task/ folder,
- * evaluating routines, applying DayState, and marking what is done
- * (execution log) and running (running-task.json), in the plugin's order.
- */
-/**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
  * in a loaded day: the note's own, plus logged runs of this taskId whose note is gone or renamed.
  * A copy of the note that kept the taskId has rows of its own and is left out. null without a note.
@@ -37,6 +31,12 @@ export function taskWithRows(
   return { task, rows };
 }
 
+/**
+ * TaskLoaderService - Heart of the `tco list` command.
+ * Loads tasks for a given date by scanning TaskChute/Task/ folder,
+ * evaluating routines, applying DayState, and marking what is done
+ * (execution log) and running (running-task.json), in the plugin's order.
+ */
 export class TaskLoaderService {
   private sectionConfig: SectionConfigService;
   private useOrderBasedSort: boolean;

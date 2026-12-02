@@ -7,9 +7,13 @@ export function isAiTask(frontmatter: Record<string, unknown> | null | undefined
   return frontmatter?.ai_task === true;
 }
 
-/** The `warning` of `tco start --timer-only` on an AI task; the refusal says the same and adds the way past it. */
-export const AI_TASK_START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
-  'Run the AI with ▶ in Obsidian or schedule it with `tco ai schedule <taskId>`.';
+const TIMER_ONLY_EFFECT = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run.';
+
+/**
+ * The `warning` of `tco start --timer-only` on an AI task. Only ▶ is left then: the row has a
+ * run today, so `tco ai schedule` refuses it, and the automatic run is skipped for the day.
+ */
+export const AI_TASK_START_WARNING = `${TIMER_ONLY_EFFECT} Run the AI with ▶ in Obsidian.`;
 
 /** The one line of `tco ai schedule` (its `note`, its human output and its help): tco writes the time, the plugin runs it. */
 export const AI_SCHEDULE_NOTE = 'If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it.';
@@ -21,7 +25,8 @@ export class AiTaskStartRefused extends Error {
   readonly reason = 'ai-task';
 
   constructor(title: string) {
-    super(`${title} is an AI task. ${AI_TASK_START_WARNING} Use --timer-only to start the timer anyway.`);
+    super(`${title} is an AI task. ${TIMER_ONLY_EFFECT} Run the AI with ▶ in Obsidian or schedule it with ` +
+      '`tco ai schedule <taskId>`. Use --timer-only to start the timer anyway.');
     this.name = 'AiTaskStartRefused';
   }
 }
