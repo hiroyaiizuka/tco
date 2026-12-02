@@ -553,4 +553,41 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(shown.isAiTask).toBe(true);
     expect(shown.instances.map(inst => inst.state)).toEqual(['done']);
   });
+  it('add --ai：プラグインの形の AI ノートを作り、list と show に AI タスクとして出て、start は exit 1。AI のオプションだけなら exit 1', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const added = runTco(sandbox, ['add', 'e2e add ai', '--date', today, '--ai', '--host', 'codex', '--args', '--model "o 3"',
+      '--cwd', 'repo', '--prompt-file', '-', '--json'], '# Goal\r\nTidy "the" inbox\n');
+    expect(added.status).toBe(0);
+    const body = JSON.parse(added.stdout) as { taskId: string; filePath: string };
+    expect(body).toMatchObject({
+      success: true,
+      isAiTask: true,
+      ai: { host: 'codex', args: ['--model', 'o 3'], cwd: 'repo', recipe: null, promptLength: '# Goal\nTidy "the" inbox'.length },
+    });
+    expect(readFileSync(sandbox.path(body.filePath), 'utf8')).toContain([
+      'ai_task: true', 'ai_task_host: codex', 'ai_task_args:', '  - "--model"', '  - "o 3"', 'ai_task_cwd: "repo"', '---',
+      '', '# e2e add ai', '', '## Prompt', '', '<!-- taskchute-ai-prompt:start -->', '\\# Goal', 'Tidy "the" inbox', '<!-- taskchute-ai-prompt:end -->', '',
+    ].join('\n'));
+
+    const listed = sandbox.json<{ tasks: Array<{ taskId: string; state: string; isAiTask: boolean }> }>('list', today).body.tasks;
+    expect(listed).toContainEqual(expect.objectContaining({ taskId: body.taskId, state: 'idle', isAiTask: true }));
+    const shown = sandbox.json<{ isAiTask: boolean; frontmatter: Record<string, unknown>; body: string }>('show', body.taskId).body;
+    expect(shown.isAiTask).toBe(true);
+    expect(shown.frontmatter).toMatchObject({ ai_task: true, ai_task_host: 'codex', ai_task_args: ['--model', 'o 3'], ai_task_cwd: 'repo' });
+    expect(shown.body).toContain('<!-- taskchute-ai-prompt:start -->\n\\# Goal\nTidy "the" inbox\n<!-- taskchute-ai-prompt:end -->');
+
+    const start = sandbox.json<Record<string, unknown>>('start', body.taskId);
+    expect(start.status).toBe(1);
+    expect(start.body).toMatchObject({ success: false, reason: 'ai-task', isAiTask: true });
+    expect(existsSync(sandbox.path('TaskChute', 'Log', 'running-task.json'))).toBe(false);
+
+    const human = sandbox.run('add', 'e2e add ai human', '--date', today, '--ai');
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain('AI task (claude): tco does not start it.');
+
+    const notes = readdirSync(sandbox.path('TaskChute', 'Task')).sort();
+    const refused = sandbox.json<{ success: boolean; error: string }>('add', 'e2e no ai', '--prompt', 'x', '--recipe', 'r');
+    expect(refused).toEqual({ status: 1, body: { success: false, error: '--prompt, --recipe require --ai.' } });
+    expect(readdirSync(sandbox.path('TaskChute', 'Task')).sort()).toEqual(notes);
+  });
 });
