@@ -29,8 +29,8 @@ export function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   if (typeof entry.durationSec === 'number' && Number.isFinite(entry.durationSec)) {
     return Math.max(0, Math.floor(entry.durationSec));
   }
-  const start = timeToSeconds(entry.startTime);
-  const stop = timeToSeconds(entry.stopTime);
+  const start = timeToSeconds(text(entry.startTime));
+  const stop = timeToSeconds(text(entry.stopTime));
   if (start === undefined || stop === undefined) return undefined;
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
 }

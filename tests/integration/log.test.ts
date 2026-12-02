@@ -194,12 +194,26 @@ describe('tco log', () => {
       expect(body.summary.totalMinutes).toBe(10);
     });
 
-    it('prints times the log holds without zero padding or as ISO datetimes', async () => {
+    it('gives HH:mm:ss for times the log holds without zero padding or as ISO datetimes', async () => {
       await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [
         { instanceId: 'i-p', taskTitle: 'P', startTime: '9:05', stopTime: '2026-02-26T09:35:00', durationSec: 1800 },
       ] } });
 
+      expect((await day()).body.executions[0]).toMatchObject({ startTime: '09:05:00', stopTime: '09:35:00' });
       expect(await box.logText(DAY, NOW)).toContain('09:05-09:35  30     P');
+    });
+
+    it('shows the other executions when one holds times that are not strings', async () => {
+      await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [
+        { instanceId: 'i-n', taskTitle: 'N', startTime: 900, stopTime: 960 },
+        { instanceId: 'i-a', taskTitle: 'A', startTime: '09:00:00', stopTime: '09:10:00' },
+      ] } });
+
+      const { exitCode, body } = await day();
+
+      expect(exitCode).toBeUndefined();
+      expect(body.executions.map(row => [row.taskTitle, row.startTime, row.durationSec])).toEqual([['A', '09:00:00', 600], ['N', null, null]]);
+      expect((await box.list(DAY)).filter(row => row.state === 'done').map(row => row.durationSec)).toEqual([600, null]);
     });
 
     it('prints a table and a summary line', async () => {

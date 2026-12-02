@@ -51,8 +51,8 @@ function executionRow(entry: TaskLogEntry) {
     taskTitle: executionTitle(entry) ?? null,
     taskPath: text(entry.taskPath) ?? null,
     slotKey: text(entry.slotKey) ?? null,
-    startTime: text(entry.startTime) ?? null,
-    stopTime: text(entry.stopTime) ?? null,
+    startTime: clockTime(entry.startTime),
+    stopTime: clockTime(entry.stopTime),
     durationSec: durationSec ?? null,
     actualMinutes: durationSec === undefined ? null : Math.floor(durationSec / 60),
     isCompleted: isExecutionLogEntryCompleted(entry),
@@ -78,7 +78,7 @@ function printDay(day: DayLog, json: boolean): void {
         padRow(['Time', 'Min', 'Task', 'Comment'], DAY_WIDTHS),
         padRow(['-----------', '---', '----', '-------'], DAY_WIDTHS),
         ...rows.map(row => padRow([
-          `${hhmm(row.startTime)}-${hhmm(row.stopTime)}`,
+          `${row.startTime?.slice(0, 5) ?? '--:--'}-${row.stopTime?.slice(0, 5) ?? '--:--'}`,
           row.actualMinutes === null ? '-' : String(row.actualMinutes),
           truncate(row.taskTitle ?? '(untitled)', 30),
           row.executionComment?.replace(/\s+/g, ' ') ?? '',
@@ -129,12 +129,12 @@ function describeSummary(summary: DailySummary): string {
   return `${summary.totalMinutes}m, ${describeCompletion(summary)}`;
 }
 
-/** "09:05" from any time the log may hold (H:mm, HH:mm:ss, an ISO datetime), or "--:--". */
-function hhmm(time: string | null): string {
-  const seconds = timeToSeconds(time ?? undefined);
-  if (seconds === undefined) return '--:--';
+/** HH:mm:ss from any time the log may hold (H:mm, HH:mm:ss, the time of an ISO datetime), or null. */
+function clockTime(value: unknown): string | null {
+  const seconds = timeToSeconds(text(value));
+  if (seconds === undefined) return null;
   const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}`;
+  return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
 }
 
 function plural(count: number, noun: string): string {
