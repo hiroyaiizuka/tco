@@ -243,6 +243,19 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       expect(run.body).toMatchObject({ success: true, warning: STOP_WARNING });
     });
 
+    it('still warns for a renamed AI note whose record carries an empty taskId', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+      const [record] = await box.readJson<Array<Record<string, unknown>>>(RUNNING);
+      await box.writeJson(RUNNING, [{ ...record, taskId: '' }]);
+      await box.write('TaskChute/Task/inbox-digest-renamed.md', await box.readText(AI_PATH));
+      await unlink(box.path(AI_PATH));
+
+      const run = await box.stop(AI, at(DAY, '10:30:00'));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({ success: true, warning: STOP_WARNING });
+    });
+
     it('stops a timer whose note is gone and whose record has a taskId tco would not accept', async () => {
       await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
       const [record] = await box.readJson<Array<Record<string, unknown>>>(RUNNING);

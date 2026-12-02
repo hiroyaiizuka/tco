@@ -258,7 +258,7 @@ export class TaskExecutionService {
       .then(note => note.data)
       .catch(() => null);
     if (frontmatter) return { title: displayTitle({ frontmatter, name: record.taskTitle }), isAiTask: isAiTask(frontmatter) };
-    const id = record.taskId ?? taskId;
+    const id = record.taskId || taskId;
     // Only for the warning: a folder tco cannot read must not keep a timer from stopping.
     const moved = isValidTaskId(id) ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null) : null;
     return { title: record.taskTitle, isAiTask: isAiTask(moved?.frontmatter) };
