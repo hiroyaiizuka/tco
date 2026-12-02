@@ -1,4 +1,4 @@
-import type { ExecutionReview, RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
@@ -100,7 +100,7 @@ export class TaskExecutionService {
     const target = await this.findStartableInstance(taskId, boardDate, now);
     // An Obsidian timer whose record carries no taskId is found by its note.
     const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
-    if (byPath) return await this.alreadyRunning(taskId, byPath, displayTitle(target.task));
+    if (byPath) return await this.alreadyRunning(taskId, byPath, target.task);
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
@@ -125,7 +125,7 @@ export class TaskExecutionService {
     }
     if (target.state !== 'idle') {
       const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
-      if (running) return await this.alreadyRunning(taskId, running, displayTitle(target.task));
+      if (running) return await this.alreadyRunning(taskId, running, target.task);
       throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
     }
     if (boardDate !== formatDate(now)) {
@@ -263,11 +263,12 @@ export class TaskExecutionService {
     return { title: record.taskTitle, isAiTask: isAiTask(moved?.frontmatter) };
   }
 
-  private async alreadyRunning(taskId: string, record: RunningTaskRecord, title?: string): Promise<StartResult> {
-    const note = await this.noteOf(record, taskId);
+  /** `task` is the row's note when the caller has it; else the record's note is read. */
+  private async alreadyRunning(taskId: string, record: RunningTaskRecord, task?: TaskData): Promise<StartResult> {
+    const note = task ? { title: displayTitle(task), isAiTask: isAiTask(task.frontmatter) } : await this.noteOf(record, taskId);
     return {
       taskId,
-      title: title ?? note.title,
+      title: note.title,
       instanceId: record.instanceId ?? generateInstanceId(taskId, record.date),
       date: record.date,
       startTime: formatTimeHMS(new Date(record.startTime)),
