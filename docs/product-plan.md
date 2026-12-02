@@ -26,6 +26,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `TCO_READONLY=1` では、書くコマンドが `{ success: false, error: "TCO_READONLY is set; refusing to write", plannedWrites }` で exit 1（書く物が無ければいつもどおり）。`--dry-run` と両方なら `--dry-run` の出力。読むだけのコマンドはどちらでもいつもどおり。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
+- `ai_task: true`（厳密に boolean）のノートに `tco start` を打つと、何も書かずに exit 1 で `reason: "ai-task"`・`isAiTask: true` を返す。`--timer-only` を付ければいつもどおり計測が始まり、`timerOnly: true` と `warning` が付く。`tco stop` はいつもどおり止め、`warning` を付ける。`tco list --json` の各行と `tco show --json` に `isAiTask`。`"true"`（文字列）や `1` は人間タスクで、出力は変わらない。
 
 ## 今のコマンド
 
@@ -42,8 +43,8 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco routinize <taskId>` | タスクをルーチンにする |
 | `tco remind <taskId>` | リマインダーの時刻を付ける・外す |
 | `tco duplicate <taskId>` | その日にタスクのインスタンスをもう 1 つ作る（`--date` `--time` `--slot`）。プラグインの「Duplicate selected task」と同じく、日次状態の `duplicatedInstances` に 1 件と並び順を足す |
-| `tco start <taskId>` | タスクを始める（`--date` `--instance`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る |
-| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--instance` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
+| `tco start <taskId>` | タスクを始める（`--date` `--instance` `--timer-only`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る。AI タスクは `--timer-only` が無いと何も書かずに exit 1（下の「AI タスク」） |
+| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--instance` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む。AI タスクなら「AI の実行は止まっていない」の `warning` を足す |
 | `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date` `--instance`）。`--day <text>` ならその日のコメント |
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
@@ -53,6 +54,19 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
 
 `tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate` を出し、最上位に `dayComments` を出す。
+
+## AI タスク
+
+プラグイン（Pro）の「AI タスク」は、frontmatter の `ai_task` が厳密に boolean の `true` のノート。▶ を押すと Obsidian の中の AI 実行ペインに Claude Code などが立ち上がる。判定はプラグインの `readAiTaskConfig` と同じにし、tco では `src/utils/aiTask.ts` の `isAiTask` 1 つに寄せる（start・stop・list・show・comment が使う）。
+
+**方針 A（本人決定）**：tco はデータを書く・読むだけ。AI の実行はいつもプラグインがやる。tco はエージェントを起動しないし、実行を止めもしない。
+
+**安全弁**：`tco start` / `tco stop` は人間タスクのつもりで作ったので、AI タスクにそのまま打つと次の 2 つが起きる。
+
+1. `tco start` は計測だけを始める。プラグインは読み直す時に「run の無い AI の計測」を idle に戻す。さらにプラグインの自動実行は、その日のインスタンスが 1 つでも idle でないと「済み」と台帳に記録し、その日はもう起動しない。つまり計測だけの start は、その日の AI の自動実行を潰す。だから既定で拒否し、計測だけが欲しい時は `--timer-only` で明示させる。
+2. `tco stop` は計測を止めるが、AI の run（ペインのターミナル）は止まらず、タブも残る。run を止める経路はプラグインの画面（■ かタブの ×）にしか無い。だから止めはするが `warning` で知らせる。拒否しないのは、Evergreens のメンテナー bot が「× → ■」の順で見回って計測を閉じており、そこで tco stop が失敗するとぶつかるため。
+
+AI を動かすのは Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い。データを置いてプラグインに走らせる形）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
 
 ## 次に来る予定
 

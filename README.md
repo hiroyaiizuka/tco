@@ -164,7 +164,8 @@ Tasks for 2026-02-27 (3 tasks):
       "executionComment": "思ったより早く終わった",
       "focusLevel": 4,
       "energyLevel": 3,
-      "isDuplicate": false
+      "isDuplicate": false,
+      "isAiTask": false
     }
   ],
   "count": 3,
@@ -176,7 +177,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
 
 ---
 
@@ -234,6 +235,7 @@ Body:
   "projectPath": null,
   "reminderTime": null,
   "isRoutine": true,
+  "isAiTask": false,
   "routine": { "type": "weekly", "interval": 1, "start": "2026-01-01", "enabled": true, "weekday": 4 },
   "targetDate": null,
   "date": "2026-02-26",
@@ -520,6 +522,13 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
 - `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 
+**AI タスクの注意**：frontmatter が `ai_task: true` のノート（TaskChute Pro の AI タスク）は、既定では開始しません。何も書かずに exit 1 で、`--json` なら `reason: "ai-task"` と `isAiTask: true` が付きます。計測だけ始めると、プラグインがその行を idle に戻し、その日の AI の自動実行も止まるためです。AI を動かすのは Obsidian の ▶ です。計測だけでよければ `--timer-only` を付けます。
+
+```bash
+# AI タスクの計測だけを始める（AI は動かない。出力に timerOnly: true と warning が付く）
+tco start tc-task-abc12345 --timer-only
+```
+
 **JSON出力例：**
 
 ```json
@@ -557,6 +566,7 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
 - `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
+- AI タスク（`ai_task: true`）でも計測はいつもどおり止めますが、AI の実行（ペインのターミナル）は止まりません。出力に `warning`（人向けは `Warning:` の 1 行）が付きます。止めるのは Obsidian の ■ かタブの × です。
 
 **JSON出力例：**
 

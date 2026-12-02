@@ -10,6 +10,7 @@ import { createDayComment } from '../utils/dayComments.js';
 import { timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { hasReview } from '../utils/review.js';
+import { isAiTask } from '../utils/aiTask.js';
 
 export interface CommentResult {
   taskId?: string;
@@ -60,7 +61,7 @@ export class CommentService {
     if (!row) {
       throw new Error(`Task ${taskId} is not shown as running on ${record.date} (its timer is hidden or deleted there).`);
     }
-    if (row.task.frontmatter.ai_task === true) {
+    if (isAiTask(row.task.frontmatter)) {
       throw new Error(`Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
     }
     const comment = createDayComment(body, now, record.instanceId);

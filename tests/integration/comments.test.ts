@@ -102,7 +102,7 @@ describe('tco comment', () => {
     it('refuses an AI task, which the plugin shows no comments for', async () => {
       const note = await box.readText(DAILY_PATH);
       await box.write(DAILY_PATH, note.replace('tags:', 'ai_task: true\ntags:'));
-      await box.start(DAILY, at(DAY, '09:00:00'));
+      await box.start(DAILY, at(DAY, '09:00:00'), undefined, undefined, true);
 
       const run = await box.comment(DAILY, 'hello', at(DAY, '09:10:00'));
 

@@ -300,11 +300,11 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(shown.status).toBe(0);
     expect(Object.keys(shown.body)).toEqual([
       'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
-      'projectPath', 'reminderTime', 'isRoutine', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
+      'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
     ]);
     expect(shown.body).toMatchObject({
       success: true, taskId, name: 'e2e show', filePath: 'TaskChute/Task/e2e show.md', estimatedMinutes: 25,
-      isRoutine: false, routine: null, targetDate: today, date: today, shownOnDate: true,
+      isRoutine: false, isAiTask: false, routine: null, targetDate: today, date: today, shownOnDate: true,
     });
     expect(shown.body.instances).toEqual([expect.objectContaining({ taskId, state: 'idle' })]);
     expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);
@@ -515,5 +515,42 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const list = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'list', today, '--json');
     expect(list.status).toBe(0);
     expect((JSON.parse(list.stdout) as ListBody).tasks).toContainEqual(expect.objectContaining({ taskId, state: 'idle' }));
+  });
+
+  it('ai_task: true のノート：start は exit 1 で何も書かない → start --timer-only で running → stop で done と warning。list と show に isAiTask', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const taskId = 'tc-task-e2e-ai';
+    // The shape the plugin's add-task modal writes for an AI task (TaskCreationService.createTaskFile).
+    writeFileSync(sandbox.path('TaskChute', 'Task', 'e2e ai.md'), [
+      '---', `target_date: "${today}"`, `taskId: "${taskId}"`, 'tags:', '  - task', 'ai_task: true', 'ai_task_host: claude', '---',
+      '', '# e2e ai', '', '## Prompt', '', '<!-- taskchute-ai-prompt:start -->', 'Say hello', '<!-- taskchute-ai-prompt:end -->', '',
+    ].join('\n'));
+    const logDir = sandbox.path('TaskChute', 'Log');
+    const snapshot = (): Record<string, string> => Object.fromEntries(readdirSync(logDir).map(name => [name, readFileSync(join(logDir, name), 'utf8')]));
+    const before = snapshot();
+
+    const refused = sandbox.json<{ success: boolean; error: string; reason: string; isAiTask: boolean }>('start', taskId);
+    expect(refused.status).toBe(1);
+    expect(refused.body).toMatchObject({ success: false, reason: 'ai-task', isAiTask: true });
+    expect(refused.body.error).toMatch(/^e2e ai は AI タスク。.*--timer-only$/);
+    expect(snapshot()).toEqual(before);
+    const human = sandbox.run('start', taskId);
+    expect(human.status).toBe(1);
+    expect(human.stderr).toContain('e2e ai は AI タスク。');
+
+    const started = sandbox.json<Record<string, unknown>>('start', taskId, '--timer-only');
+    expect(started.status).toBe(0);
+    expect(started.body).toMatchObject({ success: true, alreadyRunning: false, timerOnly: true, warning: expect.stringContaining('--timer-only') });
+    const listed = sandbox.json<{ tasks: Array<{ taskId: string; state: string; isAiTask: boolean }> }>('list', today).body.tasks;
+    expect(listed).toContainEqual(expect.objectContaining({ taskId, state: 'running', isAiTask: true }));
+    expect(listed.filter(task => task.taskId !== taskId).every(task => task.isAiTask === false)).toBe(true);
+    expect(sandbox.run('list', today).stdout).toContain('🤖e2e ai');
+
+    const stopped = sandbox.json<Record<string, unknown>>('stop', taskId);
+    expect(stopped.status).toBe(0);
+    expect(stopped.body).toMatchObject({ success: true, warning: 'AI の実行（ペインのターミナル）は止まっていない。止めるのは Obsidian の ■ かタブの ×' });
+    const shown = sandbox.json<{ isAiTask: boolean; instances: Array<{ state: string }> }>('show', taskId).body;
+    expect(shown.isAiTask).toBe(true);
+    expect(shown.instances.map(inst => inst.state)).toEqual(['done']);
   });
 });
