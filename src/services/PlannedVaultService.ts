@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { VaultService } from './VaultService.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
@@ -38,14 +38,19 @@ export class PlannedVaultService extends VaultService {
   }
 
   override async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
-    const planned = [...this.overlay].map(([absPath, content]) => ({ path: this.toVaultRelative(absPath), content }));
-    const gone = new Set(planned.filter(p => p.content === null).map(p => p.path));
-    const listed = (await super.listMarkdownFiles(vaultRelativeDir)).filter(path => !gone.has(path));
-    const prefix = `${vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '')}/`;
-    for (const { path, content } of planned) {
-      if (content !== null && path.startsWith(prefix) && path.endsWith('.md') && !listed.includes(path)) listed.push(path);
+    const listed = await super.listMarkdownFiles(vaultRelativeDir);
+    if (this.overlay.size === 0) return listed;
+    // Listed paths keep the folder as given ("./Notes/..."); compare by absolute path and list planned notes the same way.
+    const absDir = this.resolve(vaultRelativeDir);
+    const base = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    const kept = listed.filter(path => this.overlay.get(this.resolve(path)) !== null);
+    const keptAbs = new Set(kept.map(path => this.resolve(path)));
+    for (const [absPath, content] of this.overlay) {
+      const rel = relative(absDir, absPath);
+      const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+      if (content !== null && inside && absPath.endsWith('.md') && !keptAbs.has(absPath)) kept.push(`${base}/${rel.split(sep).join('/')}`);
     }
-    return listed;
+    return kept;
   }
 
   override async stat(vaultRelativePath: string): Promise<{ ctime: number; mtime: number; size: number }> {

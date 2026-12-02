@@ -1,7 +1,7 @@
 import { WritePlan, type PlannedWrite } from './writePlan.js';
 import { format } from 'node:util';
 import { formatOutput } from './output.js';
-import { isObject } from '../services/ExecutionLogService.js';
+import { isObject } from './object.js';
 
 /**
  * live writes; dry-run records and reports; readonly records and refuses with

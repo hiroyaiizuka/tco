@@ -248,6 +248,19 @@ describe('tco doctor', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it('reports an inbox folder that links out of the vault before any deviceId exists', async () => {
+    const outside = join(sandbox.workDir, 'synced-inboxes');
+    await mkdir(outside);
+    await symlink(outside, sandbox.path(`${LOG}/inbox`));
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect((body.checks as Check[]).find(c => c.id === 'inbox')).toEqual({
+      id: 'inbox', ok: false, message: expect.stringContaining('Path traversal detected'),
+    });
+  });
+
   it('flags a deviceId of the wrong form', async () => {
     await sandbox.writeTcorc({ deviceId: '../escape' });
 

@@ -2,12 +2,13 @@ import { resolve } from 'node:path';
 import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import type { VaultService } from './VaultService.js';
 import { PlannedVaultService } from './PlannedVaultService.js';
-import { PLANNED_DEVICE_ID, WritePlan } from '../utils/writePlan.js';
+import { PLANNED_DEVICE_ID, WritePlan, displayPlannedPath } from '../utils/writePlan.js';
 import { PLUGIN_DIR, SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
 import { DayStateService } from './DayStateService.js';
-import { ExecutionLogService, isObject } from './ExecutionLogService.js';
+import { ExecutionLogService } from './ExecutionLogService.js';
+import { isObject } from '../utils/object.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
 import { isReadonlyEnv } from '../utils/writeGuard.js';
 
@@ -237,9 +238,10 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   {
     const inboxFile = executionLogService.getDeltaPath(deviceId ?? PLANNED_DEVICE_ID, month);
     try {
-      if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile.split(PLANNED_DEVICE_ID).join('<new deviceId>'));
-    } catch {
-      // An inbox that resolves outside the vault: the inbox check below reports it.
+      if (!(await vault.canAppend(inboxFile))) unwritable.push(displayPlannedPath(inboxFile));
+    } catch (err) {
+      // An inbox that resolves outside the vault. With a deviceId the inbox check below reports it.
+      if (!deviceId) check('inbox', false, errorMessage(err));
     }
   }
   check('log-writable', unwritable.length === 0, unwritable.length === 0

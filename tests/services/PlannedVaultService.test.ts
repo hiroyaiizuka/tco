@@ -96,6 +96,17 @@ describe('PlannedVaultService', () => {
     expect(await vault.readFile('.trash/daily-task-1.md')).toBe('other');
   });
 
+  it('lists planned notes in the form the folder was given, and drops trashed ones', async () => {
+    await vault.writeFile('TaskChute/Task/New.md', 'new');
+    await vault.moveToTrash('TaskChute/Task/daily-task.md');
+
+    const listed = await vault.listMarkdownFiles('./TaskChute/Task/');
+
+    expect(listed).toContain('./TaskChute/Task/New.md');
+    expect(listed).not.toContain('./TaskChute/Task/daily-task.md');
+    expect(listed).toContain('./TaskChute/Task/routine-task.md');
+  });
+
   it('still refuses a path outside the vault', async () => {
     await expect(vault.writeFile('../outside.md', 'x')).rejects.toThrow('Path traversal detected');
     expect(plan.writes).toEqual([]);

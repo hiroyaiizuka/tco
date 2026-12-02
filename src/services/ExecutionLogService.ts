@@ -6,13 +6,10 @@ import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { isValidDeviceId } from './ConfigService.js';
+import { isObject } from '../utils/object.js';
 
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
-
-export function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
 function randomBase36(length: number): string {
