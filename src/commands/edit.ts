@@ -138,7 +138,7 @@ async function readBodyFile(path: string, readStdin: () => Promise<string>): Pro
     throw new Error(`Cannot read --body-file "${path}": ${reason}`);
   }
   try {
-    const buffer = Buffer.alloc(MAX_BODY_BYTES + 1);
+    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES + 1);
     let length = 0;
     for (;;) {
       const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
