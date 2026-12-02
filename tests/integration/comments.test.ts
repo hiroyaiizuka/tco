@@ -286,6 +286,21 @@ describe('tco comment / review', () => {
       expect(named.body.instanceId).toBe('early');
     });
 
+    it('finds an execution logged without a taskId by the note\'s path', async () => {
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [
+          { taskTitle: 'daily-task', taskPath: DAILY_PATH, instanceId: 'untagged', startTime: '09:00:00', stopTime: '09:30:00' },
+          { taskTitle: 'other', taskPath: 'TaskChute/Task/other.md', instanceId: 'other', startTime: '10:00:00', stopTime: '10:30:00' },
+        ] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      const run = await box.review(DAILY, at(DAY, '12:00:00'), { energy: '1' });
+
+      expect(run.body).toMatchObject({ success: true, instanceId: 'untagged', energyLevel: 1 });
+    });
+
     it('counts a run past midnight as stopping after the day\'s other runs', async () => {
       const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
       await box.writeJson(SNAPSHOT, {
@@ -333,7 +348,7 @@ describe('tco comment / review', () => {
       const run = await box.review(DAILY, at(DAY, '10:00:00'), { comment: 'too early' });
 
       expect(run.exitCode).toBe(1);
-      expect(run.body.error).toBe(`Task ${DAILY} has no finished execution on ${DAY}. Pass --date with the day it ran.`);
+      expect(run.body.error).toBe(`Task ${DAILY} has no finished execution on ${DAY}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`);
     });
   });
 });

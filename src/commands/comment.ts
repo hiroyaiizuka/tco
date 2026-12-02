@@ -12,13 +12,14 @@ interface CommentOptions {
 }
 
 /**
- * `tco comment <taskId> <text>`: a comment on a running task, on the day its timer runs.
+ * `tco comment <taskId> <text...>`: a comment on a running task, on the day its timer runs;
+ * words left unquoted are joined with spaces.
  * `tco comment --day <text>`: the day's comment, on the day it is sent unless --date says otherwise.
  */
 export async function commentCommand(
   services: ServiceContainer,
   taskId: string | undefined,
-  text: string | undefined,
+  words: string[],
   options: CommentOptions = { json: false },
   now: Date = new Date(),
 ): Promise<void> {
@@ -29,13 +30,13 @@ export async function commentCommand(
       if (taskId !== undefined) throw new Error('Pass either <taskId> <text> or --day <text>, not both. Quote a --day comment that has spaces.');
       result = await services.commentService.commentOnDay(dateKey, options.day, now);
     } else {
-      if (taskId === undefined || text === undefined) {
+      if (taskId === undefined || words.length === 0) {
         throw new Error('Usage: tco comment <taskId> <text>, or tco comment --day <text>.');
       }
       if (!isValidTaskId(taskId)) {
         throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
       }
-      result = await services.commentService.commentOnRunning(taskId, dateKey, text, now);
+      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now);
     }
 
     if (options.json) {

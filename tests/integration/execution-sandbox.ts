@@ -76,11 +76,11 @@ export class ExecutionSandbox {
   }
 
   comment(taskId: string, text: string, now: Date, date?: string): Promise<CommandRun> {
-    return this.capture(services => commentCommand(services, taskId, text, { json: true, date }, now));
+    return this.capture(services => commentCommand(services, taskId, text.split(' '), { json: true, date }, now));
   }
 
   dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {
-    return this.capture(services => commentCommand(services, undefined, undefined, { json: true, date, day: text }, now));
+    return this.capture(services => commentCommand(services, undefined, [], { json: true, date, day: text }, now));
   }
 
   review(taskId: string, now: Date, args: ReviewArgs & { date?: string; instance?: string }): Promise<CommandRun> {

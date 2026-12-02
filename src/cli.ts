@@ -256,7 +256,7 @@ export function createProgram(): Command {
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
     .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string }) => {
       await withServices(program, async (services, { json }) => {
-        await commentCommand(services, taskId, words.length > 0 ? words.join(' ') : undefined, { json, ...cmdOpts });
+        await commentCommand(services, taskId, words, { json, ...cmdOpts });
       });
     });
 

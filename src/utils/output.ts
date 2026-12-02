@@ -32,9 +32,9 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
       time,
       name.length > 30 ? name.slice(0, 27) + '...' : name,
       slot,
-      count > 0 ? `${formatState(inst)} 💬${count}` : formatState(inst),
+      formatState(inst),
       taskId.length > 20 ? taskId.slice(0, 17) + '...' : taskId,
-    ]));
+    ]).trimEnd() + (count > 0 ? `  💬${count}` : ''));
   });
 
   return lines.join('\n') + dayLine;

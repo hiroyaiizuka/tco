@@ -153,7 +153,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。表の形式では、コメントの件数だけを `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
 
 ---
 
@@ -382,7 +382,7 @@ tco comment --day "前日の振り返り" --date 2026-02-26
 ```
 
 - 実行中でなければ exit 1（プラグインも実行中のタスクにしか付けられません）。その日に消した・隠した実行中タスクと、AI タスク（`ai_task: true`）も exit 1 です。
-- 空のコメントは exit 1。前後の空白は取ります。`<taskId>` の後に引用符なしで続けた語は、空白でつないで 1 つのコメントにします（`--day` のコメントは引用符で囲みます）。
+- 空のコメントは exit 1。前後の空白は取ります。`<taskId>` の後に引用符なしで続けた語は、空白でつないで 1 つのコメントにします（`--day` のコメントは引用符で囲みます）。`-` で始まるコメントは、`tco --json comment -- tc-task-abc12345 "-5分で終わりそう"` のように `--` の後に置きます（オプションは `--` より前に）。
 - 日次状態（`YYYY-MM-state.json`）のその日の `comments` に 1 件足すだけで、ほかのコメントや項目には触れません。
 
 **JSON出力例：**

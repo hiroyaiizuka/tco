@@ -114,6 +114,8 @@ export class CommentService {
   }
 
   private async appendComment(dateKey: string, comment: DayComment): Promise<void> {
+    // Re-read the month: the board load above cached it, and the plugin may have saved since.
+    this.dayStateService.clearCache();
     await this.dayStateService.updateDay(dateKey, day => {
       const existing: unknown = day.comments;
       if (existing !== undefined && !Array.isArray(existing)) {
@@ -124,11 +126,14 @@ export class CommentService {
   }
 
   private async findExecution(taskId: string, dateKey: string, instanceId?: string): Promise<TaskLogEntry> {
-    const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    const executions = (await this.executionLogService.loadExecutionsForDate(dateKey)).filter(entry => {
-      const entryTaskId = text(entry.taskId);
-      return entryTaskId ? entryTaskId === taskId : !!task && text(entry.taskPath) === task.filePath;
-    });
+    const all = await this.executionLogService.loadExecutionsForDate(dateKey);
+    const untagged = all.filter(entry => !text(entry.taskId));
+    const executions = all.filter(entry => text(entry.taskId) === taskId);
+    // The note is read only for entries logged without a taskId (matched by path) or for the error.
+    const task = untagged.length > 0 || executions.length === 0
+      ? await this.taskMutationService.findTaskByTaskId(taskId)
+      : null;
+    if (task) executions.push(...untagged.filter(entry => text(entry.taskPath) === task.filePath));
     const target = instanceId
       ? executions.find(entry => entry.instanceId === instanceId)
       : executions.reduce<TaskLogEntry | undefined>(
@@ -138,7 +143,7 @@ export class CommentService {
     if (!target) {
       if (instanceId) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
       throw new Error(task
-        ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran.`
+        ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`
         : `Task not found: ${taskId}`);
     }
     if (!text(target.instanceId)) {
