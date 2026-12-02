@@ -17,6 +17,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco stop --comment --focus --energy` と `tco review` で残した実行後コメントと集中度・元気度が、`tco list --json` の `executionComment`・`focusLevel`・`energyLevel` に出る。0〜5 の整数以外は exit 1。
 - `tco show <taskId> --json` が、そのタスクの `frontmatter`・`body`・`routine`（ルーチンでなければ `null`）と、`--date`（既定は今日）の `tco list --json` の行（`instances`）を返す。start の後は `instances[0].state` が `running`、comment の後は `comments` に出る。その日に出ないなら `instances: []`・`shownOnDate: false`。無い taskId は exit 1。Vault にも `~/.tcorc` にも何も書かない。
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco duplicate <taskId> --json` の後の `tco list --json` に、元の行のすぐ後ろに `isDuplicate: true` の行が 1 つ増える（`--time` ならその時刻、`--slot` ならその時間帯）。その複製は `tco start` / `stop` / `comment` の `--instance <instanceId>` で動かせ、running-task.json の記録と実行ログの instanceId は複製の物になる。`--instance` を付けなければ元（複製でない方）を選ぶ。その日に出ていないタスクは exit 1。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -33,16 +34,16 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
 | `tco routinize <taskId>` | タスクをルーチンにする |
 | `tco remind <taskId>` | リマインダーの時刻を付ける・外す |
-| `tco start <taskId>` | タスクを始める（`--date`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る |
-| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
-| `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date`）。`--day <text>` ならその日のコメント |
+| `tco duplicate <taskId>` | その日にタスクのインスタンスをもう 1 つ作る（`--date` `--time` `--slot`）。プラグインの「Duplicate selected task」と同じく、日次状態の `duplicatedInstances` に 1 件と並び順を足す |
+| `tco start <taskId>` | タスクを始める（`--date` `--instance`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る |
+| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--instance` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
+| `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date` `--instance`）。`--day <text>` ならその日のコメント |
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 
-`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel` を出し、最上位に `dayComments` を出す。
+`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate` を出し、最上位に `dayComments` を出す。
 
 ## 次に来る予定
 
-- `tco duplicate <taskId>`：同じ日に終えたタスクをもう一度やる。
 - 実行後コメントをプロジェクトノートにも書き写す（プラグインの ProjectNoteSyncService と同じ）。
 
 ## マイルストーン
