@@ -42,6 +42,7 @@ describe('tco duplicate', () => {
       success: true,
       action: 'duplicate',
       taskId: DAILY,
+      title: 'daily-task',
       instanceId,
       sourceInstanceId: `${DAILY}::${DAY}`,
       date: DAY,

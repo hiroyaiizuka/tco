@@ -29,6 +29,7 @@ export async function stopCommand(
         success: true,
         action: 'stop',
         taskId: result.taskId,
+        title: result.title,
         instanceId: result.instanceId,
         date: result.date,
         startTime: result.startTime,
@@ -40,7 +41,7 @@ export async function stopCommand(
         energyLevel: result.energyLevel ?? null,
       }, true));
     } else {
-      console.log(`Stopped ${result.taskTitle} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`);
+      console.log(`Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

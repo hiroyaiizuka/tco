@@ -30,7 +30,7 @@ let schema: yaml.Schema | undefined;
  * (`!!timestamp`, `!!int`, `!!set`, ...) still load as before.
  *
  * Built on first use: it reads js-yaml 3 internals, so if those ever change
- * only the caller (`tco show`) fails, not every command at startup.
+ * the commands that read or write a note's frontmatter fail, not every command at startup.
  */
 export function asWrittenSchema(): yaml.Schema {
   if (schema) return schema;

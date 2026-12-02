@@ -1,10 +1,8 @@
 import { isDeepStrictEqual } from 'node:util';
-import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { noteBody } from './FrontmatterService.js';
-import { asWrittenSchema } from '../utils/yamlAsWritten.js';
-import { joinNote, setTopLevelKeys, splitNote } from '../utils/noteText.js';
+import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
 
 /** What to change; `null` removes the field, a missing key leaves it alone. Values are already validated. */
 export interface EditRequest {
@@ -70,13 +68,6 @@ function projectName(value: unknown): string | undefined {
   return value.match(/\[\[([^\]]+)\]\]/u)?.[1] ?? value;
 }
 
-function loadFrontmatter(lines: string[]): Record<string, unknown> {
-  const loaded: unknown = yaml.safeLoad(lines.join(''), { schema: asWrittenSchema() });
-  if (loaded === undefined || loaded === null) return {};
-  if (typeof loaded !== 'object' || Array.isArray(loaded)) throw new Error('The note\'s frontmatter is not a key: value map.');
-  return loaded as Record<string, unknown>;
-}
-
 function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields {
   const body = noteBody(rawBody);
   const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
@@ -104,34 +95,6 @@ function pluginSeesTask(raw: string, data: Record<string, unknown>): boolean {
   return Boolean(data.estimatedMinutes);
 }
 
-const NOT_WRITTEN = 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.';
-
-function loadEdited(lines: string[]): Record<string, unknown> {
-  try {
-    return loadFrontmatter(lines);
-  } catch {
-    throw new Error(NOT_WRITTEN);
-  }
-}
-
-/**
- * The edited frontmatter must hold exactly the requested values, every other
- * key unchanged and in its place, and new keys at the end. Guards the line edit
- * of setTopLevelKeys against a layout it misreads.
- */
-function assertOnlyRequested(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>,
-  updates: Array<[string, unknown]>,
-): void {
-  const requested = new Map(updates);
-  const kept = Object.keys(before).filter(key => !requested.has(key) || requested.get(key) !== undefined);
-  const added = updates.filter(([key, v]) => v !== undefined && !Object.hasOwn(before, key)).map(([key]) => key);
-  const ok = isDeepStrictEqual(Object.keys(after), [...kept, ...added]) &&
-    Object.keys(after).every(key => (requested.has(key) ? after[key] === requested.get(key) : isDeepStrictEqual(after[key], before[key])));
-  if (!ok) throw new Error(NOT_WRITTEN);
-}
-
 /** Edits a task note's frontmatter fields and body in place. Never renames the file or touches runs and routine rules. */
 export class TaskEditService {
   constructor(
@@ -147,14 +110,9 @@ export class TaskEditService {
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
 
-    // A field already holding the value (or already absent) is left as written.
-    const updates = frontmatterUpdates(request, before).filter(([key, v]) =>
-      (v === undefined ? Object.hasOwn(before, key) : before[key] !== v));
-    const lines = setTopLevelKeys(note.lines, updates, note.eol);
+    const { lines, after } = editKeys(note.lines, before, frontmatterUpdates(request, before), note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
     const body = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
-    const after = loadEdited(lines);
-    assertOnlyRequested(before, after, updates);
     const next = joinNote({ ...note, lines, body });
 
     if (pluginSeesTask(raw, before) && !pluginSeesTask(next, after)) {

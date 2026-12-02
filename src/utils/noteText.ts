@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import yaml from 'js-yaml';
+import { asWrittenSchema } from './yamlAsWritten.js';
 
 /**
  * A note split at its frontmatter, byte for byte: joinNote(splitNote(raw)) === raw.
@@ -73,28 +75,54 @@ function continues(line: string): boolean {
   return text.trim() === '' || /^[ \t]/.test(text) || /^-(?:[ \t]|$)/.test(text);
 }
 
-/** Where a top-level key's entry sits in `lines`: [start, end), trailing blank lines left out. */
-function entrySpan(lines: string[], key: string): [number, number] | undefined {
+function blankOrComment(line: string): boolean {
+  const text = withoutEol(line).trim();
+  return text === '' || text.startsWith('#');
+}
+
+/** The value is all on the key's line: the lines below it add nothing (comments, not a block scalar's text). */
+function valueOnKeyLine(entry: string[]): boolean {
+  if (entry.length === 1) return true;
+  if (!entry.slice(1).every(blankOrComment)) return false;
+  try {
+    const load = (text: string): unknown => yaml.safeLoad(text, { schema: asWrittenSchema() });
+    return isDeepStrictEqual(load(entry[0]), load(entry.join('')));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where a top-level key's entry sits in `lines`: [start, end) to replace it,
+ * [start, removeEnd) to remove it; trailing blank lines are left out of both.
+ * Indented comments under a value that sits on the key's line are not the
+ * value's: a rewrite keeps them, a removal takes them with the key.
+ */
+function entrySpan(lines: string[], key: string): { start: number; end: number; removeEnd: number } | undefined {
   const start = lines.findIndex(line => keyOf(line) === key);
   if (start === -1) return undefined;
-  let end = start + 1;
-  while (end < lines.length && continues(lines[end])) end++;
-  while (end > start + 1 && withoutEol(lines[end - 1]).trim() === '') end--;
-  return [start, end];
+  let removeEnd = start + 1;
+  while (removeEnd < lines.length && continues(lines[removeEnd])) removeEnd++;
+  while (removeEnd > start + 1 && withoutEol(lines[removeEnd - 1]).trim() === '') removeEnd--;
+  const end = valueOnKeyLine(lines.slice(start, removeEnd)) ? start + 1 : removeEnd;
+  return { start, end, removeEnd };
 }
 
 // YAML 1.1's printable set, as js-yaml checks it when loading.
 const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*$/u;
 
-/** `key: value` as one YAML line, quoted the way `tco add` writes it (js-yaml's dump). */
-function entryLine(key: string, value: unknown, eol: string): string {
-  const line = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
+/**
+ * `key: value` as YAML lines in the note's line ends, quoted the way `tco add` writes it (js-yaml's dump).
+ * A sequence takes more than one line (`key:` then `  - item`).
+ */
+function entryLines(key: string, value: unknown, eol: string): string[] {
+  const dumped = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
   // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
   // when every character is one YAML prints as is.
-  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(line) && PRINTABLE.test(value)) {
-    return `${key}: '${value.replace(/'/g, '\'\'')}'${eol}`;
+  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(dumped) && PRINTABLE.test(value)) {
+    return [`${key}: '${value.replace(/'/g, '\'\'')}'${eol}`];
   }
-  return line + eol;
+  return dumped.split('\n').map(line => line + eol);
 }
 
 /**
@@ -110,12 +138,73 @@ export function setTopLevelKeys(
   const next = [...lines];
   for (const [key, value] of updates) {
     const span = entrySpan(next, key);
-    const replacement = value === undefined ? [] : [entryLine(key, value, eol)];
-    if (span) {
-      next.splice(span[0], span[1] - span[0], ...replacement);
+    if (!span) {
+      if (value !== undefined) next.push(...entryLines(key, value, eol));
+    } else if (value === undefined) {
+      next.splice(span.start, span.removeEnd - span.start);
     } else {
-      next.push(...replacement);
+      // Comments kept under a one-line value would fall inside a value written over several lines.
+      const replacement = entryLines(key, value, eol);
+      next.splice(span.start, (replacement.length === 1 ? span.end : span.removeEnd) - span.start, ...replacement);
     }
   }
   return next;
+}
+
+/** The frontmatter as written (see asWrittenSchema): an unquoted date or HH:mm stays the string in the file. */
+export function loadFrontmatter(lines: string[]): Record<string, unknown> {
+  const loaded: unknown = yaml.safeLoad(lines.join(''), { schema: asWrittenSchema() });
+  if (loaded === undefined || loaded === null) return {};
+  if (typeof loaded !== 'object' || Array.isArray(loaded)) throw new Error('The note\'s frontmatter is not a key: value map.');
+  return loaded as Record<string, unknown>;
+}
+
+const NOT_WRITTEN = 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.';
+
+/**
+ * setTopLevelKeys for the keys whose value differs from `before` (a key already
+ * holding its value, or already absent, keeps its line as written), then a check
+ * that the result holds exactly the requested values, every other key unchanged
+ * and in its place, and new keys at the end. Throws NOT_WRITTEN when the line edit
+ * misread the layout (a merge key, a flow mapping over several lines, ...).
+ */
+export function editKeys(
+  lines: string[],
+  before: Record<string, unknown>,
+  updates: ReadonlyArray<readonly [string, unknown]>,
+  eol: string,
+): { lines: string[]; after: Record<string, unknown> } {
+  const changes = updates.filter(([key, value]) =>
+    (value === undefined ? Object.hasOwn(before, key) : !isDeepStrictEqual(before[key], value)));
+  const next = setTopLevelKeys(lines, changes, eol);
+  let after: Record<string, unknown>;
+  try {
+    after = loadFrontmatter(next);
+  } catch {
+    throw new Error(NOT_WRITTEN);
+  }
+  const requested = new Map(changes);
+  const kept = Object.keys(before).filter(key => !requested.has(key) || requested.get(key) !== undefined);
+  const added = changes.filter(([key, value]) => value !== undefined && !Object.hasOwn(before, key)).map(([key]) => key);
+  const ok = isDeepStrictEqual(Object.keys(after), [...kept, ...added]) &&
+    Object.keys(after).every(key => isDeepStrictEqual(after[key], requested.has(key) ? requested.get(key) : before[key]));
+  if (!ok) throw new Error(NOT_WRITTEN);
+  return { lines: next, after };
+}
+
+/**
+ * The note with `updates` written into its frontmatter by editKeys: every line
+ * and byte outside the changed entries stays as written. A note without a
+ * frontmatter block gets one in front of its text. `undefined` removes a key.
+ */
+export function setFrontmatterKeys(raw: string, updates: ReadonlyArray<readonly [string, unknown]>): string {
+  const hasBlock = OPEN_RE.test(raw);
+  const bom = !hasBlock && raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+  const note = hasBlock
+    ? splitNote(raw)
+    : { open: `${bom}---${eol}`, lines: [], close: `---${eol}`, body: raw.slice(bom.length), eol };
+  const { lines } = editKeys(note.lines, loadFrontmatter(note.lines), updates, note.eol);
+  if (!hasBlock && lines.length === 0) return raw;
+  return joinNote({ ...note, lines });
 }

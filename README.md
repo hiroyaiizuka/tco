@@ -136,6 +136,8 @@ Tasks for 2026-02-27 (3 tasks):
 
 `state` は `idle`（未着手）・`running`（実行中）・`done`（終了）。同じ日に 2 回実行したタスクは、実行ごとに 1 行ずつ出ます。
 
+`name` はタスクノートのファイル名、`title` は TaskChute の表示名（frontmatter の `title`、無ければ `name`）です。人向けの表示と `start` / `stop` / `duplicate` のメッセージは `title` を出します。終えた行は、TaskChute の画面では実行ログに残った名前（終えた時の表示名）が出るので、後から title を変えると `title` と食い違います。
+
 **JSON出力例：**
 
 ```json
@@ -146,6 +148,7 @@ Tasks for 2026-02-27 (3 tasks):
       "taskId": "tc-task-abc12345",
       "instanceId": "tc-task-abc12345::2026-02-27",
       "name": "朝のメールチェック",
+      "title": "朝のメールチェック",
       "scheduledTime": "09:00",
       "estimatedMinutes": 15,
       "slotKey": "8:00-12:00",
@@ -221,6 +224,7 @@ Body:
   "success": true,
   "taskId": "tc-task-weekly-001",
   "name": "weekly-routine",
+  "title": "weekly-routine",
   "filePath": "TaskChute/Task/weekly-routine.md",
   "frontmatter": { "taskId": "tc-task-weekly-001", "isRoutine": true, "routine_type": "weekly", "routine_weekday": 4, "…": "…" },
   "body": "\n# Weekly Routine (Thursday)\n",
@@ -523,6 +527,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
   "success": true,
   "action": "start",
   "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
   "instanceId": "tc-task-abc12345::2026-02-27",
   "date": "2026-02-27",
   "startTime": "10:02:10",
@@ -560,6 +565,7 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
   "success": true,
   "action": "stop",
   "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
   "instanceId": "tc-task-abc12345::2026-02-27",
   "date": "2026-02-27",
   "startTime": "10:02:10",
@@ -759,6 +765,7 @@ tco duplicate tc-task-abc12345 --date 2026-02-26 --slot "16:00-0:00"
   "success": true,
   "action": "duplicate",
   "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
   "instanceId": "tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2",
   "sourceInstanceId": "tc-task-abc12345::2026-02-27",
   "date": "2026-02-27",

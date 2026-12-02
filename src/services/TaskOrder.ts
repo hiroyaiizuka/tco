@@ -1,5 +1,6 @@
 import type { DayState, TaskInstance } from '../types/index.js';
 import { timeToSeconds } from '../utils/date.js';
+import { displayTitle } from '../utils/taskTitle.js';
 
 /**
  * The board's order numbers, ported from the plugin's TaskOrderManager
@@ -97,7 +98,7 @@ function ensureOrdersForSlot(rows: Row[]): void {
       const createdA = createdOf(a.inst) ?? Number.MIN_SAFE_INTEGER;
       const createdB = createdOf(b.inst) ?? Number.MIN_SAFE_INTEGER;
       if (createdA !== createdB) return createdA - createdB;
-      const byTitle = a.inst.task.name.localeCompare(b.inst.task.name);
+      const byTitle = displayTitle(a.inst.task).localeCompare(displayTitle(b.inst.task));
       if (byTitle !== 0) return byTitle;
       return a.inst.instanceId.localeCompare(b.inst.instanceId);
     });
@@ -114,7 +115,7 @@ function normalizeForDrag(rows: Row[]): void {
   const sorted = [...rows].sort((a, b) => {
     const orderA = Number.isFinite(a.order) ? a.order! : Number.MAX_SAFE_INTEGER;
     const orderB = Number.isFinite(b.order) ? b.order! : Number.MAX_SAFE_INTEGER;
-    if (orderA === orderB) return a.inst.task.name.localeCompare(b.inst.task.name);
+    if (orderA === orderB) return displayTitle(a.inst.task).localeCompare(displayTitle(b.inst.task));
     return orderA - orderB;
   });
   sorted.forEach((row, i) => {
