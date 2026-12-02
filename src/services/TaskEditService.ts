@@ -1,7 +1,11 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import type { RunningTaskService } from './RunningTaskService.js';
 import { noteBody } from './FrontmatterService.js';
+import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
+import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
+import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
 
 /** What to change; `null` removes the field, a missing key leaves it alone. Values are already validated. */
@@ -11,6 +15,7 @@ export interface EditRequest {
   estimatedMinutes?: number | null;
   project?: string | null;
   body?: string;
+  ai?: AiEdit;
 }
 
 /** The edited fields of a note, as `tco edit --json` shows them before and after. */
@@ -23,6 +28,19 @@ export interface NoteFields {
   bodyLength: number;
   /** The first lines of that body, leading blank lines skipped. */
   bodyHead: string[];
+  /** Characters in the prompt as the plugin reads it from the body's Prompt section; 0 without one. */
+  promptLength: number;
+}
+
+/** The AI settings after an edit, as `tco add --ai --json` prints them. */
+export interface EditedAiTask {
+  host: AiTaskHost;
+  args: string[];
+  cwd: string | null;
+  /** The recipe note's vault path. */
+  recipe: string | null;
+  /** Characters in the prompt as the plugin reads it; 0 without one. */
+  promptLength: number;
 }
 
 export interface EditResult {
@@ -31,13 +49,15 @@ export interface EditResult {
   changed: string[];
   before: NoteFields;
   after: NoteFields;
+  /** The AI settings after the edit, null for a human task. */
+  ai: EditedAiTask | null;
 }
 
 const BODY_HEAD_LINES = 3;
 const LEGACY_TIME = '開始時刻';
 
 /** The frontmatter keys an edit writes, in the order `changed` lists them. */
-const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path'] as const;
+const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', ...AI_ONLY_KEYS] as const;
 
 /**
  * The frontmatter writes of each field, as the plugin makes them:
@@ -59,6 +79,7 @@ function frontmatterUpdates(request: EditRequest, before: Record<string, unknown
     if (request.project === null || projectName(before.project) !== request.project) updates.push(['project', value(request.project)]);
     updates.push(['project_path', undefined]);
   }
+  if (request.ai) updates.push(...aiFrontmatterUpdates(request.ai, before));
   return updates;
 }
 
@@ -78,7 +99,18 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     project: text(data.project),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
+    promptLength: promptLength(rawBody),
   };
+}
+
+function promptLength(body: string): number {
+  return extractPrompt(body).prompt?.length ?? 0;
+}
+
+/** readAiTaskView (as show reads the note) in the shape of add's `ai`. */
+function editedAiTask(frontmatter: Record<string, unknown>, body: string): EditedAiTask | null {
+  const view = readAiTaskView(frontmatter, body);
+  return view && { host: view.host, args: view.args, cwd: view.cwd, recipe: view.recipe, promptLength: view.prompt?.length ?? 0 };
 }
 
 function bodyHead(body: string): string[] {
@@ -100,6 +132,7 @@ export class TaskEditService {
   constructor(
     private readonly vault: VaultService,
     private readonly taskMutationService: TaskMutationService,
+    private readonly runningTaskService: RunningTaskService,
   ) {}
 
   /** Writes only when something changes. */
@@ -110,9 +143,12 @@ export class TaskEditService {
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
 
+    if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
+
     const { lines, after } = editKeys(note.lines, before, frontmatterUpdates(request, before), note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
-    const body = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
+    const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
+    const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
     const next = joinNote({ ...note, lines, body });
 
     if (pluginSeesTask(raw, before) && !pluginSeesTask(next, after)) {
@@ -129,6 +165,14 @@ export class TaskEditService {
       changed,
       before: noteFields(before, note.body),
       after: noteFields(after, body),
+      ai: editedAiTask(after, body),
     };
+  }
+
+  /** The plugin changes no running task's type: its timer and its AI run move together. */
+  private async assertNotRunning(taskId: string, filePath: string): Promise<void> {
+    const running = (await this.runningTaskService.listAll())
+      .some(record => record.taskId === taskId || (!record.taskId && record.taskPath === filePath));
+    if (running) throw new Error(`Task ${taskId} is running; stop it before changing its type (human or AI). Nothing was written.`);
   }
 }

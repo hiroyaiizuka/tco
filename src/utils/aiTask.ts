@@ -7,6 +7,16 @@ export function isAiTask(frontmatter: Record<string, unknown> | null | undefined
   return frontmatter?.ai_task === true;
 }
 
+/**
+ * The one line under a note tco made an AI task: tco wrote the data only. The
+ * plugin runs it, and only with Pro, which tco does not check.
+ */
+export function aiTaskNotice(host: string, time: string | undefined): string {
+  const auto = time ? `, or the plugin runs it at ${time} while Obsidian is open` : '';
+  return `  AI task (${host}): tco does not start it. Run it with ▶ in TaskChute in Obsidian ` +
+    `(turn on AI tasks in the Pro settings)${auto}.`;
+}
+
 /** The `warning` of `tco start --timer-only` on an AI task; the refusal says the same and adds the way past it. */
 export const AI_TASK_START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
   'Run the AI with ▶ in Obsidian or, later, `tco ai schedule <taskId>` (not yet available).';

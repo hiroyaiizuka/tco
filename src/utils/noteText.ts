@@ -108,6 +108,19 @@ function entrySpan(lines: string[], key: string): { start: number; end: number; 
   return { start, end, removeEnd };
 }
 
+/**
+ * A value written as these exact lines (no line ends) instead of js-yaml's dump,
+ * for keys the plugin quotes its own way (the AI task's `ai_task_args`, `ai_task_cwd`).
+ * `value` is what the lines read back as; editKeys checks that they do.
+ */
+export class WrittenAs {
+  constructor(readonly value: unknown, readonly lines: readonly string[]) {}
+}
+
+function plain(value: unknown): unknown {
+  return value instanceof WrittenAs ? value.value : value;
+}
+
 // YAML 1.1's printable set, as js-yaml checks it when loading.
 const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*$/u;
 
@@ -116,6 +129,7 @@ const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*
  * A sequence takes more than one line (`key:` then `  - item`).
  */
 function entryLines(key: string, value: unknown, eol: string): string[] {
+  if (value instanceof WrittenAs) return value.lines.map(line => line + eol);
   const dumped = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
   // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
   // when every character is one YAML prints as is.
@@ -175,7 +189,7 @@ export function editKeys(
   eol: string,
 ): { lines: string[]; after: Record<string, unknown> } {
   const changes = updates.filter(([key, value]) =>
-    (value === undefined ? Object.hasOwn(before, key) : !isDeepStrictEqual(before[key], value)));
+    (value === undefined ? Object.hasOwn(before, key) : !isDeepStrictEqual(before[key], plain(value))));
   const next = setTopLevelKeys(lines, changes, eol);
   let after: Record<string, unknown>;
   try {
@@ -183,7 +197,7 @@ export function editKeys(
   } catch {
     throw new Error(NOT_WRITTEN);
   }
-  const requested = new Map(changes);
+  const requested = new Map(changes.map(([key, value]) => [key, plain(value)]));
   const kept = Object.keys(before).filter(key => !requested.has(key) || requested.get(key) !== undefined);
   const added = changes.filter(([key, value]) => value !== undefined && !Object.hasOwn(before, key)).map(([key]) => key);
   const ok = isDeepStrictEqual(Object.keys(after), [...kept, ...added]) &&

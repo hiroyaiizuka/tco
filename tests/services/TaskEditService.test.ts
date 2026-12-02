@@ -36,7 +36,7 @@ function setUp(raw: string) {
     }),
   };
   const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {} } : null)) };
-  const service = new TaskEditService(vault as never, mutation as never);
+  const service = new TaskEditService(vault as never, mutation as never, { listAll: jest.fn(async () => []) } as never);
   return { service, vault, read: () => files.get(PATH)! };
 }
 
@@ -75,7 +75,7 @@ describe('TaskEditService.edit', () => {
     ].join('\n'));
     expect(result.changed).toEqual(['title', 'scheduled_time', '開始時刻', 'estimatedMinutes', 'project', 'project_path']);
     expect(result.before).toEqual({
-      title: null, scheduledTime: '10:30', estimatedMinutes: null, project: '[[Old]]', bodyLength: 32, bodyHead: ['# Edit me', 'line 2', 'line 3'],
+      title: null, scheduledTime: '10:30', estimatedMinutes: null, project: '[[Old]]', bodyLength: 32, bodyHead: ['# Edit me', 'line 2', 'line 3'], promptLength: 0,
     });
     expect(result.after).toEqual({ ...result.before, title: '新しい名前', scheduledTime: '09:05', estimatedMinutes: 25, project: 'New' });
   });
