@@ -110,6 +110,11 @@ describe('FrontmatterService writes', () => {
       writeFile: jest.fn(async (path: string, content: string) => {
         files.set(path, content);
       }),
+      createFile: jest.fn(async (path: string, content: string) => {
+        if (files.has(path)) return false;
+        files.set(path, content);
+        return true;
+      }),
     };
     return { fms: new FrontmatterService(vault as never), vault, read: () => files.get(PATH)! };
   }
@@ -253,5 +258,7 @@ describe('FrontmatterService writes', () => {
       '# Name',
       '',
     ].join('\n'));
+    await expect(fms.createFile(PATH, { taskId: 'tc-task-2' }, 'other')).rejects.toThrow('already exists');
+    expect(read()).toContain('taskId: tc-task-1');
   });
 });

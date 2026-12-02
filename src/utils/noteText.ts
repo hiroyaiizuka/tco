@@ -143,7 +143,9 @@ export function setTopLevelKeys(
     } else if (value === undefined) {
       next.splice(span.start, span.removeEnd - span.start);
     } else {
-      next.splice(span.start, span.end - span.start, ...entryLines(key, value, eol));
+      // Comments kept under a one-line value would fall inside a value written over several lines.
+      const replacement = entryLines(key, value, eol);
+      next.splice(span.start, (replacement.length === 1 ? span.end : span.removeEnd) - span.start, ...replacement);
     }
   }
   return next;

@@ -81,7 +81,10 @@ export class FrontmatterService {
     };
   }
 
-  /** Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it */
+  /**
+   * Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it.
+   * Never replaces a file: throws when one already sits at the path.
+   */
   async createFile(
     vaultRelativePath: string,
     frontmatter: Record<string, unknown>,
@@ -89,7 +92,8 @@ export class FrontmatterService {
   ): Promise<void> {
     const body = bodyContent.endsWith('\n') ? bodyContent : `${bodyContent}\n`;
     const { lines } = editKeys([], {}, Object.entries(frontmatter), '\n');
-    await this.vault.writeFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
+    const created = await this.vault.createFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
+    if (!created) throw new Error(`${vaultRelativePath} already exists; nothing was written.`);
   }
 }
 
