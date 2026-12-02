@@ -1,6 +1,7 @@
+import { join } from 'node:path';
 import { VaultService } from './VaultService.js';
 import type { WritePlan } from './WritePlan.js';
-import { canWriteIn, permissionDenied } from '../utils/writable.js';
+import { canWriteIn, canWriteInPlace, permissionDenied } from '../utils/writable.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
   const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, '${absPath}'`);
@@ -56,9 +57,15 @@ export class PlannedVaultService extends VaultService {
     return { ctime: now, mtime: now, size: Buffer.byteLength(content, 'utf-8') };
   }
 
-  /** Under --dry-run, fail as the real write would on a file or folder tco may not write to. */
-  private async assertWritable(vaultRelativePath: string): Promise<void> {
-    if (this.plan.checkAccess && !(await this.canWrite(vaultRelativePath))) throw permissionDenied(this.resolve(vaultRelativePath));
+  /**
+   * Under --dry-run, fail as the real write would on a file or folder tco may
+   * not write to: writeFile and createFile go through a temp file in the
+   * folder, appendFile writes the file in place.
+   */
+  private async assertWritable(vaultRelativePath: string, inPlace = false): Promise<void> {
+    if (!this.plan.checkAccess) return;
+    const ok = inPlace ? await canWriteInPlace(this.resolve(vaultRelativePath)) : await this.canWrite(vaultRelativePath);
+    if (!ok) throw permissionDenied(this.resolve(vaultRelativePath));
   }
 
   /** Under --dry-run, fail as the real rename would where it cannot take the file out or put it in. */
@@ -67,6 +74,11 @@ export class PlannedVaultService extends VaultService {
     for (const path of [fromVaultRelativePath, toVaultRelativePath]) {
       if (!(await canWriteIn(this.resolve(path)))) throw permissionDenied(this.resolve(path));
     }
+  }
+
+  protected override isTrashNameTaken(name: string): boolean {
+    const content = this.overlay.get(join(this.resolve('.trash'), name));
+    return content === undefined ? super.isTrashNameTaken(name) : content !== null;
   }
 
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
@@ -84,7 +96,7 @@ export class PlannedVaultService extends VaultService {
   }
 
   override async appendFile(vaultRelativePath: string, content: string): Promise<void> {
-    await this.assertWritable(vaultRelativePath);
+    await this.assertWritable(vaultRelativePath, true);
     const existing = this.fileExists(vaultRelativePath) ? await this.readFile(vaultRelativePath) : '';
     this.plan.record('append', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), existing + content);

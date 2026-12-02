@@ -1,7 +1,7 @@
 import { resolve } from 'node:path';
 import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import { VaultService } from './VaultService.js';
-import { PLUGIN_DIR, SettingsService } from './SettingsService.js';
+import { PLUGIN_DIR, SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
 import { DayStateService } from './DayStateService.js';
@@ -14,6 +14,7 @@ export const DOCTOR_CHECKS = [
   'obsidian-vault',
   'paths-inside-vault',
   'plugin-installed',
+  'plugin-settings',
   'task-folder',
   'log-writable',
   'running-task-json',
@@ -71,6 +72,16 @@ function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/** The plugin's version from its manifest.json, or null when there is none to read. */
+async function pluginVersion(vault: VaultService): Promise<string | null> {
+  try {
+    const manifest: unknown = JSON.parse(await vault.readFile(`${PLUGIN_DIR}/manifest.json`));
+    return isObject(manifest) && typeof manifest.version === 'string' ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
+
 function fileStatus(vault: VaultService, path: string): FileStatus {
   return { path, exists: vault.fileExists(path) };
 }
@@ -113,7 +124,10 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   } catch (err) {
     check('device-id', false, errorMessage(err));
   }
-  check('readonly', true, options.readonly ? 'TCO_READONLY=1: write commands are refused' : 'TCO_READONLY is not set: write commands write');
+  const readonlyValue = process.env.TCO_READONLY;
+  check('readonly', true, options.readonly
+    ? `TCO_READONLY=${readonlyValue}: write commands are refused`
+    : `TCO_READONLY is ${readonlyValue === undefined ? 'not set' : `"${readonlyValue}"`}: write commands write`);
 
   const report: DoctorReport = {
     vault: { path: vaultPath, source: found?.source ?? null, configPath: configService.configPath },
@@ -147,68 +161,70 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   };
   let settings: Awaited<ReturnType<SettingsService['loadSettings']>>;
   let installed: boolean;
+  let settingsFileExists: boolean;
   try {
     settings = await new SettingsService(vault).loadSettings();
     installed = vault.fileExists(PLUGIN_DIR);
+    settingsFileExists = vault.fileExists(SETTINGS_PATH);
   } catch (err) {
     return outsideVault(err);
   }
   const pathService = new PathService(settings);
-  let version: string | null = null;
-  try {
-    const manifest: unknown = JSON.parse(await vault.readFile(`${PLUGIN_DIR}/manifest.json`));
-    const raw = (manifest as Record<string, unknown> | null)?.version;
-    version = typeof raw === 'string' ? raw : null;
-  } catch {
-    version = null;
-  }
+  const month = getMonthKeyFromDate(options.now);
+  const runningTaskService = new RunningTaskService(vault, pathService);
+  const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
 
   const plugin: NonNullable<DoctorReport['plugin']> = {
     installed,
-    version,
+    version: await pluginVersion(vault),
     locationMode: settings.locationMode ?? 'vaultRoot',
     specifiedFolder: settings.specifiedFolder ?? null,
     taskFolder: { path: pathService.getTaskFolderPath(), exists: false },
     logDataPath: { path: pathService.getLogDataPath(), exists: false },
   };
   report.plugin = plugin;
+  let log: NonNullable<DoctorReport['log']>;
   try {
     plugin.taskFolder = fileStatus(vault, plugin.taskFolder.path);
     plugin.logDataPath = fileStatus(vault, plugin.logDataPath.path);
+    log = {
+      month,
+      stateJson: fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month)),
+      tasksJson: fileStatus(vault, executionLogService.getSnapshotPath(month)),
+      runningTaskJson: fileStatus(vault, runningTaskService.dataPath),
+      runningRecords: null,
+      processedCursor: null,
+      unfoldedLines: null,
+    };
   } catch (err) {
     return outsideVault(err);
   }
-  check('paths-inside-vault', true, 'The plugin settings and the task and log folders resolve inside the vault');
+  report.log = log;
+  check('paths-inside-vault', true, 'The plugin settings, the task and log folders and the log files resolve inside the vault');
   check('plugin-installed', installed, installed
-    ? `TaskChute plugin ${version ?? '(version unknown)'} at ${PLUGIN_DIR}`
+    ? `TaskChute plugin ${plugin.version ?? '(version unknown)'} at ${PLUGIN_DIR}`
     : `TaskChute plugin not found at ${PLUGIN_DIR}; tco uses the default folders`);
+  const defaults = `tco uses the default folders (${plugin.taskFolder.path}, ${plugin.logDataPath.path})`;
+  try {
+    if (settingsFileExists && !isObject(JSON.parse(await vault.readFile(SETTINGS_PATH)))) throw new Error('not a JSON object');
+    check('plugin-settings', true, settingsFileExists ? `${SETTINGS_PATH} parses` : `No ${SETTINGS_PATH}; ${defaults}`);
+  } catch (err) {
+    check('plugin-settings', false, `Failed to parse ${SETTINGS_PATH}: ${errorMessage(err)}; ${defaults}, which may not be the plugin's`);
+  }
 
   const { taskFolder, logDataPath } = plugin;
   check('task-folder', taskFolder.exists, taskFolder.exists
     ? `${taskFolder.path} found`
     : `${taskFolder.path} does not exist; tco list shows no tasks`);
-  const runningTaskService = new RunningTaskService(vault, pathService);
-  const writable = await vault.canWrite(runningTaskService.dataPath);
-  check('log-writable', writable, writable
+  const unwritable: string[] = [];
+  for (const file of [log.runningTaskJson, log.stateJson]) {
+    if (!(await vault.canWrite(file.path))) unwritable.push(file.path);
+  }
+  check('log-writable', unwritable.length === 0, unwritable.length === 0
     ? `${logDataPath.path} is writable${logDataPath.exists ? '' : ' (tco creates it on the first write)'}`
-    : `${logDataPath.path} is not writable (${runningTaskService.dataPath} cannot be written)`);
+    : `Cannot write ${unwritable.join(', ')}`);
 
-  const month = getMonthKeyFromDate(options.now);
-  const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
-  const runningTaskJson = fileStatus(vault, runningTaskService.dataPath);
-  const stateJson = fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month));
-  const tasksJson = fileStatus(vault, executionLogService.getSnapshotPath(month));
-  const log: NonNullable<DoctorReport['log']> = {
-    month,
-    stateJson,
-    tasksJson,
-    runningTaskJson,
-    runningRecords: null,
-    processedCursor: null,
-    unfoldedLines: null,
-  };
-  report.log = log;
-
+  const { runningTaskJson, stateJson, tasksJson } = log;
   try {
     log.runningRecords = (await runningTaskService.listAll()).length;
     check('running-task-json', true, runningTaskJson.exists

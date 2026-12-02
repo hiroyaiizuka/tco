@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm, symlink } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
@@ -75,8 +75,13 @@ describe('tco doctor', () => {
       checks: [
         { id: 'vault-exists', ok: true, message: `${sandbox.vault} (from --vault)` },
         { id: 'obsidian-vault', ok: true, message: '.obsidian found' },
-        { id: 'paths-inside-vault', ok: true, message: 'The plugin settings and the task and log folders resolve inside the vault' },
+        {
+          id: 'paths-inside-vault',
+          ok: true,
+          message: 'The plugin settings, the task and log folders and the log files resolve inside the vault',
+        },
         { id: 'plugin-installed', ok: true, message: 'TaskChute plugin 3.0.9 at .obsidian/plugins/taskchute-plus' },
+        { id: 'plugin-settings', ok: true, message: '.obsidian/plugins/taskchute-plus/data.json parses' },
         { id: 'task-folder', ok: true, message: 'TaskChute/Task found' },
         { id: 'log-writable', ok: true, message: `${LOG} is writable` },
         { id: 'running-task-json', ok: true, message: `${LOG}/running-task.json not present (no timer running)` },
@@ -138,7 +143,7 @@ describe('tco doctor', () => {
 
     expect(exitCode).toBeUndefined();
     expect((body.checks as Check[]).find(c => c.id === 'log-writable')).toEqual({
-      id: 'log-writable', ok: false, message: `${LOG} is not writable (${LOG}/running-task.json cannot be written)`,
+      id: 'log-writable', ok: false, message: `Cannot write ${LOG}/running-task.json, ${LOG}/2026-02-state.json`,
     });
   });
 
@@ -184,6 +189,31 @@ describe('tco doctor', () => {
     expect(body.plugin).toBeNull();
   });
 
+  it('exits 1 with a report when a log file is a symlink out of the vault', async () => {
+    const outside = join(sandbox.workDir, 'elsewhere.json');
+    await writeFile(outside, '[]');
+    await symlink(outside, sandbox.path(`${LOG}/running-task.json`));
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBe(1);
+    expect(checks(body)['paths-inside-vault']).toBe(false);
+    expect(body.error).toContain('Path traversal detected');
+  });
+
+  it('flags a data.json that does not parse: tco falls back to the default folders', async () => {
+    await sandbox.write('.obsidian/plugins/taskchute-plus/data.json', '{ "locationMode": "specifiedF');
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect((body.checks as Check[]).find(c => c.id === 'plugin-settings')).toEqual({
+      id: 'plugin-settings',
+      ok: false,
+      message: expect.stringMatching(/^Failed to parse \.obsidian\/plugins\/taskchute-plus\/data\.json: .*; tco uses the default folders \(TaskChute\/Task, TaskChute\/Log\), which may not be the plugin's$/),
+    });
+  });
+
   it('flags a deviceId of the wrong form', async () => {
     await sandbox.writeTcorc({ deviceId: '../escape' });
 
@@ -193,15 +223,19 @@ describe('tco doctor', () => {
     expect((body.device as Record<string, unknown>).deviceId).toBeNull();
   });
 
-  it('says when TCO_READONLY is set', async () => {
-    process.env.TCO_READONLY = '1';
+  it('says when TCO_READONLY is set, with the value it has', async () => {
+    process.env.TCO_READONLY = 'true';
 
     const { body } = await doctor();
 
     expect((body.tco as Record<string, unknown>).readonly).toBe(true);
     expect((body.checks as Check[]).find(c => c.id === 'readonly')).toEqual({
-      id: 'readonly', ok: true, message: 'TCO_READONLY=1: write commands are refused',
+      id: 'readonly', ok: true, message: 'TCO_READONLY=true: write commands are refused',
     });
+
+    process.env.TCO_READONLY = '0';
+    expect(((await doctor()).body.checks as Check[]).find(c => c.id === 'readonly')?.message)
+      .toBe('TCO_READONLY is "0": write commands write');
   });
 
   it('names where the vault path came from: TCO_VAULT_PATH, then ~/.tcorc', async () => {

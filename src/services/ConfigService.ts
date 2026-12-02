@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from './WritePlan.js';
-import { canWriteFile, permissionDenied } from '../utils/writable.js';
+import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
@@ -114,7 +114,7 @@ export class ConfigService {
   private async writeRaw(config: Record<string, unknown>): Promise<void> {
     const content = JSON.stringify(config, null, 2);
     if (this.plan) {
-      if (this.plan.checkAccess && !(await canWriteFile(this.configPath))) throw permissionDenied(this.configPath);
+      if (this.plan.checkAccess && !(await canWriteInPlace(this.configPath))) throw permissionDenied(this.configPath);
       this.plan.record('write', this.configPath, content);
       this.planned = config;
       return;

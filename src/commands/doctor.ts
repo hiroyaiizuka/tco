@@ -26,7 +26,7 @@ function formatDoctor(report: DoctorReport): string {
   if (log) {
     lines.push(`Month:   ${log.month}, running timers ${log.runningRecords ?? '?'}`);
   }
-  lines.push(`tco:     ${tco.version} on node ${tco.node}${tco.readonly ? ', TCO_READONLY=1' : ''}`);
+  lines.push(`tco:     ${tco.version} on node ${tco.node}${tco.readonly ? ', TCO_READONLY set (writes refused)' : ''}`);
   lines.push('');
 
   const checks = [...report.checks.filter(c => !c.ok), ...report.checks.filter(c => c.ok)];

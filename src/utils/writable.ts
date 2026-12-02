@@ -39,6 +39,14 @@ export async function canWriteFile(absPath: string): Promise<boolean> {
   return await canWriteIn(absPath) && (!existsSync(absPath) || await writable(absPath));
 }
 
+/**
+ * Whether a file at `absPath` can be written in place (appended to, or
+ * written without a temp file): the file itself when it exists, else its folder.
+ */
+export async function canWriteInPlace(absPath: string): Promise<boolean> {
+  return existsSync(absPath) ? writable(absPath) : canWriteIn(absPath);
+}
+
 /** The error a write gets where it may not write, as node:fs words it. */
 export function permissionDenied(absPath: string): NodeJS.ErrnoException {
   const err: NodeJS.ErrnoException = new Error(`EACCES: permission denied, '${absPath}'`);

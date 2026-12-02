@@ -32,7 +32,7 @@ import { reviewCommand } from './commands/review.js';
 import { resetCommand } from './commands/reset.js';
 import { restoreCommand } from './commands/restore.js';
 import { doctorCommand } from './commands/doctor.js';
-import { runWriting, writeModeOf } from './utils/writeGuard.js';
+import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { parseStrictInteger } from './utils/number.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
@@ -117,14 +117,20 @@ async function resolveVault(opts: GlobalOptions): Promise<string> {
   return configService.validateObsidianVaultPath(await configService.resolveVaultPath(opts.vault));
 }
 
-/** Services for a command that only reads: --dry-run and TCO_READONLY change nothing. */
-async function withServices(
-  program: Command,
-  fn: (services: ServiceContainer, options: { json: boolean }) => Promise<void>,
-): Promise<void> {
+type ServicesFn = (services: ServiceContainer, options: { json: boolean }) => Promise<void>;
+
+async function runWithServices(program: Command, mode: WriteMode, fn: ServicesFn): Promise<void> {
   const opts = program.opts<GlobalOptions>();
-  const services = await createServices(await resolveVault(opts));
-  await fn(services, { json: opts.json });
+  await runWriting(mode, opts.json, async plan => fn(await createServices(await resolveVault(opts), plan), { json: opts.json }));
+}
+
+/**
+ * Services for a command that only reads. --dry-run changes nothing. Under
+ * TCO_READONLY they are the planned ones all the same, so a read path that
+ * starts writing is refused there instead of let through.
+ */
+async function withServices(program: Command, fn: ServicesFn): Promise<void> {
+  await runWithServices(program, writeModeOf(false), fn);
 }
 
 /** Run a command that writes, under --dry-run / TCO_READONLY when set (utils/writeGuard.ts). */
@@ -134,12 +140,8 @@ async function withWrites(program: Command, fn: (plan: WritePlan | null, options
 }
 
 /** Services for a command that writes; see withWrites. */
-async function withWritingServices(
-  program: Command,
-  fn: (services: ServiceContainer, options: { json: boolean }) => Promise<void>,
-): Promise<void> {
-  const opts = program.opts<GlobalOptions>();
-  await withWrites(program, async (plan, options) => fn(await createServices(await resolveVault(opts), plan), options));
+async function withWritingServices(program: Command, fn: ServicesFn): Promise<void> {
+  await runWithServices(program, writeModeOf(program.opts<GlobalOptions>().dryRun), fn);
 }
 
 function normalizeCommanderErrorMessage(message: string): string {

@@ -23,9 +23,8 @@ export function writeModeOf(dryRun: boolean, env: NodeJS.ProcessEnv = process.en
 }
 
 function successObject(printed: unknown): Record<string, unknown> | null {
-  if (typeof printed !== 'string') return null;
   try {
-    const parsed: unknown = JSON.parse(printed);
+    const parsed: unknown = typeof printed === 'string' ? JSON.parse(printed) : printed;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).success === true) {
       return parsed as Record<string, unknown>;
     }

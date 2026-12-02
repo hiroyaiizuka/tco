@@ -4,7 +4,7 @@ import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/securit
 
 /** The TaskChute plugin's folder in the vault. */
 export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
-const SETTINGS_PATH = `${PLUGIN_DIR}/data.json`;
+export const SETTINGS_PATH = `${PLUGIN_DIR}/data.json`;
 
 const DEFAULT_SETTINGS: TaskChuteSettings = {
   useOrderBasedSort: true,

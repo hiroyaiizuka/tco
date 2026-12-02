@@ -322,6 +322,22 @@ describe('--dry-run and TCO_READONLY', () => {
     }
   });
 
+  (asRoot ? it.skip : it)('--dry-run appends to an inbox file it may write even in a folder it may not', async () => {
+    const taskId = await add('Appender');
+    await live('start', taskId);
+    await live('stop', taskId);
+    const inbox = join(sandbox.vault, LOG.replace('vault/', ''), 'inbox', deviceIdIn());
+    fs.chmodSync(inbox, 0o555);
+    try {
+      const run = await tco(['review', taskId, '--comment', 'fine', '--dry-run']);
+
+      expect(run.body.success).toBe(true);
+      expect(planned(run.body)[0]).toBe(`append ${LOG}/inbox/${deviceIdIn()}/${month()}.jsonl`);
+    } finally {
+      fs.chmodSync(inbox, 0o755);
+    }
+  });
+
   it('human --dry-run output marks every line, the command\'s and the planned writes', async () => {
     const log = jest.mocked(console.log);
     log.mockClear();

@@ -222,6 +222,11 @@ export class VaultService {
     await rename(absSource, absDest);
   }
 
+  /** Whether `.trash/<name>` is taken. A plain existsSync: an entry that links out of the vault is taken, not an error. */
+  protected isTrashNameTaken(name: string): boolean {
+    return existsSync(join(this.resolve('.trash'), name));
+  }
+
   /** `.trash/<name>`, or `<name>-1`, `-2`... when taken. */
   protected getAvailableTrashPath(fileName: string): string {
     const extIndex = fileName.lastIndexOf('.');
@@ -231,7 +236,7 @@ export class VaultService {
 
     let candidate = fileName;
     let suffix = 1;
-    while (this.fileExists(`.trash/${candidate}`)) {
+    while (this.isTrashNameTaken(candidate)) {
       candidate = `${baseName}-${suffix}${extension}`;
       suffix += 1;
     }
