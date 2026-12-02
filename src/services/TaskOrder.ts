@@ -1,0 +1,183 @@
+import type { DayState, TaskInstance } from '../types/index.js';
+import { timeToSeconds } from '../utils/date.js';
+
+/**
+ * The board's order numbers, ported from the plugin's TaskOrderManager
+ * (sortTaskInstancesByTimeOrder › applySavedOrders + ensureOrdersForSlot,
+ * calculateSimpleOrder) and TaskMutationService.assignDuplicateOrder.
+ */
+
+type BoardState = 'done' | 'running' | 'idle';
+
+/** Plugin TaskChuteView.normalizeState. */
+function boardState(state: TaskInstance['state']): BoardState {
+  if (state === 'done') return 'done';
+  if (state === 'running' || state === 'paused') return 'running';
+  return 'idle';
+}
+
+/** Plugin TaskChuteView.getOrderKey: a duplicate is keyed by its instance, any other row by its task. */
+export function orderKeyOf(inst: TaskInstance): string {
+  const slot = inst.slotKey || 'none';
+  if (inst.isDuplicate === true) return `${inst.instanceId}::${slot}`;
+  return `${inst.task.taskId || inst.task.filePath}::${slot}`;
+}
+
+export function savedOrderOf(dayState: DayState, key: string): number | undefined {
+  const order = Object.hasOwn(dayState.orders, key) ? dayState.orders[key] : undefined;
+  if (Number.isFinite(order)) return order;
+  const meta = dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, key) ? dayState.ordersMeta[key]?.order : undefined;
+  return Number.isFinite(meta) ? meta : undefined;
+}
+
+interface Row {
+  inst: TaskInstance;
+  order?: number;
+}
+
+/** Seconds into the day of the row's start; the plugin compares the start moments. */
+function startOf(row: Row): number | undefined {
+  return timeToSeconds(row.inst.startTime);
+}
+
+/** Plugin TaskOrderManager.getScheduledMinutes. */
+function scheduledMinutes(inst: TaskInstance): number | null {
+  const value = inst.task.scheduledTime;
+  if (typeof value !== 'string') return null;
+  const [hours, minutes] = value.split(':');
+  const h = Number.parseInt(hours ?? '', 10);
+  const m = Number.parseInt(minutes ?? '', 10);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function createdOf(inst: TaskInstance): number | null {
+  if (Number.isFinite(inst.createdMillis)) return inst.createdMillis!;
+  return Number.isFinite(inst.task.createdMillis) ? inst.task.createdMillis! : null;
+}
+
+/** Plugin TaskOrderManager.ensureOrdersForSlot with forceDone, as every board sort runs it. */
+function ensureOrdersForSlot(rows: Row[]): void {
+  const done = rows.filter(row => boardState(row.inst.state) === 'done');
+  const running = rows.filter(row => boardState(row.inst.state) === 'running');
+  const idle = rows.filter(row => boardState(row.inst.state) === 'idle');
+
+  let maxOrder = 0;
+  let minOrder: number | null = null;
+  const track = (value: number | undefined) => {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      maxOrder = Math.max(maxOrder, value);
+      minOrder = minOrder === null ? value : Math.min(minOrder, value);
+    }
+  };
+  const assign = (items: Row[], start: number, step: number) => {
+    let cursor = start;
+    for (const row of items) {
+      row.order = cursor;
+      track(cursor);
+      cursor += step;
+    }
+  };
+
+  assign([...done].sort((a, b) => (startOf(a) ?? Infinity) - (startOf(b) ?? Infinity)), 100, 100);
+
+  running.forEach(row => track(row.order));
+  const runningMissing = running.filter(row => row.order === undefined);
+  if (runningMissing.length > 0) {
+    runningMissing.sort((a, b) => (startOf(a) ?? 0) - (startOf(b) ?? 0));
+    assign(runningMissing, maxOrder + 100, 100);
+  }
+
+  idle.forEach(row => track(row.order));
+  const idleMissing = idle.filter(row => row.order === undefined);
+  const unscheduled = idleMissing.filter(row => scheduledMinutes(row.inst) === null);
+  const scheduled = idleMissing.filter(row => scheduledMinutes(row.inst) !== null);
+  if (unscheduled.length > 0) {
+    unscheduled.sort((a, b) => {
+      const createdA = createdOf(a.inst) ?? Number.MIN_SAFE_INTEGER;
+      const createdB = createdOf(b.inst) ?? Number.MIN_SAFE_INTEGER;
+      if (createdA !== createdB) return createdA - createdB;
+      const byTitle = a.inst.task.name.localeCompare(b.inst.task.name);
+      if (byTitle !== 0) return byTitle;
+      return a.inst.instanceId.localeCompare(b.inst.instanceId);
+    });
+    assign(unscheduled, minOrder !== null ? minOrder - 100 : 100, -100);
+  }
+  if (scheduled.length > 0) {
+    scheduled.sort((a, b) => scheduledMinutes(a.inst)! - scheduledMinutes(b.inst)!);
+    assign(scheduled, maxOrder + 100, 100);
+  }
+}
+
+/** Plugin TaskOrderManager.normalizeOrdersForDrag. */
+function normalizeForDrag(rows: Row[]): void {
+  const sorted = [...rows].sort((a, b) => {
+    const orderA = Number.isFinite(a.order) ? a.order! : Number.MAX_SAFE_INTEGER;
+    const orderB = Number.isFinite(b.order) ? b.order! : Number.MAX_SAFE_INTEGER;
+    if (orderA === orderB) return a.inst.task.name.localeCompare(b.inst.task.name);
+    return orderA - orderB;
+  });
+  sorted.forEach((row, i) => {
+    row.order = (i + 1) * 100;
+  });
+}
+
+/** Plugin TaskOrderManager.calculateSimpleOrder: the order that puts a row at `targetIndex` among `peers`. */
+function calculateSimpleOrder(targetIndex: number, peers: Row[]): number {
+  if (peers.length === 0) return 100;
+  const working = [...peers];
+  if (working.some(row => !Number.isFinite(row.order))) normalizeForDrag(working);
+  const sorted = working.sort((a, b) => a.order! - b.order!);
+  const index = Math.min(Math.max(targetIndex, 0), sorted.length);
+  if (index <= 0) return sorted[0].order! - 100;
+  if (index >= sorted.length) return sorted[sorted.length - 1].order! + 100;
+
+  const prev = sorted[index - 1].order!;
+  const next = sorted[index].order!;
+  if (next - prev <= 1) {
+    normalizeForDrag(working);
+    working.sort((a, b) => a.order! - b.order!);
+    const normalizedPrev = working[index - 1]?.order ?? 0;
+    return Math.floor((normalizedPrev + (working[index]?.order ?? normalizedPrev + 100)) / 2);
+  }
+  return Math.floor((prev + next) / 2);
+}
+
+/**
+ * The orders to save for a duplicate of `source` placed in `duplicate.slotKey`:
+ * the plugin's assignDuplicateOrder over the board's orders (saved ones, the rest
+ * as ensureOrdersForSlot fills them in). The duplicate's order is always written;
+ * the source's too when it has none saved, so a reload keeps the pair together
+ * (rows without a saved order are placed around the saved ones, never between them).
+ */
+export function duplicateOrders(
+  instances: TaskInstance[],
+  dayState: DayState,
+  source: TaskInstance,
+  duplicate: TaskInstance,
+): Record<string, number> {
+  const rows: Row[] = instances.map(inst => ({ inst, order: savedOrderOf(dayState, orderKeyOf(inst)) }));
+  const sourceRow = rows.find(row => row.inst === source);
+  if (!sourceRow) throw new Error('The source row is not on the board.');
+  const sourceSaved = sourceRow.order;
+
+  const bySlot = new Map<string, Row[]>();
+  for (const row of rows) {
+    const slot = row.inst.slotKey || 'none';
+    bySlot.set(slot, [...(bySlot.get(slot) ?? []), row]);
+  }
+  bySlot.forEach(ensureOrdersForSlot);
+
+  const targetSlot = duplicate.slotKey || source.slotKey || 'none';
+  const sourceSlot = source.slotKey || 'none';
+  const peers = rows.filter(row =>
+    (row.inst.slotKey || 'none') === targetSlot && boardState(row.inst.state) === boardState(source.state));
+  const sortedPeers = [...peers].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const sourceIndex = targetSlot === sourceSlot ? sortedPeers.indexOf(sourceRow) : -1;
+  const insertIndex = sourceIndex >= 0 ? sourceIndex + 1 : sortedPeers.length;
+
+  const orders: Record<string, number> = {};
+  if (sourceSaved === undefined && sourceRow.order !== undefined) orders[orderKeyOf(source)] = sourceRow.order;
+  orders[orderKeyOf({ ...duplicate, slotKey: targetSlot })] = calculateSimpleOrder(insertIndex, peers);
+  return orders;
+}

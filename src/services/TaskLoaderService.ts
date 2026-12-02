@@ -8,7 +8,8 @@ import { SectionConfigService } from './SectionConfigService.js';
 import type { SettingsService } from './SettingsService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
-import { buildDoneInstances, restoreRunningInstances } from './TaskStateService.js';
+import { buildDoneInstances, restoreDuplicatedInstances, restoreRunningInstances } from './TaskStateService.js';
+import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, timeToSeconds } from '../utils/date.js';
 
@@ -61,9 +62,7 @@ export class TaskLoaderService {
       }
     }
 
-    // Add duplicated instances
-    const duplicated = this.restoreDuplicatedInstances(dayState, instances, dateKey);
-    instances.push(...duplicated);
+    restoreDuplicatedInstances(instances, tasks, dateKey, dayState, this.sectionConfig, now);
 
     const runningRecords = await this.runningTaskService.loadForDate(dateKey);
     restoreRunningInstances(runningRecords, instances, tasks, dateKey, dayState, this.sectionConfig, now);
@@ -255,45 +254,6 @@ export class TaskLoaderService {
     return formatDate(new Date(taskData.createdMillis));
   }
 
-  private restoreDuplicatedInstances(
-    dayState: DayState,
-    existingInstances: TaskInstance[],
-    dateKey: string,
-  ): TaskInstance[] {
-    const result: TaskInstance[] = [];
-    const existingIds = new Set(existingInstances.map(i => i.instanceId));
-    const deletedDuplicatedIds = new Set(
-      dayState.deletedInstances
-        .filter(d => typeof d.instanceId === 'string' && DayStateService.isDeleted(d))
-        .map(d => d.instanceId as string),
-    );
-
-    for (const dup of dayState.duplicatedInstances) {
-      if (existingIds.has(dup.instanceId)) continue;
-      if (deletedDuplicatedIds.has(dup.instanceId)) continue;
-      if (dup.restoredAt && dup.createdMillis && dup.restoredAt > dup.createdMillis) continue;
-
-      // Find the original task in existing instances
-      const original = existingInstances.find(i =>
-        i.task.filePath === dup.originalPath || i.task.taskId === dup.originalTaskId,
-      );
-
-      if (original) {
-        const instance: TaskInstance = {
-          task: { ...original.task },
-          instanceId: dup.instanceId,
-          state: 'idle',
-          slotKey: dup.slotKey || original.slotKey,
-          date: dateKey,
-          createdMillis: dup.createdMillis,
-        };
-        result.push(instance);
-      }
-    }
-
-    return result;
-  }
-
   private sortInstances(instances: TaskInstance[], dayState: DayState): void {
     const slotKeys = this.sectionConfig.getSlotKeys();
     const slotIndex = (key: string): number => {
@@ -305,12 +265,8 @@ export class TaskLoaderService {
     instances.sort((a, b) => {
       if (this.useOrderBasedSort) {
         // Sort by order if enabled and available
-        const orderKeyA = `${a.task.taskId || a.task.filePath}::${a.slotKey}`;
-        const orderKeyB = `${b.task.taskId || b.task.filePath}::${b.slotKey}`;
-        const orderA = (Object.hasOwn(dayState.orders, orderKeyA) ? dayState.orders[orderKeyA] : undefined) ??
-          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyA) ? dayState.ordersMeta[orderKeyA]?.order : undefined);
-        const orderB = (Object.hasOwn(dayState.orders, orderKeyB) ? dayState.orders[orderKeyB] : undefined) ??
-          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyB) ? dayState.ordersMeta[orderKeyB]?.order : undefined);
+        const orderA = savedOrderOf(dayState, orderKeyOf(a));
+        const orderB = savedOrderOf(dayState, orderKeyOf(b));
 
         if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
         if (orderA !== undefined) return -1;

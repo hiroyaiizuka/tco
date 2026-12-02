@@ -9,6 +9,8 @@ interface CommentOptions {
   date?: string;
   /** The day's comment; no taskId then. */
   day?: string;
+  /** The running duplicate to comment on (default: the task's own timer). */
+  instance?: string;
 }
 
 /**
@@ -28,6 +30,7 @@ export async function commentCommand(
     let result;
     if (options.day !== undefined) {
       if (taskId !== undefined) throw new Error('Pass either <taskId> <text> or --day <text>, not both. Quote a --day comment that has spaces.');
+      if (options.instance !== undefined) throw new Error('--instance names a running task; a --day comment has none.');
       result = await services.commentService.commentOnDay(dateKey, options.day, now);
     } else {
       if (taskId === undefined || words.length === 0) {
@@ -36,7 +39,7 @@ export async function commentCommand(
       if (!isValidTaskId(taskId)) {
         throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
       }
-      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now);
+      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now, options.instance?.trim());
     }
 
     if (options.json) {

@@ -1,0 +1,297 @@
+import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+
+const DAILY = 'tc-task-daily-001';
+const DAILY_PATH = 'TaskChute/Task/daily-task.md';
+const REMINDER = 'tc-task-reminder-001';
+const DAY = '2026-02-26';
+const SLOT = '8:00-12:00';
+const RUNNING = `${LOG}/running-task.json`;
+const STATE = `${LOG}/2026-02-state.json`;
+const DUP_ID = new RegExp(`^${DAILY}::${DAY}::dup-[0-9a-z]+-[0-9a-f]{8}$`);
+
+type Day = Record<string, unknown> & {
+  duplicatedInstances: Array<Record<string, unknown>>;
+  orders: Record<string, number>;
+  ordersMeta?: Record<string, { order: number; updatedAt: number }>;
+};
+type Month = { days: Record<string, Day> } & Record<string, unknown>;
+
+describe('tco duplicate', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(() => box.setUp());
+  afterEach(() => box.tearDown());
+
+  const day = async (): Promise<Day> => (await box.readJson<Month>(STATE)).days[DAY];
+  const editDay = async (edit: (day: Day, month: Month) => void): Promise<void> => {
+    const month = await box.readJson<Month>(STATE);
+    edit(month.days[DAY], month);
+    await box.writeJson(STATE, month);
+  };
+  const rowsOf = async (taskId: string) => (await box.list(DAY)).filter(row => row.taskId === taskId);
+
+  it('adds one duplicatedInstances entry with the keys the plugin writes', async () => {
+    const now = at(DAY, '10:00:00');
+
+    const run = await box.duplicate(DAILY, now);
+
+    expect(run.exitCode).toBeUndefined();
+    const instanceId = run.body.instanceId as string;
+    expect(instanceId).toMatch(DUP_ID);
+    expect(run.body).toEqual({
+      success: true,
+      action: 'duplicate',
+      taskId: DAILY,
+      instanceId,
+      sourceInstanceId: `${DAILY}::${DAY}`,
+      date: DAY,
+      slotKey: SLOT,
+      scheduledTime: '09:00',
+    });
+    const [entry] = (await day()).duplicatedInstances;
+    expect(entry).toEqual({
+      instanceId,
+      originalPath: DAILY_PATH,
+      slotKey: SLOT,
+      originalSlotKey: SLOT,
+      timestamp: now.getTime(),
+      createdMillis: now.getTime(),
+      originalTaskId: DAILY,
+    });
+    // TaskMutationService.duplicateInstance pushes the keys in this order.
+    expect(Object.keys(entry)).toEqual(
+      ['instanceId', 'originalPath', 'slotKey', 'originalSlotKey', 'timestamp', 'createdMillis', 'originalTaskId'],
+    );
+  });
+
+  it('gives every duplicate its own instanceId', async () => {
+    const first = await box.duplicate(DAILY, at(DAY, '10:00:00'));
+    const second = await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+    expect(first.body.instanceId).not.toEqual(second.body.instanceId);
+    expect((await day()).duplicatedInstances).toHaveLength(2);
+  });
+
+  it('orders the duplicate right after its source, as assignDuplicateOrder does', async () => {
+    await editDay(d => {
+      (d.slotOverrides as Record<string, string>)[REMINDER] = SLOT;
+      d.orders[`${REMINDER}::${SLOT}`] = 10;
+    });
+    const now = at(DAY, '10:00:00');
+
+    const run = await box.duplicate(DAILY, now);
+
+    const key = `${String(run.body.instanceId)}::${SLOT}`;
+    const state = await day();
+    // calculateSimpleOrder between the source (2) and the next idle row of the slot (10).
+    expect(state.orders[key]).toBe(6);
+    expect(state.ordersMeta).toEqual({ [key]: { order: 6, updatedAt: now.getTime() } });
+    expect(state.orders[`${DAILY}::${SLOT}`]).toBe(2);
+    const slotRows = (await box.list(DAY)).filter(row => row.slotKey === SLOT);
+    expect(slotRows.map(row => [row.taskId, row.isDuplicate])).toEqual([
+      [DAILY, false], [DAILY, true], [REMINDER, false], ['tc-task-routine-001', false],
+    ]);
+  });
+
+  it('saves the source\'s order too when it has none, so the pair stays together', async () => {
+    await editDay(d => {
+      d.orders = {};
+    });
+
+    const run = await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+    // ensureOrdersForSlot numbers the scheduled idle rows of the slot by time (routine 08:00, daily 09:00); the duplicate follows daily.
+    expect((await day()).orders).toEqual({
+      [`${DAILY}::${SLOT}`]: 200,
+      [`${String(run.body.instanceId)}::${SLOT}`]: 300,
+    });
+  });
+
+  it('places a duplicate of a done task after the done rows of its slot', async () => {
+    await box.start(DAILY, at(DAY, '09:00:00'));
+    await box.stop(DAILY, at(DAY, '09:30:00'));
+
+    const run = await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+    expect(run.body.sourceInstanceId).toBe(`${DAILY}::${DAY}`);
+    // Done rows are always renumbered 100, 200, ... by start; the source is the only one.
+    expect((await day()).orders[`${String(run.body.instanceId)}::${SLOT}`]).toBe(200);
+  });
+
+  it('keeps the other entries and the keys tco does not know', async () => {
+    const other = { instanceId: 'plugin-dup', originalPath: 'TaskChute/Task/reminder-task.md', slotKey: '12:00-16:00', note: 'kept' };
+    await editDay((d, month) => {
+      d.duplicatedInstances.push(other);
+      d.recipeProgress = { r: 1 };
+      d.futureKey = { nested: true };
+      month.futureTopLevel = 'kept';
+    });
+
+    await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+    const month = await box.readJson<Month>(STATE);
+    const state = month.days[DAY];
+    expect(state.duplicatedInstances[0]).toEqual(other);
+    expect(state.duplicatedInstances).toHaveLength(2);
+    expect(state.recipeProgress).toEqual({ r: 1 });
+    expect(state.futureKey).toEqual({ nested: true });
+    expect(month.futureTopLevel).toBe('kept');
+    expect(state.orders).toMatchObject({ [`${DAILY}::${SLOT}`]: 2, 'tc-task-reminder-001::12:00-16:00': 4 });
+  });
+
+  it('gives the duplicate its own time with --time, and the slot of that time', async () => {
+    const run = await box.duplicate(DAILY, at(DAY, '10:00:00'), { time: '13:30' });
+
+    expect(run.body).toMatchObject({ slotKey: '12:00-16:00', scheduledTime: '13:30' });
+    expect((await day()).duplicatedInstances[0]).toMatchObject({
+      slotKey: '12:00-16:00', originalSlotKey: SLOT, scheduledTime: '13:30',
+    });
+    const rows = await rowsOf(DAILY);
+    expect(rows.map(row => [row.scheduledTime, row.slotKey, row.isDuplicate])).toEqual(
+      expect.arrayContaining([['09:00', SLOT, false], ['13:30', '12:00-16:00', true]]),
+    );
+  });
+
+  it('puts the duplicate in --slot, over the slot of --time', async () => {
+    const run = await box.duplicate(DAILY, at(DAY, '10:00:00'), { time: '13:30', slot: '16:00-0:00' });
+
+    expect(run.body.slotKey).toBe('16:00-0:00');
+    expect((await day()).duplicatedInstances[0].slotKey).toBe('16:00-0:00');
+  });
+
+  it.each([
+    [{ slot: 'morning' }, 'Invalid slot key'],
+    [{ time: '25:00' }, 'Invalid time'],
+  ])('refuses %j and writes nothing', async (options, message) => {
+    const before = await box.readText(STATE);
+
+    const run = await box.duplicate(DAILY, at(DAY, '10:00:00'), options);
+
+    expect(run.exitCode).toBe(1);
+    expect(String(run.body.error)).toContain(message);
+    expect(await box.readText(STATE)).toBe(before);
+  });
+
+  it('exits 1 when the task is not on the list that day', async () => {
+    const before = await box.readText(STATE);
+
+    const notListed = await box.duplicate('tc-task-morning-9', at(DAY, '10:00:00'));
+    const missing = await box.duplicate('tc-task-nope', at(DAY, '10:00:00'));
+
+    expect(notListed).toMatchObject({ exitCode: 1, body: { success: false } });
+    expect(String(notListed.body.error)).toContain(`is not on the list for ${DAY}`);
+    expect(String(missing.body.error)).toBe('Task not found: tc-task-nope');
+    expect(await box.readText(STATE)).toBe(before);
+  });
+
+  it('copies a duplicate\'s note, task and times when only duplicates are listed', async () => {
+    await editDay(d => {
+      d.duplicatedInstances.push({
+        instanceId: 'plugin-dup', originalPath: DAILY_PATH, originalTaskId: DAILY, slotKey: '12:00-16:00',
+        originalSlotKey: SLOT, scheduledTime: '13:00', reminderTime: '12:55', createdMillis: 1, timestamp: 1,
+      });
+    });
+    // The duplicate runs; once a task has a run that day, its own idle row is no longer listed (as in the plugin).
+    await box.start(DAILY, at(DAY, '13:00:00'), undefined, 'plugin-dup');
+    await box.stop(DAILY, at(DAY, '13:20:00'), undefined, {}, 'plugin-dup');
+
+    const run = await box.duplicate(DAILY, at(DAY, '14:00:00'));
+
+    expect(run.body.sourceInstanceId).toBe('plugin-dup');
+    expect((await day()).duplicatedInstances[1]).toMatchObject({
+      originalPath: DAILY_PATH, originalTaskId: DAILY, slotKey: '12:00-16:00', originalSlotKey: '12:00-16:00',
+      scheduledTime: '13:00', reminderTime: '12:55',
+    });
+  });
+
+  describe('list and show', () => {
+    it('lists the duplicate with isDuplicate, next to its source', async () => {
+      const run = await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+      const rows = await rowsOf(DAILY);
+      expect(rows.map(row => [row.instanceId, row.state, row.isDuplicate])).toEqual([
+        [`${DAILY}::${DAY}`, 'idle', false],
+        [run.body.instanceId, 'idle', true],
+      ]);
+      const shown = await box.show(DAILY, at(DAY, '10:00:00'), DAY);
+      expect((shown.body.instances as Array<Record<string, unknown>>).map(row => row.isDuplicate)).toEqual([false, true]);
+    });
+  });
+
+  describe('--instance', () => {
+    it('starts, comments on and stops the duplicate under its own instanceId', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+
+      const started = await box.start(DAILY, at(DAY, '10:05:00'), undefined, dupId);
+      expect(started.body).toMatchObject({ success: true, instanceId: dupId, alreadyRunning: false });
+      expect(await box.readJson(RUNNING)).toEqual([expect.objectContaining({
+        instanceId: dupId, taskId: DAILY, taskPath: DAILY_PATH, taskTitle: 'daily-task',
+      })]);
+      expect((await rowsOf(DAILY)).map(row => [row.isDuplicate, row.state])).toEqual(
+        expect.arrayContaining([[false, 'idle'], [true, 'running']]),
+      );
+
+      const commented = await box.comment(DAILY, 'second run', at(DAY, '10:10:00'), undefined, dupId);
+      expect(commented.body).toMatchObject({ success: true, instanceId: dupId });
+      expect((await day()).comments).toEqual([expect.objectContaining({ instanceId: dupId, text: 'second run' })]);
+
+      const stopped = await box.stop(DAILY, at(DAY, '10:35:00'), undefined, {}, dupId);
+      expect(stopped.body).toMatchObject({ success: true, instanceId: dupId, durationSec: 1800 });
+      expect(await box.readJson(RUNNING)).toEqual([]);
+      const deviceId = (await box.readTcorc()).deviceId as string;
+      const [line] = (await box.readText(`${LOG}/inbox/${deviceId}/2026-02.jsonl`)).trimEnd().split('\n');
+      expect(JSON.parse(line).payload).toMatchObject({ instanceId: dupId, taskId: DAILY, taskPath: DAILY_PATH });
+
+      // The plugin's loader lists a task with a run that day only through its runs.
+      expect((await rowsOf(DAILY)).map(row => [row.instanceId, row.state, row.isDuplicate])).toEqual([
+        [dupId, 'done', true],
+      ]);
+    });
+
+    it('starts the task\'s own row without --instance, even while its duplicate runs', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+
+      const duplicate = await box.start(DAILY, at(DAY, '10:05:00'), undefined, dupId);
+      const own = await box.start(DAILY, at(DAY, '10:06:00'));
+      const again = await box.start(DAILY, at(DAY, '10:07:00'));
+      const duplicateAgain = await box.start(DAILY, at(DAY, '10:08:00'), undefined, dupId);
+
+      expect(duplicate.body).toMatchObject({ instanceId: dupId, alreadyRunning: false });
+      expect(own.body).toMatchObject({ instanceId: `${DAILY}::${DAY}`, alreadyRunning: false });
+      expect(again.body).toMatchObject({ instanceId: `${DAILY}::${DAY}`, alreadyRunning: true });
+      expect(duplicateAgain.body).toMatchObject({ instanceId: dupId, alreadyRunning: true });
+      expect((await box.readJson<Array<{ instanceId: string }>>(RUNNING)).map(r => r.instanceId)).toEqual([dupId, `${DAILY}::${DAY}`]);
+    });
+
+    it('stops the task\'s own timer without --instance, and names the duplicate when only it runs', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      await box.start(DAILY, at(DAY, '10:05:00'));
+      await box.start(DAILY, at(DAY, '10:06:00'), undefined, dupId);
+
+      const own = await box.stop(DAILY, at(DAY, '10:30:00'));
+      const onlyDuplicate = await box.stop(DAILY, at(DAY, '10:31:00'));
+
+      expect(own.body).toMatchObject({ success: true, instanceId: `${DAILY}::${DAY}` });
+      expect(onlyDuplicate.exitCode).toBe(1);
+      expect(String(onlyDuplicate.body.error)).toBe(`Only a duplicate of ${DAILY} is running on ${DAY}; pass --instance ${dupId}.`);
+    });
+
+    it('refuses a duplicate that is done, unknown, or of a past day', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      await box.start(DAILY, at(DAY, '10:05:00'), undefined, dupId);
+      await box.stop(DAILY, at(DAY, '10:35:00'), undefined, {}, dupId);
+
+      const done = await box.start(DAILY, at(DAY, '11:00:00'), undefined, dupId);
+      const unknown = await box.start(DAILY, at(DAY, '11:00:00'), undefined, `${DAILY}::${DAY}::dup-nope`);
+      const notRunning = await box.stop(DAILY, at(DAY, '11:00:00'), undefined, {}, dupId);
+      const later = (await box.duplicate(DAILY, at(DAY, '11:00:00'))).body.instanceId as string;
+      const pastDay = await box.start(DAILY, at('2026-02-27', '09:00:00'), DAY, later);
+
+      expect(String(done.body.error)).toContain(`${dupId} of ${DAILY} is already done on ${DAY}.`);
+      expect(String(unknown.body.error)).toContain(`has no row ${DAILY}::${DAY}::dup-nope on ${DAY}`);
+      expect(String(notRunning.body.error)).toBe(`${dupId} of ${DAILY} is not running on ${DAY}.`);
+      expect(String(pastDay.body.error)).toContain('a duplicate starts on its own day only');
+      expect([done, unknown, notRunning, pastDay].map(run => run.exitCode)).toEqual([1, 1, 1, 1]);
+    });
+  });
+});

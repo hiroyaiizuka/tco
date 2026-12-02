@@ -47,9 +47,9 @@ export class CommentService {
   ) {}
 
   /** Comment on the timer `taskId` runs on `boardDate` (the plugin's leave-running-comment). */
-  async commentOnRunning(taskId: string, boardDate: string, input: string, now: Date): Promise<CommentResult> {
+  async commentOnRunning(taskId: string, boardDate: string, input: string, now: Date, instanceId?: string): Promise<CommentResult> {
     const body = requireText(input);
-    const record = await this.taskExecutionService.findRunningRecord(taskId, boardDate);
+    const record = await this.taskExecutionService.findRunningRecord(taskId, boardDate, instanceId);
     if (!record.instanceId) {
       throw new Error(`The running record of ${taskId} has no instanceId (started in an older plugin); comment on it in Obsidian.`);
     }
