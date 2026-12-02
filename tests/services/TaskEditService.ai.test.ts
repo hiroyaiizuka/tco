@@ -204,7 +204,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(elsewhere);
 
       await expect(edit(set({ prompt: 'NEW' }))).rejects.toThrow('prompt markers are not both inside its "## Prompt" section');
-      await expect(edit(set({ prompt: '' }))).rejects.toThrow('nothing was written');
+      await expect(edit(set({ prompt: '' }))).rejects.toThrow('Nothing was written');
       expect(vault.writeFile).not.toHaveBeenCalled();
     });
 

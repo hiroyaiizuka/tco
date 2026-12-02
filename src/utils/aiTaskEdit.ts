@@ -125,7 +125,8 @@ function placePrompt(body: string, prompt: string, eol: string): string {
     // Replacing between markers the reader does not see could take a heading and text with it (an empty prompt reads back the same).
     const section = promptSectionSpan(lines.map(line => line.text));
     if (!section || start < section[0] || end >= section[1]) {
-      throw new Error('The note\'s prompt markers are not both inside its "## Prompt" section, where the plugin reads them; nothing was written.');
+      throw new Error('The note\'s prompt markers are not both inside its "## Prompt" section, where the plugin reads them; ' +
+        'put a "## Prompt" heading right above them, or rewrite the body with --body. Nothing was written.');
     }
     lines.splice(start + 1, end - start - 1, ...block(promptLines(prompt)));
     return join(lines);

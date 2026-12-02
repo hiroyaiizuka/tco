@@ -86,6 +86,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `--ai`：人間タスクに `ai_task: true` と `ai_task_host`（`--host`、無ければ `claude`）を足す。本文に Prompt 見出しもマーカーも無ければ、本文の最後に `## Prompt`・空行・開始マーカー・（`--prompt` の中身）・終了マーカーを足す。プラグインの「種類を変更」は `save` → `updatePrompt` で同じく末尾に足す（違いは、tco は終了マーカーの後に改行を 1 つ付けることだけ。プラグインは付けない）。`tco add` で作った本文（`# 名前` だけ）なら H1 の直後と同じ位置で、`tco add --ai` の本文とバイト単位で同じになる。前に AI だった頃の Prompt 節が残っていれば本文は触らない。すでに AI タスクなら何もしない。
 - `--no-ai`：`ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync` の行だけを外す（`convertToHuman` の `AI_ONLY_KEYS`）。本文（Prompt 節も）・`scheduled_time`・ルーチン・`recipe` は残す。すでに人間タスクなら何もしない。
 - 計測中のタスクの種類は変えない（`--ai` で人間→AI、`--no-ai` で AI→人間。exit 1）。プラグインの「種類を変更」も実行中は断る（計測と AI の run が一緒に動くため）。プロンプトや host を直すだけなら計測中でも書く（プラグインの「AI タスクの設定を編集」も実行中を断らない）。
+- 既知の制限（プラグインの編集と同じ）：Prompt 見出しは列 0 の `## Prompt` だけを見る。1〜3 スペース下げた見出しやコードフェンスの中の見出しは見ないので、`--prompt` は本文の最後に新しい Prompt 節を足す。プラグインの ▶（見出しキャッシュの経路）は前の見出しを読みうる。プロンプトの中の setext 見出しも上の「読む」の制限と同じ。
 - プラグインは人間→AI の変更の時、その日の自動実行を飛ばす印を自分の中に付ける（`skipAmbientRunToday`）。tco はプラグインの中の状態に触れないので、`--ai` の後、予定時刻を過ぎていればその日のうちにプラグインが自動実行することがある。
 - `--json` は edit のいつもの形に `ai: { host, args, cwd, recipe, promptLength } | null`（直した後。人間タスクなら `null`）を足し、`before` / `after` に `promptLength`、`changed` に AI のキー名を足す（プロンプトや Prompt 節を書いた時は本文が変わるので、いつもどおり `body`）。`ai` の host・args・cwd・recipe とプロンプトは `utils/aiTaskRead.ts` の `readAiTaskView`（show と同じ読み方）から作る。
 
