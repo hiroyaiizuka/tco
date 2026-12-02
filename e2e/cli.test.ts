@@ -377,7 +377,8 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     type Row = { taskId: string; instanceId: string; state: string; isDuplicate: boolean };
     const rows = (taskId: string): Array<[string, string, boolean]> => sandbox.json<{ tasks: Row[] }>('list', today).body.tasks
       .filter(task => task.taskId === taskId)
-      .map(task => [task.instanceId, task.state, task.isDuplicate]);
+      .map((task): [string, string, boolean] => [task.instanceId, task.state, task.isDuplicate])
+      .sort((a, b) => Number(a[2]) - Number(b[2]));
 
     const taskId = sandbox.json<{ taskId: string }>('add', 'e2e twice', '--date', today).body.taskId;
     const duplicated = sandbox.json<Record<string, unknown>>('duplicate', taskId, '--time', '23:30');

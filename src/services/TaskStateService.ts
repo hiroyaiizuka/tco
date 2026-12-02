@@ -279,9 +279,7 @@ export function restoreDuplicatedInstances(
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };
     const task = withDuplicateOverrides(base, entry);
-    // Plugin isDeleted: only an entry naming the duplicate, or a permanent deletion of the task or note, removes it.
-    if (dayState.deletedInstances.some(deleted => DayStateService.isInForce(deleted) && (deleted.instanceId === instanceId ||
-      (deleted.deletionType === 'permanent' && ((!!task.taskId && deleted.taskId === task.taskId) || deleted.path === task.filePath))))) continue;
+    if (DayStateService.isInstanceDeleted(dayState, task.filePath, instanceId, task.taskId)) continue;
     // ignorePathHidden: hiding the note's routine for the day leaves its duplicates.
     if (dayState.hiddenRoutines.some(hidden => DayStateService.isHidden(hidden) && hidden.instanceId === instanceId)) continue;
     const run = executions.find(execution => text(execution.instanceId) === instanceId);

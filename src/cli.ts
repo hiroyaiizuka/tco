@@ -354,7 +354,7 @@ export function createProgram(): Command {
     .description('Put a running or done task back to idle (as the plugin\'s "Reset selected task")')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today)')
-    .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day')
+    .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day', parseInstanceIdOption)
     .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await resetCommand(services, taskId, { json, ...cmdOpts });

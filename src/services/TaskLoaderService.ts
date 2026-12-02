@@ -265,8 +265,10 @@ export class TaskLoaderService {
     };
 
     instances.sort((a, b) => {
-      if (this.useOrderBasedSort) {
-        // Sort by order if enabled and available
+      // Slots in time order; a saved order counts only within its slot, as on the plugin's board.
+      const slotDiff = slotIndex(a.slotKey) - slotIndex(b.slotKey);
+      if (slotDiff !== 0) return slotDiff;
+      if (this.useOrderBasedSort && a.slotKey === b.slotKey) {
         const orderA = savedOrderOf(dayState, orderKeyOf(a));
         const orderB = savedOrderOf(dayState, orderKeyOf(b));
 
@@ -275,9 +277,7 @@ export class TaskLoaderService {
         if (orderB !== undefined) return 1;
       }
 
-      // Fallback: sort by slot index (time order), then scheduled time, then name
-      const slotDiff = slotIndex(a.slotKey) - slotIndex(b.slotKey);
-      if (slotDiff !== 0) return slotDiff;
+      // Then scheduled time, then name
       const timeA = a.task.scheduledTime || '';
       const timeB = b.task.scheduledTime || '';
       if (timeA !== timeB) {

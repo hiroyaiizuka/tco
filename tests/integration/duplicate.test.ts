@@ -217,6 +217,17 @@ describe('tco duplicate', () => {
       expect((shown.body.instances as Array<Record<string, unknown>>).map(row => row.isDuplicate)).toEqual([false, true]);
     });
 
+    it('keeps the duplicate right after its source when another slot has smaller orders', async () => {
+      await editDay(d => {
+        d.orders = { [`${DAILY}::${SLOT}`]: 500, [`${REMINDER}::12:00-16:00`]: 520 };
+      });
+
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+
+      const ids = (await box.list(DAY)).map(row => row.instanceId);
+      expect(ids.indexOf(dupId)).toBe(ids.indexOf(`${DAILY}::${DAY}`) + 1);
+    });
+
     it('keeps the task and its other duplicates when Obsidian deletes one duplicate', async () => {
       const first = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
       const second = (await box.duplicate(DAILY, at(DAY, '10:01:00'))).body.instanceId as string;
@@ -242,6 +253,21 @@ describe('tco duplicate', () => {
       expect(run.body).toMatchObject({ success: true, restored: { deletedInstances: 0 } });
       expect(((await day()).deletedInstances as Array<{ restoredAt?: number }>)[0].restoredAt).toBeUndefined();
       expect((await rowsOf(DAILY)).map(row => row.isDuplicate)).toEqual([false]);
+    });
+
+    it('says a deleted duplicate is not brought back by restore, and move leaves its deletion alone', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      const tombstone = { instanceId: dupId, path: DAILY_PATH, deletionType: 'temporary', deletedAt: 5, taskId: DAILY };
+      await editDay(d => {
+        d.deletedInstances = [tombstone];
+      });
+
+      const reset = await box.reset(DAILY, at(DAY, '11:00:00'), { instance: dupId });
+      const services = await box.services();
+      await services.taskMutationService.moveToDate(DAILY, '2026-02-25', DAY);
+
+      expect(String(reset.body.error)).toBe(`${dupId} of ${DAILY} is deleted on ${DAY}; nothing there to reset. tco restore brings back only the task's own row.`);
+      expect((await day()).deletedInstances).toEqual([tombstone]);
     });
 
     it('refuses to reset a task Obsidian deleted for the day', async () => {

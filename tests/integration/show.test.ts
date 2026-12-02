@@ -178,7 +178,7 @@ describe('tco show', () => {
 
     const { body } = await show(DAILY);
 
-    expect(body.instances.map(row => [row.name, row.state])).toEqual([['daily-task', 'idle'], ['old name', 'done']]);
+    expect(body.instances.map(row => [row.name, row.state])).toEqual([['old name', 'done'], ['daily-task', 'idle']]);
     expect(await box.showText(DAILY, at(DAY, '10:00:00'))).toContain('done 07:00-07:20 (20m)  [0:00-8:00]  (as "old name")');
   });
 
