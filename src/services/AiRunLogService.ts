@@ -77,8 +77,7 @@ async function monthFolders(vault: VaultService, logsPath: string): Promise<stri
 
 /** The notes right in a month folder, where the plugin writes its logs (a subfolder is not read). */
 async function monthLogFiles(vault: VaultService, logsPath: string, month: string): Promise<string[]> {
-  const folder = `${logsPath}/${month}/`;
-  return (await vault.listMarkdownFiles(folder.slice(0, -1))).filter(path => !path.slice(folder.length).includes('/'));
+  return vault.listMarkdownFiles(`${logsPath}/${month}`, { recursive: false });
 }
 
 /** How many month folders and run notes the AI log folder holds (tco doctor's ai-logs), counted as monthRuns reads them. */
@@ -113,7 +112,9 @@ export class AiRunLogService {
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
     for (const month of await monthFolders(this.vault, this.logsPath)) {
       const { runs } = await this.monthRuns(month, task.name);
-      const latest = runs.filter(entry => isRunOfNote(entry.taskPath, entry.taskName, task)).sort(newestFirst)[0];
+      const latest = runs
+        .filter(entry => isRunOfNote(entry.taskPath, entry.taskName, task))
+        .reduce<AiRunLogEntry | null>((newest, entry) => (newest && newestFirst(newest, entry) <= 0 ? newest : entry), null);
       if (latest) return latest.run;
     }
     return null;
@@ -153,7 +154,8 @@ export class AiRunLogService {
   /**
    * The taskId of the note each run belongs to (isRunOfNote), or null: the note
    * at its `task_path`, or, in a log without one, the only note named its
-   * `task_name`. Reads the frontmatter of those notes only.
+   * `task_name`; and the log is named after that note, as --task reads it.
+   * Reads the frontmatter of those notes only.
    */
   async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
     if (entries.length === 0) return [];
@@ -176,7 +178,9 @@ export class AiRunLogService {
       const filePath = entry.taskPath === null
         ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
         : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
-      return filePath === null ? null : taskIdAt(filePath);
+      const logName = entry.run.logPath.slice(entry.run.logPath.lastIndexOf('/') + 1).normalize('NFC');
+      // A log not named after the note is not its run in --task (monthRuns), so it has no taskId either.
+      return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logName) ? null : taskIdAt(filePath);
     }));
   }
 
@@ -216,8 +220,12 @@ export function isRunOfNote(taskPath: string | null, taskName: string | null, no
   return taskName !== null && taskName.normalize('NFC') === note.name.normalize('NFC');
 }
 
-/** Newest started_at first; the same start, by log path from Z to A (UTF-16 code units, the same in every locale). */
+/**
+ * Newest started_at first; the same start, by log path (UTF-16 code units, the
+ * same in every locale), so the plugin's `…-2.md` for a second run in the
+ * same second comes before the first one's `….md`.
+ */
 export function newestFirst(a: AiRunLogEntry, b: AiRunLogEntry): number {
   const [x, y] = [a.run.logPath, b.run.logPath];
-  return b.at - a.at || (x < y ? 1 : x > y ? -1 : 0);
+  return b.at - a.at || (x < y ? -1 : x > y ? 1 : 0);
 }

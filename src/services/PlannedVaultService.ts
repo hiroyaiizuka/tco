@@ -37,8 +37,8 @@ export class PlannedVaultService extends VaultService {
     return super.fileExists(vaultRelativePath);
   }
 
-  override async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
-    const listed = await super.listMarkdownFiles(vaultRelativeDir);
+  override async listMarkdownFiles(vaultRelativeDir: string, options: { recursive?: boolean } = {}): Promise<string[]> {
+    const listed = await super.listMarkdownFiles(vaultRelativeDir, options);
     if (this.overlay.size === 0) return listed;
     // Listed paths keep the folder as given ("./Notes/..."); compare by absolute path and list planned notes the same way.
     const absDir = this.resolve(vaultRelativeDir);
@@ -48,7 +48,7 @@ export class PlannedVaultService extends VaultService {
     const keptAbs = new Set(resolved.map(({ absPath }) => absPath));
     for (const [absPath, content] of this.overlay) {
       const rel = relative(absDir, absPath);
-      const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
+      const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && (options.recursive !== false || !rel.includes(sep));
       if (content !== null && inside && absPath.endsWith('.md') && !keptAbs.has(absPath)) kept.push(`${base}/${rel.split(sep).join('/')}`);
     }
     return kept;

@@ -1,8 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
-import { durationOf, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
+import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
 import { taskNoteName } from '../utils/taskTitle.js';
-import { formatDate, formatLocalDateTime, getMonthKey, resolveDate } from '../utils/date.js';
+import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural } from '../utils/table.js';
@@ -47,6 +47,7 @@ export async function aiLogsCommand(
 ): Promise<void> {
   try {
     if (options.date !== undefined && options.month !== undefined) throw new Error('Give either --date or --month, not both.');
+    if (options.date === '') throw new Error('Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".');
     if (options.month !== undefined && !isValidMonthKey(options.month)) {
       throw new Error(`Invalid month format: "${options.month}". Use YYYY-MM.`);
     }
@@ -55,7 +56,7 @@ export async function aiLogsCommand(
     }
     const limit = parseLimit(options.limit);
     const date = options.date === undefined ? undefined : resolveDate(options.date, now);
-    const month = options.month ?? getMonthKey(date ?? formatDate(now));
+    const month = options.month ?? (date === undefined ? getMonthKeyFromDate(now) : getMonthKey(date));
 
     const taskId = options.task;
     const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
@@ -160,7 +161,7 @@ function describeStatuses(total: AiRunTotal): string {
   return other > 0 ? `${counted}, ${other} other` : counted;
 }
 
-/** A cost as the JSON total rounds it (six places). */
+/** A cost as the JSON total rounds it. */
 function dollars(value: number | null): string {
-  return value === null ? '-' : `$${Number(value.toFixed(6))}`;
+  return value === null ? '-' : `$${roundOff(value)}`;
 }

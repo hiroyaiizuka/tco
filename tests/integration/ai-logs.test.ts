@@ -211,6 +211,8 @@ describe('tco ai logs (reads only)', () => {
 
     expect(paths(body)).toEqual([`${LOGS}/2026-02/20260223-100000-ai-digest-2.md`]);
     expect(stderr).toBe('');
+    // Without --task it is listed, but as no note's run: the same rule gives it no taskId.
+    expect((await logs()).runs.find(row => row.logPath === `${LOGS}/2026-02/20260223-090000-renamed.md`)?.taskId).toBeNull();
     expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: `${LOGS}/2026-02/20260223-100000-ai-digest-2.md` });
   });
 
@@ -242,7 +244,8 @@ describe('tco ai logs (reads only)', () => {
 
     const [first] = (await logs({ task: AI, limit: '1' })).runs;
 
-    expect(first.logPath).toBe(`${LOGS}/2026-02/20260223-090000-ai-digest.md`);
+    // The plugin names a second run in the same second `…-2.md`: it comes first, as in tco show before this command.
+    expect(first.logPath).toBe(`${LOGS}/2026-02/20260223-090000-ai-digest-2.md`);
     expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: first.logPath });
   });
 
@@ -344,6 +347,7 @@ describe('tco ai logs (reads only)', () => {
     [{ date: '2026-02-20', month: '2026-02' }, 'Give either --date or --month, not both.'],
     [{ month: '2026-2' }, 'Invalid month format: "2026-2". Use YYYY-MM.'],
     [{ date: '2026-02-30' }, expect.stringContaining('Invalid date format: "2026-02-30"')],
+    [{ date: '' }, 'Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".'],
     [{ limit: '0' }, 'Invalid --limit: "0". Use a whole number of 1 or more.'],
     [{ limit: '1.5' }, 'Invalid --limit: "1.5". Use a whole number of 1 or more.'],
     [{ task: 'nope' }, 'Invalid taskId format: "nope". Expected "tc-task-<id>".'],

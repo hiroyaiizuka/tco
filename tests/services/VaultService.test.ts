@@ -132,6 +132,23 @@ describe('VaultService', () => {
         await rm(tempRoot, { recursive: true, force: true });
       }
     });
+
+    it('lists only the files right in the folder with recursive: false, never reading a subfolder', async () => {
+      const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-list-'));
+      const vaultRoot = join(tempRoot, 'vault');
+
+      try {
+        await mkdir(join(vaultRoot, 'Logs', 'locked'), { recursive: true });
+        await writeFile(join(vaultRoot, 'Logs', 'root.md'), '# root', 'utf-8');
+        await writeFile(join(vaultRoot, 'Logs', 'locked', 'child.md'), '# child', 'utf-8');
+        await chmod(join(vaultRoot, 'Logs', 'locked'), 0o000);
+
+        expect(await new VaultService(vaultRoot).listMarkdownFiles('Logs', { recursive: false })).toEqual(['Logs/root.md']);
+      } finally {
+        await chmod(join(vaultRoot, 'Logs', 'locked'), 0o755);
+        await rm(tempRoot, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('createFile', () => {

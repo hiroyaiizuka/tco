@@ -155,8 +155,8 @@ export class VaultService {
     return canWriteInPlace(this.resolve(vaultRelativePath));
   }
 
-  /** List all .md files in a directory (recursive) */
-  async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
+  /** List all .md files in a directory (recursive, unless `recursive: false`: only those right in it) */
+  async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
     if (!existsSync(absDir)) return [];
     const baseRelativeDir = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -170,7 +170,7 @@ export class VaultService {
         const childRelativePath = `${currentRelativeDir}/${entry.name}`;
 
         if (entry.isDirectory()) {
-          await walk(childAbsPath, childRelativePath);
+          if (recursive) await walk(childAbsPath, childRelativePath);
           continue;
         }
 

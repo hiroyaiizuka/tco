@@ -32,9 +32,14 @@ export function totalOf(entries: AiRunLogEntry[]): AiRunTotal {
   };
 }
 
-/** The sum of the known values, rounded off past 1e-6 so float noise (0.1 + 0.2) does not show; null when none is known. */
+/** Rounded off past 1e-6, so float noise (0.1 + 0.2) does not show. */
+export function roundOff(value: number): number {
+  return Number(value.toFixed(6));
+}
+
+/** The sum of the known values (roundOff); null when none is known. */
 function sumOf(values: Array<number | null>): number | null {
   const known = values.filter((value): value is number => value !== null);
   if (known.length === 0) return null;
-  return Number(known.reduce((sum, value) => sum + value, 0).toFixed(6));
+  return roundOff(known.reduce((sum, value) => sum + value, 0));
 }
