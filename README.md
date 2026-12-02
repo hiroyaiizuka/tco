@@ -537,7 +537,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
 - `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 
-**AI タスクの注意**：frontmatter が `ai_task: true` のノート（TaskChute Pro の AI タスク）は、既定では開始しません。何も書かずに exit 1 で、`--json` なら `reason: "ai-task"` と `isAiTask: true` が付きます。計測だけ始めると、プラグインがその行を idle に戻し、その日の AI の自動実行も止まるためです。AI を動かすのは Obsidian の ▶ です。計測だけでよければ `--timer-only` を付けます。
+**AI タスクの注意**：frontmatter が `ai_task: true` のノート（TaskChute Pro の AI タスク）は、既定では開始しません。何も書かずに exit 1 で、`--json` なら `reason: "ai-task"` と `isAiTask: true` が付きます。計測だけ始めると、プラグインがその行を idle に戻し、その日の AI の自動実行も止まるためです。AI を動かすのは Obsidian の ▶ か、`tco ai schedule` の予約です。計測だけでよければ `--timer-only` を付けます。
 
 ```bash
 # AI タスクの計測だけを始める（AI は動かない。出力に timerOnly: true と warning が付く）
@@ -800,6 +800,40 @@ tco duplicate tc-task-abc12345 --date 2026-02-26 --slot "16:00-0:00"
 ```
 
 `scheduledTime` は複製の予定時刻（`--time` が無ければ元のタスクの物、無ければ `null`）。
+
+---
+
+### `tco ai schedule` - AI タスクを今日の時刻に予約する
+
+AI タスク（`ai_task: true`）を今日の指定の時刻に予約し、プラグインの自動実行に走らせます。tco は起動しません。書くのはノートの `scheduled_time` と、ルーチンでなければ `target_date`（今日にする）だけです。
+
+```bash
+# 今日の 14:30 に予約
+tco ai schedule tc-task-abc12345 --at 14:30 --json
+
+# 今すぐ（今の時刻に予約。次の見回りで走る）
+tco ai schedule tc-task-abc12345
+```
+
+- 走らせるのはプラグインです。Obsidian が開いていて Pro が有効なら、予定時刻を過ぎた次の見回り（60 秒ごと）で始まります。1 日 1 回だけで、その日に一度走った（または済みになった）タスクは、予約し直してもその日はもう走りません。
+- 日付は選べません（今日だけ）。`--at` を省けば今の時刻（秒は切り捨て）です。
+- 次の時は exit 1 で何も書きません：AI タスクでない、`obsidian_sync` で人間タスクに連動している（連動先が始まった時に走るので予約できない）、今日すでに実行中か終わった行がある、今日が実行日でないルーチン、今日の一覧から消した（`tco restore` で戻してから）。
+- 同じ時刻でもう一度打つと、何も書かずに `changed: false` を返します。
+- Evergreens のメンテナー bot の見回り（× → ■）の直前の時刻には予約しないでください。走り出したばかりのタブを、終わったと見誤って閉じる恐れがあります。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-schedule",
+  "taskId": "tc-task-abc12345",
+  "date": "2026-12-02",
+  "scheduledTime": "14:30",
+  "changed": true,
+  "note": "If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it."
+}
+```
 
 ---
 

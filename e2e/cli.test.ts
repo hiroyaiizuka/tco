@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'duplicate', 'edit', 'doctor']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'duplicate', 'edit', 'doctor', 'ai']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
     expect(result.stdout).toContain('--dry-run');
@@ -635,5 +635,38 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       ['ai-host', true, 'No AI task note lacks a known ai_task_host (claude, codex, cursor)'],
     ]);
     expect(snapshot()).toEqual(before);
+  });
+
+  it('add --ai → ai schedule → show に予定時刻と今日 → もう一度で changed: false → start --timer-only → ai schedule は exit 1', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const yesterday = new Date(`${today}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    const added = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e schedule ai', '--date', yesterday.toISOString().slice(0, 10),
+      '--ai', '--prompt', 'Summarize');
+    expect(added.status).toBe(0);
+    const { taskId, filePath } = added.body;
+    const note = 'If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it.';
+
+    const scheduled = sandbox.json<Record<string, unknown>>('ai', 'schedule', taskId, '--at', '23:59');
+    expect(scheduled).toEqual({ status: 0, body: {
+      success: true, action: 'ai-schedule', taskId, date: today, scheduledTime: '23:59', changed: true, note,
+    } });
+    const shown = sandbox.json<{ scheduledTime: string; targetDate: string; shownOnDate: boolean }>('show', taskId).body;
+    expect(shown).toMatchObject({ scheduledTime: '23:59', targetDate: today, shownOnDate: true });
+    const written = readFileSync(sandbox.path(filePath), 'utf8');
+
+    const again = sandbox.json<Record<string, unknown>>('ai', 'schedule', taskId, '--at', '23:59');
+    expect(again.body).toMatchObject({ success: true, changed: false });
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
+    expect(sandbox.run('ai', 'schedule', taskId, '--at', '23:59').stdout).toContain(note);
+    // commander wraps the help at 80 columns.
+    expect(sandbox.run('ai', 'schedule', '--help').stdout.replace(/\s+/g, ' ')).toContain(note);
+
+    expect(sandbox.json('start', taskId, '--timer-only').status).toBe(0);
+    const refused = sandbox.json<Record<string, unknown>>('ai', 'schedule', taskId);
+    expect(refused).toEqual({ status: 1, body: {
+      success: false, error: 'e2e schedule ai already has a run today; the plugin starts a scheduled AI task once a day.',
+    } });
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
   });
 });

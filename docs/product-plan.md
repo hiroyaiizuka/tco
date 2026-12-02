@@ -29,6 +29,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco add "<名前>" --ai --host codex --args '--model "o 3"' --prompt-file <file>` が、プラグインの「タスクを追加」の AI モードと同じ形のノートを作る（AI の部分はプラグインの `createTaskFile` の出力とバイト単位で同じ）。プラグインの `readAiTaskConfig`・`extractPromptSection` で読み戻すと host・args・cwd・プロンプトが入力どおり。`--json` に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }`。続く `tco list --json` の行が `isAiTask: true`、`tco start` は exit 1。`--ai` 無しで AI のオプションを付けると exit 1 で何も書かない。
 - `ai_task: true`（厳密に boolean）のノートに `tco start` を打つと、何も書かずに exit 1 で `reason: "ai-task"`・`isAiTask: true` を返す。`--timer-only` を付ければいつもどおり計測が始まり、`timerOnly: true` と `warning` が付く。`tco stop` はいつもどおり止め、`warning` を付ける。`tco list --json` の各行と `tco show --json` に `isAiTask`。`"true"`（文字列）や `1` は人間タスクで、出力は変わらない。
 - AI タスクの `tco show --json` に `ai: { host, args, cwd, recipe, prompt, promptMarkers, linked }`（プラグインの `readAiTaskConfig`・`extractPromptSection`・`readObsidianTaskLinkConfig` と同じ読み方）と `lastAiRun`（`TaskChute/AI/Logs` の実行ログのうち、このノートの最新 1 件。無ければ `null`）。人間タスクは両方 `null`。`tco list --ai` は AI タスクだけ、`--human` はそれ以外だけ（プラグインのボード表示 ai / human と同じ）、両方は exit 1。AI の行に `aiHost`。`tco doctor` の checks に `ai-setting` `ai-logs` `ai-tasks` `ai-prompt-markers` `ai-host`。どれも何も書かない。
+- `tco ai schedule <taskId> --at <HH:mm> --json` が、AI タスクのノートの `scheduled_time` を `--at`（省けば今の時刻、秒は切り捨て）に、ルーチンでなければ `target_date` を今日にする。ほかの行は文字どおり残し、日次状態・`running-task.json`・inbox・AI のログには書かない。続く `tco show --json` の `scheduledTime` と `targetDate` が新しい値。同じ時刻で 2 回目は `changed: false` で何も書かない。人間タスク・`obsidian_sync` で連動しているノート・今日に running か done の行があるタスク・今日が due でないルーチン・今日の一覧から消したタスクは exit 1 で何も書かない。
 
 ## 今のコマンド
 
@@ -51,6 +52,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
+| `tco ai schedule <taskId>` | AI タスクを今日の `--at <HH:mm>`（省けば今）に予約し、プラグインの自動実行に走らせる。書くのはノートの `scheduled_time` と（ルーチンでなければ）`target_date` だけ。tco は起動しない（下の「AI タスク」） |
 | `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す。読むだけ |
 
 全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
@@ -78,7 +80,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - 既知の制限：プロンプト中の setext 見出し（下線形式）は Obsidian の見出しキャッシュで Prompt 節を終わらせる（プラグインと同じ制限）。
 - 既知の差：`show` の `prompt` は見出しキャッシュを使わない正規表現の経路なので、手で書いたノートの `## Prompt` の中のコードフェンスに逃がしていない `#` 行があると、tco はそこで節を切るが、プラグインの ▶（見出しキャッシュの経路）は切らない。1〜3 スペース下げた `  ## Prompt` も、見出しキャッシュは見出しと読むが tco は読まない（`prompt: null`）。逆に、プロンプトの中の setext 見出し（上の制限）で見出しキャッシュが節を切っても、tco は切らない。本文の前の方のコードフェンスの中に `## Prompt` の行があると、tco はそちらを節とみなす（見出しキャッシュは飛ばす）。どれも、tco の `prompt` と ▶ で走るプロンプトが食い違いうる場合で、tco add とプラグインのモーダルが書く普通のノートでは起きない。tco add とプラグインのモーダルが書くノートは `#` 行を逃がすので、この差は出ない。
 
-AI を動かすのは Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い。データを置いてプラグインに走らせる形）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
+**予約する（`tco ai schedule`）**：tco は起動しない。起動はプラグインの自動実行。`tco ai schedule <taskId> [--at <HH:mm>]` は、ノートの `scheduled_time`（と、ルーチンでなければ `target_date` を今日）を行単位で書くだけで、自動実行がそれを拾う（プラグインは frontmatter を metadataCache で読み、60 秒ごとと、フォーカス・表示の復帰の時に候補を探し直す）。日付のオプションは無く、明日の予約は作らない。走る条件はプラグインが持つ：Obsidian が開いている、Pro が有効、1 日 1 回（台帳は Obsidian の localStorage にあり tco は読めない。その日に一度走った・「済み」になったタスクは、reset して予約し直してもその日はもう走らない）、`obsidian_sync` で連動しているノートは不可（連動先の人間タスクが始まった時に走るので、自動実行の候補から外れる）。拒否するのは、自動実行がその日に起動しない場合だけ：人間タスク、連動、今日に running か done の行がある（自動実行は「済み」にして起動しない）、今日が due でないルーチン（無効のルーチンも）、今日の一覧から消した（自動実行は「済み」にする。`tco restore` で戻してから）。非ルーチンの `target_date` を書き換えても、元の日に日次状態の記録は要らない（`TaskMutationService.moveToDate` も非ルーチンには元の日の tombstone を置かない。一覧に出る日は `target_date` で決まる）。**注意**：Evergreens のメンテナー bot の見回り（× → ■）の直前の時刻に予約しない。走り出したばかりの終わっていないタブを、終わったと見誤って閉じる恐れがある。
+
+AI を動かすのは Obsidian の ▶ か `tco ai schedule` の予約（上）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
 
 ## 次に来る予定
 

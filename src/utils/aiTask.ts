@@ -9,7 +9,10 @@ export function isAiTask(frontmatter: Record<string, unknown> | null | undefined
 
 /** The `warning` of `tco start --timer-only` on an AI task; the refusal says the same and adds the way past it. */
 export const AI_TASK_START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
-  'Run the AI with ▶ in Obsidian or, later, `tco ai schedule <taskId>` (not yet available).';
+  'Run the AI with ▶ in Obsidian or schedule it with `tco ai schedule <taskId>`.';
+
+/** The one line of `tco ai schedule` (its `note`, its human output and its help): tco writes the time, the plugin runs it. */
+export const AI_SCHEDULE_NOTE = 'If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it.';
 
 export const AI_TASK_STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
 

@@ -90,63 +90,42 @@ export class TaskLoaderService {
     return tasks;
   }
 
+  /**
+   * Whether the note belongs to the day by its frontmatter alone: an active routine when
+   * RoutineService.isDue (a target_date other than routine_start is a move), a disabled
+   * routine or another task on its target_date, else on the day it was made.
+   */
+  isDueOn(taskData: TaskData, dateKey: string, now: Date = new Date()): boolean {
+    const data = taskData.frontmatter;
+    const isRoutine = taskData.isRoutine === true;
+    const targetDate = this.normalizeDateValue(data.target_date);
+
+    if (isRoutine && taskData.routineEnabled !== false) {
+      const routineStart = this.normalizeDateValue(data.routine_start);
+      const movedTargetDate = targetDate && targetDate !== routineStart ? targetDate : undefined;
+      return RoutineService.isDue(dateKey, RoutineService.parseFrontmatter(data), movedTargetDate);
+    }
+    if (targetDate) return targetDate === dateKey;
+    // Disabled routine without target_date: today; another task: the day it was made.
+    if (isRoutine) return dateKey === formatDate(now);
+    return this.resolveCreatedDate(taskData) === dateKey;
+  }
+
+  /** The day's state took the note's own row off the day: a hidden routine, or a deletion of that row. */
+  isTakenOffOn(taskData: TaskData, dateKey: string, dayState: DayState): boolean {
+    if (taskData.isRoutine === true && this.isHiddenInDayState(taskData.filePath, dayState)) return true;
+    const instanceId = generateInstanceId(taskData.taskId || taskData.filePath, dateKey);
+    return DayStateService.isInstanceDeleted(dayState, taskData.filePath, instanceId, taskData.taskId, dateKey);
+  }
+
   private instancesForTask(
     taskData: TaskData,
     dateKey: string,
     dayState: DayState,
     now: Date,
   ): TaskInstance[] {
-    const filePath = taskData.filePath;
-    const data = taskData.frontmatter;
-    const isRoutine = taskData.isRoutine === true;
-    const routineEnabled = taskData.routineEnabled !== false;
-
-    let shouldShow: boolean;
-
-    if (isRoutine && routineEnabled) {
-      // Active routine: use RoutineService.isDue()
-      const targetDate = this.normalizeDateValue(data.target_date);
-      const routineStart = this.normalizeDateValue(data.routine_start);
-      const movedTargetDate = targetDate && targetDate !== routineStart
-        ? targetDate
-        : undefined;
-      const rule = RoutineService.parseFrontmatter(data);
-      shouldShow = RoutineService.isDue(dateKey, rule, movedTargetDate);
-    } else if (isRoutine && !routineEnabled) {
-      // Disabled routine: show on target_date only, or today if no target_date
-      const targetDate = this.normalizeDateValue(data.target_date);
-      if (targetDate) {
-        shouldShow = targetDate === dateKey;
-      } else {
-        shouldShow = dateKey === formatDate(now);
-      }
-    } else {
-      // Non-routine: show on target_date, or creation date
-      const targetDate = this.normalizeDateValue(data.target_date);
-      if (targetDate) {
-        shouldShow = targetDate === dateKey;
-      } else {
-        const createdDate = this.resolveCreatedDate(taskData);
-        if (createdDate) {
-          shouldShow = createdDate === dateKey;
-        } else {
-          shouldShow = false;
-        }
-      }
-    }
-
-    if (!shouldShow) return [];
-
-    // Check hidden routines
-    if (isRoutine && this.isHiddenInDayState(filePath, dayState)) {
-      return [];
-    }
-
-    // Check deleted instances
-    const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
-    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId, dateKey)) {
-      return [];
-    }
+    if (!this.isDueOn(taskData, dateKey, now) || this.isTakenOffOn(taskData, dateKey, dayState)) return [];
+    const instanceId = generateInstanceId(taskData.taskId || taskData.filePath, dateKey);
 
     // Determine slot key
     const slotKey = this.resolveSlotKey(taskData, dayState);

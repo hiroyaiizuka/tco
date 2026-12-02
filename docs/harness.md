@@ -45,6 +45,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › AI タスク（`ai_task: true`）の start → start --timer-only → stop | プラグインの形の AI ノートを置き、`start` が exit 1 で `reason: "ai-task"`・`isAiTask: true`（人向けは stderr）、`TaskChute/Log` は不変。`start --timer-only` で `timerOnly: true` と `warning`、`list --json` の行が `running`・`isAiTask: true`（ほかの行は `false`）、人向けの `list` に `🤖`。`stop` で `warning`、`show --json` が `isAiTask: true` と `done` |
 | › add --ai → show の ai → list --ai → lastAiRun → doctor | `add --ai --host cursor` の後、`show --json` の `ai` が host・args・cwd・prompt（`#` 行は戻る）・`promptMarkers: true`。`TaskChute/AI/Logs/<月>/` に手で置いた実行ログが `lastAiRun` に出る。`list --ai` にそのタスクだけ（`aiHost`）、`--human` に出ない、両方は exit 1。`doctor` の `ai-logs` が 1 月・1 ノート、ほかの AI の check も ok。どのコマンドも Vault と HOME のファイルを変えない |
 | › add --ai → list → show → start | `add --ai --host codex --args --cwd --prompt-file -`（stdin、CRLF・`#` 行）で `isAiTask: true` と `ai`、ノートに AI のキーとマーカー（`#` 行は `\#`）。`list --json` の行が idle・`isAiTask: true`、`show --json` の frontmatter に `ai_task: true` と args の配列、本文にマーカー。`start` は exit 1 で `running-task.json` を作らない。人向けの add に「tco does not start it」。`--ai` 無しの `--prompt --recipe` は exit 1 でノートが増えない |
+| › add --ai → ai schedule → start --timer-only | 前日の `add --ai` を `ai schedule --at 23:59` で `changed: true`・今日、`show --json` の `scheduledTime` と `targetDate` が新しい値。2 回目は `changed: false` でノートが変わらない。人向けの出力と `ai schedule --help` に「tco does not start it」の 1 文。`start --timer-only` の後の `ai schedule` は exit 1（「already has a run today」）でノートが変わらない |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -66,6 +67,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `persistence.spec.ts` | tco だけ・画面だけ・画面 → tco の 3 本と各コメントの後、ビューを開き直して畳んでも、行は全部 done、`comments` と実行ログの entry が全部残り、`tco list` も同じに読む |
 | `ai-task.spec.ts` | プラグインの形の AI ノート（`ai_task: true`）が盤面に行として出て idle、`tco list` で `isAiTask: true`。`tco start`（`--timer-only` なし）は exit 1 で、`running-task.json` は空のまま、行も idle のまま。🤖 の行飾りと AI の実行は Pro ライセンスが要るので見ない（CI に無い） |
 | `add-ai.spec.ts` | `tco add --ai --host codex --args --cwd --prompt`（`#` 行入り）のノートを、Obsidian の metadataCache が `ai_task: true`・args の配列・cwd と読み、見出しは `# 名前` と `## Prompt` の 2 つだけ（プロンプトの `#` 行が節を切らない）。盤面に行として出て idle、`tco list` で `isAiTask: true`。何も起動しない（`running-task.json` は空） |
+| `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が `8:00-12:00` の時間帯に出る。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ `16:00-0:00` に出て idle、`tco list` も同じ。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
 
 ### CI だけで回す
 

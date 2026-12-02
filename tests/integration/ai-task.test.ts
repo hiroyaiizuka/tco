@@ -14,7 +14,7 @@ const DAY = '2026-02-26';
 const RUNNING = `${LOG}/running-task.json`;
 
 const START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
-  'Run the AI with ▶ in Obsidian or, later, `tco ai schedule <taskId>` (not yet available).';
+  'Run the AI with ▶ in Obsidian or schedule it with `tco ai schedule <taskId>`.';
 const STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
 const REFUSAL = `Inbox digest is an AI task. ${START_WARNING} Use --timer-only to start the timer anyway.`;
 

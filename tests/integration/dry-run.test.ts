@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { join, relative } from 'node:path';
+import type { Command } from 'commander';
 import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
@@ -195,6 +196,11 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => [`write ${LOG}/${month()}-state.json`],
     },
     {
+      command: 'ai schedule',
+      prepare: async () => ['ai', 'schedule', await add('Scheduled AI', '--ai', '--prompt', 'Summarize'), '--at', '10:00'],
+      writes: () => ['write vault/TaskChute/Task/Scheduled AI.md'],
+    },
+    {
       command: 'init',
       prepare: async () => ['init', sandbox.vault],
       writes: () => ['write home/.tcorc'],
@@ -208,7 +214,10 @@ describe('--dry-run and TCO_READONLY', () => {
   it('covers every command: each one either only reads or has a case here', () => {
     const covered = [...cases.map(c => c.command), ...READ_ONLY_COMMANDS].sort();
 
-    expect(createProgram().commands.map(command => command.name()).sort()).toEqual(covered);
+    // A group such as `ai` counts by its subcommands (`ai schedule`).
+    const names = (command: Command, prefix = ''): string[] => command.commands.flatMap(sub =>
+      (sub.commands.length > 0 ? names(sub, `${prefix}${sub.name()} `) : [`${prefix}${sub.name()}`]));
+    expect(names(createProgram()).sort()).toEqual(covered);
   });
 
   it.each(cases)('$command --dry-run writes nothing to the vault or HOME and lists the writes it would make', async ({ prepare, writes }) => {
