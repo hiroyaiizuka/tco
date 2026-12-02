@@ -1,4 +1,5 @@
 import matter from 'gray-matter';
+import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 
 /**
@@ -26,6 +27,20 @@ export class FrontmatterService {
     const result = matter(raw);
     const data = normalizeSexagesimal(cloneData(result.data));
     return { data, content: result.content };
+  }
+
+  /**
+   * A note as written, for showing it. The frontmatter is read with YAML's core
+   * schema, so an unquoted date or HH:mm stays the string in the file (the
+   * default schema turns `2026-02-26` into a Date and `09:55` into 595).
+   */
+  async readNote(vaultRelativePath: string): Promise<{ frontmatter: Record<string, unknown>; body: string }> {
+    const result = matter(await this.vault.readFile(vaultRelativePath), {
+      engines: { yaml: text => yaml.safeLoad(text, { schema: yaml.CORE_SCHEMA }) as object },
+    });
+    const loaded: unknown = result.data;
+    const frontmatter = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};
+    return { frontmatter, body: noteBody(result.content) };
   }
 
   /** Update frontmatter fields and write back to file */
@@ -99,24 +114,6 @@ function normalizeSexagesimal(data: Record<string, unknown>): Record<string, unk
 export function noteBody(content: string): string {
   const trimmed = content.replace(/\r\n/g, '\n').replace(/\n+$/, '');
   return trimmed === '' ? '' : `${trimmed}\n`;
-}
-
-/**
- * Parsed frontmatter as it was written, for JSON: js-yaml reads an unquoted
- * `2026-02-26` as a Date, which would print as "2026-02-26T00:00:00.000Z".
- * A date-only value goes back to YYYY-MM-DD; a date with a time to its ISO instant.
- */
-export function frontmatterAsWritten(value: unknown): unknown {
-  if (value instanceof Date) {
-    if (!Number.isFinite(value.getTime())) return null;
-    const iso = value.toISOString();
-    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
-  }
-  if (Array.isArray(value)) return value.map(frontmatterAsWritten);
-  if (value && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frontmatterAsWritten(item)]));
-  }
-  return value;
 }
 
 /**

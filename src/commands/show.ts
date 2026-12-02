@@ -1,7 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
-import { frontmatterAsWritten } from '../services/FrontmatterService.js';
 import { isValidTaskId } from '../utils/security.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
@@ -35,7 +34,7 @@ export async function showCommand(
     const notePaths = new Set(tasks.map(candidate => candidate.filePath));
     const instances = day.filter(i =>
       i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
-    const body = await services.taskLoaderService.loadBody(task.filePath);
+    const note = await services.frontmatterService.readNote(task.filePath);
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -45,8 +44,8 @@ export async function showCommand(
         taskId,
         name: task.name,
         filePath: task.filePath,
-        frontmatter: frontmatterAsWritten(task.frontmatter),
-        body,
+        frontmatter: note.frontmatter,
+        body: note.body,
         scheduledTime: task.scheduledTime ?? null,
         estimatedMinutes: task.estimatedMinutes ?? null,
         project: task.project ?? null,
@@ -60,7 +59,7 @@ export async function showCommand(
         shownOnDate: instances.length > 0,
       }, true));
     } else {
-      console.log(formatDetail({ taskId, task, body, routine, dateKey, instances, comments }));
+      console.log(formatDetail({ taskId, task, body: note.body, routine, dateKey, instances, comments }));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -84,8 +83,8 @@ interface Detail {
 }
 
 function formatDetail({ taskId, task, body, routine, dateKey, instances, comments }: Detail): string {
-  const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value ?? '-'}`;
-  const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project ?? task.projectPath;
+  const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value || '-'}`;
+  const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project || task.projectPath;
   const lines = [
     task.name,
     field('taskId', taskId),
@@ -107,7 +106,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
   }
 
   lines.push('', 'Body:');
-  const bodyLines = body.replace(/^(\r?\n)+/, '').split(/\r?\n/).slice(0, -1);
+  const bodyLines = body.replace(/^\n+/, '').split('\n').slice(0, -1);
   if (bodyLines.length === 0) lines.push('  (empty)');
   lines.push(...bodyLines.slice(0, BODY_PREVIEW_LINES).map(line => `  ${line}`));
   if (bodyLines.length > BODY_PREVIEW_LINES) lines.push(`  … (+${bodyLines.length - BODY_PREVIEW_LINES} lines)`);

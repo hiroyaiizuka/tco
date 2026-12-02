@@ -1,7 +1,7 @@
 import type { TaskData, TaskInstance, DayState } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import { noteBody, type FrontmatterService } from './FrontmatterService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
 import { RoutineService } from './RoutineService.js';
 import { SectionConfigService } from './SectionConfigService.js';
@@ -72,11 +72,6 @@ export class TaskLoaderService {
     this.sortInstances(instances, dayState);
 
     return { instances, tasks };
-  }
-
-  /** A note's body (see noteBody). */
-  async loadBody(filePath: string): Promise<string> {
-    return noteBody((await this.frontmatterService.parseFrontmatter(filePath)).content);
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */

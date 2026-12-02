@@ -147,15 +147,15 @@ describe('tco show', () => {
     })]);
   });
 
-  it('prints unquoted YAML dates as written, not as instants', async () => {
+  it('prints unquoted YAML dates and times as written', async () => {
     await box.write('TaskChute/Task/dated.md', [
-      '---', 'taskId: tc-task-dated', 'target_date: 2026-02-26', 'due: [2026-03-01]', 'at: 2026-02-26T10:00:00Z', '---', '',
+      '---', 'taskId: tc-task-dated', 'target_date: 2026-02-26', 'due: [2026-03-01]', 'at: 2026-02-26T10:00:00Z', 'mid: 2026-02-26T00:00:00Z', 'start: 09:55', '---', '',
     ].join('\n'));
 
     const { body } = await show('tc-task-dated');
 
     expect(body.frontmatter).toEqual({
-      taskId: 'tc-task-dated', target_date: DAY, due: ['2026-03-01'], at: '2026-02-26T10:00:00.000Z',
+      taskId: 'tc-task-dated', target_date: DAY, due: ['2026-03-01'], at: '2026-02-26T10:00:00Z', mid: '2026-02-26T00:00:00Z', start: '09:55',
     });
     expect(body).toMatchObject({ targetDate: DAY, shownOnDate: true });
   });
@@ -180,7 +180,7 @@ describe('tco show', () => {
     expect(body.instances.map(row => [row.name, row.state])).toEqual([['daily-task', 'idle'], ['old name', 'done']]);
   });
 
-  it('says when a rule never comes up', async () => {
+  it('says when a rule matches no day, and drops an interval isDue ignores', async () => {
     await box.write('TaskChute/Task/odd.md', [
       '---', 'taskId: tc-task-odd', 'isRoutine: true', 'routine_type: daily', 'routine_interval: 2', '---', '',
     ].join('\n'));
@@ -192,10 +192,10 @@ describe('tco show', () => {
       'routine_week: 1', '---', '',
     ].join('\n'));
 
-    expect(await box.showText('tc-task-odd', at(DAY, '10:00:00'))).toContain('routine    Every 2 days (never due: needs a start date)');
-    expect(await box.showText('tc-task-noday', at(DAY, '10:00:00'))).toContain('routine    Every week (never due: no weekday)');
+    expect(await box.showText('tc-task-odd', at(DAY, '10:00:00'))).toContain('routine    Every 2 days (matches no day: an interval needs a start date)');
+    expect(await box.showText('tc-task-noday', at(DAY, '10:00:00'))).toContain('routine    Every week (matches no day: no weekday)');
     expect(await box.showText('tc-task-everymonth', at(DAY, '10:00:00')))
-      .toContain('routine    Every month (interval 3 needs a start date) on the 1st (never due: no weekday)');
+      .toContain('routine    Every month on the 1st (matches no day: no weekday)');
   });
 
   it('fails with exit 1 for a taskId no note has, and for a malformed one', async () => {

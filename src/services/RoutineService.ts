@@ -132,6 +132,35 @@ export class RoutineService {
     return this.pick(rule.monthDaySet, rule.monthDay);
   }
 
+  /**
+   * Why the rule itself matches no date, as the calculators below decide it
+   * (a moved target_date still comes up), or undefined when it matches some.
+   */
+  static matchesNoDay(rule: RoutineRule): string | undefined {
+    switch (rule.type) {
+      case 'daily':
+        return Math.max(1, rule.interval || 1) > 1 && !rule.start ? 'an interval needs a start date' : undefined;
+      case 'weekly':
+        return this.weeklyWeekdays(rule).length === 0 ? 'no weekday' : undefined;
+      case 'monthly': {
+        const missing = [
+          this.monthlyWeeks(rule).length === 0 ? 'no week' : '',
+          this.monthlyWeekdays(rule).length === 0 ? 'no weekday' : '',
+        ].filter(Boolean);
+        return missing.length > 0 ? missing.join(', ') : undefined;
+      }
+      case 'monthly_date':
+        return this.monthDays(rule).length === 0 ? 'no day of the month' : undefined;
+    }
+  }
+
+  /** The interval isDue applies: monthly rules count months from the start date, so without one it is 1. */
+  static effectiveInterval(rule: RoutineRule): number {
+    const interval = Math.max(1, rule.interval || 1);
+    const monthly = rule.type === 'monthly' || rule.type === 'monthly_date';
+    return monthly && !rule.start ? 1 : interval;
+  }
+
   private static pick<T>(set: T[] | undefined, single: T | undefined): T[] {
     if (Array.isArray(set) && set.length > 0) return set;
     return single === undefined ? [] : [single];
