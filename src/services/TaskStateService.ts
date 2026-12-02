@@ -19,13 +19,18 @@ function titleFromPath(path: string | undefined): string | undefined {
   return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
 }
 
+/** The task's title as an execution recorded it: taskTitle, legacy taskName, or the note's file name. */
+export function executionTitle(entry: TaskLogEntry): string | undefined {
+  return text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(text(entry.taskPath));
+}
+
 /** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */
-function resolveDurationSec(entry: TaskLogEntry): number | undefined {
+export function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   if (typeof entry.durationSec === 'number' && Number.isFinite(entry.durationSec)) {
     return Math.max(0, Math.floor(entry.durationSec));
   }
-  const start = timeToSeconds(entry.startTime);
-  const stop = timeToSeconds(entry.stopTime);
+  const start = timeToSeconds(text(entry.startTime));
+  const stop = timeToSeconds(text(entry.stopTime));
   if (start === undefined || stop === undefined) return undefined;
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
 }
@@ -69,7 +74,7 @@ export function buildDoneInstances(
     return {
       entry,
       taskPath,
-      taskTitle: text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(taskPath) ?? 'Untitled task',
+      taskTitle: executionTitle(entry) ?? 'Untitled task',
       slotKey: rawSlot && sectionConfig.isValidSlotKey(rawSlot)
         ? rawSlot
         : sectionConfig.calculateSlotKeyFromTime(text(entry.startTime)) ?? 'none',

@@ -1,7 +1,7 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { createServices, type ServiceContainer } from '../../src/cli';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
@@ -12,6 +12,7 @@ import { showCommand } from '../../src/commands/show';
 import { resetCommand } from '../../src/commands/reset';
 import { restoreCommand } from '../../src/commands/restore';
 import { deleteCommand } from '../../src/commands/delete';
+import { logCommand } from '../../src/commands/log';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -114,6 +115,17 @@ export class ExecutionSandbox {
     return this.logSpy!.mock.calls.at(-1)?.[0] as string;
   }
 
+  log(date: string | undefined, now: Date, month?: string): Promise<CommandRun> {
+    return this.capture(services => logCommand(services, date, { json: true, month }, now));
+  }
+
+  /** What `tco log` prints without --json. */
+  async logText(date: string | undefined, now: Date, month?: string): Promise<string> {
+    this.logSpy!.mockClear();
+    await logCommand(await this.services(), date, { json: false, month }, now);
+    return this.logSpy!.mock.calls.at(-1)?.[0] as string;
+  }
+
   async listBody(date: string): Promise<Record<string, unknown>> {
     return (await this.capture(services => listCommand(services, date, { json: true }))).body;
   }
@@ -125,6 +137,23 @@ export class ExecutionSandbox {
 
   path(relative: string): string {
     return join(this.vault, relative);
+  }
+
+  /** Every file under the sandbox (vault and HOME) with its content and mtime, to show a command wrote nothing. */
+  async files(): Promise<Map<string, { content: string; mtimeMs: number }>> {
+    const files = new Map<string, { content: string; mtimeMs: number }>();
+    const walk = async (dir: string): Promise<void> => {
+      for (const entry of await readdir(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          await walk(path);
+        } else {
+          files.set(relative(this.workDir, path), { content: await readFile(path, 'utf-8'), mtimeMs: (await stat(path)).mtimeMs });
+        }
+      }
+    };
+    await walk(this.workDir);
+    return files;
   }
 
   exists(relative: string): boolean {
