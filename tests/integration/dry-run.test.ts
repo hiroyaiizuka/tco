@@ -201,6 +201,20 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => ['write vault/TaskChute/Task/Scheduled AI.md'],
     },
     {
+      command: 'ai link',
+      prepare: async () => ['ai', 'link', await add('Linked AI', '--ai', '--prompt', 'Summarize'), '--to', 'Linked'],
+      writes: () => ['write vault/TaskChute/Task/Linked AI.md'],
+    },
+    {
+      command: 'ai unlink',
+      prepare: async () => {
+        const taskId = await add('Unlinked AI', '--ai', '--prompt', 'Summarize');
+        await live('ai', 'link', taskId, '--to', 'Unlinked');
+        return ['ai', 'unlink', taskId];
+      },
+      writes: () => ['write vault/TaskChute/Task/Unlinked AI.md'],
+    },
+    {
       command: 'init',
       prepare: async () => ['init', sandbox.vault],
       writes: () => ['write home/.tcorc'],

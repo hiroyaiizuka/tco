@@ -32,6 +32,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco ai schedule <taskId> --at <HH:mm> --json` が、AI タスクのノートの `scheduled_time` を `--at`（省けば今の時刻、秒は切り捨て）に、ルーチンでなければ `target_date` を今日にする。ほかの行は文字どおり残し、日次状態・`running-task.json`・inbox・AI のログには書かない。続く `tco show --json` の `scheduledTime` と `targetDate` が新しい値。同じ時刻で 2 回目は `changed: false` で何も書かない。ルーチンは `--at` が必須で、書いた時は `warning` が付く。人間タスク・`obsidian_sync` で連動しているノート・今日に running か done の行があるタスク・今日が due でないルーチン・`--at` の無いルーチン・今日の一覧から消したタスクは exit 1 で何も書かない。
 - `tco add` → `tco edit --ai --prompt <text>` → `tco edit --json` の `ai` が `{ host, args, cwd, recipe, promptLength }`、`tco show --json` の `ai` の host・args・prompt が渡したとおり → `tco edit --prompt-file -` でプロンプトが変わる → `tco edit --no-ai` → `show` の `ai` が `null` で本文（Prompt 節）は残る。プラグインの `readAiTaskConfig`・`extractPromptSection` で読み戻すと、edit で渡した host・args・cwd・プロンプトのとおり。人間タスクに `--host` などを `--ai` 無しで付ける、`--ai` と `--no-ai` を両方、`--no-ai` と AI のオプションを両方、マーカーが壊れたノートの `--prompt`、計測中のタスクの型を変える、はどれも exit 1 で何も書かない。
 - `TaskChute/AI/Logs/YYYY-MM/` に実行ログを置いた後の `tco ai logs --json` が、その月（既定は今月、`--month YYYY-MM`、`--date` ならその日の月）のログを `started_at` の新しい順に `runs`（`logPath`・`taskPath`・`taskName`・`taskId`・`host`・`status`・`mode`・`startedAt`・`endedAt`・`durationSec`・`exitCode`・`costUsd`・`numTurns`・`error`・`recipePath`）で返し、`count`（返した件数）と `total`（絞った全件の `runs`・`succeeded`・`failed`・`stopped`・`interrupted`・`costUsd`・`durationSec`）を付ける。`--date` はその日（現地時刻）に始まった物だけ、`--task <taskId>` はそのノートの物だけ、`--limit`（既定 50）で件数を切る。frontmatter が壊れたログは飛ばして stderr に 1 行、フォルダが無ければ `runs: []`、どちらも exit 0。`--date` と `--month` を両方は exit 1。何も書かない（AI のログにも Vault にも `~/.tcorc` にも）。
+- `tco ai link <aiTaskId> --to "<人間タスクの表示名>" [--match exact|contains] --json` が、AI タスクのノートの frontmatter に `obsidian_sync: { enabled: true, taskTitle: <--to を trim>, matchType: <--match、既定 exact> }` を入れ子の 4 行で書く（あれば置き換え）。ほかの行は文字どおり残す。続く `tco show --json` の `ai.linked` が同じ値。`--json` は `{ success, action: "ai-link", taskId, linked, matchedHumanTasks: [{ taskId, title }], changed, warning? }`。合う人間タスクが 0 件・2 件以上の時、対象が有効な AI ルーチンでない時、有効な AI ルーチンが `scheduled_time` を持つ時（自動実行から外れる）、別の連動を置き換えた時、同じ人間タスクに別の有効な AI ルーチンが既に連動している時は `warning`（書くことは書く）。同じ値で 2 回目は `changed: false` で何も書かない。人間タスク・空の `--to`・`exact` / `contains` 以外の `--match` は exit 1 で何も書かない。`tco ai unlink <aiTaskId>` は `obsidian_sync` の行（入れ子ごと）を外し、`linked: null`。外した連動が有効で、ノートに自動実行の時刻（`scheduled_time || 開始時刻` の有効な HH:mm）があれば、自動実行に戻る `warning`。無ければ `changed: false` で何も書かない。
 
 ## 今のコマンド
 
@@ -56,6 +57,8 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
 | `tco ai schedule <taskId>` | AI タスクを今日の `--at <HH:mm>`（省けば今）に予約し、プラグインの自動実行に走らせる。書くのはノートの `scheduled_time` と（ルーチンでなければ）`target_date` だけ。tco は起動しない（下の「AI タスク」） |
 | `tco ai logs` | プラグインが書いた AI の実行ログを新しい順に一覧し、合計（件数・status 別・コスト・時間）を出す（`--task` `--date` / `--month` `--limit`）。読むだけ（下の「AI タスク」） |
+| `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to <表示名>` `--match exact\|contains`）。書くのはノートの `obsidian_sync` だけ。連動した AI ルーチンは、表示名の合う人間タスクが始まった時にプラグインが起動する（下の「AI タスク」） |
+| `tco ai unlink <aiTaskId>` | AI タスクの連動（`obsidian_sync`）を外す。無ければ何もしない |
 | `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す。読むだけ |
 
 全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
@@ -105,7 +108,15 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `total.costUsd` と `total.durationSec` は、値のある行だけの合計（無い行を 0 と数えない）。1 件も無ければ `null`。`succeeded`・`failed`・`stopped`・`interrupted` は status ごとの件数（`starting`・`running`・`stopping` は `runs` にだけ数える。人向けの合計の行では、合うように残りを `other` で出す）。
 - 保持日数（`aiTaskLogRetentionDays`、既定 30）を過ぎたログはプラグインがゴミ箱へ送るので、古い月は空になりうる。
 
-AI を動かすのは Obsidian の ▶ か `tco ai schedule` の予約（上）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
+**連動する（`tco ai link` / `tco ai unlink`）**：tco は起動しない。起動はプラグインの連動。`tco ai link <aiTaskId> --to <表示名> [--match exact|contains]` は、ノートの frontmatter の `obsidian_sync` だけを行単位で書く（`tco edit` と同じ `utils/noteText.ts` の `editKeys`）。形はプラグインのルーチン編集画面（`ObsidianTaskLinkFields` の値を `processFrontMatter` が書く）と同じ入れ子の map で、`obsidian_sync:` の下に 2 スペース下げて `enabled: true`・`taskTitle: <表示名>`・`matchType: <exact か contains>`。値の書き方は `tco add` と同じ js-yaml の dump で、絵文字はそのまま書く。YAML 1.2（Obsidian）が数として読む文字列（`0o17` など。js-yaml 3 は引用符を付けない）は単一引用符で囲む。`--to` は前後の空白を落とし（プラグインも読む時に落とす）、NFC にする（Obsidian のファイル名は NFC で、プラグインは表示名と `===` で比べる）。書く前に新しいテキストを `aiTaskRead.ts` の `readAiTaskLink`（プラグインの `isObsidianTaskLinkConfig` と同じ判定）で読み戻し、求めた値でなければ書かずに exit 1。`tco ai unlink` は `obsidian_sync` の行を、下の字下げ行ごと外す。プラグインが連動と読めない形（`obsidian_sync: true` など）でも外す。
+
+- 連動の動き（プラグインの `AiTaskObsidianLinkCoordinator`・`AiTaskLinkSync`）：人間タスク（`ai_task` が true でないノート）が始まると、表示名（frontmatter の `title`、無ければファイル名。前後の空白を除く）が `taskTitle` に合う AI ルーチンを起動する。`exact` は大文字小文字も含めて全体が同じ、`contains` は人間タスクの表示名が `taskTitle` を含む（片方向）。以後、停止・idle 戻し・削除・日付の移動が両方向に伝わる。
+- プラグインが連動で起動するのは、**有効な AI ルーチン**（`isRoutine: true` で `routine_enabled` が false でなく、プラグインがタスクと見るノート）だけ。ルーチンでない AI タスクや無効のルーチンにも書くことは書くが、`warning` で知らせる。有効な AI ルーチンでも `scheduled_time` があれば、その時刻の自動実行が止まる（下）ので `warning` で知らせる。
+- **連動ノートは `ai schedule` の対象外**。プラグインの自動実行の候補探し（`AiTaskAmbientCandidateFinder`）は、`obsidian_sync` が有効なノートを、ルーチンかどうかに関わらず外す。連動ノートは人間タスクの開始で起動するので、予定時刻では走らない。ルーチンでない AI タスクを連動させると、▶ でしか走らなくなる（上の `warning`）。
+- `matchedHumanTasks` は、タスクのフォルダの人間タスクのノート（プラグインの `isTaskFile` と同じく、`#task` か tags の `task` か `estimatedMinutes` がある物。frontmatter は書いてあるとおりに読み、引用符なしの日付の `title` も文字列のまま）のうち、表示名が新しい連動に合う物（フォルダの順）。その日の一覧に出るかは見ない。0 件なら「まだ合うタスクが無い」、2 件以上なら件数の `warning`（どれが始まっても AI は起動し、停止などを伝える相手は、その日の一覧で最初に合う 1 つ）。合う人間タスクに別の有効な AI ルーチンが既に連動していれば、その名前の `warning`（プラグインは、人間タスクが始まった時、その日の一覧で最初に合う AI ルーチンだけを起動する）。別の連動（違う `taskTitle`・`matchType`、無効、連動と読めない形）を置き換えた時は、前の連動の `warning`。対象のノートと人間タスクは、タスクのフォルダを 1 回読んで探し、全部読んでから書く。
+- 既知の制限（`matchedHumanTasks` と `warning` は目安で、決めるのはプラグイン）：(1) 人間タスクはタスクのフォルダ全体から探し、その日の一覧に出るか（過去の日の非ルーチンなど）は見ない。(2) ファイル名と `--to` は NFC にそろえて比べる（Obsidian のファイル名は NFC。tco の AI ログの照合と同じ）。frontmatter の `title` が NFD だと、プラグインも tco の書いた NFC の連動とは合わない。(3) 人間タスクの `title` は js-yaml 3（YAML 1.1）で書いてあるとおりに読む。`0o17` のように YAML 1.2 の Obsidian と読み方が違う値では食い違う。(4) 別の AI ルーチンとの重なりは、今ある合う人間タスクと、`--to` そのものの名前の人間タスクで調べる。`contains` で、まだ無い長い名前の人間タスクで重なる物は拾わない。(5) 手で書いた `taskTitle: 0o17`（引用符なし）が既にあり、同じ値で link を打つと、js-yaml 3 では同じ値なので書き直さない（`changed: false`）。
+
+AI を動かすのは Obsidian の ▶、`tco ai schedule` の予約、連動先の人間タスクの開始（上）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
 
 ## 次に来る予定
 
