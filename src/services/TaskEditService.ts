@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import { noteBody } from './FrontmatterService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { joinNote, setTopLevelKeys, splitNote } from '../utils/noteText.js';
 
@@ -20,8 +21,9 @@ export interface NoteFields {
   scheduledTime: string | null;
   estimatedMinutes: number | null;
   project: string | null;
+  /** Characters in the body as `tco show` returns it (LF line ends, one final newline). */
   bodyLength: number;
-  /** The first lines of the body, leading blank lines skipped. */
+  /** The first lines of that body, leading blank lines skipped. */
   bodyHead: string[];
 }
 
@@ -65,7 +67,8 @@ function loadFrontmatter(lines: string[]): Record<string, unknown> {
   return loaded as Record<string, unknown>;
 }
 
-function noteFields(data: Record<string, unknown>, body: string): NoteFields {
+function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields {
+  const body = noteBody(rawBody);
   const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
   return {
     title: text(data.title),
@@ -78,7 +81,7 @@ function noteFields(data: Record<string, unknown>, body: string): NoteFields {
 }
 
 function bodyHead(body: string): string[] {
-  const lines = body.replace(/\r\n/g, '\n').replace(/^(?:[ \t]*\n)+/, '').split('\n');
+  const lines = body.replace(/^(?:[ \t]*\n)+/, '').split('\n');
   if (lines[lines.length - 1] === '') lines.pop();
   return lines.slice(0, BODY_HEAD_LINES);
 }
@@ -126,8 +129,8 @@ export class TaskEditService {
     private readonly taskMutationService: TaskMutationService,
   ) {}
 
-  /** Writes only when something changes; `dryRun` reports the same result and writes nothing. */
-  async edit(taskId: string, request: EditRequest, options: { dryRun?: boolean } = {}): Promise<EditResult> {
+  /** Writes only when something changes. */
+  async edit(taskId: string, request: EditRequest): Promise<EditResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!task) throw new Error(`Task not found: ${taskId}`);
     const raw = await this.vault.readFile(task.filePath);
@@ -138,7 +141,8 @@ export class TaskEditService {
     const updates = frontmatterUpdates(request).filter(([key, v]) =>
       (v === undefined ? Object.hasOwn(before, key) : before[key] !== v));
     const lines = setTopLevelKeys(note.lines, updates, note.eol);
-    const body = request.body === undefined ? note.body : request.body;
+    // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
+    const body = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
     const after = loadEdited(lines);
     assertOnlyRequested(before, after, updates);
     const next = joinNote({ ...note, lines, body });
@@ -149,7 +153,7 @@ export class TaskEditService {
 
     const changed: string[] = KEYS.filter(key => !isDeepStrictEqual(before[key], after[key]));
     if (body !== note.body) changed.push('body');
-    if (next !== raw && !options.dryRun) await this.vault.writeFile(task.filePath, next);
+    if (next !== raw) await this.vault.writeFile(task.filePath, next);
 
     return {
       taskId,

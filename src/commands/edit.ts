@@ -1,7 +1,8 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import type { ServiceContainer } from '../cli.js';
 import type { EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { isValidTime } from '../utils/date.js';
+import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 
@@ -10,7 +11,7 @@ export interface EditOptions {
   title?: string;
   /** `false` is --no-time; likewise for estimate and project. */
   time?: string | false;
-  estimate?: number | false;
+  estimate?: string | false;
   project?: string | false;
   body?: string;
   bodyFile?: string;
@@ -80,10 +81,11 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   if (options.estimate === false) {
     request.estimatedMinutes = null;
   } else if (options.estimate !== undefined) {
-    if (!Number.isInteger(options.estimate) || options.estimate < 1 || options.estimate > MAX_ESTIMATE_MINUTES) {
+    const minutes = parseStrictInteger(options.estimate);
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_ESTIMATE_MINUTES) {
       throw new Error(`Invalid estimate value: "${options.estimate}". Must be a whole number of minutes from 1 to ${MAX_ESTIMATE_MINUTES}.`);
     }
-    request.estimatedMinutes = options.estimate;
+    request.estimatedMinutes = minutes;
   }
   if (options.project === false) {
     request.project = null;
@@ -112,19 +114,39 @@ function checkText(option: string, value: string): string {
   return value;
 }
 
+/** A note body larger than this is surely a wrong file or pipe. */
+const MAX_BODY_BYTES = 1024 * 1024;
+const TOO_LARGE = `The body is larger than ${MAX_BODY_BYTES} bytes.`;
+
+/**
+ * The one file tco reads outside the vault: the body the caller hands over, as
+ * it could through stdin. Only a regular file, and only up to MAX_BODY_BYTES.
+ */
 async function readBodyFile(path: string, readStdin: () => Promise<string>): Promise<string> {
   if (path === '-') return readStdin();
+  let size: number;
   try {
-    return await readFile(path, 'utf8');
+    const info = await stat(path);
+    if (!info.isFile()) throw new Error('not a regular file');
+    size = info.size;
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Cannot read --body-file "${path}": ${reason}`);
   }
+  if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
+  return readFile(path, 'utf8');
 }
 
 async function readAllStdin(): Promise<string> {
+  if (process.stdin.isTTY) throw new Error('--body-file - reads the body from stdin; pipe it in.');
   const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string));
+  let size = 0;
+  for await (const chunk of process.stdin) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
+    size += buffer.length;
+    if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
+    chunks.push(buffer);
+  }
   return Buffer.concat(chunks).toString('utf8');
 }
 

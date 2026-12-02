@@ -71,8 +71,9 @@ describe('editCommand', () => {
     [{ title: 'a\u0007b' }, '--title must not contain control characters.'],
     [{ project: '' }, '--project must not be empty.'],
     [{ time: '24:00' }, 'Invalid time format: "24:00"'],
-    [{ estimate: 0 }, 'Invalid estimate value: "0"'],
-    [{ estimate: Number.NaN }, 'Invalid estimate value: "NaN"'],
+    [{ estimate: '0' }, 'Invalid estimate value: "0"'],
+    [{ estimate: '30m' }, 'Invalid estimate value: "30m"'],
+    [{ estimate: '1441' }, 'Invalid estimate value: "1441"'],
     [{ body: 'a', bodyFile: '-' }, '--body and --body-file cannot be used together.'],
     [{ body: 'a\0b' }, 'The body must not contain null bytes.'],
   ])('refuses %j and reads nothing', async (options, message) => {
@@ -105,10 +106,17 @@ describe('editCommand', () => {
     expect(await run({ bodyFile: '-' }, true, '')).toHaveBeenCalledWith(TASK_ID, { body: '' });
   });
 
-  it('fails on a --body-file it cannot read', async () => {
-    const edit = await run({ bodyFile: join(dir, 'missing.md') });
+  it.each([
+    ['a missing file', (d: string) => join(d, 'missing.md'), 'Cannot read --body-file'],
+    ['a folder', (d: string) => d, 'not a regular file'],
+    ['a file over 1 MiB', (d: string) => {
+      writeFileSync(join(d, 'big.md'), 'x'.repeat(1024 * 1024 + 1));
+      return join(d, 'big.md');
+    }, 'larger than'],
+  ])('refuses a --body-file that is %s', async (_, path, message) => {
+    const edit = await run({ bodyFile: path(dir) });
 
-    expect(jsonError()).toContain('Cannot read --body-file');
+    expect(jsonError()).toContain(message);
     expect(edit).not.toHaveBeenCalled();
   });
 

@@ -352,7 +352,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - 書き換えるのは指定したキーの行だけで、ほかのキー・順序・書き方（引用符の有無など）と本文はそのまま残します。
 - `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
 - `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。
-- `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足します。
+- `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
 - 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
 - 値が今と同じなら書かず、`changed` は空。実行中・終えた実行とルーチンの規則には触りません。
@@ -372,7 +372,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 ```
 
 - `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`）と、本文が変わったら `body`。
-- `before` / `after` の `bodyLength` は本文の文字数、`bodyHead` は先頭の空行を飛ばした最初の 3 行。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
+- `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 
 ---
 

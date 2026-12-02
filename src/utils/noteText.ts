@@ -38,8 +38,10 @@ export function splitNote(raw: string): NoteParts {
   throw new Error('The note\'s frontmatter block has no closing "---".');
 }
 
+/** A body after a closing line that ends the file starts on a line of its own. */
 export function joinNote(parts: NoteParts): string {
-  return parts.open + parts.lines.join('') + parts.close + parts.body;
+  const close = parts.body !== '' && !parts.close.endsWith('\n') ? parts.close + parts.eol : parts.close;
+  return parts.open + parts.lines.join('') + close + parts.body;
 }
 
 function withoutEol(line: string): string {

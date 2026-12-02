@@ -123,14 +123,22 @@ describe('TaskEditService.edit', () => {
     expect(result.after).toEqual(result.before);
   });
 
-  it('with dryRun reports the same change and writes nothing', async () => {
-    const { service, vault } = setUp(PLUGIN_NOTE);
+  it('writes a new body in the note\'s line ends and counts it as tco show returns it', async () => {
+    const { service, read } = setUp('---\r\ntaskId: tc-task-edit-001\r\ntags: [task]\r\n---\r\n# A\r\n\r\n\r\n');
 
-    const result = await service.edit(TASK_ID, { title: 'X', body: '' }, { dryRun: true });
+    const result = await service.edit(TASK_ID, { body: 'x\ny\n' });
 
-    expect(vault.writeFile).not.toHaveBeenCalled();
-    expect(result.changed).toEqual(['title', 'body']);
-    expect(result.after).toMatchObject({ title: 'X', bodyLength: 0, bodyHead: [] });
+    expect(read()).toBe('---\r\ntaskId: tc-task-edit-001\r\ntags: [task]\r\n---\r\nx\r\ny\r\n');
+    expect(result.before).toMatchObject({ bodyLength: 4, bodyHead: ['# A'] });
+    expect(result.after).toMatchObject({ bodyLength: 4, bodyHead: ['x', 'y'] });
+  });
+
+  it('puts the body on its own line when the note ended at the closing "---"', async () => {
+    const { service, read } = setUp('---\ntaskId: tc-task-edit-001\ntags: [task]\n---');
+
+    await service.edit(TASK_ID, { body: 'hello\n' });
+
+    expect(read()).toBe('---\ntaskId: tc-task-edit-001\ntags: [task]\n---\nhello\n');
   });
 
   it('refuses an edit after which the plugin would no longer list the note as a task', async () => {

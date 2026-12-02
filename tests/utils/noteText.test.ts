@@ -27,6 +27,11 @@ describe('splitNote / joinNote', () => {
     expect(splitNote('---\nx: 1\n---').body).toBe('');
   });
 
+  it('puts a new body on its own line after a closing line that ended the file', () => {
+    expect(joinNote({ ...splitNote('---\nx: 1\n---'), body: 'hello\n' })).toBe('---\nx: 1\n---\nhello\n');
+    expect(joinNote({ ...splitNote('---\r\nx: 1\r\n---'), body: 'hello\r\n' })).toBe('---\r\nx: 1\r\n---\r\nhello\r\n');
+  });
+
   it('refuses a note without a frontmatter block or its closing line', () => {
     expect(() => splitNote('# no frontmatter\n')).toThrow('does not start with a frontmatter block');
     expect(() => splitNote('---\ntitle: a\n')).toThrow('no closing');

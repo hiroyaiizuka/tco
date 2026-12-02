@@ -355,7 +355,7 @@ export function createProgram(): Command {
     .option('--title <text>', 'Display name (frontmatter title)')
     .option('--time <HH:mm>', 'Scheduled time')
     .option('--no-time', 'Remove the scheduled time (the reminder stays, as in the plugin)')
-    .option('--estimate <minutes>', 'Estimated minutes (a positive integer)', parseStrictInteger)
+    .option('--estimate <minutes>', 'Estimated minutes (a positive integer)')
     .option('--no-estimate', 'Remove the estimate')
     .option('--project <name>', 'Project name')
     .option('--no-project', 'Remove the project')
