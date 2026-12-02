@@ -1,10 +1,14 @@
 import { VaultService } from './VaultService.js';
 import type { WritePlan } from './WritePlan.js';
 
-function notFound(absPath: string): NodeJS.ErrnoException {
-  const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, open '${absPath}'`);
-  err.code = 'ENOENT';
+function fsError(code: 'ENOENT' | 'EACCES', message: string, absPath: string): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(`${code}: ${message}, '${absPath}'`);
+  err.code = code;
   return err;
+}
+
+function notFound(absPath: string): NodeJS.ErrnoException {
+  return fsError('ENOENT', 'no such file or directory', absPath);
 }
 
 /**
@@ -54,19 +58,27 @@ export class PlannedVaultService extends VaultService {
     return { ctime: now, mtime: now, size: Buffer.byteLength(content, 'utf-8') };
   }
 
+  /** Fail as the real write would on a file or folder tco may not write to. */
+  private async assertWritable(vaultRelativePath: string): Promise<void> {
+    if (!(await this.canWrite(vaultRelativePath))) throw fsError('EACCES', 'permission denied', this.resolve(vaultRelativePath));
+  }
+
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
     if (this.fileExists(vaultRelativePath)) return false;
+    await this.assertWritable(vaultRelativePath);
     this.plan.record('create', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), content);
     return true;
   }
 
   override async writeFile(vaultRelativePath: string, content: string): Promise<void> {
+    await this.assertWritable(vaultRelativePath);
     this.plan.record('write', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), content);
   }
 
   override async appendFile(vaultRelativePath: string, content: string): Promise<void> {
+    await this.assertWritable(vaultRelativePath);
     const existing = this.fileExists(vaultRelativePath) ? await this.readFile(vaultRelativePath) : '';
     this.plan.record('append', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), existing + content);
@@ -78,7 +90,7 @@ export class PlannedVaultService extends VaultService {
 
   override async moveToTrash(vaultRelativePath: string): Promise<string> {
     const content = await this.readFile(vaultRelativePath);
-    const trashPath = this.getAvailableTrashPath(vaultRelativePath.split('/').pop()!, this.resolve('.trash'));
+    const trashPath = this.getAvailableTrashPath(vaultRelativePath.split('/').pop()!);
     this.plan.record('trash', this.resolve(vaultRelativePath));
     this.overlay.set(this.resolve(vaultRelativePath), null);
     this.overlay.set(this.resolve(trashPath), content);

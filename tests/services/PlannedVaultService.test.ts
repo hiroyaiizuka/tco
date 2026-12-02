@@ -88,6 +88,14 @@ describe('PlannedVaultService', () => {
     expect(plan.writes.at(-1)).toEqual({ op: 'rename', path: join(vaultPath, '.trash/daily-task.md') });
   });
 
+  it('gives a second trashed file of the same name a free name in .trash, as the real trash does', async () => {
+    await vault.writeFile('TaskChute/Other/daily-task.md', 'other');
+
+    expect(await vault.moveToTrash('TaskChute/Task/daily-task.md')).toBe('.trash/daily-task.md');
+    expect(await vault.moveToTrash('TaskChute/Other/daily-task.md')).toBe('.trash/daily-task-1.md');
+    expect(await vault.readFile('.trash/daily-task-1.md')).toBe('other');
+  });
+
   it('still refuses a path outside the vault', async () => {
     await expect(vault.writeFile('../outside.md', 'x')).rejects.toThrow('Path traversal detected');
     expect(plan.writes).toEqual([]);

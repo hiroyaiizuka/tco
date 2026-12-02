@@ -80,6 +80,7 @@ describe('tco doctor', () => {
         { id: 'log-writable', ok: true, message: `${LOG} is writable` },
         { id: 'running-task-json', ok: true, message: `${LOG}/running-task.json not present (no timer running)` },
         { id: 'state-json', ok: true, message: `${LOG}/2026-02-state.json parses` },
+        { id: 'tasks-json', ok: true, message: `${LOG}/2026-02-tasks.json not present yet` },
         {
           id: 'device-id',
           ok: true,
@@ -140,15 +141,33 @@ describe('tco doctor', () => {
     });
   });
 
-  it('flags a running-task.json and a state.json that do not parse', async () => {
+  it('flags a running-task.json, a state.json and a tasks.json that do not parse', async () => {
     await sandbox.write(`${LOG}/running-task.json`, '[{"date":');
     await sandbox.write(`${LOG}/2026-02-state.json`, '{ nope');
+    await sandbox.write(`${LOG}/2026-02-tasks.json`, '[]');
 
     const { exitCode, body } = await doctor();
 
     expect(exitCode).toBeUndefined();
-    expect(checks(body)).toEqual(expect.objectContaining({ 'running-task-json': false, 'state-json': false }));
+    expect(checks(body)).toEqual(expect.objectContaining({ 'running-task-json': false, 'state-json': false, 'tasks-json': false }));
     expect((body.log as Record<string, unknown>).runningRecords).toBeNull();
+  });
+
+  it('reports plugin folders that resolve outside the vault as checks, without failing', async () => {
+    await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', { locationMode: 'specifiedFolder', specifiedFolder: '../outside' });
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(body.success).toBe(true);
+    expect(checks(body)).toEqual(expect.objectContaining({ 'task-folder': false, 'log-writable': false }));
+    expect((body.checks as Check[]).find(c => c.id === 'task-folder')?.message).toContain('Path traversal detected');
+    expect(body.plugin).toEqual(expect.objectContaining({
+      locationMode: 'specifiedFolder',
+      specifiedFolder: '../outside',
+      taskFolder: { path: '../outside/TaskChute/Task', exists: false },
+    }));
+    expect(body.log).toBeNull();
   });
 
   it('flags a deviceId of the wrong form', async () => {

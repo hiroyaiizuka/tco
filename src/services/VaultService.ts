@@ -203,7 +203,7 @@ export class VaultService {
     const fileName = vaultRelativePath.split('/').pop()!;
     const trashDir = this.resolve('.trash');
     await mkdir(trashDir, { recursive: true });
-    const trashPath = this.getAvailableTrashPath(fileName, trashDir);
+    const trashPath = this.getAvailableTrashPath(fileName);
     await this.moveFile(vaultRelativePath, trashPath);
     return trashPath;
   }
@@ -238,7 +238,8 @@ export class VaultService {
     await rename(absSource, absDest);
   }
 
-  protected getAvailableTrashPath(fileName: string, trashDir: string): string {
+  /** `.trash/<name>`, or `<name>-1`, `-2`... when taken. */
+  protected getAvailableTrashPath(fileName: string): string {
     const extIndex = fileName.lastIndexOf('.');
     const hasExtension = extIndex > 0;
     const baseName = hasExtension ? fileName.slice(0, extIndex) : fileName;
@@ -246,7 +247,7 @@ export class VaultService {
 
     let candidate = fileName;
     let suffix = 1;
-    while (existsSync(join(trashDir, candidate))) {
+    while (this.fileExists(`.trash/${candidate}`)) {
       candidate = `${baseName}-${suffix}${extension}`;
       suffix += 1;
     }

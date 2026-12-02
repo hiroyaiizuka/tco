@@ -271,6 +271,49 @@ describe('--dry-run and TCO_READONLY', () => {
     }
   });
 
+  it.each(['true', 'yes', '1 '])('TCO_READONLY=%j also refuses: a misspelt switch does not leave writes on', async value => {
+    process.env.TCO_READONLY = value;
+
+    const run = await tco(['add', 'Spelled']);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toBe('TCO_READONLY is set; refusing to write');
+  });
+
+  it('TCO_READONLY=0 writes as usual', async () => {
+    process.env.TCO_READONLY = '0';
+
+    const run = await tco(['add', 'Zero']);
+
+    expect(run.exitCode).toBeUndefined();
+    expect(sandbox.exists('TaskChute/Task/Zero.md')).toBe(true);
+  });
+
+  const asRoot = process.getuid?.() === 0;
+  (asRoot ? it.skip : it)('--dry-run fails as the real write would on a file tco may not write to', async () => {
+    const taskId = await add('Locked');
+    fs.chmodSync(sandbox.path('TaskChute/Task/Locked.md'), 0o444);
+
+    const run = await tco(['remind', taskId, '--time', '09:00', '--dry-run']);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.success).toBe(false);
+    expect(run.body.error).toContain('EACCES');
+  });
+
+  it('--dry-run of a permanent delete trashes to a free name and leaves .trash alone', async () => {
+    const taskId = await add('Trashed');
+    fs.mkdirSync(sandbox.path('.trash'));
+    fs.writeFileSync(sandbox.path('.trash/Trashed.md'), 'older');
+
+    const run = await tco(['delete', taskId, '--permanent', '--dry-run']);
+
+    expect(run.body.success).toBe(true);
+    expect(planned(run.body)).toEqual(expect.arrayContaining(['trash vault/TaskChute/Task/Trashed.md']));
+    expect(fs.readdirSync(sandbox.path('.trash'))).toEqual(['Trashed.md']);
+    expect(sandbox.exists('TaskChute/Task/Trashed.md')).toBe(true);
+  });
+
   it('TCO_READONLY=1 does not refuse a write command that has nothing to write', async () => {
     const taskId = await add('Already');
     await live('start', taskId);

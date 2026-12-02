@@ -2,13 +2,12 @@ import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ConfigService, VAULT_NOT_CONFIGURED, type VaultPathSource } from './ConfigService.js';
 import { VaultService } from './VaultService.js';
-import { SettingsService } from './SettingsService.js';
+import { PLUGIN_DIR, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
-import { ExecutionLogService } from './ExecutionLogService.js';
-import { formatDate } from '../utils/date.js';
-
-export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
+import { DayStateService } from './DayStateService.js';
+import { ExecutionLogService, isObject } from './ExecutionLogService.js';
+import { getMonthKeyFromDate } from '../utils/date.js';
 
 /** Every check, in the order doctor reports them. */
 export const DOCTOR_CHECKS = [
@@ -19,6 +18,7 @@ export const DOCTOR_CHECKS = [
   'log-writable',
   'running-task-json',
   'state-json',
+  'tasks-json',
   'device-id',
   'inbox',
   'readonly',
@@ -76,7 +76,11 @@ function fileStatus(vault: VaultService, path: string): FileStatus {
 }
 
 function isDirectory(path: string): boolean {
-  return existsSync(path) && statSync(path).isDirectory();
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -159,16 +163,25 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     ? `TaskChute plugin ${version ?? '(version unknown)'} at ${PLUGIN_DIR}`
     : `TaskChute plugin not found at ${PLUGIN_DIR}; tco uses the default folders`);
 
-  const taskFolder = fileStatus(vault, pathService.getTaskFolderPath());
-  const logDataPath = fileStatus(vault, pathService.getLogDataPath());
-  report.plugin = {
+  const plugin: NonNullable<DoctorReport['plugin']> = {
     installed,
     version,
     locationMode: settings.locationMode ?? 'vaultRoot',
     specifiedFolder: settings.specifiedFolder ?? null,
-    taskFolder,
-    logDataPath,
+    taskFolder: { path: pathService.getTaskFolderPath(), exists: false },
+    logDataPath: { path: pathService.getLogDataPath(), exists: false },
   };
+  report.plugin = plugin;
+  try {
+    plugin.taskFolder = fileStatus(vault, plugin.taskFolder.path);
+    plugin.logDataPath = fileStatus(vault, plugin.logDataPath.path);
+  } catch (err) {
+    // The folders resolve outside the vault (specifiedFolder with "..", a symlink out): tco refuses every command.
+    check('task-folder', false, errorMessage(err));
+    check('log-writable', false, errorMessage(err));
+    return report;
+  }
+  const { taskFolder, logDataPath } = plugin;
   check('task-folder', taskFolder.exists, taskFolder.exists
     ? `${taskFolder.path} found`
     : `${taskFolder.path} does not exist; tco list shows no tasks`);
@@ -177,15 +190,16 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     ? `${logDataPath.path} is writable${logDataPath.exists ? '' : ' (tco creates it on the first write)'}`
     : `${logDataPath.path} is not writable`);
 
-  const month = formatDate(options.now).slice(0, 7);
+  const month = getMonthKeyFromDate(options.now);
   const runningTaskService = new RunningTaskService(vault, pathService);
   const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
-  const runningTaskJson = fileStatus(vault, `${logDataPath.path}/running-task.json`);
-  const stateJson = fileStatus(vault, `${logDataPath.path}/${month}-state.json`);
+  const runningTaskJson = fileStatus(vault, runningTaskService.dataPath);
+  const stateJson = fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month));
+  const tasksJson = fileStatus(vault, executionLogService.getSnapshotPath(month));
   const log: NonNullable<DoctorReport['log']> = {
     month,
     stateJson,
-    tasksJson: fileStatus(vault, `${logDataPath.path}/${month}-tasks.json`),
+    tasksJson,
     runningTaskJson,
     runningRecords: null,
     processedCursor: null,
@@ -202,11 +216,13 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     check('running-task-json', false, errorMessage(err));
   }
 
-  try {
-    if (stateJson.exists) JSON.parse(await vault.readFile(stateJson.path));
-    check('state-json', true, stateJson.exists ? `${stateJson.path} parses` : `${stateJson.path} not present yet`);
-  } catch (err) {
-    check('state-json', false, `Failed to parse ${stateJson.path}: ${errorMessage(err)}`);
+  for (const [id, file] of [['state-json', stateJson], ['tasks-json', tasksJson]] as const) {
+    try {
+      if (file.exists && !isObject(JSON.parse(await vault.readFile(file.path)))) throw new Error('not a JSON object');
+      check(id, true, file.exists ? `${file.path} parses` : `${file.path} not present yet`);
+    } catch (err) {
+      check(id, false, `Failed to parse ${file.path}: ${errorMessage(err)}`);
+    }
   }
 
   if (deviceId) {

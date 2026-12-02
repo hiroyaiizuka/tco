@@ -6,8 +6,14 @@ export type WriteMode = 'live' | 'dry-run' | 'readonly';
 
 export const READONLY_ERROR = 'TCO_READONLY is set; refusing to write';
 
+/**
+ * TCO_READONLY=1 is the documented switch. Any other value but empty or "0"
+ * (`true`, `yes`, `1 `) also counts: a safety switch that is not quite spelled
+ * right must not leave writes on.
+ */
 export function isReadonlyEnv(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.TCO_READONLY === '1';
+  const value = env.TCO_READONLY?.trim() ?? '';
+  return value !== '' && value !== '0';
 }
 
 /** --dry-run wins over TCO_READONLY: both set reports the plan with exit 0. */
@@ -65,7 +71,7 @@ export async function runWriting(
       print(...args);
       return;
     }
-    held.push(...args);
+    held.push(json ? args[0] : args.map(String).join(' '));
   };
   try {
     await run(plan);

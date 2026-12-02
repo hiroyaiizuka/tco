@@ -247,8 +247,13 @@ export class ExecutionLogService {
     return `${this.pathService.getLogDataPath()}/${INBOX_FOLDER}/${deviceId}/${monthKey}.jsonl`;
   }
 
+  /** The plugin's monthly snapshot `<log>/YYYY-MM-tasks.json`. */
+  getSnapshotPath(monthKey: string): string {
+    return `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
+  }
+
   private async readSnapshot(monthKey: string, strict: boolean): Promise<Record<string, unknown> | null> {
-    const path = `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
+    const path = this.getSnapshotPath(monthKey);
     try {
       if (!this.vault.fileExists(path)) return null;
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
