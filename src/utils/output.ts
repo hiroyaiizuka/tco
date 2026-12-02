@@ -1,11 +1,13 @@
 import type { DayComment, TaskInstance } from '../types/index.js';
 import { commentView, dayComments, instanceComments } from './dayComments.js';
+import { displayTitle } from './taskTitle.js';
 
 /** One row of `tco list --json`; `tco show --json` lists its instances in the same shape. */
 export function taskRow(i: TaskInstance, comments: DayComment[]) {
   return {
     taskId: i.task.taskId,
     name: i.task.name,
+    title: displayTitle(i.task),
     scheduledTime: i.task.scheduledTime,
     slotKey: i.slotKey,
     instanceId: i.instanceId,
@@ -52,7 +54,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
   instances.forEach((inst, i) => {
     const count = instanceComments(comments, inst.instanceId).length;
     const time = inst.task.scheduledTime || '--:--';
-    const name = inst.task.name;
+    const name = displayTitle(inst.task);
     const slot = inst.slotKey === 'none' ? '-' : inst.slotKey;
     const taskId = inst.task.taskId || '-';
     lines.push(padRow([

@@ -12,6 +12,7 @@ import { buildDoneInstances, restoreDuplicatedInstances, restoreRunningInstances
 import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, timeToSeconds } from '../utils/date.js';
+import { displayTitle } from '../utils/taskTitle.js';
 
 /**
  * TaskLoaderService - Heart of the `tco list` command.
@@ -293,7 +294,7 @@ export class TaskLoaderService {
           return 1;
         }
       }
-      return a.task.name.localeCompare(b.task.name);
+      return displayTitle(a.task).localeCompare(displayTitle(b.task));
     });
   }
 }

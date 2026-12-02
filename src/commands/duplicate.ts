@@ -31,6 +31,7 @@ export async function duplicateCommand(
         success: true,
         action: 'duplicate',
         taskId: result.taskId,
+        title: result.title,
         instanceId: result.instanceId,
         sourceInstanceId: result.sourceInstanceId,
         date: result.date,
@@ -38,7 +39,7 @@ export async function duplicateCommand(
         scheduledTime: result.scheduledTime,
       }, true));
     } else {
-      console.log(`Duplicated ${result.taskTitle} on ${result.date}: ${result.instanceId}`);
+      console.log(`Duplicated ${result.title} on ${result.date}: ${result.instanceId}`);
       if (result.date === formatDate(now)) console.log(`Start it with: tco start ${taskId} --instance ${result.instanceId}`);
     }
   } catch (err) {

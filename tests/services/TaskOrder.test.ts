@@ -72,6 +72,19 @@ describe('duplicateOrders (plugin assignDuplicateOrder)', () => {
     expect(orders).toEqual({ 'tc-task-fresh::8:00-12:00': 0, 'tc-task-fresh_2026-02-26_dup-x::8:00-12:00': 50 });
   });
 
+  it('breaks a tie of created times by the shown title, as TaskOrderManager.getTaskTitle does', () => {
+    const titled = (name: string, title: string): TaskInstance => {
+      const base = row(name, 'idle', { createdMillis: 5 });
+      return { ...base, task: { ...base.task, frontmatter: { title } } };
+    };
+    const a = titled('a', 'Zeta');
+    const b = titled('b', 'Alpha');
+    const orders = duplicateOrders([a, b], dayState({}), SLOTS, a, duplicateOf(a));
+
+    // Sorted Alpha (b), Zeta (a): b gets 100 and a 0, counting down; by file name a would get 100.
+    expect(orders).toEqual({ 'tc-task-a::8:00-12:00': 0, [`${DUP}::8:00-12:00`]: 50 });
+  });
+
   it('appends to the end of another slot', () => {
     const a = row('a', 'idle');
     const other = row('other', 'idle', { slotKey: '12:00-16:00' });
