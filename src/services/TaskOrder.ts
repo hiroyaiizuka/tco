@@ -10,7 +10,7 @@ import { timeToSeconds } from '../utils/date.js';
 type BoardState = 'done' | 'running' | 'idle';
 
 /** Plugin TaskChuteView.normalizeState. */
-function boardState(state: TaskInstance['state']): BoardState {
+export function boardState(state: TaskInstance['state']): BoardState {
   if (state === 'done') return 'done';
   if (state === 'running' || state === 'paused') return 'running';
   return 'idle';

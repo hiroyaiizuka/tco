@@ -1,4 +1,4 @@
-import { Command, CommanderError, InvalidArgumentError } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { ConfigService } from './services/ConfigService.js';
 import { VaultService } from './services/VaultService.js';
 import { SettingsService } from './services/SettingsService.js';
@@ -32,6 +32,7 @@ import { duplicateCommand } from './commands/duplicate.js';
 import { resetCommand } from './commands/reset.js';
 import { restoreCommand } from './commands/restore.js';
 import { parseStrictInteger } from './utils/number.js';
+import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
 export interface ServiceContainer {
@@ -117,13 +118,6 @@ async function withServices(
   const vaultPath = configService.validateObsidianVaultPath(unresolvedVaultPath);
   const services = await createServices(vaultPath);
   await fn(services, { json: opts.json });
-}
-
-/** `--instance <instanceId>`: the ID with surrounding spaces taken off; an empty one is refused. */
-export function parseInstanceIdOption(value: string): string {
-  const id = value.trim();
-  if (!id) throw new InvalidArgumentError('An instanceId cannot be empty.');
-  return id;
 }
 
 function normalizeCommanderErrorMessage(message: string): string {

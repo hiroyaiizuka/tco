@@ -125,7 +125,7 @@ export class TaskResetService {
     if (running.length > 1 || done.length > 1) {
       throw new Error(`Task ${taskId} has ${running.length + done.length} runs on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
     }
-    if (rows.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
+    if (own.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
     return [...running, ...done];
   }
 

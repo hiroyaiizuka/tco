@@ -3,7 +3,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { applyOrders, duplicateOrders } from './TaskOrder.js';
+import { applyOrders, boardState, duplicateOrders } from './TaskOrder.js';
 import { withDuplicateOverrides } from './TaskStateService.js';
 import { generateDuplicateInstanceId } from '../utils/id.js';
 import { isValidTime } from '../utils/date.js';
@@ -24,7 +24,7 @@ export interface DuplicateResult {
   scheduledTime: string | null;
 }
 
-const STATE_RANK: Record<TaskInstance['state'], number> = { idle: 0, running: 1, paused: 1, done: 2 };
+const STATE_RANK = { idle: 0, running: 1, done: 2 } as const;
 
 /**
  * The row a duplicate copies: the task's own rows before its duplicates, an idle
@@ -34,7 +34,7 @@ function pickSource(rows: TaskInstance[]): TaskInstance | undefined {
   const own = rows.filter(row => row.isDuplicate !== true);
   const group = own.length > 0 ? own : rows;
   return group.reduce<TaskInstance | undefined>(
-    (best, row) => (!best || STATE_RANK[row.state] <= STATE_RANK[best.state] ? row : best),
+    (best, row) => (!best || STATE_RANK[boardState(row.state)] <= STATE_RANK[boardState(best.state)] ? row : best),
     undefined,
   );
 }

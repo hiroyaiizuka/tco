@@ -408,6 +408,18 @@ describe('tco duplicate', () => {
       expect((await rowsOf(DAILY)).map(row => [row.state, row.isDuplicate])).toEqual([['idle', false], ['idle', true]]);
     });
 
+    it('refuses to reset a task deleted for the day even while its duplicate is listed', async () => {
+      await box.duplicate(DAILY, at(DAY, '10:00:00'));
+      await editDay(d => {
+        d.deletedInstances = [{ instanceId: `${DAILY}::${DAY}`, path: DAILY_PATH, deletionType: 'temporary', deletedAt: 5, taskId: DAILY }];
+      });
+
+      const run = await box.reset(DAILY, at(DAY, '11:00:00'));
+
+      expect(run.exitCode).toBe(1);
+      expect(String(run.body.error)).toContain(`Task ${DAILY} is deleted on ${DAY}`);
+    });
+
     it('names the day a duplicate\'s timer runs on when it started before midnight', async () => {
       const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
       await box.start(DAILY, at(DAY, '23:50:00'), undefined, dupId);

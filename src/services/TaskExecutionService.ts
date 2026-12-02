@@ -313,7 +313,8 @@ export class TaskExecutionService {
     if (byPath.length > 1) {
       throw new Error(`Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
-    const duplicates = all.filter(record => !records.includes(record) && record.taskId === taskId);
+    const duplicates = all.filter(record => !records.includes(record) &&
+      (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
     if (duplicates.length > 0) {
       throw new Error(`Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
     }
