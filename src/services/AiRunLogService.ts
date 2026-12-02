@@ -1,6 +1,7 @@
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import { isFiniteNumber } from '../utils/number.js';
 
 /** One AI run, from the frontmatter of the log note the plugin writes (AiTaskLogWriter.composeFrontmatter). */
 export interface AiRunSummary {
@@ -50,7 +51,7 @@ function text(value: unknown): string | null {
 }
 
 function finite(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return isFiniteNumber(value) ? value : null;
 }
 
 /** The YYYY-MM folders of the AI run logs, newest first. */

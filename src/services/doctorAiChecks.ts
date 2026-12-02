@@ -54,7 +54,7 @@ export function checkAiNotes(ai: TaskNoteScan['ai'], check: Check): void {
     : `${brokenMarkers.length} AI task note(s) have a prompt start marker with no end marker after it, ` +
       `or an end marker with no start marker before it; the plugin refuses to edit their prompt: ${firstPaths(brokenMarkers)}`);
   check('ai-host', true, unknownHost.length === 0
-    ? `Every AI task note names ${AI_TASK_HOSTS.join(', ')} in ai_task_host`
+    ? `No AI task note lacks a known ai_task_host (${AI_TASK_HOSTS.join(', ')})`
     : `${unknownHost.length} AI task note(s) have no ai_task_host or one other than ${AI_TASK_HOSTS.join('/')}; ` +
       `the plugin runs them with claude: ${firstPaths(unknownHost)}`);
 }

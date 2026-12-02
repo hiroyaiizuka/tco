@@ -632,7 +632,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       ['ai-logs', true, 'TaskChute/AI/Logs: 1 month folder(s), 1 run note(s)'],
       ['ai-tasks', true, expect.stringMatching(/^1 AI task note\(s\): 0 linked/)],
       ['ai-prompt-markers', true, 'No AI task note has incomplete prompt markers'],
-      ['ai-host', true, 'Every AI task note names claude, codex, cursor in ai_task_host'],
+      ['ai-host', true, 'No AI task note lacks a known ai_task_host (claude, codex, cursor)'],
     ]);
     expect(snapshot()).toEqual(before);
   });
