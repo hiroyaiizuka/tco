@@ -877,8 +877,8 @@ tco ai logs --month 2026-11
 tco ai logs --task tc-task-abc12345 --limit 5
 ```
 
-- 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。
-- `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。
+- 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
+- `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。各行の `taskId` は渡した taskId です。
 - `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
 - `costUsd` と `durationSec` の合計は、値のある実行だけを足します。1 件も無ければ `null`。
 - frontmatter が壊れたログは飛ばし、stderr に 1 行出します（exit 0）。フォルダが無ければ `runs: []` です。
@@ -914,7 +914,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 }
 ```
 
-`--date` を付けた時は `month` の代わりに `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId、無ければ `null` です。
+`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId、無ければ `null` です。
 
 ---
 

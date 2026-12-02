@@ -701,7 +701,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(body.total).toEqual({ runs: 2, succeeded: 1, failed: 1, stopped: 0, interrupted: 0, costUsd: 0.25, durationSec: 150 });
 
     expect(sandbox.json<{ count: number }>('ai', 'logs', '--month', month, '--task', taskId).body.count).toBe(1);
-    expect(sandbox.json<{ date: string; count: number }>('ai', 'logs', '--date', `${month}-21`).body).toMatchObject({ date: `${month}-21`, count: 1 });
+    expect(sandbox.json<{ date: string; count: number }>('ai', 'logs', '--date', `${month}-21`).body).toMatchObject({ month, date: `${month}-21`, count: 1 });
     expect(sandbox.json('ai', 'logs', '--date', `${month}-21`, '--month', month)).toEqual({
       status: 1, body: { success: false, error: 'Give either --date or --month, not both.' },
     });

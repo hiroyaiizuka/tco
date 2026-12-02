@@ -124,26 +124,32 @@ export class AiRunLogService {
   }
 
   /**
-   * Every run log in one YYYY-MM folder. A note whose frontmatter does not
-   * parse or has no `started_at` date is in `skipped`, in file name order.
+   * The run logs right in one YYYY-MM folder, where the plugin writes them;
+   * with a task name, only those named after it, as latestRun reads them. A
+   * note whose frontmatter does not parse or has no `started_at` date is in
+   * `skipped`, in file name order. An empty string reads as null.
    */
-  async monthRuns(month: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
+  async monthRuns(month: string, taskName?: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
+    const folder = `${this.logsPath}/${month}`;
+    const named = taskName === undefined ? null : logFileName(taskName.normalize('NFC'));
     const runs: AiRunLogEntry[] = [];
     const skipped: string[] = [];
-    for (const logPath of await this.vault.listMarkdownFiles(`${this.logsPath}/${month}`)) {
+    for (const logPath of await this.vault.listMarkdownFiles(folder)) {
+      const fileName = logPath.slice(folder.length + 1);
+      if (fileName.includes('/') || (named && !named.test(fileName.normalize('NFC')))) continue;
       const found = await this.readRun(logPath);
       if (!found) {
         skipped.push(logPath);
         continue;
       }
-      const { task_path: taskPath, task_name: taskName, host, recipe_path: recipePath } = found.frontmatter;
+      const { task_path: taskPath, task_name: name, host, recipe_path: recipePath } = found.frontmatter;
       runs.push({
         run: found.run,
         at: found.at,
         taskPath: text(taskPath) || null,
-        taskName: text(taskName),
-        host: text(host),
-        recipePath: text(recipePath),
+        taskName: text(name) || null,
+        host: text(host) || null,
+        recipePath: text(recipePath) || null,
       });
     }
     return { runs, skipped: skipped.sort() };

@@ -67,26 +67,28 @@ export async function aiLogsCommand(
     const date = options.date === undefined ? undefined : resolveDate(options.date, now);
     const month = options.month ?? getMonthKey(date ?? formatDate(now));
 
-    const found = options.task === undefined ? null : await services.taskMutationService.findTaskByTaskId(options.task);
-    if (options.task !== undefined && !found) throw new Error(`Task not found: ${options.task}`);
+    const taskId = options.task;
+    const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
+    if (taskId !== undefined && !found) throw new Error(`Task not found: ${taskId}`);
     const note = found && { filePath: found.filePath, name: noteName(found.filePath) };
 
-    const { runs, skipped } = await services.aiRunLogService.monthRuns(month);
+    const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note?.name);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
     }
     const matched = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
       .filter(entry => !note || isRunOfNote(entry.taskPath, entry.taskName, note))
-      .sort((a, b) => b.at - a.at || b.run.logPath.localeCompare(a.run.logPath));
+      .sort((a, b) => b.at - a.at || byCodeUnitDesc(a.run.logPath, b.run.logPath));
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
-    const taskIds = await services.aiRunLogService.taskIdsOf(listed);
+    // With --task every run listed is that note's, so its taskId is the one given.
+    const taskIds = taskId === undefined ? await services.aiRunLogService.taskIdsOf(listed) : listed.map(() => taskId);
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i]));
 
     if (options.json) {
       console.log(formatOutput({
-        success: true, ...(date === undefined ? { month } : { date }), runs: shown, count: shown.length, total,
+        success: true, month, ...(date === undefined ? {} : { date }), runs: shown, count: shown.length, total,
       }, true));
     } else {
       console.log(formatTable(date ?? month, date !== undefined, shown, total));
@@ -100,6 +102,11 @@ export async function aiLogsCommand(
     }
     process.exit(1);
   }
+}
+
+/** Z before A, by UTF-16 code unit: the same on every machine, whatever its locale. */
+function byCodeUnitDesc(a: string, b: string): number {
+  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 function parseLimit(value: string | undefined): number {

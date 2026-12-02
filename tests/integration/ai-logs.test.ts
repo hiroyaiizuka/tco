@@ -153,7 +153,7 @@ describe('tco ai logs (reads only)', () => {
     const body = await logs({ date: '2026-02-20' });
 
     expect(body.date).toBe('2026-02-20');
-    expect(body.month).toBeUndefined();
+    expect(body.month).toBe('2026-02');
     expect(paths(body)).toEqual([`${LOGS}/2026-02/20260220-233000-late.md`]);
   });
 
@@ -168,7 +168,7 @@ describe('tco ai logs (reads only)', () => {
     await box.write(`${LOGS}/2026-02/20260223-100000-weekly.md`, runLog({
       taskPath: 'TaskChute/Task/old/weekly.md', taskName: 'weekly', status: 'succeeded', startedAt: at('2026-02-23', '10:00:00'),
     }));
-    // No task_path, and two notes are named ai-digest: it is listed under both, with neither's taskId.
+    // No task_path, and two notes are named ai-digest: it is listed under both; --task gives it the taskId asked for.
     await box.write(`${LOGS}/2026-02/20260224-090000-ai-digest.md`, runLog({
       taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-24', '09:00:00'),
     }));
@@ -179,7 +179,9 @@ describe('tco ai logs (reads only)', () => {
       `${LOGS}/2026-02/20260224-090000-ai-digest.md`,
       `${LOGS}/2026-02/20260220-090000-ai-digest.md`,
     ]);
-    expect(body.runs.map(row => row.taskId)).toEqual([AI, null, AI]);
+    expect(body.runs.map(row => row.taskId)).toEqual([AI, AI, AI]);
+    // Without --task it is neither note's.
+    expect((await logs()).runs.find(row => row.logPath === `${LOGS}/2026-02/20260224-090000-ai-digest.md`)?.taskId).toBeNull();
     expect(paths(await logs({ task: OTHER }))).toEqual([
       `${LOGS}/2026-02/20260224-090000-ai-digest.md`,
       `${LOGS}/2026-02/20260222-120000-ai-digest.md`,
@@ -192,6 +194,36 @@ describe('tco ai logs (reads only)', () => {
     expect((await logs()).runs.map(row => [row.logPath, row.taskId])).toEqual(expect.arrayContaining([
       [`${LOGS}/2026-02/20260223-100000-weekly.md`, null],
     ]));
+  });
+
+  it('reads with --task, as tco show does, only the logs named after the note', async () => {
+    await box.write(`${LOGS}/2026-02/20260223-090000-renamed.md`, runLog({
+      taskPath: AI_PATH, taskName: 'renamed', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
+    }));
+    await box.write(`${LOGS}/2026-02/20260223-100000-ai-digest-2.md`, runLog({
+      taskPath: AI_PATH, taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-23', '10:00:00'),
+    }));
+    await box.write(`${LOGS}/2026-02/20260224-090000-other-broken.md`, '---\nstatus: [running\n---\n');
+
+    const { stderr } = await box.text(services => aiLogsCommand(services, { json: true, task: AI }, NOW));
+    const body = await logs({ task: AI });
+
+    expect(paths(body)).toEqual([`${LOGS}/2026-02/20260223-100000-ai-digest-2.md`]);
+    expect(stderr).toBe('');
+    expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: `${LOGS}/2026-02/20260223-100000-ai-digest-2.md` });
+  });
+
+  it('reads only the notes right in the month folder, and an empty string as null', async () => {
+    await box.write(`${LOGS}/2026-02/archive/20260201-090000-ai-digest.md`, runLog({
+      taskPath: AI_PATH, taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-01', '09:00:00'),
+    }));
+    await box.write(`${LOGS}/2026-02/20260202-090000-task.md`, ['---', 'task_path: ""', 'task_name: ""', 'host: ""', 'status: failed',
+      'recipe_path: ""', 'started_at: "2026-02-02T00:00:00.000Z"', '---', ''].join('\n'));
+
+    const body = await logs();
+
+    expect(paths(body)).toEqual([`${LOGS}/2026-02/20260202-090000-task.md`]);
+    expect(body.runs[0]).toMatchObject({ taskPath: null, taskName: null, host: null, recipePath: null, taskId: null });
   });
 
   it('gives a run of a note whose frontmatter is broken no taskId, and no other note of that name', async () => {
