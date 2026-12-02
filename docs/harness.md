@@ -28,7 +28,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 
 | テスト | 確かめること |
 | --- | --- |
-| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名（start・stop・comment・review・show・log・reset・restore を含む）を出す |
+| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名（start・stop・comment・review・show・log・reset・restore・edit を含む）を出す |
 | › list | `tco list 2026-02-15 --json` が exit 0 で、`date`・`tasks`・`count` を持つ JSON を返す |
 | › add → list | `tco add "e2e task" --date 2026-02-15 --json` で足したタスクが `list` に出て、タスクノートが Vault にできる |
 | › add → delete → list | `tco delete <taskId> --date 2026-02-15 --json` の後、`list` から消える |
@@ -40,6 +40,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › DayState の保全 | `comments`・`recipeProgress` を置いた `2026-02-state.json` に `move --slot` と `delete` を当てても、両方がそのまま残り、`TaskChute/Log` に書き込みの一時ファイルが残らない |
 | › add → start → stop → reset | `stop` の後の `list` で done、`reset` で `was: "done"` と `resetInstances`、`list` で idle。inbox は upsert と delete の 2 行（delete の payload は `instanceId`・`taskId`・`taskPath`）、`YYYY-MM-tasks.json` は作られない。2 回目の `reset` は `was: "idle"`。`start` → `reset` で running から戻り、`running-task.json` は空配列 |
 | › add → delete → restore | `delete` の後の `list` に無く、`reset` は exit 1。`restore` で `restored.deletedInstances: 1`、`list` に戻り、記録の `restoredAt` が `deletedAt` より後。2 回目の `restore` は両方 0 |
+| › add → edit → show | `edit --title --time --estimate --project` の後の `show` に新しい値、frontmatter のキーの順序はそのままで新しいキーは後ろ、`reminder_time` も残る。`--body-file`（ファイルと `-` の stdin）で本文だけが変わり frontmatter はバイト単位で同じ。`--no-time` で `scheduledTime` が `null`、2 回目は `changed: []`。`--time` と `--no-time` の両方、何も無しは exit 1（help に「ファイル名は変わらない」）。人向けに `title: 旧 → 新` |
 | › ルーチンの delete → restore、完全削除 | ルーチンを `delete` → `restore` で `deletedInstances: 1`・`hiddenRoutines: 1`、`list` に戻る。`delete --permanent` したタスクの `restore` は exit 1 で `.trash/<名前>` を案内する |
 
 ## 実機 E2E（plugin-e2e）

@@ -30,10 +30,11 @@ export function assertBuilt(): void {
  * point into it (without HOME, ~/.tcorc's vaultPath would be read), and no other
  * runner variable is passed on.
  */
-export function runTco(target: TcoTarget, args: string[]): RunResult {
+export function runTco(target: TcoTarget, args: string[], input?: string): RunResult {
   const result = spawnSync(process.execPath, [CLI, ...args, '--vault', target.vault], {
     cwd: target.home,
     encoding: 'utf8',
+    input,
     env: {
       PATH: process.env.PATH ?? '',
       HOME: target.home,

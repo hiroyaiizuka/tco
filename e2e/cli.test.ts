@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Sandbox } from './tco';
+import { Sandbox, runTco } from './tco';
 
 interface ListedTask {
   taskId: string;
@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'edit']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -322,6 +322,57 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const missing = sandbox.json<{ success: boolean; error: string }>('show', 'tc-task-missing');
     expect(missing).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-missing' } });
+  });
+
+  it('add → edit で表示名・時刻・見積・プロジェクト → show に出る → edit --body で本文だけ変わる → edit --no-time で時刻が消える', () => {
+    type Shown = { name: string; frontmatter: Record<string, unknown>; body: string; scheduledTime: string | null; estimatedMinutes: number | null; project: string | null };
+    type Edited = { success: boolean; action: string; changed: string[]; before: Record<string, unknown>; after: Record<string, unknown> };
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e edit', '--date', DATE, '--time', '08:00', '--remind', '5').body.taskId;
+    const notePath = sandbox.path('TaskChute', 'Task', 'e2e edit.md');
+
+    const edited = sandbox.json<Edited>('edit', taskId, '--title', '表示名', '--time', '9:30', '--estimate', '25', '--project', 'Proj');
+    expect(edited.status).toBe(0);
+    expect(edited.body).toMatchObject({
+      success: true, action: 'edit', changed: ['title', 'scheduled_time', 'estimatedMinutes', 'project'],
+      before: { title: null, scheduledTime: '08:00', estimatedMinutes: null, project: null },
+      after: { title: '表示名', scheduledTime: '09:30', estimatedMinutes: 25, project: 'Proj' },
+    });
+    const shown = sandbox.json<Shown>('show', taskId, '--date', DATE).body;
+    expect(shown).toMatchObject({ name: 'e2e edit', scheduledTime: '09:30', estimatedMinutes: 25, project: 'Proj', body: '\n# e2e edit\n' });
+    expect(Object.keys(shown.frontmatter)).toEqual(['target_date', 'taskId', 'tags', 'scheduled_time', 'reminder_time', 'title', 'estimatedMinutes', 'project']);
+    expect(shown.frontmatter).toMatchObject({ title: '表示名', reminder_time: '07:55' });
+
+    const frontmatter = readFileSync(notePath, 'utf8').split('\n---\n')[0];
+    const bodyFile = join(sandbox.root, 'body.md');
+    writeFileSync(bodyFile, '# 新しい本文\n\n- 手順 1\n');
+    const replaced = sandbox.json<Edited>('edit', taskId, '--body-file', bodyFile);
+    expect(replaced.body).toMatchObject({ changed: ['body'], before: { bodyLength: 12, bodyHead: ['# e2e edit'] }, after: { bodyLength: 16, bodyHead: ['# 新しい本文', '', '- 手順 1'] } });
+    expect(readFileSync(notePath, 'utf8')).toBe(`${frontmatter}\n---\n# 新しい本文\n\n- 手順 1\n`);
+    expect(sandbox.json<Shown>('show', taskId, '--date', DATE).body.body).toBe('# 新しい本文\n\n- 手順 1\n');
+
+    const piped = runTco(sandbox, ['edit', taskId, '--body-file', '-', '--json'], 'from stdin\n');
+    expect(piped.status).toBe(0);
+    expect(readFileSync(notePath, 'utf8')).toBe(`${frontmatter}\n---\nfrom stdin\n`);
+
+    expect(sandbox.json('edit', taskId, '--no-time').status).toBe(0);
+    const cleared = sandbox.json<Shown>('show', taskId, '--date', DATE).body;
+    expect(cleared.scheduledTime).toBeNull();
+    expect(cleared.frontmatter).not.toHaveProperty('scheduled_time');
+    expect(cleared.frontmatter).toHaveProperty('reminder_time', '07:55');
+
+    const again = sandbox.json<Edited>('edit', taskId, '--no-time');
+    expect(again).toMatchObject({ status: 0, body: { changed: [] } });
+
+    const both = sandbox.json<{ success: boolean; error: string }>('edit', taskId, '--time', '10:00', '--no-time');
+    expect(both).toEqual({ status: 1, body: { success: false, error: '--time and --no-time cannot be used together.' } });
+    const none = sandbox.run('edit', taskId);
+    expect(none.status).toBe(1);
+    expect(none.stderr).toContain('Nothing to edit');
+    expect(none.stderr).toContain('the file name does not change');
+
+    const human = sandbox.run('edit', taskId, '--title', '別名');
+    expect(human.stdout).toContain('title: 表示名 → 別名');
+    expect(existsSync(notePath)).toBe(true);
   });
 
   it('add → start → stop --comment → log --json に 1 件とコメントと summary → log --month に今日、log は何も書かない', () => {

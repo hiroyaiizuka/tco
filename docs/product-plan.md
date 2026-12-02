@@ -19,6 +19,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco stop` の後の `tco reset <taskId>` で、`tco list` のその行が `idle` に戻り、inbox に `op: "delete"` の 1 行が足される（`YYYY-MM-tasks.json` は作らない）。実行中なら `running-task.json` から外れる。未実行なら exit 0 で `was: "idle"`。同じ日に終えた実行が 2 つ以上なら `--instance` が無いと exit 1。その日に削除されたタスクは exit 1。
 - `tco delete` の後の `tco restore <taskId>` で、`tco list` にそのタスクが戻る（ルーチンも）。2 回目は exit 0 で `restored` が 0。`--permanent` で消したタスクは exit 1。
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco edit <taskId> --title --time --estimate --project --json` の後の `tco show --json` で `frontmatter.title`・`scheduledTime`・`estimatedMinutes`・`project` が新しい値になり、ほかの frontmatter のキーと順序はそのまま。`--body` / `--body-file`（`-` で stdin）の後は `body` だけが変わる。`--no-time` の後は `scheduledTime` が `null`。同じ項目の書く／消すを両方、または何も指定しないと exit 1。出力の `before` / `after` に `bodyLength`・`bodyHead`。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -31,6 +32,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・ルーチン規則・その日の状態とコメント）を出す（`--date`）。読むだけ |
 | `tco log [date]` | その日の実行記録と日次サマリーを出す。`--month <YYYY-MM>` なら各日のサマリーと月の合計。読むだけ |
 | `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--remind`） |
+| `tco edit <taskId>` | タスクの表示名・予定時刻・見積・プロジェクト・本文を直す（`--title` `--time`/`--no-time` `--estimate`/`--no-estimate` `--project`/`--no-project` `--body`/`--body-file`）。表示名は frontmatter の title。ファイル名は変わらない（改名は後回し） |
 | `tco move <taskId>` | 別の日・別の時間帯へ動かす（`--date` `--slot` `--from`） |
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
 | `tco routinize <taskId>` | タスクをルーチンにする |
@@ -56,7 +58,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | 0.1.0 | 上の 7 コマンド | `npm run check` と `npm run test:e2e` が PASS |
 | 0.2.0 | start / stop / comment | 同上。実行ログの形式をプラグインのコードと突き合わせる |
 
-## やらないこと
+## やらないこと／後回し
+
+- 後回し：`tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
 
 - Obsidian の画面を操作しない・Obsidian を起動しない。プラグインの代わりに画面を出さない。
 - ネットワーク通信（同期・クラウド・テレメトリ）。
