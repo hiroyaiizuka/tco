@@ -1,10 +1,15 @@
 import { WritePlan, type PlannedWrite } from '../services/WritePlan.js';
 import { formatOutput } from './output.js';
 
-/** live writes; dry-run records and reports; readonly records and refuses with exit 1. */
-export type WriteMode = 'live' | 'dry-run' | 'readonly';
+/**
+ * live writes; dry-run records and reports; readonly records and refuses with
+ * exit 1; read-only-command is a command that only reads, run under either
+ * switch: its output is as usual, and any write it plans is refused.
+ */
+export type WriteMode = 'live' | 'dry-run' | 'readonly' | 'read-only-command';
 
 export const READONLY_ERROR = 'TCO_READONLY is set; refusing to write';
+export const READ_COMMAND_WROTE_ERROR = 'This command only reads, yet it tried to write; refused under --dry-run / TCO_READONLY';
 
 /**
  * TCO_READONLY=1 is the documented switch. Any other value but empty or "0"
@@ -78,17 +83,19 @@ export async function runWriting(
   } finally {
     console.log = print;
   }
-  if (mode === 'readonly' && plan.writes.length > 0) {
+  const refuses = mode === 'readonly' || mode === 'read-only-command';
+  if (refuses && plan.writes.length > 0) {
+    const error = mode === 'readonly' ? READONLY_ERROR : READ_COMMAND_WROTE_ERROR;
     if (json) {
-      print(formatOutput({ success: false, error: READONLY_ERROR, plannedWrites: plan.writes }, true));
+      print(formatOutput({ success: false, error, plannedWrites: plan.writes }, true));
     } else {
-      console.error([`Error: ${READONLY_ERROR}`, ...formatPlannedWrites(plan.writes)].join('\n'));
+      console.error([`Error: ${error}`, ...formatPlannedWrites(plan.writes)].join('\n'));
     }
     process.exit(1);
     return;
   }
 
-  if (mode === 'readonly') {
+  if (refuses) {
     for (const line of held) print(line);
   } else if (held.length === 0) {
     if (plan.writes.length === 0) return;

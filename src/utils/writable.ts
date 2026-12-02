@@ -1,5 +1,5 @@
 import { access } from 'node:fs/promises';
-import { constants, existsSync } from 'node:fs';
+import { constants, existsSync, statSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
 /** `absPath` itself, or the closest folder above it that exists. */
@@ -28,7 +28,8 @@ async function writable(absPath: string): Promise<boolean> {
  * writable. Checks only; writes nothing.
  */
 export async function canWriteIn(absPath: string): Promise<boolean> {
-  return writable(nearestExistingAncestor(dirname(absPath)));
+  const folder = nearestExistingAncestor(dirname(absPath));
+  return statSync(folder).isDirectory() && writable(folder);
 }
 
 /**

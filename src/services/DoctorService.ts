@@ -1,6 +1,8 @@
 import { resolve } from 'node:path';
 import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
-import { VaultService } from './VaultService.js';
+import type { VaultService } from './VaultService.js';
+import { PlannedVaultService } from './PlannedVaultService.js';
+import { WritePlan } from './WritePlan.js';
 import { PLUGIN_DIR, SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
@@ -166,7 +168,8 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   }
   check('obsidian-vault', true, '.obsidian found');
 
-  const vault = new VaultService(vaultPath);
+  // Doctor never writes; on the planned vault a read path that starts writing records instead of writing.
+  const vault: VaultService = new PlannedVaultService(vaultPath, new WritePlan(false));
   const outsideVault = (err: unknown): DoctorReport => {
     check('paths-inside-vault', false, `${errorMessage(err)}; every tco command refuses this vault`);
     return report;
@@ -233,7 +236,11 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   }
   if (deviceId) {
     const inboxFile = executionLogService.getDeltaPath(deviceId, month);
-    if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile);
+    try {
+      if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile);
+    } catch {
+      // An inbox that resolves outside the vault: the inbox check below reports it.
+    }
   }
   check('log-writable', unwritable.length === 0, unwritable.length === 0
     ? `${logDataPath.path} is writable${logDataPath.exists ? '' : ' (tco creates it on the first write)'}`

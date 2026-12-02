@@ -3,6 +3,7 @@ import fsp from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
+import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox } from './execution-sandbox';
 
@@ -231,6 +232,24 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(planned(run.body)).toEqual(writes());
     expect(run.diskWrites).toBe(0);
     expect(tree()).toEqual(before);
+  });
+
+  it('a read command that plans a write under --dry-run is refused with its own message, not TCO_READONLY\'s', async () => {
+    const write = jest.spyOn(PlannedVaultService.prototype, 'listMarkdownFiles').mockImplementationOnce(async function (this: VaultService) {
+      await this.writeFile('TaskChute/Task/stray.md', 'x');
+      return [];
+    });
+
+    const run = await tco(['list', 'today', '--dry-run']);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body).toEqual({
+      success: false,
+      error: 'This command only reads, yet it tried to write; refused under --dry-run / TCO_READONLY',
+      plannedWrites: [{ op: 'write', path: join(sandbox.vault, 'TaskChute/Task/stray.md'), bytes: 1 }],
+    });
+    expect(sandbox.exists('TaskChute/Task/stray.md')).toBe(false);
+    write.mockRestore();
   });
 
   it('a write command run for real still writes and its output has no dryRun or plannedWrites', async () => {

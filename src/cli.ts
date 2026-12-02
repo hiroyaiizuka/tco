@@ -138,7 +138,7 @@ async function runWithServices(program: Command, mode: WriteMode, fn: ServicesFn
  */
 async function withServices(program: Command, fn: ServicesFn): Promise<void> {
   const { dryRun } = program.opts<GlobalOptions>();
-  await runWithServices(program, writeModeOf(dryRun) === 'live' ? 'live' : 'readonly', fn);
+  await runWithServices(program, writeModeOf(dryRun) === 'live' ? 'live' : 'read-only-command', fn);
 }
 
 /** Run a command that writes, under --dry-run / TCO_READONLY when set (utils/writeGuard.ts). */

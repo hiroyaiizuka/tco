@@ -233,6 +233,21 @@ describe('tco doctor', () => {
     });
   });
 
+  it('reports an inbox that links out of the vault as a check, once per id', async () => {
+    await sandbox.writeTcorc({ deviceId: DEVICE });
+    const outside = join(sandbox.workDir, 'synced-inbox');
+    await mkdir(outside);
+    await mkdir(sandbox.path(`${LOG}/inbox`));
+    await symlink(outside, sandbox.path(`${LOG}/inbox/${DEVICE}`));
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(checks(body).inbox).toBe(false);
+    const ids = (body.checks as Check[]).map(c => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
   it('flags a deviceId of the wrong form', async () => {
     await sandbox.writeTcorc({ deviceId: '../escape' });
 
