@@ -265,6 +265,7 @@ describe('tco doctor', () => {
   it('counts the notes whose target_date, routine_start or routine_end is a date-time, reading only', async () => {
     await sandbox.write('TaskChute/Task/dumped.md', '---\ntaskId: tc-task-dumped\ntarget_date: 2026-02-10T00:00:00.000Z\n---\n');
     await sandbox.write('TaskChute/Task/quoted.md', '---\ntaskId: tc-task-quoted\nroutine_start: \'2026-02-01T09:00:00\'\n---\n');
+    await sandbox.write('TaskChute/Task/spaced.md', '---\ntaskId: tc-task-spaced\nroutine_end: 2026-03-01 09:00\n---\n');
     await sandbox.write('TaskChute/Task/fine.md', '---\ntaskId: tc-task-fine\ntarget_date: 2026-02-10\n---\n');
     await sandbox.write('TaskChute/Task/broken.md', '---\ntarget_date: [\n---\n');
     const before = await sandbox.files();
@@ -275,10 +276,30 @@ describe('tco doctor', () => {
     expect((body.checks as Check[]).find(c => c.id === 'frontmatter-dates')).toEqual({
       id: 'frontmatter-dates',
       ok: false,
-      message: '2 note(s) have target_date/routine_start/routine_end as a date-time (YYYY-MM-DDT...), not YYYY-MM-DD: ' +
-        'TaskChute/Task/dumped.md, TaskChute/Task/quoted.md',
+      message: '3 note(s) have target_date/routine_start/routine_end as a date-time (YYYY-MM-DDT... or with a time), not YYYY-MM-DD: ' +
+        'TaskChute/Task/dumped.md, TaskChute/Task/quoted.md, TaskChute/Task/spaced.md',
     });
     expect(await sandbox.files()).toEqual(before);
+  });
+
+  it('with a broken ~/.tcorc and no --vault, points at the file instead of tco init', async () => {
+    await writeFile(join(sandbox.home, '.tcorc'), '{ "deviceId": "tc-dev-tco-x", }');
+
+    const { exitCode, body } = await doctor(null);
+
+    expect(exitCode).toBe(1);
+    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. Fix or remove it, then retry. ` +
+      'It may hold your deviceId: fix it rather than running tco init, or pass --vault.');
+  });
+
+  it('says a task folder not made yet is fine: tco add makes it', async () => {
+    await rm(sandbox.path('TaskChute/Task'), { recursive: true });
+
+    const { body } = await doctor();
+
+    expect((body.checks as Check[]).find(c => c.id === 'task-folder')).toEqual({
+      id: 'task-folder', ok: true, message: 'TaskChute/Task does not exist yet; tco add creates it',
+    });
   });
 
   it('flags a deviceId of the wrong form', async () => {

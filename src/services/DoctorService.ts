@@ -99,13 +99,15 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   const vaultPath = found ? resolve(found.path) : null;
 
   let deviceId: string | null = null;
+  let configError: string | null = null;
   try {
     deviceId = await configService.loadDeviceId();
     check('device-id', true, deviceId
       ? `deviceId ${deviceId}`
       : `No deviceId in ${configService.configPath} yet; the first start/stop/comment/reset creates one`);
   } catch (err) {
-    check('device-id', false, errorMessage(err));
+    configError = errorMessage(err);
+    check('device-id', false, configError);
   }
   const readonlyValue = options.readonlyEnv;
   const readonly = isReadonlyEnv({ TCO_READONLY: readonlyValue });
@@ -123,7 +125,10 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   };
 
   if (!vaultPath) {
-    check('vault-exists', false, VAULT_NOT_CONFIGURED);
+    // tco init would rewrite a broken ~/.tcorc without its deviceId; point at the file instead.
+    check('vault-exists', false, configError
+      ? `${configError} It may hold your deviceId: fix it rather than running tco init, or pass --vault.`
+      : VAULT_NOT_CONFIGURED);
     return report;
   }
   const problem = vaultPathProblem(vaultPath);
@@ -197,15 +202,19 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
 
   const { taskFolder, logDataPath } = plugin;
   const taskFolderWritable = await vault.canWrite(`${taskFolder.path}/.tco-probe.md`);
-  check('task-folder', taskFolder.exists && taskFolderWritable, !taskFolder.exists
-    ? `${taskFolder.path} does not exist; tco list shows no tasks`
-    : taskFolderWritable ? `${taskFolder.path} found` : `${taskFolder.path} is not writable; tco add and the like fail`);
+  check('task-folder', taskFolderWritable, !taskFolderWritable
+    ? `${taskFolder.path} is not writable; tco add and the like fail`
+    : taskFolder.exists ? `${taskFolder.path} found` : `${taskFolder.path} does not exist yet; tco add creates it`);
   if (taskFolder.exists) {
-    const broken = await notesWithDateTimes(vault, taskFolder.path);
-    const shown = broken.slice(0, 5).join(', ') + (broken.length > 5 ? ', ...' : '');
-    check('frontmatter-dates', broken.length === 0, broken.length === 0
-      ? `No note has ${DATE_KEYS.join('/')} as a date-time`
-      : `${broken.length} note(s) have ${DATE_KEYS.join('/')} as a date-time (YYYY-MM-DDT...), not YYYY-MM-DD: ${shown}`);
+    try {
+      const broken = await notesWithDateTimes(vault, taskFolder.path);
+      const shown = broken.slice(0, 5).join(', ') + (broken.length > 5 ? ', ...' : '');
+      check('frontmatter-dates', broken.length === 0, broken.length === 0
+        ? `No note has ${DATE_KEYS.join('/')} as a date-time`
+        : `${broken.length} note(s) have ${DATE_KEYS.join('/')} as a date-time (YYYY-MM-DDT... or with a time), not YYYY-MM-DD: ${shown}`);
+    } catch (err) {
+      check('frontmatter-dates', false, `Cannot list the notes in ${taskFolder.path}: ${errorMessage(err)}`);
+    }
   }
   const unwritable: string[] = [];
   for (const file of [log.runningTaskJson, log.stateJson]) {

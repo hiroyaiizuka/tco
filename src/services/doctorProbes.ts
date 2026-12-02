@@ -26,11 +26,11 @@ export async function pluginVersion(vault: VaultService): Promise<string | null>
 
 /** The frontmatter dates the plugin reads as plain days (YYYY-MM-DD). */
 export const DATE_KEYS = ['target_date', 'routine_start', 'routine_end'] as const;
-const DATE_TIME = /^\d{4}-\d{2}-\d{2}T/;
+const DATE_TIME = /^\d{4}-\d{2}-\d{2}[Tt ]/;
 
 /**
  * Notes whose date keys hold a date-time (`2026-02-10T00:00:00.000Z`, as a
- * YAML dump of a Date writes), read as written. A note that does not parse is
+ * YAML dump of a Date writes, or `2026-02-10 09:00`), read as written. A note that does not parse is
  * skipped: it is not this check's to report.
  */
 export async function notesWithDateTimes(vault: VaultService, taskFolder: string): Promise<string[]> {

@@ -43,8 +43,9 @@ export class PlannedVaultService extends VaultService {
     // Listed paths keep the folder as given ("./Notes/..."); compare by absolute path and list planned notes the same way.
     const absDir = this.resolve(vaultRelativeDir);
     const base = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
-    const kept = listed.filter(path => this.overlay.get(this.resolve(path)) !== null);
-    const keptAbs = new Set(kept.map(path => this.resolve(path)));
+    const resolved = listed.map(path => ({ path, absPath: this.resolve(path) })).filter(({ absPath }) => this.overlay.get(absPath) !== null);
+    const kept = resolved.map(({ path }) => path);
+    const keptAbs = new Set(resolved.map(({ absPath }) => absPath));
     for (const [absPath, content] of this.overlay) {
       const rel = relative(absDir, absPath);
       const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel);
