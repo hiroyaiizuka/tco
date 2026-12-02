@@ -30,7 +30,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['src/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts'],
+    files: ['src/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts', 'e2e-plugin/**/*.ts'],
     ...stylistic.configs.customize({
       indent: 2,
       quotes: 'single',
@@ -42,7 +42,7 @@ export default tseslint.config(
   },
   {
     // 既存のコードに合わせる：二項演算子は行末に置き、引数 1 つの矢印関数は括弧を付けない。
-    files: ['src/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts'],
+    files: ['src/**/*.ts', 'tests/**/*.ts', 'e2e/**/*.ts', 'e2e-plugin/**/*.ts'],
     rules: {
       '@stylistic/operator-linebreak': ['error', 'after', { overrides: { '?': 'before', ':': 'before' } }],
       '@stylistic/arrow-parens': ['error', 'as-needed'],

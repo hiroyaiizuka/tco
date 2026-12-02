@@ -11,13 +11,19 @@
     "dev": "node esbuild.config.mjs --watch",
     "test": "jest",
     "test:e2e": "npm run build && jest -c jest.e2e.config.ts",
+    "test:plugin-e2e": "playwright test -c e2e-plugin",
     "lint": "eslint .",
     "format": "eslint . --fix",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p e2e-plugin/tsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "hooks:install": "git config core.hooksPath .githooks"
   },
-  "keywords": ["taskchute", "obsidian", "cli", "productivity"],
+  "keywords": [
+    "taskchute",
+    "obsidian",
+    "cli",
+    "productivity"
+  ],
   "license": "MIT",
   "dependencies": {
     "commander": "^12.1.0",
@@ -25,6 +31,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.15.0",
+    "@playwright/test": "^1.64.0",
     "@stylistic/eslint-plugin": "^5.10.0",
     "@types/jest": "^29.5.14",
     "@types/node": "^20.17.0",

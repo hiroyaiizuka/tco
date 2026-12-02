@@ -13,6 +13,41 @@ export interface RunResult {
   stderr: string;
 }
 
+/** Where a tco run reads and writes: a vault copy and a home folder, both throwaway. */
+export interface TcoTarget {
+  vault: string;
+  home: string;
+}
+
+export function assertBuilt(): void {
+  if (!existsSync(CLI)) {
+    throw new Error(`${CLI} がありません。先に npm run build を実行してください（npm run test:e2e は自動で build します）。`);
+  }
+}
+
+/**
+ * Run dist/tco.js against `target` only: --vault, TCO_VAULT_PATH and HOME all
+ * point into it (without HOME, ~/.tcorc's vaultPath would be read), and no other
+ * runner variable is passed on.
+ */
+export function runTco(target: TcoTarget, args: string[]): RunResult {
+  const result = spawnSync(process.execPath, [CLI, ...args, '--vault', target.vault], {
+    cwd: target.home,
+    encoding: 'utf8',
+    env: {
+      PATH: process.env.PATH ?? '',
+      HOME: target.home,
+      USERPROFILE: target.home,
+      TCO_VAULT_PATH: target.vault,
+      TZ: TCO_TZ,
+    },
+  });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/** The time zone tco runs in; the plugin E2E starts Obsidian in the same one so both agree on "today". */
+export const TCO_TZ = 'Asia/Tokyo';
+
 /**
  * 一時フォルダに見本 Vault を複製し、そこだけを向いた tco を動かす。
  * 本物の Vault に届かないよう、--vault・TCO_VAULT_PATH・HOME の三つとも一時フォルダに向ける
@@ -24,9 +59,7 @@ export class Sandbox {
   readonly home: string;
 
   constructor() {
-    if (!existsSync(CLI)) {
-      throw new Error(`${CLI} がありません。先に npm run build を実行してください（npm run test:e2e は自動で build します）。`);
-    }
+    assertBuilt();
     this.root = mkdtempSync(join(tmpdir(), 'tco-e2e-'));
     this.vault = join(this.root, 'vault');
     this.home = join(this.root, 'home');
@@ -35,18 +68,7 @@ export class Sandbox {
   }
 
   run(...args: string[]): RunResult {
-    const result = spawnSync(process.execPath, [CLI, ...args, '--vault', this.vault], {
-      cwd: this.root,
-      encoding: 'utf8',
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: this.home,
-        USERPROFILE: this.home,
-        TCO_VAULT_PATH: this.vault,
-        TZ: 'Asia/Tokyo',
-      },
-    });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    return runTco(this, args);
   }
 
   json<T = Record<string, unknown>>(...args: string[]): { status: number | null; body: T } {

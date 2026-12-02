@@ -1,0 +1,118 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { test as base, expect } from '@playwright/test';
+import { type RunResult, assertBuilt, runTco } from '../e2e/tco';
+import { type ObsidianLanguage, type ObsidianSession, launchObsidian } from './obsidian/launch';
+
+export { expect };
+
+/** tco, run as a child process against the vault the test's Obsidian has open. */
+export interface Tco {
+  /** tco's own home folder (its ~/.tcorc and deviceId live here). */
+  home: string;
+  run(...args: string[]): RunResult;
+  /** Run with --json; fails the test unless tco exits 0. */
+  json<T = Record<string, unknown>>(...args: string[]): T;
+}
+
+interface Fixtures {
+  /** Obsidian's UI language for the test; override with test.use(). */
+  language: ObsidianLanguage;
+  /**
+   * A fresh, empty home folder of Obsidian's own. There is no way to hand it
+   * the real one: Obsidian recreates ~/.obsidian-cli.sock in its home on start
+   * and deletes it on quit, which cut the owner's Obsidian off from its CLI.
+   */
+  home: string;
+  /** A fresh Obsidian with the TaskChute release loaded on a copy of tests/fixtures/vault, closed after the test. */
+  obsidian: ObsidianSession;
+  tco: Tco;
+}
+
+// Under the system temp folder rather than the test's output folder: a UNIX
+// socket path is capped at 104–108 bytes, and <home>/.obsidian-cli.sock under
+// e2e-results/plugin/output/<test>/ would pass that on CI.
+function tempDir(prefix: string): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+}
+
+function removeDir(dir: string): void {
+  // Helpers killed with the process group may still be writing caches here.
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+}
+
+export const test = base.extend<Fixtures>({
+  language: ['en', { option: true }],
+
+  // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern and requires one.
+  home: async ({}, use) => {
+    const dir = tempDir('tco-plugin-e2e-home-');
+    try {
+      await use(dir);
+    } finally {
+      removeDir(dir);
+    }
+  },
+
+  obsidian: async ({ language, home }, use, testInfo) => {
+    const obsidianExecutable = process.env.PLUGIN_E2E_OBSIDIAN;
+    const pluginDir = process.env.PLUGIN_E2E_PLUGIN_DIR;
+    if (!obsidianExecutable || !pluginDir) throw new Error('global-setup did not locate Obsidian and the plugin');
+
+    const workDir = tempDir('tco-plugin-e2e-run-');
+    try {
+      const session = await launchObsidian({
+        workDir,
+        language,
+        obsidianExecutable,
+        ldLibraryPath: process.env.PLUGIN_E2E_LD_LIBRARY_PATH ?? '',
+        pluginDir,
+        home,
+      });
+      try {
+        await use(session);
+
+        // Every test also asserts the plugin logged no errors while it ran.
+        expect(session.errors, 'console errors / uncaught exceptions in Obsidian').toEqual([]);
+      } finally {
+        if (testInfo.status !== testInfo.expectedStatus) {
+          await testInfo.attach('screenshot', {
+            body: await session.page.screenshot().catch(() => Buffer.alloc(0)),
+            contentType: 'image/png',
+          });
+          await testInfo.attach('console', {
+            body: session.consoleLines.join('\n'),
+            contentType: 'text/plain',
+          });
+          // The files tco and the plugin wrote, for reading the failure afterwards.
+          const logDir = path.join(session.vaultDir, 'TaskChute', 'Log');
+          if (fs.existsSync(logDir)) fs.cpSync(logDir, testInfo.outputPath('vault-log'), { recursive: true });
+        }
+        await session.close();
+      }
+    } finally {
+      removeDir(workDir);
+    }
+  },
+
+  tco: async ({ obsidian }, use) => {
+    assertBuilt();
+    const tcoHome = tempDir('tco-plugin-e2e-tco-home-');
+    const target = { vault: obsidian.vaultDir, home: tcoHome };
+    const tco: Tco = {
+      home: tcoHome,
+      run: (...args) => runTco(target, args),
+      json: <T>(...args: string[]) => {
+        const result = runTco(target, [...args, '--json']);
+        expect(result.status, `tco ${args.join(' ')}\n${result.stdout}${result.stderr}`).toBe(0);
+        return JSON.parse(result.stdout) as T;
+      },
+    };
+    try {
+      await use(tco);
+    } finally {
+      removeDir(tcoHome);
+    }
+  },
+});
