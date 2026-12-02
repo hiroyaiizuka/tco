@@ -11,6 +11,7 @@ import { generateInstanceId } from '../utils/id.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
+import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -21,7 +22,10 @@ export interface StartResult {
   startTime: string; // HH:mm:ss (local), like stop, list and the execution log
   slotKey: string;
   alreadyRunning: boolean;
+  isAiTask: boolean;
 }
+
+type TimerStart = Omit<StartResult, 'isAiTask'>;
 
 export interface StopResult {
   taskId: string;
@@ -35,6 +39,8 @@ export interface StopResult {
   executionComment?: string;
   focusLevel?: number;
   energyLevel?: number;
+  /** The timer's note is an AI task: stopping the timer leaves the AI run going. */
+  isAiTask: boolean;
 }
 
 /**
@@ -63,8 +69,21 @@ export class TaskExecutionService {
    * Start `taskId` as listed on `boardDate`. The timer always runs on today's
    * board: starting a task from a past day moves it to today (target_date),
    * as the plugin's cross-day start does.
+   *
+   * An AI task is refused unless `timerOnly`: the plugin puts a timer with no
+   * AI run back to idle (AiTaskManager.coordinateOrphanedTaskStateReconciliation),
+   * and a row that is not idle keeps its ambient run from firing that day.
    */
-  async start(taskId: string, boardDate: string, now: Date, instanceId?: string): Promise<StartResult> {
+  async start(taskId: string, boardDate: string, now: Date, instanceId?: string, timerOnly = false): Promise<StartResult> {
+    const note = await this.taskMutationService.findTaskByTaskId(taskId);
+    const aiTask = isAiTask(note?.frontmatter);
+    if (note && aiTask && !timerOnly) {
+      throw new AiTaskStartRefused(displayTitle({ frontmatter: note.frontmatter, name: noteName(note.filePath) }));
+    }
+    return { ...await this.startTimer(taskId, boardDate, now, instanceId), isAiTask: aiTask };
+  }
+
+  private async startTimer(taskId: string, boardDate: string, now: Date, instanceId?: string): Promise<TimerStart> {
     const todayKey = formatDate(now);
     if (boardDate > todayKey) {
       throw new Error(`Cannot start a task on a future date (${boardDate}). Start it on ${todayKey} or earlier.`);
@@ -94,7 +113,7 @@ export class TaskExecutionService {
    * Start a duplicate's own row (`tco duplicate`). It runs on its own day only:
    * the plugin moves the note of a task started from a past day, never a duplicate's.
    */
-  private async startDuplicate(taskId: string, boardDate: string, now: Date, instanceId: string): Promise<StartResult> {
+  private async startDuplicate(taskId: string, boardDate: string, now: Date, instanceId: string): Promise<TimerStart> {
     const rows = (await this.taskLoaderService.loadTasksForDate(boardDate, now)).filter(inst => inst.task.taskId === taskId);
     const target = rows.find(inst => inst.instanceId === instanceId);
     if (!target) {
@@ -120,7 +139,7 @@ export class TaskExecutionService {
     instanceId: string,
     crossDay: boolean,
     now: Date,
-  ): Promise<StartResult> {
+  ): Promise<TimerStart> {
     const todayKey = formatDate(now);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
@@ -185,7 +204,7 @@ export class TaskExecutionService {
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
     const deviceId = await this.configService.getOrCreateDeviceId();
     const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
-    const title = await this.titleOf(record);
+    const { title, isAiTask: aiTask } = await this.noteOf(record);
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -219,22 +238,23 @@ export class TaskExecutionService {
       executionComment: payload.executionComment,
       focusLevel: payload.focusLevel,
       energyLevel: payload.energyLevel,
+      isAiTask: aiTask,
     };
   }
 
-  /** The shown name of the task a timer runs: its note's title, else the record's file name. */
-  private async titleOf(record: RunningTaskRecord): Promise<string> {
+  /** The task a timer runs: the shown name (its note's title, else the record's file name), and whether it is an AI task. */
+  private async noteOf(record: RunningTaskRecord): Promise<{ title: string; isAiTask: boolean }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       // A note renamed or removed since the timer started still has the record's name.
       .catch(() => ({}));
-    return displayTitle({ frontmatter, name: record.taskTitle });
+    return { title: displayTitle({ frontmatter, name: record.taskTitle }), isAiTask: isAiTask(frontmatter) };
   }
 
-  private async alreadyRunning(taskId: string, record: RunningTaskRecord, title?: string): Promise<StartResult> {
+  private async alreadyRunning(taskId: string, record: RunningTaskRecord, title?: string): Promise<TimerStart> {
     return {
       taskId,
-      title: title ?? await this.titleOf(record),
+      title: title ?? (await this.noteOf(record)).title,
       instanceId: record.instanceId ?? generateInstanceId(taskId, record.date),
       date: record.date,
       startTime: formatTimeHMS(new Date(record.startTime)),
@@ -340,6 +360,10 @@ export class TaskExecutionService {
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);
   }
+}
+
+function noteName(filePath: string): string {
+  return filePath.split('/').pop()?.replace(/\.md$/, '') ?? filePath;
 }
 
 /**

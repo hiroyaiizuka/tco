@@ -6,6 +6,7 @@ import { formatDate, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
+import { isAiTask } from '../utils/aiTask.js';
 
 const BODY_PREVIEW_LINES = 20;
 
@@ -53,6 +54,7 @@ export async function showCommand(
         projectPath: task.projectPath ?? null,
         reminderTime: task.reminderTime ?? null,
         isRoutine: task.isRoutine === true,
+        isAiTask: isAiTask(task.frontmatter),
         routine,
         targetDate: task.targetDate ?? null,
         date: dateKey,

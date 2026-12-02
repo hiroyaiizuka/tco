@@ -317,7 +317,8 @@ export function createProgram(): Command {
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
     .option('--instance <instanceId>', 'Row to start, such as a duplicate (default: the task\'s own row)', parseInstanceIdOption)
-    .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
+    .option('--timer-only', 'Start only the timer of an AI task (ai_task: true); the AI itself runs from Obsidian\'s ▶', false)
+    .action(async (taskId: string, cmdOpts: { date?: string; instance?: string; timerOnly: boolean }) => {
       await withWritingServices(program, async (services, { json }) => {
         await startCommand(services, taskId, { json, ...cmdOpts });
       });

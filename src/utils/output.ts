@@ -1,6 +1,7 @@
 import type { DayComment, TaskInstance } from '../types/index.js';
 import { commentView, dayComments, instanceComments } from './dayComments.js';
 import { displayTitle } from './taskTitle.js';
+import { isAiTask } from './aiTask.js';
 
 /** One row of `tco list --json`; `tco show --json` lists its instances in the same shape. */
 export function taskRow(i: TaskInstance, comments: DayComment[]) {
@@ -28,6 +29,7 @@ export function taskRow(i: TaskInstance, comments: DayComment[]) {
     focusLevel: i.focusLevel ?? null,
     energyLevel: i.energyLevel ?? null,
     isDuplicate: i.isDuplicate === true,
+    isAiTask: isAiTask(i.task.frontmatter),
   };
 }
 
@@ -54,7 +56,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
   instances.forEach((inst, i) => {
     const count = instanceComments(comments, inst.instanceId).length;
     const time = inst.task.scheduledTime || '--:--';
-    const name = displayTitle(inst.task);
+    const name = `${isAiTask(inst.task.frontmatter) ? '🤖' : ''}${displayTitle(inst.task)}`;
     const slot = inst.slotKey === 'none' ? '-' : inst.slotKey;
     const taskId = inst.task.taskId || '-';
     lines.push(padRow([
