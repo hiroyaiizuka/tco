@@ -86,6 +86,12 @@ function replacedWarning(note: TaskNote, requested: AiTaskLink): string | undefi
   return dropped.length > 0 ? `Rewrote obsidian_sync with only ${LINK_KEYS.join(', ')}; dropped ${dropped.join(', ')}.` : undefined;
 }
 
+/** The time the plugin's automatic run uses: getScheduledTime (scheduled_time || 開始時刻, a string), a valid HH:mm. */
+function automaticRunTime(frontmatter: Record<string, unknown>): string | undefined {
+  const value = frontmatter.scheduled_time || frontmatter['開始時刻'];
+  return typeof value === 'string' ? normalizeReminderTime(value) : undefined;
+}
+
 /**
  * How the plugin will run this note now: a link starts only an enabled AI routine, and the
  * automatic run (AiTaskAmbientCandidateFinder) leaves out every linked note, routine or not.
@@ -96,13 +102,20 @@ function runWarning(note: TaskNote): string | undefined {
     return `${note.title} ${why}. The plugin starts only an enabled AI routine from a linked human task, ` +
       'and leaves linked notes out of its automatic run, so this task now runs only with ▶ in Obsidian.';
   }
-  // The time the automatic run would use (AiTaskAmbientCandidateFinder: scheduled_time || 開始時刻, a valid HH:mm).
-  const time = normalizeReminderTime(text(note.frontmatter.scheduled_time) ?? note.frontmatter['開始時刻']);
+  const time = automaticRunTime(note.frontmatter);
   if (time !== undefined) {
-    return `${note.title} has scheduled_time ${time}. The plugin leaves linked notes out of its automatic run, ` +
+    return `${note.title} is scheduled at ${time}. The plugin leaves linked notes out of its automatic run, ` +
       'so it no longer starts at that time, only when the human task starts.';
   }
   return undefined;
+}
+
+/** Without its link, a note with a time is a candidate of the automatic run again. */
+function unlinkWarning(note: TaskNote): string | undefined {
+  const time = automaticRunTime(note.frontmatter);
+  if (time === undefined) return undefined;
+  return `${note.title} is scheduled at ${time}. Without the link the plugin's automatic run takes it again: ` +
+    'if Obsidian is open and Pro is enabled, it starts within 60 seconds once that time has passed on a day it is due.';
 }
 
 function matchWarning(note: TaskNote, link: AiTaskLink, matches: HumanTaskMatch[]): string | undefined {
@@ -112,8 +125,10 @@ function matchWarning(note: TaskNote, link: AiTaskLink, matches: HumanTaskMatch[
     return `No human task matches "${link.taskTitle}" (${link.matchType}): no task in the task folder ${what} yet.${then}`;
   }
   if (matches.length > 1) {
-    return `${matches.length} human tasks match "${link.taskTitle}" (${link.matchType}). Starting any of them starts this task; ` +
-      'the plugin keeps it in step with the first of them in the day\'s list.';
+    const then = notStartableByLink(note)
+      ? ''
+      : ' Starting any of them starts this task; the plugin keeps it in step with the first of them in the day\'s list.';
+    return `${matches.length} human tasks match "${link.taskTitle}" (${link.matchType}).${then}`;
   }
   return undefined;
 }
@@ -169,10 +184,12 @@ export class AiLinkService {
    * Removes the whole `obsidian_sync` entry, whatever it holds; a note without one is left as it is.
    * `previous` is the link the plugin read from it before, if any.
    */
-  async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null }> {
+  async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
     const note = this.aiNote(await this.taskNotes(taskId, true), taskId);
     const { changed } = await this.write(note, undefined);
-    return { title: note.title, changed, previous: readAiTaskLink(note.frontmatter) };
+    const previous = readAiTaskLink(note.frontmatter);
+    const warning = changed && previous?.enabled ? unlinkWarning(note) : undefined;
+    return { title: note.title, changed, previous, warnings: warning ? [warning] : [] };
   }
 
   private aiNote(notes: TaskNote[], taskId: string): TaskNote {
@@ -190,14 +207,15 @@ export class AiLinkService {
   private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
     const raw = note.raw!;
     const parts = splitNote(raw);
-    const { lines, after } = editKeys(parts.lines, loadFrontmatter(parts.lines), [[SYNC_KEY, value]], parts.eol);
+    const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
     if (value !== undefined && !isDeepStrictEqual(linked, value)) {
       throw new Error(`tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
-    if (next !== raw) await this.vault.writeFile(note.filePath, next);
-    return { changed: next !== raw, linked };
+    const changed = next !== raw;
+    if (changed) await this.vault.writeFile(note.filePath, next);
+    return { changed, linked };
   }
 
   /**

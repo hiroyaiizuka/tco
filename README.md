@@ -904,7 +904,7 @@ obsidian_sync:
 }
 ```
 
-`tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。
+`tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。予定時刻のあるノートの連動を外すと、プラグインの自動実行の対象に戻る（その時刻を過ぎていれば 60 秒以内に始まりうる）ので、`warning` が付きます。
 
 ---
 

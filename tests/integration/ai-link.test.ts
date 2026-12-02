@@ -128,12 +128,14 @@ describe('tco ai link / ai unlink', () => {
 
       await box.write(AI_PATH, aiNote(['scheduled_time: "07:00"']));
       const timed = await tco('ai', 'link', AI, '--to', 'daily-task');
-      expect(timed.body.warning).toBe('ai-review has scheduled_time 07:00. The plugin leaves linked notes out of its automatic run, ' +
+      expect(timed.body.warning).toBe('ai-review is scheduled at 07:00. The plugin leaves linked notes out of its automatic run, ' +
         'so it no longer starts at that time, only when the human task starts.');
 
-      // A time the automatic run would not use is no run to lose.
-      await box.write(AI_PATH, aiNote(['scheduled_time: "25:99"']));
-      expect((await tco('ai', 'link', AI, '--to', 'daily-task')).body).not.toHaveProperty('warning');
+      // A time the automatic run would not use is no run to lose (it reads scheduled_time || 開始時刻, strings only).
+      for (const extra of [['scheduled_time: "25:99"'], ['開始時刻: 630'], ['scheduled_time: 630', '開始時刻: "09:00"']]) {
+        await box.write(AI_PATH, aiNote(extra));
+        expect((await tco('ai', 'link', AI, '--to', 'daily-task')).body).not.toHaveProperty('warning');
+      }
       expect((await tco('ai', 'link', AI, '--to', 'Nothing', '--match', 'contains')).body.warning).toBe('Replaced the earlier link to ' +
         '"daily-task" (exact). No human task matches "Nothing" (contains): no task in the task folder has a name containing it yet. ' +
         'The plugin starts this task when such a task starts.');
@@ -149,6 +151,10 @@ describe('tco ai link / ai unlink', () => {
       expect(nowhere.body.warning).toBe('Replaced the earlier link to "daily-task" (exact). ai-review is not a routine. The plugin starts only an enabled AI routine from a linked human task, ' +
         'and leaves linked notes out of its automatic run, so this task now runs only with ▶ in Obsidian. ' +
         'No human task matches "Nothing yet" (exact): no task in the task folder is named it yet.');
+
+      // Nor that matching human tasks start it.
+      expect((await tco('ai', 'link', AI, '--to', 'task', '--match', 'contains')).body.warning)
+        .toMatch(/ 5 human tasks match "task" \(contains\)\.$/);
 
       // A note the plugin does not list as a task (no #task, `task` tag or estimate) never starts either.
       await box.write(AI_PATH, aiNote().replace('tags:\n  - task\n', ''));
@@ -240,6 +246,14 @@ describe('tco ai link / ai unlink', () => {
       expect(stdout).toBe('Unlinked ai-review from the human task "2026-03-01".');
     });
 
+    it('warns that a note with a time goes back to the automatic run', async () => {
+      await box.write(AI_PATH, aiNote([...LINK_LINES('daily-task'), 'scheduled_time: "07:00"']));
+
+      expect((await tco('ai', 'unlink', AI)).body).toMatchObject({ success: true, changed: true,
+        warning: 'ai-review is scheduled at 07:00. Without the link the plugin\'s automatic run takes it again: ' +
+          'if Obsidian is open and Pro is enabled, it starts within 60 seconds once that time has passed on a day it is due.' });
+    });
+
     it('removes an obsidian_sync the plugin cannot read as a link', async () => {
       await box.write(AI_PATH, aiNote(['obsidian_sync: true']));
 
@@ -261,5 +275,7 @@ describe('tco ai link / ai unlink', () => {
     // A vault folder named `ai` is the --vault value, not the group.
     const program = createProgram();
     expect(missingSubcommandMessage(program, ['node', 'tco', '--vault', 'ai', '--json'])).toMatch(/^Missing subcommand for "tco"\. Use one of: init, /);
+    expect(missingSubcommandMessage(program, ['node', 'tco', 'ai', '--vault', 'link', '--json']))
+      .toBe('Missing subcommand for "tco ai". Use one of: schedule, link, unlink.');
   });
 });

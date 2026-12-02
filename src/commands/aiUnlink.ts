@@ -16,13 +16,17 @@ export async function aiUnlinkCommand(
     if (options.json) {
       console.log(formatOutput({
         success: true, action: 'ai-unlink', taskId, linked: null, matchedHumanTasks: [], changed: result.changed,
+        ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
       }, true));
     } else if (!result.changed) {
       console.log(`${result.title} has no link to a human task (obsidian_sync); nothing to change.`);
     } else {
-      console.log(result.previous
-        ? `Unlinked ${result.title} from the human task "${result.previous.taskTitle}".`
-        : `Removed ${result.title}'s obsidian_sync, which the plugin could not read as a link.`);
+      console.log([
+        result.previous
+          ? `Unlinked ${result.title} from the human task "${result.previous.taskTitle}".`
+          : `Removed ${result.title}'s obsidian_sync, which the plugin could not read as a link.`,
+        ...result.warnings.map(warning => `Warning: ${warning}`),
+      ].join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
