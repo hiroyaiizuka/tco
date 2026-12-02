@@ -1,12 +1,16 @@
 import type { ServiceContainer } from '../cli.js';
-import type { EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
+import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import { aiTaskNotice } from '../utils/aiTask.js';
+import type { AiEdit } from '../utils/aiTaskEdit.js';
+import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 const BODY_FILE = { option: '--body-file', noun: 'body' };
+const PROMPT_FILE = { option: '--prompt-file', noun: 'prompt' };
 
 export interface EditOptions {
   json: boolean;
@@ -17,6 +21,15 @@ export interface EditOptions {
   project?: string | false;
   body?: string;
   bodyFile?: string;
+  /** `true` is --ai (make it an AI task), `false` is --no-ai (back to a human task). */
+  ai?: boolean;
+  host?: string;
+  /** One shell-like string, written as its argv tokens; '' removes ai_task_args. */
+  args?: string;
+  /** '' removes ai_task_cwd. */
+  cwd?: string;
+  prompt?: string;
+  promptFile?: string;
   /** Every option given on the command line, by commander name ('time', 'no-time', …), to catch a set and a clear of one field. */
   given?: ReadonlySet<string>;
   /** Printed after the error when no field is given (human output only). */
@@ -25,14 +38,19 @@ export interface EditOptions {
 
 class UsageError extends Error {}
 
-const PAIRS = ['time', 'estimate', 'project'] as const;
+const PAIRS = ['time', 'estimate', 'project', 'ai'] as const;
 
-/** Change a task note's display title, scheduled time, estimate, project or body; the file name stays. */
+const AI_OPTIONS = { host: '--host', args: '--args', cwd: '--cwd', prompt: '--prompt', promptFile: '--prompt-file' } as const;
+
+/**
+ * Change a task note's display title, scheduled time, estimate, project, body
+ * or AI-task settings; the file name stays. `readStdin` serves the one `-` file option.
+ */
 export async function editCommand(
   services: ServiceContainer,
   taskId: string,
   options: EditOptions = { json: false },
-  readStdin: () => Promise<string> = stdinReader(BODY_FILE),
+  readStdin: () => Promise<string> = stdinReader(options.promptFile === '-' ? PROMPT_FILE : BODY_FILE),
 ): Promise<void> {
   try {
     if (!isValidTaskId(taskId)) {
@@ -68,6 +86,12 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   if (options.body !== undefined && options.bodyFile !== undefined) {
     throw new UsageError('--body and --body-file cannot be used together.');
   }
+  if (options.prompt !== undefined && options.promptFile !== undefined) {
+    throw new UsageError('--prompt and --prompt-file cannot be used together.');
+  }
+  if (options.bodyFile === '-' && options.promptFile === '-') {
+    throw new UsageError('--body-file - and --prompt-file - cannot both read stdin.');
+  }
 
   const request: EditRequest = {};
   if (options.title !== undefined) request.title = checkText('--title', options.title);
@@ -93,6 +117,8 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.project = checkText('--project', options.project);
   }
 
+  // Before --body-file: its stdin is not drained for a request refused anyway.
+  const ai = await aiEdit(options, readStdin);
   const body = options.bodyFile === undefined ? options.body : await readTextInput(BODY_FILE, options.bodyFile, readStdin);
   if (body !== undefined) {
     if (body.includes('\0')) throw new Error('The body must not contain null bytes.');
@@ -103,10 +129,56 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.body = body === '' || body.endsWith('\n') ? body : `${body}\n`;
   }
 
+  if (ai) request.ai = ai;
+
   if (Object.keys(request).length === 0) {
-    throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, --project/--no-project, --body/--body-file.');
+    throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
+      '--project/--no-project, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
   }
   return request;
+}
+
+/** The AI-task part of the request: undefined when no AI option is given. */
+async function aiEdit(options: EditOptions, readStdin: () => Promise<string>): Promise<AiEdit | undefined> {
+  const given = (Object.keys(AI_OPTIONS) as Array<keyof typeof AI_OPTIONS>).filter(key => options[key] !== undefined);
+  if (options.ai === false) {
+    if (given.length > 0) {
+      throw new UsageError(`--no-ai cannot be used with ${given.map(key => AI_OPTIONS[key]).join(', ')}.`);
+    }
+    return { kind: 'to-human' };
+  }
+  if (options.ai === undefined && given.length === 0) return undefined;
+
+  const edit: AiEdit = { kind: 'set', toAi: options.ai === true };
+  if (options.host !== undefined) edit.host = parseAiTaskHost(options.host);
+  // Only '' removes: a blank value is more likely an unset shell variable ("$DIR") than a request to remove.
+  if (options.args !== undefined) {
+    if (options.args.includes('\0')) throw new Error('--args must not contain null bytes.');
+    const args = tokenizeArgString(options.args);
+    if (options.args !== '' && args.length === 0) throw new Error('--args is blank; use --args \'\' to remove the arguments.');
+    edit.args = args.length > 0 ? args : null;
+  }
+  if (options.cwd !== undefined) {
+    const cwd = options.cwd.trim();
+    if (options.cwd !== '' && cwd === '') throw new Error('--cwd is blank; use --cwd \'\' to remove the folder.');
+    if (!isSafeString(cwd)) throw new Error('--cwd must not contain control characters.');
+    edit.cwd = cwd === '' ? null : cwd;
+  }
+  const prompt = await promptOf(options, readStdin);
+  if (prompt !== undefined) edit.prompt = prompt;
+  return edit;
+}
+
+/** --prompt as given ('' clears it), or --prompt-file's text without the line break that ends the file. */
+async function promptOf(options: EditOptions, readStdin: () => Promise<string>): Promise<string | undefined> {
+  if (options.promptFile === undefined) return options.prompt === undefined ? undefined : checkPrompt(options.prompt);
+  const text = await readTextInput(PROMPT_FILE, options.promptFile, readStdin);
+  // Clearing the prompt is spelled out (--prompt ''); a file or pipe with no text is more likely a mistake.
+  if (text.trim() === '') {
+    const source = options.promptFile === '-' ? 'got no text on stdin' : `"${options.promptFile}" has no text`;
+    throw new Error(`--prompt-file ${source}; use --prompt '' to clear the prompt.`);
+  }
+  return checkPrompt(text.replace(/\r?\n$/, ''));
 }
 
 function checkText(option: string, value: string): string {
@@ -125,7 +197,19 @@ const SHOWN: Record<string, keyof NoteFields> = {
   project: 'project',
 };
 
-/** "title: old → new" per changed field, "body: 120 chars → 340 chars" for the body. */
+/** The AI settings each AI key holds after the edit, as the plugin reads them. */
+const AI_SHOWN: Record<string, (ai: EditedAiTask) => string> = {
+  ai_task: () => 'true',
+  ai_task_host: ai => ai.host,
+  ai_task_args: ai => (ai.args.length > 0 ? JSON.stringify(ai.args) : '(none)'),
+  ai_task_cwd: ai => ai.cwd ?? '(none)',
+};
+
+/**
+ * "title: old → new" per changed field, "body: 120 chars → 340 chars" for the
+ * body (and the prompt in it), an AI key's value after the edit, and one line
+ * for a switch of type.
+ */
 function describe(result: EditResult): string {
   if (result.changed.length === 0) return `No changes to ${result.taskId} (${result.filePath})`;
   const shown = (v: NoteFields[keyof NoteFields]): string => (v === null ? '(none)' : String(v));
@@ -136,9 +220,19 @@ function describe(result: EditResult): string {
       lines.push(`  ${key}: ${shown(result.before[field])} → ${shown(result.after[field])}`);
     } else if (key === 'body') {
       lines.push(`  body: ${result.before.bodyLength} chars → ${result.after.bodyLength} chars`);
+      if (result.ai || result.before.promptLength !== result.after.promptLength) {
+        lines.push(`  prompt: ${result.before.promptLength} chars → ${result.after.promptLength} chars`);
+      }
+    } else if (result.ai && key in AI_SHOWN) {
+      lines.push(`  ${key}: ${AI_SHOWN[key](result.ai)}`);
     } else {
       lines.push(`  ${key}: removed`);
     }
+  }
+  if (result.ai && result.changed.includes('ai_task')) {
+    lines.push(aiTaskNotice(result.ai.host, result.after.scheduledTime ?? undefined, true));
+  } else if (!result.ai && result.changed.includes('ai_task')) {
+    lines.push('  Now a human task; the body, its Prompt section included, stays.');
   }
   return lines.join('\n');
 }

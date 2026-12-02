@@ -16,6 +16,12 @@ export function isAiTaskHost(value: string): value is AiTaskHost {
   return (AI_TASK_HOSTS as readonly string[]).includes(value);
 }
 
+/** `--host` checked: one of AI_TASK_HOSTS, as written. */
+export function parseAiTaskHost(value: string): AiTaskHost {
+  if (!isAiTaskHost(value)) throw new Error(`Invalid --host "${value}". Use one of: ${AI_TASK_HOSTS.join(', ')}.`);
+  return value;
+}
+
 export const PROMPT_START_MARKER = '<!-- taskchute-ai-prompt:start -->';
 export const PROMPT_END_MARKER = '<!-- taskchute-ai-prompt:end -->';
 
@@ -75,13 +81,20 @@ export function createRecipeReferenceLink(recipePath: string): string {
   return `[[${recipePath}]]`;
 }
 
+/** The `ai_task_args` entry: one quoted list item per argv token. */
+export function aiTaskArgsLines(args: readonly string[]): string[] {
+  return ['ai_task_args:', ...args.map(arg => `  - ${toYamlQuoted(arg)}`)];
+}
+
+export function aiTaskCwdLine(cwd: string): string {
+  return `ai_task_cwd: ${toYamlQuoted(cwd)}`;
+}
+
 /** The frontmatter lines after the note's other keys, in the plugin's order, without line ends. */
 export function aiTaskFrontmatterLines(spec: AiTaskSpec): string[] {
   const lines = ['ai_task: true', `ai_task_host: ${spec.host}`];
-  if (spec.args.length > 0) {
-    lines.push('ai_task_args:', ...spec.args.map(arg => `  - ${toYamlQuoted(arg)}`));
-  }
-  if (spec.cwd !== undefined) lines.push(`ai_task_cwd: ${toYamlQuoted(spec.cwd)}`);
+  if (spec.args.length > 0) lines.push(...aiTaskArgsLines(spec.args));
+  if (spec.cwd !== undefined) lines.push(aiTaskCwdLine(spec.cwd));
   if (spec.recipePath !== undefined) lines.push(`recipe: ${toYamlQuoted(createRecipeReferenceLink(spec.recipePath))}`);
   return lines;
 }
@@ -120,10 +133,17 @@ export function escapePromptLine(line: string): string {
  * only whitespace writes the markers alone, as the plugin does.
  */
 export function aiTaskBody(name: string, prompt: string): string {
-  const lines = ['', `# ${name}`, '', '## Prompt', '', PROMPT_START_MARKER];
-  if (prompt.trim().length > 0) lines.push(...prompt.split(/\r?\n/).map(escapePromptLine));
-  lines.push(PROMPT_END_MARKER, '');
-  return lines.join('\n');
+  return ['', `# ${name}`, '', '## Prompt', '', PROMPT_START_MARKER, ...promptLines(prompt), PROMPT_END_MARKER, ''].join('\n');
+}
+
+/** The lines between the markers: the prompt's lines, escaped; none for a prompt of only whitespace. */
+export function promptLines(prompt: string): string[] {
+  return prompt.trim().length > 0 ? prompt.split(/\r?\n/).map(escapePromptLine) : [];
+}
+
+export function checkPrompt(prompt: string): string {
+  if (prompt.includes('\0')) throw new Error('The prompt must not contain null bytes.');
+  return prompt;
 }
 
 /** The prompt as the plugin reads it back from aiTaskBody: LF line ends, '' for only whitespace. */

@@ -98,7 +98,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     configService, taskLoaderService, runningTaskService, executionLogService, dayStateService,
   );
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
-  const taskEditService = new TaskEditService(vault, taskMutationService);
+  const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService);
 
   return {
     configService,
@@ -431,7 +431,8 @@ export function createProgram(): Command {
   const edit = program
     .command('edit')
     .description('Edit a task note: display title, scheduled time, estimate, project, body. ' +
-      'The display name is the frontmatter title; the file name does not change (renaming is not supported yet)')
+      'The display name is the frontmatter title; the file name does not change (renaming is not supported yet). ' +
+      'With --ai/--no-ai, --host, --args, --cwd and --prompt, the settings of an AI task')
     .argument('<taskId>', 'Task ID')
     .option('--title <text>', 'Display name (frontmatter title)')
     .option('--time <HH:mm>', 'Scheduled time')
@@ -441,7 +442,16 @@ export function createProgram(): Command {
     .option('--project <name>', 'Project name')
     .option('--no-project', 'Remove the project')
     .option('--body <text>', 'Replace the whole body (everything after the frontmatter)')
-    .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)');
+    .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)')
+    .option('--ai', 'Make a human task an AI task (ai_task: true, ai_task_host, and a Prompt section when the body has none), ' +
+    'as the plugin\'s "Change task type" writes it; tco only writes the note, TaskChute in Obsidian runs it')
+    .option('--no-ai', 'Make an AI task a human task again: removes ai_task, ai_task_host, ai_task_args, ai_task_cwd and obsidian_sync; ' +
+    'the body, its Prompt section included, stays')
+    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex or cursor')
+    .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list (\'\' removes them)')
+    .option('--cwd <path>', 'AI task: the folder to run in, a relative one read against the vault (\'\' removes it)')
+    .option('--prompt <text>', 'AI task: the prompt, written between the Prompt section\'s markers (\'\' clears it)')
+    .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)');
   // --time and --no-time share one value, so the last one would win silently; record each flag given to refuse both.
   const given = new Set<string>();
   for (const option of edit.options) edit.on(`option:${option.name()}`, () => given.add(option.name()));
