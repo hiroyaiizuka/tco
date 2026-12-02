@@ -16,6 +16,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - 実行中に `tco comment <taskId> <text>` で残したコメントが `tco list --json` のその行の `comments` に出る。走っていなければ exit 1。`tco comment --day <text>` は `dayComments` に出る。
 - `tco stop --comment --focus --energy` と `tco review` で残した実行後コメントと集中度・元気度が、`tco list --json` の `executionComment`・`focusLevel`・`energyLevel` に出る。0〜5 の整数以外は exit 1。
 - `tco show <taskId> --json` が、そのタスクの `frontmatter`・`body`・`routine`（ルーチンでなければ `null`）と、`--date`（既定は今日）の `tco list --json` の行（`instances`）を返す。start の後は `instances[0].state` が `running`、comment の後は `comments` に出る。その日に出ないなら `instances: []`・`shownOnDate: false`。無い taskId は exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -26,6 +27,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco init` | 使う Vault のパスを `~/.tcorc` に保存する |
 | `tco list [date]` | その日のタスク（ルーチン込み）を時間帯と順番つきで出す |
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・ルーチン規則・その日の状態とコメント）を出す（`--date`）。読むだけ |
+| `tco log [date]` | その日の実行記録と日次サマリーを出す。`--month <YYYY-MM>` なら各日のサマリーと月の合計。読むだけ |
 | `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--remind`） |
 | `tco move <taskId>` | 別の日・別の時間帯へ動かす（`--date` `--slot` `--from`） |
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |

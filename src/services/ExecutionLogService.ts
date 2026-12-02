@@ -33,9 +33,7 @@ export function mergeExecutions(
   dateKey: string,
 ): TaskLogEntry[] {
   const entries = [...snapshotEntries];
-  const relevant = unfoldedRecords
-    .filter(record => record.dateKey === dateKey && (record.op === 'upsert' || record.op === 'delete'))
-    .filter(record => isObject(record.payload))
+  const relevant = recordsForDate(unfoldedRecords, dateKey)
     .map((record, index) => ({ record, index }))
     .sort((a, b) => (a.record.recordedAt ?? '').localeCompare(b.record.recordedAt ?? '') || a.index - b.index)
     .map(({ record }) => record);
@@ -65,10 +63,34 @@ export function mergeExecutions(
   return entries;
 }
 
+/** The upsert and delete lines for one day, the only ones that change its executions. */
+export function recordsForDate(records: ExecutionLogDeltaRecord[], dateKey: string): ExecutionLogDeltaRecord[] {
+  return records.filter(record =>
+    record.dateKey === dateKey && (record.op === 'upsert' || record.op === 'delete') && isObject(record.payload));
+}
+
 /** The lines the plugin has not folded: those past the snapshot's cursor for that device (all of them if the cursor overshoots, as the plugin then replays). */
 export function unfoldedRecords(records: unknown[], cursor: number): ExecutionLogDeltaRecord[] {
   const start = cursor > 0 && cursor <= records.length ? cursor : 0;
   return records.slice(start).filter(isObject) as unknown as ExecutionLogDeltaRecord[];
+}
+
+/**
+ * One month of the execution log as tco reads it: the plugin's snapshot
+ * `YYYY-MM-tasks.json` (null when there is none) and the lines of tco's own
+ * inbox that the plugin has not folded into it yet.
+ */
+export interface MonthLog {
+  snapshot: Record<string, unknown> | null;
+  unfolded: ExecutionLogDeltaRecord[];
+}
+
+/** The snapshot's executions of one day, with tco's unfolded lines laid over them. */
+export function executionsOf(month: MonthLog, dateKey: string): TaskLogEntry[] {
+  const executions = month.snapshot?.taskExecutions;
+  const entries = isObject(executions) ? executions[dateKey] : undefined;
+  const snapshotEntries = Array.isArray(entries) ? entries.filter(isObject) as TaskLogEntry[] : [];
+  return mergeExecutions(snapshotEntries, month.unfolded, dateKey);
 }
 
 /**
@@ -94,13 +116,21 @@ export class ExecutionLogService {
    * A missing or unreadable file counts as empty, as in the plugin's loadTodayExecutions.
    */
   async loadExecutionsForDate(dateKey: string): Promise<TaskLogEntry[]> {
-    const monthKey = dateKey.slice(0, 7);
-    const snapshot = await this.readSnapshot(monthKey);
-    const entries = snapshot ? this.entriesOf(snapshot, dateKey) : [];
+    return executionsOf(await this.loadMonth(dateKey.slice(0, 7)), dateKey);
+  }
+
+  /**
+   * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
+   * snapshot that cannot be read or parsed throws an error naming the file
+   * instead of counting as empty.
+   */
+  async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
+    if (!isValidMonthKey(monthKey)) throw new Error(`Invalid month key: "${monthKey}"`);
+    const snapshot = await this.readSnapshot(monthKey, options.strict === true);
     const deviceId = await this.loadDeviceId();
-    if (!deviceId) return entries;
+    if (!deviceId) return { snapshot, unfolded: [] };
     const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey));
-    return mergeExecutions(entries, unfoldedRecords(records, this.cursorOf(snapshot, deviceId)), dateKey);
+    return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
   }
 
   /** Append one upsert line for a finished execution to tco's inbox; returns the line written. */
@@ -132,21 +162,19 @@ export class ExecutionLogService {
     return `${this.pathService.getLogDataPath()}/${INBOX_FOLDER}/${deviceId}/${monthKey}.jsonl`;
   }
 
-  private async readSnapshot(monthKey: string): Promise<Record<string, unknown> | null> {
+  private async readSnapshot(monthKey: string, strict: boolean): Promise<Record<string, unknown> | null> {
     const path = `${this.pathService.getLogDataPath()}/${monthKey}-tasks.json`;
     try {
       if (!this.vault.fileExists(path)) return null;
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
-      return isObject(parsed) ? parsed : null;
-    } catch {
+      if (isObject(parsed)) return parsed;
+      if (strict) throw new Error('not a JSON object');
       return null;
+    } catch (err) {
+      if (!strict) return null;
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new Error(`Execution log snapshot is broken: ${path} (${reason})`);
     }
-  }
-
-  private entriesOf(snapshot: Record<string, unknown>, dateKey: string): TaskLogEntry[] {
-    const executions = snapshot.taskExecutions;
-    const entries = isObject(executions) ? executions[dateKey] : undefined;
-    return Array.isArray(entries) ? entries.filter(isObject) as TaskLogEntry[] : [];
   }
 
   /** How many of this device's lines the plugin has folded into the snapshot (meta.processedCursor). */

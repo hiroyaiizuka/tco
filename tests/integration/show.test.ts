@@ -1,6 +1,5 @@
-import { readdir, readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import { ExecutionSandbox, at } from './execution-sandbox';
 import { FrontmatterService, noteBody } from '../../src/services/FrontmatterService';
 import { VaultService } from '../../src/services/VaultService';
@@ -244,31 +243,14 @@ describe('tco show', () => {
   });
 
   describe('writes nothing', () => {
-    /** Every file under the sandbox (vault and HOME) with its content and mtime. */
-    async function snapshot(): Promise<Map<string, { content: string; mtimeMs: number }>> {
-      const files = new Map<string, { content: string; mtimeMs: number }>();
-      const walk = async (dir: string): Promise<void> => {
-        for (const entry of await readdir(dir, { withFileTypes: true })) {
-          const path = join(dir, entry.name);
-          if (entry.isDirectory()) {
-            await walk(path);
-          } else {
-            files.set(relative(box.workDir, path), { content: await readFile(path, 'utf-8'), mtimeMs: (await stat(path)).mtimeMs });
-          }
-        }
-      };
-      await walk(box.workDir);
-      return files;
-    }
-
     it('leaves the vault and HOME as they were, and issues no deviceId', async () => {
-      const before = await snapshot();
+      const before = await box.files();
 
       await show(DAILY);
       await show(WEEKLY, '2026-03-05');
       await box.showText(DAILY, at(DAY, '10:00:00'));
 
-      expect(await snapshot()).toEqual(before);
+      expect(await box.files()).toEqual(before);
       expect(existsSync(join(box.home, '.tcorc'))).toBe(false);
     });
 
@@ -277,12 +259,12 @@ describe('tco show', () => {
       await box.comment(DAILY, 'note', at(DAY, '09:05:00'));
       await box.start(WEEKLY, at(DAY, '09:10:00'));
       await box.stop(WEEKLY, at(DAY, '09:20:00'));
-      const before = await snapshot();
+      const before = await box.files();
 
       await show(DAILY);
       await show(WEEKLY);
 
-      expect(await snapshot()).toEqual(before);
+      expect(await box.files()).toEqual(before);
     });
   });
 });

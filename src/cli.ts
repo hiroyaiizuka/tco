@@ -15,6 +15,7 @@ import { CommentService } from './services/CommentService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
+import { logCommand } from './commands/log.js';
 import { addCommand } from './commands/add.js';
 import { moveCommand } from './commands/move.js';
 import { deleteCommand } from './commands/delete.js';
@@ -152,6 +153,18 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
       await withServices(program, async (services, { json }) => {
         await showCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco log [date] | tco log --month YYYY-MM
+  program
+    .command('log')
+    .description('Show the executions and summary of a day, or with --month each day of a month (reads only)')
+    .argument('[date]', 'Date (YYYY-MM-DD, "today", "yesterday"; default: today)')
+    .option('--month <YYYY-MM>', 'Show the daily summaries of a month and their total')
+    .action(async (date: string | undefined, cmdOpts: { month?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await logCommand(services, date, { json, month: cmdOpts.month });
       });
     });
 

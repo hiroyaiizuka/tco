@@ -13,14 +13,14 @@ import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../util
  * (RunningTasksService.restoreForDate).
  */
 
-function titleFromPath(path: string | undefined): string | undefined {
+export function titleFromPath(path: string | undefined): string | undefined {
   const filename = path?.split('/').pop();
   if (!filename) return undefined;
   return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
 }
 
 /** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */
-function resolveDurationSec(entry: TaskLogEntry): number | undefined {
+export function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   if (typeof entry.durationSec === 'number' && Number.isFinite(entry.durationSec)) {
     return Math.max(0, Math.floor(entry.durationSec));
   }
