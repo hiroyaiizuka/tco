@@ -85,7 +85,10 @@ function entrySpan(lines: string[], key: string): [number, number] | undefined {
 
 /** `key: value` as one YAML line, quoted the way `tco add` writes it (js-yaml's dump). */
 function entryLine(key: string, value: unknown, eol: string): string {
-  return yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '') + eol;
+  const line = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
+  // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed.
+  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(line)) return `${key}: '${value.replace(/'/g, '\'\'')}'${eol}`;
+  return line + eol;
 }
 
 /**

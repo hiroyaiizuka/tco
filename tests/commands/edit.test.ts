@@ -100,7 +100,7 @@ describe('editCommand', () => {
 
   it('reads --body-file from a file, and from stdin with "-"', async () => {
     const file = join(dir, 'body.md');
-    writeFileSync(file, '# From file\n\ntext\n');
+    writeFileSync(file, '\uFEFF# From file\n\ntext\n');
 
     expect(await run({ bodyFile: file })).toHaveBeenCalledWith(TASK_ID, { body: '# From file\n\ntext\n' });
     expect(await run({ bodyFile: '-' }, true, 'piped\n')).toHaveBeenCalledWith(TASK_ID, { body: 'piped\n' });

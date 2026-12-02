@@ -136,7 +136,8 @@ async function readBodyFile(path: string, readStdin: () => Promise<string>): Pro
     throw new Error(`Cannot read --body-file "${path}": ${reason}`);
   }
   if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
-  return readFile(path, 'utf8');
+  // A BOM belongs to the file, not to the body that goes after the note's frontmatter.
+  return (await readFile(path, 'utf8')).replace(/^\uFEFF/, '');
 }
 
 async function readAllStdin(): Promise<string> {

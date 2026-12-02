@@ -102,13 +102,16 @@ describe('TaskEditService.edit', () => {
     expect(result.after).toMatchObject({ estimatedMinutes: null, project: null });
   });
 
-  it('keeps a note already on the project as written, [[name]] included', async () => {
-    const { service, vault } = setUp(PLUGIN_NOTE);
+  it('keeps the project line of a note already on the project, [[name]] included, and still drops project_path', async () => {
+    const { service, vault, read } = setUp(PLUGIN_NOTE.replace('project_path: Projects/Old.md\n', ''));
 
-    const result = await service.edit(TASK_ID, { project: 'Old' });
-
+    expect(await service.edit(TASK_ID, { project: 'Old' })).toMatchObject({ changed: [] });
     expect(vault.writeFile).not.toHaveBeenCalled();
-    expect(result.changed).toEqual([]);
+
+    const stale = setUp(PLUGIN_NOTE);
+    expect(await stale.service.edit(TASK_ID, { project: 'Old' })).toMatchObject({ changed: ['project_path'] });
+    expect(stale.read()).toContain('project: "[[Old]]"\naliases');
+    expect(read()).toContain('project: "[[Old]]"');
   });
 
   it('replaces the whole body and leaves the frontmatter byte for byte', async () => {

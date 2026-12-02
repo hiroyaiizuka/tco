@@ -47,7 +47,7 @@ const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'proje
  *   drops the legacy 開始時刻; clearing drops both and leaves reminder_time alone.
  * - project: ProjectController writes it and drops project_path either way, so a stale path
  *   (which the plugin's loader prefers over `project`) never outlives the change. The value is the
- *   bare name as `tco add` writes it; a note already on that project (`[[name]]` too) keeps its line.
+ *   bare name as `tco add` writes it; a note already on that project (`[[name]]` too) keeps its `project` line.
  */
 function frontmatterUpdates(request: EditRequest, before: Record<string, unknown>): Array<[string, unknown]> {
   const updates: Array<[string, unknown]> = [];
@@ -57,8 +57,9 @@ function frontmatterUpdates(request: EditRequest, before: Record<string, unknown
     updates.push(['scheduled_time', value(request.scheduledTime)], [LEGACY_TIME, undefined]);
   }
   if (request.estimatedMinutes !== undefined) updates.push(['estimatedMinutes', value(request.estimatedMinutes)]);
-  if (request.project !== undefined && (request.project === null || projectName(before.project) !== request.project)) {
-    updates.push(['project', value(request.project)], ['project_path', undefined]);
+  if (request.project !== undefined) {
+    if (request.project === null || projectName(before.project) !== request.project) updates.push(['project', value(request.project)]);
+    updates.push(['project_path', undefined]);
   }
   return updates;
 }
