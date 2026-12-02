@@ -76,7 +76,7 @@ AI を動かすのは Obsidian の ▶ か、今後入る `tco ai schedule <task
 
 - list の並びを state 優先（done→running→idle）までプラグインに合わせる。
 - hiddenRoutines の _base id への対応。
-- TaskExecutionService（339 行）の分割。
+- TaskExecutionService（389 行）の分割。
 
 ## マイルストーン
 
@@ -90,7 +90,7 @@ AI を動かすのは Obsidian の ▶ か、今後入る `tco ai schedule <task
 - `tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
 - `tco list` の並びを state 優先（done → running → idle）までプラグインに合わせる。
 - `hiddenRoutines` の `_base` id への対応。
-- `TaskExecutionService`（339 行）の分割。
+- `TaskExecutionService`（389 行）の分割。
 
 ## やらないこと
 

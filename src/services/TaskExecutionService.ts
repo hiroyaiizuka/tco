@@ -12,6 +12,7 @@ import { displayTitle } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
+import { isValidTaskId } from '../utils/security.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -208,9 +209,7 @@ export class TaskExecutionService {
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
     const deviceId = await this.configService.getOrCreateDeviceId();
     const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
-    const { title, frontmatter } = await this.noteOf(record);
-    // A note renamed since the timer started is found by its taskId, so its warning is not lost.
-    const aiTask = isAiTask(frontmatter ?? (await this.taskMutationService.findTaskByTaskId(record.taskId ?? taskId))?.frontmatter);
+    const { title, isAiTask: aiTask } = await this.noteOf(record, taskId);
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -249,18 +248,23 @@ export class TaskExecutionService {
   }
 
   /**
-   * The note a timer runs: its frontmatter (null when the note is gone or
-   * renamed) and the shown name, the note's title, else the record's file name.
+   * The note a timer runs: its shown name (the note's title, else the
+   * record's file name) and whether it is an AI task. A note renamed or
+   * removed since the timer started keeps the record's name; it is looked up
+   * by taskId only to tell whether it is an AI task.
    */
-  private async noteOf(record: RunningTaskRecord): Promise<{ title: string; frontmatter: Record<string, unknown> | null }> {
+  private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{ title: string; isAiTask: boolean }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch(() => null);
-    return { title: displayTitle({ frontmatter: frontmatter ?? {}, name: record.taskTitle }), frontmatter };
+    if (frontmatter) return { title: displayTitle({ frontmatter, name: record.taskTitle }), isAiTask: isAiTask(frontmatter) };
+    const id = record.taskId ?? taskId;
+    const moved = isValidTaskId(id) ? await this.taskMutationService.findTaskByTaskId(id) : null;
+    return { title: record.taskTitle, isAiTask: isAiTask(moved?.frontmatter) };
   }
 
   private async alreadyRunning(taskId: string, record: RunningTaskRecord, title?: string): Promise<StartResult> {
-    const note = await this.noteOf(record);
+    const note = await this.noteOf(record, taskId);
     return {
       taskId,
       title: title ?? note.title,
@@ -269,7 +273,7 @@ export class TaskExecutionService {
       startTime: formatTimeHMS(new Date(record.startTime)),
       slotKey: record.slotKey ?? '',
       alreadyRunning: true,
-      isAiTask: isAiTask(note.frontmatter),
+      isAiTask: note.isAiTask,
     };
   }
 

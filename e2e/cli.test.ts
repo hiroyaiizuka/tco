@@ -540,7 +540,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const started = sandbox.json<Record<string, unknown>>('start', taskId, '--timer-only');
     expect(started.status).toBe(0);
-    expect(started.body).toMatchObject({ success: true, alreadyRunning: false, timerOnly: true, warning: expect.stringContaining('--timer-only') });
+    expect(started.body).toMatchObject({ success: true, alreadyRunning: false, timerOnly: true, warning: expect.stringContaining('idle に戻し') });
     const listed = sandbox.json<{ tasks: Array<{ taskId: string; state: string; isAiTask: boolean }> }>('list', today).body.tasks;
     expect(listed).toContainEqual(expect.objectContaining({ taskId, state: 'running', isAiTask: true }));
     expect(listed.filter(task => task.taskId !== taskId).every(task => task.isAiTask === false)).toBe(true);

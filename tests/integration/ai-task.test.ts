@@ -14,9 +14,9 @@ const DAY = '2026-02-26';
 const RUNNING = `${LOG}/running-task.json`;
 
 const START_WARNING = '計測だけ始めるとプラグインが idle に戻し、その日の自動実行も止まる。' +
-  'AI を動かすには Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い）。計測だけでよければ --timer-only';
+  'AI を動かすには Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い）';
 const STOP_WARNING = 'AI の実行（ペインのターミナル）は止まっていない。止めるのは Obsidian の ■ かタブの ×';
-const REFUSAL = `Inbox digest は AI タスク。${START_WARNING}`;
+const REFUSAL = `Inbox digest は AI タスク。${START_WARNING}。計測だけでよければ --timer-only`;
 
 /** A note as the plugin's add-task modal writes an AI task (TaskCreationService.createTaskFile). */
 function aiNote(aiTask: string, date = DAY): string {
@@ -159,6 +159,17 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       expect(box.exists(RUNNING)).toBe(exitCode === undefined);
     });
 
+    it('refuses a running AI task whose note was renamed, as stop still sees it as one', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+      await box.write('TaskChute/Task/inbox-digest-renamed.md', await box.readText(AI_PATH));
+      await unlink(box.path(AI_PATH));
+
+      const run = await box.start(AI, at(DAY, '10:05:00'));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ reason: 'ai-task', isAiTask: true });
+    });
+
     it('--timer-only on a running AI task reports alreadyRunning, without the timer-only warning', async () => {
       await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
 
@@ -230,6 +241,19 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
 
       expect(run.exitCode).toBeUndefined();
       expect(run.body).toMatchObject({ success: true, warning: STOP_WARNING });
+    });
+
+    it('stops a timer whose note is gone and whose record has a taskId tco would not accept', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+      const [record] = await box.readJson<Array<Record<string, unknown>>>(RUNNING);
+      await box.writeJson(RUNNING, [{ ...record, taskId: 'not a task id' }]);
+      await unlink(box.path(AI_PATH));
+
+      const run = await box.stop(AI, at(DAY, '10:30:00'));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({ success: true, title: 'inbox-digest', actualMinutes: 30 });
+      expect(run.body).not.toHaveProperty('warning');
     });
 
     it('gives a human task no warning', async () => {
