@@ -2,6 +2,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import matter from 'gray-matter';
 import { runCli } from '../../src/cli';
+import { editCommand, type EditOptions } from '../../src/commands/edit';
 import { ExecutionSandbox } from './execution-sandbox';
 import { extractPromptSection, readAiTaskConfig } from './plugin-ai-task';
 
@@ -100,6 +101,52 @@ describe('tco edit, AI-task options, through the command line', () => {
       expect(await tco('edit', taskId, ...args)).toEqual({ exitCode: 1, body: { success: false, error } });
     }
     expect(await box.readText(NOTE)).toBe(before);
+  });
+
+  describe('warning: the plugin\'s automatic run of a task --ai made an AI task', () => {
+    const at = (time: string): Date => new Date(`${DAY}T${time}:00`);
+
+    async function toAi(addArgs: string[], now: Date, editOptions: Omit<EditOptions, 'json'> = {}): Promise<Record<string, unknown>> {
+      const taskId = (await tco('add', 'Digest', ...addArgs)).body.taskId as string;
+      const log = jest.mocked(console.log);
+      log.mockClear();
+      await editCommand(await box.services(), taskId, { json: true, ai: true, ...editOptions }, async () => '', now);
+      return JSON.parse(log.mock.calls.at(-1)?.[0] as string) as Record<string, unknown>;
+    }
+
+    it('says the plugin may start it within 60 seconds when its time today has passed', async () => {
+      const body = await toAi(['--date', DAY, '--time', '09:00'], at('09:00'));
+
+      expect(body).toMatchObject({ success: true, changed: ['ai_task', 'ai_task_host', 'body'] });
+      expect(body.warning).toBe('This task has scheduled_time 09:00 earlier than now; if Obsidian is open and Pro is enabled, ' +
+        'the plugin may start the AI run within 60 seconds. Clear the time with --no-time or move it with --time HH:mm now to avoid it.');
+    });
+
+    it('says when it will start when its time is later today', async () => {
+      const body = await toAi(['--date', DAY, '--time', '18:30'], at('09:00'));
+
+      expect(body.warning).toBe('This task has scheduled_time 18:30 later today; if Obsidian is open and Pro is enabled, ' +
+        'the plugin will start the AI run at 18:30. Clear the time with --no-time or move it with --time HH:mm now to avoid it.');
+    });
+
+    it('says nothing for a task not on today\'s board, without a time, cleared with --no-time, or already an AI task', async () => {
+      expect(await toAi(['--date', '2026-02-27', '--time', '09:00'], at('10:00'))).not.toHaveProperty('warning');
+      expect(await toAi(['--date', DAY], at('10:00'))).not.toHaveProperty('warning');
+      expect(await toAi(['--date', DAY, '--time', '09:00'], at('10:00'), { time: false })).not.toHaveProperty('warning');
+      const again = await toAi(['--date', DAY, '--time', '09:00', '--ai'], at('10:00'));
+      expect(again).toMatchObject({ changed: [] });
+      expect(again).not.toHaveProperty('warning');
+    });
+
+    it('prints the same line after Warning: in human output', async () => {
+      const taskId = (await tco('add', 'Digest', '--date', DAY, '--time', '09:00')).body.taskId as string;
+      const log = jest.mocked(console.log);
+      log.mockClear();
+
+      await editCommand(await box.services(), taskId, { json: false, ai: true }, async () => '', at('09:30'));
+
+      expect(log.mock.calls[0][0]).toMatch(/\nWarning: This task has scheduled_time 09:00 earlier than now; .* within 60 seconds\. Clear the time/);
+    });
   });
 
   it('leaves the AI part alone when no AI option is given', async () => {

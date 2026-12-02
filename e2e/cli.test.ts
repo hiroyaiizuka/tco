@@ -669,5 +669,11 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const refused = sandbox.json('edit', taskId, '--prompt', 'x');
     expect(refused).toEqual({ status: 1, body: { success: false, error: 'The note is not an AI task (ai_task: true); add --ai to make it one.' } });
+
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const dueId = sandbox.json<{ taskId: string }>('add', 'e2e edit ai due', '--date', today, '--time', '00:00').body.taskId;
+    const due = sandbox.json<{ warning?: string }>('edit', dueId, '--ai');
+    expect(due.status).toBe(0);
+    expect(due.body.warning).toMatch(/^This task has scheduled_time 00:00 earlier than now; .*within 60 seconds\./);
   });
 });

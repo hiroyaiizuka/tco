@@ -9,13 +9,10 @@ export function isAiTask(frontmatter: Record<string, unknown> | null | undefined
 
 /**
  * The one line under a note tco made an AI task: tco wrote the data only. The
- * plugin runs it, and only with Pro, which tco does not check. `changedType`
- * (tco edit --ai): the plugin's own type change skips today's automatic run in
- * a device-local ledger tco cannot reach, so a time already past may run at once.
+ * plugin runs it, and only with Pro, which tco does not check.
  */
-export function aiTaskNotice(host: string, time: string | undefined, changedType = false): string {
-  const now = changedType ? ' (right away if the task is on today and that time has passed)' : '';
-  const auto = time ? `, or the plugin runs it at ${time} while Obsidian is open${now}` : '';
+export function aiTaskNotice(host: string, time: string | undefined): string {
+  const auto = time ? `, or the plugin runs it at ${time} while Obsidian is open` : '';
   return `  AI task (${host}): tco does not start it. Run it with ▶ in TaskChute in Obsidian ` +
     `(turn on AI tasks in the Pro settings)${auto}.`;
 }

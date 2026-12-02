@@ -4,6 +4,7 @@ import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
+import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
@@ -51,6 +52,7 @@ export async function editCommand(
   taskId: string,
   options: EditOptions = { json: false },
   readStdin: () => Promise<string> = stdinReader(options.promptFile === '-' ? PROMPT_FILE : BODY_FILE),
+  now: Date = new Date(),
 ): Promise<void> {
   try {
     if (!isValidTaskId(taskId)) {
@@ -58,10 +60,11 @@ export async function editCommand(
     }
     const request = await editRequest(options, readStdin);
     const result = await services.taskEditService.edit(taskId, request);
+    const warning = await autoRunWarning(services, result, now);
     if (options.json) {
-      console.log(formatOutput({ success: true, action: 'edit', ...result }, true));
+      console.log(formatOutput({ success: true, action: 'edit', ...result, ...(warning ? { warning } : {}) }, true));
     } else {
-      console.log(describe(result));
+      console.log(warning ? `${describe(result)}\nWarning: ${warning}` : describe(result));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -73,6 +76,28 @@ export async function editCommand(
     }
     process.exit(1);
   }
+}
+
+/**
+ * After --ai made the note an AI task: when it has a scheduled time and is on
+ * today's board, the plugin's automatic run (AiTaskAmbientScheduler, every
+ * 60 s, for a time at or before now) will start it. The plugin's own type
+ * change marks today's run as done (skipAmbientRunToday), but that ledger is
+ * Obsidian's device-local storage, which tco does not reach.
+ */
+async function autoRunWarning(services: ServiceContainer, result: EditResult, now: Date): Promise<string | undefined> {
+  const time = result.after.scheduledTime;
+  if (!result.ai || !result.changed.includes('ai_task') || !time) return undefined;
+  const today = await services.taskLoaderService.loadTasksForDate(formatDate(now), now);
+  if (!today.some(instance => instance.task.filePath === result.filePath)) return undefined;
+  const [hour, minute] = time.split(':').map(Number);
+  const fix = 'Clear the time with --no-time or move it with --time HH:mm now to avoid it.';
+  if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) {
+    return `This task has scheduled_time ${time} earlier than now; if Obsidian is open and Pro is enabled, ` +
+      `the plugin may start the AI run within 60 seconds. ${fix}`;
+  }
+  return `This task has scheduled_time ${time} later today; if Obsidian is open and Pro is enabled, ` +
+    `the plugin will start the AI run at ${time}. ${fix}`;
 }
 
 /** Check every option before anything is read from the vault; a bad one writes nothing. */
@@ -230,7 +255,7 @@ function describe(result: EditResult): string {
     }
   }
   if (result.ai && result.changed.includes('ai_task')) {
-    lines.push(aiTaskNotice(result.ai.host, result.after.scheduledTime ?? undefined, true));
+    lines.push(aiTaskNotice(result.ai.host, result.after.scheduledTime ?? undefined));
   } else if (!result.ai && result.changed.includes('ai_task')) {
     lines.push('  Now a human task; the body, its Prompt section included, stays.');
   }

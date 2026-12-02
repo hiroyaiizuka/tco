@@ -12,7 +12,8 @@ function services(result?: Partial<EditResult>) {
   const edit = jest.fn().mockResolvedValue({
     taskId: TASK_ID, filePath: 'TaskChute/Task/old.md', changed: [], before: FIELDS, after: FIELDS, ai: null, ...result,
   });
-  return { container: { taskEditService: { edit } } as unknown as ServiceContainer, edit };
+  const loadTasksForDate = jest.fn().mockResolvedValue([]);
+  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate } } as unknown as ServiceContainer, edit };
 }
 
 describe('editCommand', () => {
@@ -225,7 +226,7 @@ describe('editCommand', () => {
         '  body: 14 chars → 14 chars',
         '  prompt: 0 chars → 12 chars',
         '  AI task (codex): tco does not start it. Run it with ▶ in TaskChute in Obsidian (turn on AI tasks in the Pro settings), ' +
-        'or the plugin runs it at 09:00 while Obsidian is open (right away if the task is on today and that time has passed).',
+        'or the plugin runs it at 09:00 while Obsidian is open.',
       ].join('\n'),
       [
         `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
