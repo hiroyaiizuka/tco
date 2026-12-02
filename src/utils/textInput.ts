@@ -16,8 +16,8 @@ function tooLarge({ noun }: TextInputOption): Error {
 
 /**
  * The text a `--…-file <path|->` option hands over: stdin for `-`, otherwise
- * a regular file, the one kind of file tco reads outside the vault. Only up to
- * MAX_TEXT_INPUT_BYTES.
+ * a regular file the caller names, the one kind of file besides ~/.tcorc that
+ * tco reads outside the vault (AGENTS.md). Only up to MAX_TEXT_INPUT_BYTES.
  */
 export async function readTextInput(
   input: TextInputOption,

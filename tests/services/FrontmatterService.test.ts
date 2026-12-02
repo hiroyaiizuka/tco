@@ -261,4 +261,14 @@ describe('FrontmatterService writes', () => {
     await expect(fms.createFile(PATH, { taskId: 'tc-task-2' }, 'other')).rejects.toThrow('already exists');
     expect(read()).toContain('taskId: tc-task-1');
   });
+
+  it('createFile puts verbatimLines after the keys as given, and refuses a key in both', async () => {
+    const { fms, vault, read } = setUp();
+
+    await expect(fms.createFile(PATH, { taskId: 'tc-task-1', recipe: 'x' }, 'body', ['recipe: "[[y]]"'])).rejects.toThrow('recipe would be written twice');
+    expect(vault.createFile).not.toHaveBeenCalled();
+
+    await fms.createFile(PATH, { taskId: 'tc-task-1' }, 'body', ['ai_task: true', 'ai_task_cwd: "a b"']);
+    expect(read()).toBe('---\ntaskId: tc-task-1\nai_task: true\nai_task_cwd: "a b"\n---\nbody\n');
+  });
 });

@@ -1,4 +1,4 @@
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import matter from 'gray-matter';
 import { runCli } from '../../src/cli';
@@ -250,7 +250,7 @@ describe('tco add --ai', () => {
       const run = await add('No ai', options);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: `${option} require --ai.` });
+      expect(run.body).toEqual({ success: false, error: `${option} requires --ai.` });
       expect(await box.files()).toEqual(before);
     });
 
@@ -266,7 +266,12 @@ describe('tco add --ai', () => {
       ['a --recipe that climbs out of it', { recipe: 'TaskChute/Recipes/../Task/x' },
         '--recipe "TaskChute/Recipes/../Task/x" is outside the recipe folder TaskChute/Recipes/ (TaskChute/Recipes/../Task/x.md).'],
       ['a blank --recipe', { recipe: ' ' }, '--recipe must not be empty.'],
+      ['a --recipe in another letter case (macOS would find the file)', { recipe: 'TaskChute/Recipes/weekly Review' },
+        '--recipe "TaskChute/Recipes/weekly Review": no recipe note at TaskChute/Recipes/weekly Review.md.'],
+      ['a --recipe that is a folder', { recipe: 'TaskChute/Recipes/Folder.md' },
+        '--recipe "TaskChute/Recipes/Folder.md": no recipe note at TaskChute/Recipes/Folder.md.'],
     ])('%s', async (_label, options, error) => {
+      await mkdir(box.path('TaskChute/Recipes/Folder.md'), { recursive: true });
       const before = await box.files();
 
       const run = await add('Bad ai', { ai: true, ...options });
@@ -275,6 +280,28 @@ describe('tco add --ai', () => {
       expect(run.body).toEqual({ success: false, error });
       expect(await box.files()).toEqual(before);
     });
+  });
+
+  it('takes a recipe in a folder under the recipe folder', async () => {
+    await box.write('TaskChute/Recipes/Daily/Morning.md', '# Morning\n');
+
+    const run = await add('Nested recipe', { ai: true, recipe: 'TaskChute/Recipes/Daily/Morning' });
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body.ai).toMatchObject({ recipe: 'TaskChute/Recipes/Daily/Morning.md' });
+  });
+
+  it('names the note after the prompt is read, so a note made meanwhile gets the next name', async () => {
+    const log = jest.mocked(console.log);
+    log.mockClear();
+    await addCommand(await box.services(), 'Slow pipe', { json: true, date: DAY, ai: true, promptFile: '-' }, async () => {
+      await box.write('TaskChute/Task/Slow pipe.md', '---\ntaskId: other\n---\n');
+      return 'go\n';
+    });
+
+    const body = JSON.parse(String(log.mock.calls.at(-1)?.[0])) as { success: boolean; filePath: string };
+    expect(body).toMatchObject({ success: true, filePath: 'TaskChute/Task/Slow pipe (1).md' });
+    expect(await box.readText('TaskChute/Task/Slow pipe.md')).toBe('---\ntaskId: other\n---\n');
   });
 
   it.each([

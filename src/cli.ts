@@ -250,7 +250,7 @@ export function createProgram(): Command {
     .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)')
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list')
     .option('--cwd <path>', 'AI task: the folder to run in (a relative one is read against the vault)')
-    .option('--recipe <path>', 'AI task: a recipe note in TaskChute/Recipes (vault path or [[link]])')
+    .option('--recipe <path>', 'AI task: a recipe note in the plugin\'s recipe folder (TaskChute/Recipes), by its vault path or [[vault path]]')
     .action(async (name: string, cmdOpts: Omit<AddOptions, 'json'>) => {
       await withWritingServices(program, async (services, { json }) => {
         await addCommand(services, name, { json, ...cmdOpts });

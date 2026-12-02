@@ -2,7 +2,7 @@ import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
-import { editKeys, joinNote, setFrontmatterKeys } from '../utils/noteText.js';
+import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -94,7 +94,10 @@ export class FrontmatterService {
   ): Promise<void> {
     const body = bodyContent.endsWith('\n') ? bodyContent : `${bodyContent}\n`;
     const { lines: keyLines } = editKeys([], {}, Object.entries(frontmatter), '\n');
-    const lines = [...keyLines, ...verbatimLines.map(line => `${line}\n`)];
+    const extraLines = verbatimLines.map(line => `${line}\n`);
+    const twice = Object.keys(loadFrontmatter(extraLines)).filter(key => Object.hasOwn(frontmatter, key));
+    if (twice.length > 0) throw new Error(`${twice.join(', ')} would be written twice; nothing was written.`);
+    const lines = [...keyLines, ...extraLines];
     const created = await this.vault.createFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
     if (!created) throw new Error(`${vaultRelativePath} already exists; nothing was written.`);
   }

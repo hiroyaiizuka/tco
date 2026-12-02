@@ -1,3 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
+import { loadFrontmatter } from './noteText.js';
+
 /**
  * The AI-task part of a task note, written exactly as the plugin's add-task
  * modal writes it (TaskCreationService.createTaskFile), so the plugin reads it
@@ -81,6 +84,23 @@ export function aiTaskFrontmatterLines(spec: AiTaskSpec): string[] {
   if (spec.cwd !== undefined) lines.push(`ai_task_cwd: ${toYamlQuoted(spec.cwd)}`);
   if (spec.recipePath !== undefined) lines.push(`recipe: ${toYamlQuoted(createRecipeReferenceLink(spec.recipePath))}`);
   return lines;
+}
+
+/**
+ * aiTaskFrontmatterLines, read back as YAML before anything is written: throws
+ * unless the lines hold exactly the spec. Returns the lines and what they hold.
+ */
+export function checkedAiTaskFrontmatter(spec: AiTaskSpec): { lines: string[]; frontmatter: Record<string, unknown> } {
+  const lines = aiTaskFrontmatterLines(spec);
+  const expected: Record<string, unknown> = { ai_task: true, ai_task_host: spec.host };
+  if (spec.args.length > 0) expected.ai_task_args = spec.args;
+  if (spec.cwd !== undefined) expected.ai_task_cwd = spec.cwd;
+  if (spec.recipePath !== undefined) expected.recipe = createRecipeReferenceLink(spec.recipePath);
+  const frontmatter = loadFrontmatter(lines.map(line => `${line}\n`));
+  if (!isDeepStrictEqual(frontmatter, expected)) {
+    throw new Error('tco could not write these AI task fields so that they read back as given; nothing was written.');
+  }
+  return { lines, frontmatter };
 }
 
 /**

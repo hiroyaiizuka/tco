@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import { isAiTask } from '../utils/aiTask.js';
 import {
-  AI_TASK_HOSTS, aiTaskBody, aiTaskFrontmatterLines, isAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
+  AI_TASK_HOSTS, aiTaskBody, checkedAiTaskFrontmatter, isAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
 } from '../utils/aiTaskNote.js';
 import { resolveDate, isValidTime } from '../utils/date.js';
 import { generateTaskId } from '../utils/id.js';
@@ -70,18 +70,6 @@ export async function addCommand(
 
   const dateKey = resolveDate(options.date);
   const taskId = generateTaskId();
-  const taskFolderPath = services.pathService.getTaskFolderPath();
-
-  // Ensure unique filename
-  let fileName = name;
-  let counter = 1;
-  while (services.vault.fileExists(`${taskFolderPath}/${fileName}.md`)) {
-    fileName = `${name} (${counter})`;
-    counter++;
-  }
-
-  const filePath = `${taskFolderPath}/${fileName}.md`;
-
   // Build frontmatter
   const frontmatter: Record<string, unknown> = {
     target_date: dateKey,
@@ -128,20 +116,30 @@ export async function addCommand(
     frontmatter.reminder_time = `${rh}:${rm}`;
   }
 
-  let ai: { spec: AiTaskSpec; prompt: string } | undefined;
+  let ai: { spec: AiTaskSpec; prompt: string; lines: string[]; frontmatter: Record<string, unknown> } | undefined;
   try {
-    ai = await aiTaskRequest(services, options, readStdin);
+    const request = await aiTaskRequest(services, options, readStdin);
+    ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
   }
 
+  // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
+  const taskFolderPath = services.pathService.getTaskFolderPath();
+  let fileName = name;
+  let counter = 1;
+  while (services.vault.fileExists(`${taskFolderPath}/${fileName}.md`)) {
+    fileName = `${name} (${counter})`;
+    counter++;
+  }
+  const filePath = `${taskFolderPath}/${fileName}.md`;
+
   const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
-  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, ai ? aiTaskFrontmatterLines(ai.spec) : []);
+  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, ai?.lines ?? []);
 
-  // The AI fields are read back from the note, as every other command reads it.
   const aiFields = ai && {
-    isAiTask: isAiTask((await services.frontmatterService.parseFrontmatter(filePath)).data),
+    isAiTask: isAiTask(ai.frontmatter),
     ai: {
       host: ai.spec.host,
       args: ai.spec.args,
@@ -194,7 +192,9 @@ async function aiTaskRequest(
 ): Promise<{ spec: AiTaskSpec; prompt: string } | undefined> {
   const given = (Object.keys(AI_OPTIONS) as Array<keyof typeof AI_OPTIONS>).filter(key => options[key] !== undefined);
   if (!options.ai) {
-    if (given.length > 0) throw new Error(`${given.map(key => AI_OPTIONS[key]).join(', ')} require --ai.`);
+    if (given.length > 0) {
+      throw new Error(`${given.map(key => AI_OPTIONS[key]).join(', ')} ${given.length === 1 ? 'requires' : 'require'} --ai.`);
+    }
     return undefined;
   }
 
@@ -210,11 +210,10 @@ async function aiTaskRequest(
   }
 
   if (options.recipe !== undefined) {
-    const recipe = resolveRecipeReference(
-      options.recipe,
-      services.pathService.getRecipeFolderPath(),
-      path => services.vault.fileExists(path),
-    );
+    const folder = services.pathService.getRecipeFolderPath();
+    // The plugin finds the note by its exact path: a file, in the letter case it has (macOS would match any case).
+    const notes = new Set((await services.vault.listMarkdownFiles(folder)).map(path => path.normalize('NFC')));
+    const recipe = resolveRecipeReference(options.recipe, folder, path => notes.has(path));
     if ('error' in recipe) throw new Error(recipe.error);
     spec.recipePath = recipe.path;
   }
