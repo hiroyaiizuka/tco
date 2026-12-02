@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm } from 'node:fs/promises';
+import { chmod, mkdir, rm, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
@@ -75,6 +75,7 @@ describe('tco doctor', () => {
       checks: [
         { id: 'vault-exists', ok: true, message: `${sandbox.vault} (from --vault)` },
         { id: 'obsidian-vault', ok: true, message: '.obsidian found' },
+        { id: 'paths-inside-vault', ok: true, message: 'The plugin settings and the task and log folders resolve inside the vault' },
         { id: 'plugin-installed', ok: true, message: 'TaskChute plugin 3.0.9 at .obsidian/plugins/taskchute-plus' },
         { id: 'task-folder', ok: true, message: 'TaskChute/Task found' },
         { id: 'log-writable', ok: true, message: `${LOG} is writable` },
@@ -137,7 +138,7 @@ describe('tco doctor', () => {
 
     expect(exitCode).toBeUndefined();
     expect((body.checks as Check[]).find(c => c.id === 'log-writable')).toEqual({
-      id: 'log-writable', ok: false, message: `${LOG} is not writable`,
+      id: 'log-writable', ok: false, message: `${LOG} is not writable (${LOG}/running-task.json cannot be written)`,
     });
   });
 
@@ -153,21 +154,34 @@ describe('tco doctor', () => {
     expect((body.log as Record<string, unknown>).runningRecords).toBeNull();
   });
 
-  it('reports plugin folders that resolve outside the vault as checks, without failing', async () => {
+  it('exits 1 when the plugin folders resolve outside the vault, which every command refuses', async () => {
     await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', { locationMode: 'specifiedFolder', specifiedFolder: '../outside' });
 
     const { exitCode, body } = await doctor();
 
-    expect(exitCode).toBeUndefined();
-    expect(body.success).toBe(true);
-    expect(checks(body)).toEqual(expect.objectContaining({ 'task-folder': false, 'log-writable': false }));
-    expect((body.checks as Check[]).find(c => c.id === 'task-folder')?.message).toContain('Path traversal detected');
+    expect(exitCode).toBe(1);
+    expect(body.success).toBe(false);
+    expect(body.error).toContain('Path traversal detected');
+    expect(checks(body)['paths-inside-vault']).toBe(false);
     expect(body.plugin).toEqual(expect.objectContaining({
       locationMode: 'specifiedFolder',
       specifiedFolder: '../outside',
       taskFolder: { path: '../outside/TaskChute/Task', exists: false },
     }));
     expect(body.log).toBeNull();
+  });
+
+  it('exits 1 with a report when the plugin folder is a symlink out of the vault', async () => {
+    const outside = join(sandbox.workDir, 'plugin-checkout');
+    await mkdir(outside);
+    await rm(sandbox.path('.obsidian/plugins/taskchute-plus'), { recursive: true });
+    await symlink(outside, sandbox.path('.obsidian/plugins/taskchute-plus'));
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBe(1);
+    expect(checks(body)).toEqual(expect.objectContaining({ 'vault-exists': true, 'obsidian-vault': true, 'paths-inside-vault': false }));
+    expect(body.plugin).toBeNull();
   });
 
   it('flags a deviceId of the wrong form', async () => {

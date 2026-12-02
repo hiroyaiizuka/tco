@@ -1,6 +1,5 @@
-import { existsSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { ConfigService, VAULT_NOT_CONFIGURED, type VaultPathSource } from './ConfigService.js';
+import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import { VaultService } from './VaultService.js';
 import { PLUGIN_DIR, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
@@ -13,6 +12,7 @@ import { getMonthKeyFromDate } from '../utils/date.js';
 export const DOCTOR_CHECKS = [
   'vault-exists',
   'obsidian-vault',
+  'paths-inside-vault',
   'plugin-installed',
   'task-folder',
   'log-writable',
@@ -33,7 +33,7 @@ export interface DoctorCheck {
 }
 
 /** The checks without which no command can run: exit 1. */
-export const FATAL_CHECKS: ReadonlySet<DoctorCheckId> = new Set(['vault-exists', 'obsidian-vault']);
+export const FATAL_CHECKS: ReadonlySet<DoctorCheckId> = new Set(['vault-exists', 'obsidian-vault', 'paths-inside-vault']);
 
 export interface FileStatus {
   path: string;
@@ -73,14 +73,6 @@ function errorMessage(err: unknown): string {
 
 function fileStatus(vault: VaultService, path: string): FileStatus {
   return { path, exists: vault.fileExists(path) };
-}
-
-function isDirectory(path: string): boolean {
-  try {
-    return existsSync(path) && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -136,21 +128,32 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     check('vault-exists', false, VAULT_NOT_CONFIGURED);
     return report;
   }
-  if (!isDirectory(vaultPath)) {
-    check('vault-exists', false, `Directory does not exist: ${vaultPath}`);
+  const problem = vaultPathProblem(vaultPath);
+  if (problem?.kind === 'missing') {
+    check('vault-exists', false, problem.message);
     return report;
   }
   check('vault-exists', true, `${vaultPath} (from ${found!.source})`);
-  if (!isDirectory(resolve(vaultPath, '.obsidian'))) {
-    check('obsidian-vault', false, `Not an Obsidian vault (no .obsidian directory): ${vaultPath}`);
+  if (problem) {
+    check('obsidian-vault', false, problem.message);
     return report;
   }
   check('obsidian-vault', true, '.obsidian found');
 
   const vault = new VaultService(vaultPath);
-  const settings = await new SettingsService(vault).loadSettings();
+  const outsideVault = (err: unknown): DoctorReport => {
+    check('paths-inside-vault', false, `${errorMessage(err)}; every tco command refuses this vault`);
+    return report;
+  };
+  let settings: Awaited<ReturnType<SettingsService['loadSettings']>>;
+  let installed: boolean;
+  try {
+    settings = await new SettingsService(vault).loadSettings();
+    installed = vault.fileExists(PLUGIN_DIR);
+  } catch (err) {
+    return outsideVault(err);
+  }
   const pathService = new PathService(settings);
-  const installed = vault.fileExists(PLUGIN_DIR);
   let version: string | null = null;
   try {
     const manifest: unknown = JSON.parse(await vault.readFile(`${PLUGIN_DIR}/manifest.json`));
@@ -159,9 +162,6 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   } catch {
     version = null;
   }
-  check('plugin-installed', installed, installed
-    ? `TaskChute plugin ${version ?? '(version unknown)'} at ${PLUGIN_DIR}`
-    : `TaskChute plugin not found at ${PLUGIN_DIR}; tco uses the default folders`);
 
   const plugin: NonNullable<DoctorReport['plugin']> = {
     installed,
@@ -176,22 +176,24 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     plugin.taskFolder = fileStatus(vault, plugin.taskFolder.path);
     plugin.logDataPath = fileStatus(vault, plugin.logDataPath.path);
   } catch (err) {
-    // The folders resolve outside the vault (specifiedFolder with "..", a symlink out): tco refuses every command.
-    check('task-folder', false, errorMessage(err));
-    check('log-writable', false, errorMessage(err));
-    return report;
+    return outsideVault(err);
   }
+  check('paths-inside-vault', true, 'The plugin settings and the task and log folders resolve inside the vault');
+  check('plugin-installed', installed, installed
+    ? `TaskChute plugin ${version ?? '(version unknown)'} at ${PLUGIN_DIR}`
+    : `TaskChute plugin not found at ${PLUGIN_DIR}; tco uses the default folders`);
+
   const { taskFolder, logDataPath } = plugin;
   check('task-folder', taskFolder.exists, taskFolder.exists
     ? `${taskFolder.path} found`
     : `${taskFolder.path} does not exist; tco list shows no tasks`);
-  const writable = await vault.canWrite(logDataPath.path);
+  const runningTaskService = new RunningTaskService(vault, pathService);
+  const writable = await vault.canWrite(runningTaskService.dataPath);
   check('log-writable', writable, writable
     ? `${logDataPath.path} is writable${logDataPath.exists ? '' : ' (tco creates it on the first write)'}`
-    : `${logDataPath.path} is not writable`);
+    : `${logDataPath.path} is not writable (${runningTaskService.dataPath} cannot be written)`);
 
   const month = getMonthKeyFromDate(options.now);
-  const runningTaskService = new RunningTaskService(vault, pathService);
   const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
   const runningTaskJson = fileStatus(vault, runningTaskService.dataPath);
   const stateJson = fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month));

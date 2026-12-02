@@ -301,6 +301,41 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(run.body.error).toContain('EACCES');
   });
 
+  (asRoot ? it.skip : it)('--dry-run fails where the real trash or ~/.tcorc write would, TCO_READONLY still refuses there', async () => {
+    const trashed = await add('Stuck');
+    const stopped = await add('Homeless');
+    await live('start', stopped);
+    fs.chmodSync(sandbox.path('TaskChute/Task'), 0o555);
+    fs.chmodSync(sandbox.home, 0o555);
+    try {
+      const trash = await tco(['delete', trashed, '--permanent', '--dry-run']);
+      const stop = await tco(['stop', stopped, '--dry-run']);
+      process.env.TCO_READONLY = '1';
+      const refused = await tco(['stop', stopped]);
+
+      expect(trash.body).toEqual({ success: false, error: expect.stringContaining('EACCES') });
+      expect(stop.body).toEqual({ success: false, error: expect.stringContaining(`EACCES: permission denied, '${join(sandbox.home, '.tcorc')}'`) });
+      expect(refused.body.error).toBe('TCO_READONLY is set; refusing to write');
+    } finally {
+      fs.chmodSync(sandbox.path('TaskChute/Task'), 0o755);
+      fs.chmodSync(sandbox.home, 0o755);
+    }
+  });
+
+  it('human --dry-run output marks every line, the command\'s and the planned writes', async () => {
+    const log = jest.mocked(console.log);
+    log.mockClear();
+
+    await runCli(['node', 'tco', 'init', sandbox.vault, '--dry-run', '--vault', sandbox.vault]);
+
+    expect(log.mock.calls.at(-1)?.[0]).toBe([
+      `[dry-run] Initialized tco with vault: ${sandbox.vault}`,
+      '[dry-run] Config saved to ~/.tcorc',
+      '[dry-run] Planned writes (1):',
+      `[dry-run]   write  ${join(sandbox.home, '.tcorc')} (${JSON.stringify({ vaultPath: sandbox.vault }, null, 2).length} bytes)`,
+    ].join('\n'));
+  });
+
   it('--dry-run of a permanent delete trashes to a free name and leaves .trash alone', async () => {
     const taskId = await add('Trashed');
     fs.mkdirSync(sandbox.path('.trash'));

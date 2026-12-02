@@ -20,6 +20,13 @@ const NEW_DEVICE_ID_LABEL = '<new deviceId>';
 export class WritePlan {
   readonly writes: PlannedWrite[] = [];
 
+  /**
+   * @param checkAccess Whether a planned write fails, as the real one would,
+   * where tco may not write (--dry-run). TCO_READONLY skips it: the run is
+   * refused either way, and the refusal with its plan is the answer.
+   */
+  constructor(readonly checkAccess: boolean) {}
+
   record(op: PlannedWriteOp, absPath: string, content?: string): void {
     const path = absPath.split(PLANNED_DEVICE_ID).join(NEW_DEVICE_ID_LABEL);
     this.writes.push(content === undefined ? { op, path } : { op, path, bytes: Buffer.byteLength(content, 'utf-8') });

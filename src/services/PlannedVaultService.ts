@@ -1,14 +1,11 @@
 import { VaultService } from './VaultService.js';
 import type { WritePlan } from './WritePlan.js';
-
-function fsError(code: 'ENOENT' | 'EACCES', message: string, absPath: string): NodeJS.ErrnoException {
-  const err: NodeJS.ErrnoException = new Error(`${code}: ${message}, '${absPath}'`);
-  err.code = code;
-  return err;
-}
+import { canWriteIn, permissionDenied } from '../utils/writable.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
-  return fsError('ENOENT', 'no such file or directory', absPath);
+  const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, '${absPath}'`);
+  err.code = 'ENOENT';
+  return err;
 }
 
 /**
@@ -40,10 +37,11 @@ export class PlannedVaultService extends VaultService {
   }
 
   override async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
-    const listed = (await super.listMarkdownFiles(vaultRelativeDir)).filter(path => this.fileExists(path));
+    const planned = [...this.overlay].map(([absPath, content]) => ({ path: this.toVaultRelative(absPath), content }));
+    const gone = new Set(planned.filter(p => p.content === null).map(p => p.path));
+    const listed = (await super.listMarkdownFiles(vaultRelativeDir)).filter(path => !gone.has(path));
     const prefix = `${vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '')}/`;
-    for (const [absPath, content] of this.overlay) {
-      const path = this.toVaultRelative(absPath);
+    for (const { path, content } of planned) {
       if (content !== null && path.startsWith(prefix) && path.endsWith('.md') && !listed.includes(path)) listed.push(path);
     }
     return listed;
@@ -58,9 +56,17 @@ export class PlannedVaultService extends VaultService {
     return { ctime: now, mtime: now, size: Buffer.byteLength(content, 'utf-8') };
   }
 
-  /** Fail as the real write would on a file or folder tco may not write to. */
+  /** Under --dry-run, fail as the real write would on a file or folder tco may not write to. */
   private async assertWritable(vaultRelativePath: string): Promise<void> {
-    if (!(await this.canWrite(vaultRelativePath))) throw fsError('EACCES', 'permission denied', this.resolve(vaultRelativePath));
+    if (this.plan.checkAccess && !(await this.canWrite(vaultRelativePath))) throw permissionDenied(this.resolve(vaultRelativePath));
+  }
+
+  /** Under --dry-run, fail as the real rename would where it cannot take the file out or put it in. */
+  private async assertMovable(fromVaultRelativePath: string, toVaultRelativePath: string): Promise<void> {
+    if (!this.plan.checkAccess) return;
+    for (const path of [fromVaultRelativePath, toVaultRelativePath]) {
+      if (!(await canWriteIn(this.resolve(path)))) throw permissionDenied(this.resolve(path));
+    }
   }
 
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
@@ -91,6 +97,7 @@ export class PlannedVaultService extends VaultService {
   override async moveToTrash(vaultRelativePath: string): Promise<string> {
     const content = await this.readFile(vaultRelativePath);
     const trashPath = this.getAvailableTrashPath(vaultRelativePath.split('/').pop()!);
+    await this.assertMovable(vaultRelativePath, trashPath);
     this.plan.record('trash', this.resolve(vaultRelativePath));
     this.overlay.set(this.resolve(vaultRelativePath), null);
     this.overlay.set(this.resolve(trashPath), content);
@@ -99,6 +106,7 @@ export class PlannedVaultService extends VaultService {
 
   override async restoreFromTrash(trashRelativePath: string, vaultRelativePath: string): Promise<void> {
     const content = await this.readFile(trashRelativePath);
+    await this.assertMovable(trashRelativePath, vaultRelativePath);
     this.plan.record('rename', this.resolve(trashRelativePath));
     this.overlay.set(this.resolve(trashRelativePath), null);
     this.overlay.set(this.resolve(vaultRelativePath), content);

@@ -50,8 +50,9 @@ function formatPlannedWrites(writes: PlannedWrite[]): string[] {
  * is held back until it finishes and then reported here, in the one place:
  * dry-run adds `dryRun: true` and `plannedWrites` (human: a `[dry-run]` head
  * and the list), readonly replaces it with the refusal and exit 1. Failure
- * output (success:false, or anything on stderr) passes through as it is. A run
- * that plans no write is not refused: there is nothing to refuse.
+ * output (success:false, or anything on stderr) passes through as it is.
+ * Readonly refuses whenever a write was planned, even if no success output was
+ * seen; a run that plans no write is not refused: there is nothing to refuse.
  */
 export async function runWriting(
   mode: WriteMode,
@@ -63,7 +64,7 @@ export async function runWriting(
     return;
   }
 
-  const plan = new WritePlan();
+  const plan = new WritePlan(mode === 'dry-run');
   const print = console.log;
   const held: unknown[] = [];
   console.log = (...args: unknown[]): void => {
@@ -78,8 +79,6 @@ export async function runWriting(
   } finally {
     console.log = print;
   }
-  if (held.length === 0) return;
-
   if (mode === 'readonly' && plan.writes.length > 0) {
     if (json) {
       print(formatOutput({ success: false, error: READONLY_ERROR, plannedWrites: plan.writes }, true));
@@ -92,12 +91,14 @@ export async function runWriting(
 
   if (mode === 'readonly') {
     for (const line of held) print(line);
+  } else if (held.length === 0) {
+    return;
   } else if (json) {
     for (const line of held) {
       print(formatOutput({ ...successObject(line), dryRun: true, plannedWrites: plan.writes }, true));
     }
   } else {
-    const [first, ...rest] = held.map(String);
-    print([`[dry-run] ${first}`, ...rest, ...formatPlannedWrites(plan.writes)].join('\n'));
+    const lines = [...held.map(String).join('\n').split('\n'), ...formatPlannedWrites(plan.writes)];
+    print(lines.map(line => `[dry-run] ${line}`).join('\n'));
   }
 }

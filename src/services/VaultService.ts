@@ -2,6 +2,7 @@ import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, 
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
+import { canWriteFile, nearestExistingAncestor } from '../utils/writable.js';
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -51,7 +52,7 @@ export class VaultService {
       throw new Error(`Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
     }
     if (this.enforceRealpathBoundary) {
-      const nearestExisting = this.findNearestExistingAncestor(resolved);
+      const nearestExisting = nearestExistingAncestor(resolved);
       const nearestRealPath = realpathSync(nearestExisting);
       const realRel = relative(this.vaultRealPath, nearestRealPath);
       const realOutside = realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel);
@@ -143,14 +144,9 @@ export class VaultService {
     return existsSync(this.resolve(vaultRelativePath));
   }
 
-  /** Whether tco could write there: the path, or the nearest folder it would be made in, is writable. Writes nothing. */
+  /** Whether writeFile could write this file (utils/writable.ts canWriteFile). Writes nothing. */
   async canWrite(vaultRelativePath: string): Promise<boolean> {
-    try {
-      await access(this.findNearestExistingAncestor(this.resolve(vaultRelativePath)), constants.W_OK);
-      return true;
-    } catch {
-      return false;
-    }
+    return canWriteFile(this.resolve(vaultRelativePath));
   }
 
   /** List all .md files in a directory (recursive) */
@@ -217,18 +213,6 @@ export class VaultService {
   async stat(vaultRelativePath: string): Promise<{ ctime: number; mtime: number; size: number }> {
     const s = await stat(this.resolve(vaultRelativePath));
     return { ctime: s.ctimeMs, mtime: s.mtimeMs, size: s.size };
-  }
-
-  private findNearestExistingAncestor(candidatePath: string): string {
-    let current = candidatePath;
-    while (!existsSync(current)) {
-      const parent = pathResolve(current, '..');
-      if (parent === current) {
-        return current;
-      }
-      current = parent;
-    }
-    return current;
   }
 
   private async moveFile(fromVaultRelativePath: string, toVaultRelativePath: string): Promise<void> {

@@ -15,7 +15,6 @@ const NON_WRITING = new Set([
   'resolve',
   'toVaultRelative',
   'canWrite',
-  'findNearestExistingAncestor',
   'getAvailableTrashPath',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
@@ -31,7 +30,7 @@ describe('PlannedVaultService', () => {
     workDir = await mkdtemp(join(tmpdir(), 'tco-planned-vault-'));
     vaultPath = join(workDir, 'vault');
     await cp(resolve(__dirname, '../fixtures/vault'), vaultPath, { recursive: true });
-    plan = new WritePlan();
+    plan = new WritePlan(true);
     vault = new PlannedVaultService(vaultPath, plan);
   });
 

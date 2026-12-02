@@ -5,6 +5,7 @@ import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from './WritePlan.js';
+import { canWriteFile, permissionDenied } from '../utils/writable.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
@@ -18,6 +19,23 @@ const DEVICE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export function isValidDeviceId(value: unknown): value is string {
   return typeof value === 'string' && DEVICE_ID_RE.test(value);
+}
+
+function isDirectory(path: string): boolean {
+  try {
+    return existsSync(path) && statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Why an absolute path is not a vault tco can use, or null when it is: the one rule validateObsidianVaultPath and doctor share. */
+export function vaultPathProblem(absPath: string): { kind: 'missing' | 'not-obsidian'; message: string } | null {
+  if (!isDirectory(absPath)) return { kind: 'missing', message: `Directory does not exist: ${absPath}` };
+  if (!isDirectory(resolve(absPath, '.obsidian'))) {
+    return { kind: 'not-obsidian', message: `Not an Obsidian vault (no .obsidian directory): ${absPath}` };
+  }
+  return null;
 }
 
 /** Where the vault path came from, in priority order. */
@@ -96,6 +114,7 @@ export class ConfigService {
   private async writeRaw(config: Record<string, unknown>): Promise<void> {
     const content = JSON.stringify(config, null, 2);
     if (this.plan) {
+      if (this.plan.checkAccess && !(await canWriteFile(this.configPath))) throw permissionDenied(this.configPath);
       this.plan.record('write', this.configPath, content);
       this.planned = config;
       return;
@@ -132,20 +151,8 @@ export class ConfigService {
   /** Validate that path is an existing Obsidian vault and return absolute path */
   validateObsidianVaultPath(vaultPath: string): string {
     const resolved = resolve(vaultPath);
-    if (!existsSync(resolved)) {
-      throw new Error(`Directory does not exist: ${resolved}`);
-    }
-    if (!statSync(resolved).isDirectory()) {
-      throw new Error(`Directory does not exist: ${resolved}`);
-    }
-
-    const obsidianPath = resolve(resolved, '.obsidian');
-    if (!existsSync(obsidianPath)) {
-      throw new Error(`Not an Obsidian vault (no .obsidian directory): ${resolved}`);
-    }
-    if (!statSync(obsidianPath).isDirectory()) {
-      throw new Error(`Not an Obsidian vault (no .obsidian directory): ${resolved}`);
-    }
+    const problem = vaultPathProblem(resolved);
+    if (problem) throw new Error(problem.message);
     return resolved;
   }
 }

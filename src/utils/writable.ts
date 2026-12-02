@@ -1,0 +1,47 @@
+import { access } from 'node:fs/promises';
+import { constants, existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+
+/** `absPath` itself, or the closest folder above it that exists. */
+export function nearestExistingAncestor(absPath: string): string {
+  let current = absPath;
+  while (!existsSync(current)) {
+    const parent = resolve(current, '..');
+    if (parent === current) return current;
+    current = parent;
+  }
+  return current;
+}
+
+async function writable(absPath: string): Promise<boolean> {
+  try {
+    await access(absPath, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether files can be made in or moved out of `absPath`'s folder: the folder,
+ * or the nearest one above it that exists (where the folder would be made), is
+ * writable. Checks only; writes nothing.
+ */
+export async function canWriteIn(absPath: string): Promise<boolean> {
+  return writable(nearestExistingAncestor(dirname(absPath)));
+}
+
+/**
+ * Whether a file at `absPath` can be written: its folder can take the temp file
+ * the atomic write renames into place, and an existing file is writable.
+ */
+export async function canWriteFile(absPath: string): Promise<boolean> {
+  return await canWriteIn(absPath) && (!existsSync(absPath) || await writable(absPath));
+}
+
+/** The error a write gets where it may not write, as node:fs words it. */
+export function permissionDenied(absPath: string): NodeJS.ErrnoException {
+  const err: NodeJS.ErrnoException = new Error(`EACCES: permission denied, '${absPath}'`);
+  err.code = 'EACCES';
+  return err;
+}
