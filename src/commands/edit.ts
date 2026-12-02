@@ -86,12 +86,21 @@ export async function editCommand(
  * Obsidian's device-local storage, which tco does not reach.
  */
 async function autoRunWarning(services: ServiceContainer, result: EditResult, now: Date): Promise<string | undefined> {
-  const time = result.after.scheduledTime;
+  // The plugin skips a time it cannot normalize, as here.
+  const time = result.after.scheduledTime === null ? null : normalizeReminderTime(result.after.scheduledTime);
   if (!result.ai || !result.changed.includes('ai_task') || !time) return undefined;
-  const today = await services.taskLoaderService.loadTasksForDate(formatDate(now), now);
-  if (!today.some(instance => instance.task.filePath === result.filePath)) return undefined;
-  const [hour, minute] = time.split(':').map(Number);
   const fix = 'Clear the time with --no-time or move it with --time HH:mm now to avoid it.';
+  let onToday: boolean;
+  try {
+    onToday = (await services.taskLoaderService.loadTasksForDate(formatDate(now), now))
+      .some(instance => instance.task.filePath === result.filePath);
+  } catch {
+    // The note is already written: say what may happen rather than report a failure.
+    return `tco could not read today's board; if this task is on today and its scheduled_time ${time} has passed, ` +
+      `the plugin may start the AI run within 60 seconds while Obsidian is open and Pro is enabled. ${fix}`;
+  }
+  if (!onToday) return undefined;
+  const [hour, minute] = time.split(':').map(Number);
   if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) {
     return `This task has scheduled_time ${time} earlier than now; if Obsidian is open and Pro is enabled, ` +
       `the plugin may start the AI run within 60 seconds. ${fix}`;
