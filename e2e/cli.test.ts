@@ -532,15 +532,15 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const refused = sandbox.json<{ success: boolean; error: string; reason: string; isAiTask: boolean }>('start', taskId);
     expect(refused.status).toBe(1);
     expect(refused.body).toMatchObject({ success: false, reason: 'ai-task', isAiTask: true });
-    expect(refused.body.error).toMatch(/^e2e ai は AI タスク。.*--timer-only$/);
+    expect(refused.body.error).toMatch(/^e2e ai is an AI task\. .*--timer-only to start the timer anyway\.$/);
     expect(snapshot()).toEqual(before);
     const human = sandbox.run('start', taskId);
     expect(human.status).toBe(1);
-    expect(human.stderr).toContain('e2e ai は AI タスク。');
+    expect(human.stderr).toContain('e2e ai is an AI task.');
 
     const started = sandbox.json<Record<string, unknown>>('start', taskId, '--timer-only');
     expect(started.status).toBe(0);
-    expect(started.body).toMatchObject({ success: true, alreadyRunning: false, timerOnly: true, warning: expect.stringContaining('idle に戻し') });
+    expect(started.body).toMatchObject({ success: true, alreadyRunning: false, timerOnly: true, warning: expect.stringContaining('reset it to idle') });
     const listed = sandbox.json<{ tasks: Array<{ taskId: string; state: string; isAiTask: boolean }> }>('list', today).body.tasks;
     expect(listed).toContainEqual(expect.objectContaining({ taskId, state: 'running', isAiTask: true }));
     expect(listed.filter(task => task.taskId !== taskId).every(task => task.isAiTask === false)).toBe(true);
@@ -548,7 +548,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const stopped = sandbox.json<Record<string, unknown>>('stop', taskId);
     expect(stopped.status).toBe(0);
-    expect(stopped.body).toMatchObject({ success: true, warning: 'AI の実行（ペインのターミナル）は止まっていない。止めるのは Obsidian の ■ かタブの ×' });
+    expect(stopped.body).toMatchObject({ success: true, warning: 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.' });
     const shown = sandbox.json<{ isAiTask: boolean; instances: Array<{ state: string }> }>('show', taskId).body;
     expect(shown.isAiTask).toBe(true);
     expect(shown.instances.map(inst => inst.state)).toEqual(['done']);

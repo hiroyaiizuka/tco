@@ -8,17 +8,17 @@ export function isAiTask(frontmatter: Record<string, unknown> | null | undefined
 }
 
 /** The `warning` of `tco start --timer-only` on an AI task; the refusal says the same and adds the way past it. */
-export const AI_TASK_START_WARNING = '計測だけ始めるとプラグインが idle に戻し、その日の自動実行も止まる。' +
-  'AI を動かすには Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い）';
+export const AI_TASK_START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
+  'Run the AI with ▶ in Obsidian or, later, `tco ai schedule <taskId>` (not yet available).';
 
-export const AI_TASK_STOP_WARNING = 'AI の実行（ペインのターミナル）は止まっていない。止めるのは Obsidian の ■ かタブの ×';
+export const AI_TASK_STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
 
 /** `tco start` on an AI task without --timer-only: refused before anything is written. */
 export class AiTaskStartRefused extends Error {
   readonly reason = 'ai-task';
 
   constructor(title: string) {
-    super(`${title} は AI タスク。${AI_TASK_START_WARNING}。計測だけでよければ --timer-only`);
+    super(`${title} is an AI task. ${AI_TASK_START_WARNING} Use --timer-only to start the timer anyway.`);
     this.name = 'AiTaskStartRefused';
   }
 }
