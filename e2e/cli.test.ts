@@ -309,7 +309,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       success: true, action: 'duplicate', taskId, instanceId: dupId, sourceInstanceId: `${taskId}::${today}`,
       date: today, slotKey: '16:00-0:00', scheduledTime: '23:30',
     });
-    expect(dupId).toMatch(new RegExp(`^${taskId}::${today}::dup-`));
+    expect(dupId).toMatch(new RegExp(`^${taskId}_${today}_dup-`));
     expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'idle', true]]);
 
     expect(sandbox.json('start', taskId, '--instance', dupId).body).toMatchObject({ success: true, instanceId: dupId });

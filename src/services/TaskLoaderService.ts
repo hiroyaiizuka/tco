@@ -42,8 +42,8 @@ export class TaskLoaderService {
     return (await this.loadDay(dateKey, now)).instances;
   }
 
-  /** The day's instances, and every task note in the folder (due that day or not). */
-  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[] }> {
+  /** The day's instances, every task note in the folder (due that day or not), and the day's state they were built from. */
+  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[]; dayState: DayState }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
@@ -62,7 +62,7 @@ export class TaskLoaderService {
       }
     }
 
-    restoreDuplicatedInstances(instances, tasks, dateKey, dayState, this.sectionConfig, now);
+    restoreDuplicatedInstances(instances, tasks, executions, dateKey, dayState, this.sectionConfig, now);
 
     const runningRecords = await this.runningTaskService.loadForDate(dateKey);
     restoreRunningInstances(runningRecords, instances, tasks, dateKey, dayState, this.sectionConfig, now);
@@ -70,7 +70,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return { instances, tasks };
+    return { instances, tasks, dayState };
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */

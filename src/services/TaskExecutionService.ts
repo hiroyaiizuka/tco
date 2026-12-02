@@ -93,9 +93,6 @@ export class TaskExecutionService {
    * the plugin moves the note of a task started from a past day, never a duplicate's.
    */
   private async startDuplicate(taskId: string, boardDate: string, now: Date, instanceId: string): Promise<StartResult> {
-    const running = (await this.runningTaskService.listAll()).find(record => record.instanceId === instanceId);
-    if (running) return this.alreadyRunning(taskId, running);
-
     const rows = (await this.taskLoaderService.loadTasksForDate(boardDate, now)).filter(inst => inst.task.taskId === taskId);
     const target = rows.find(inst => inst.instanceId === instanceId);
     if (!target) {
@@ -104,7 +101,11 @@ export class TaskExecutionService {
     if (target.state === 'done') {
       throw new Error(`${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
     }
-    if (target.state !== 'idle') throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
+    if (target.state !== 'idle') {
+      const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
+      if (running) return this.alreadyRunning(taskId, running);
+      throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
+    }
     if (boardDate !== formatDate(now)) {
       throw new Error(`${instanceId} is a row of ${boardDate}; a duplicate starts on its own day only. Duplicate the task on today's list instead.`);
     }
@@ -243,7 +244,7 @@ export class TaskExecutionService {
 
   /** A task moved from a past day must not already have run or be running on today's board. */
   private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
-    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId);
+    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new Error(`Task ${taskId} is already running on ${todayKey}.`);
     }
@@ -285,7 +286,10 @@ export class TaskExecutionService {
     const all = await this.runningTaskService.listForDate(boardDate);
     if (instanceId !== undefined) {
       const named = all.find(record => record.instanceId === instanceId);
-      if (named) return named;
+      // A record without a taskId (an older plugin's) is the task's when it runs the task's note.
+      const ownerPath = named && !named.taskId ? (await this.taskMutationService.findTaskByTaskId(taskId))?.filePath : undefined;
+      if (named && (named.taskId === taskId || (!named.taskId && named.taskPath === ownerPath))) return named;
+      if (named) throw new Error(`${instanceId} is not a timer of ${taskId}.`);
       throw new Error(`${instanceId} of ${taskId} is not running on ${boardDate}.`);
     }
     const baseId = generateInstanceId(taskId, boardDate);

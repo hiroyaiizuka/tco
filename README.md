@@ -445,7 +445,7 @@ tco start tc-task-abc12345
 tco start tc-task-abc12345 --date 2026-02-26
 
 # tco duplicate で足した複製を開始
-tco start tc-task-abc12345 --instance tc-task-abc12345::2026-02-27::dup-mm2ran40-e4235ae2
+tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2
 ```
 
 - 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
@@ -609,7 +609,7 @@ tco duplicate tc-task-abc12345 --date 2026-02-26 --slot "16:00-0:00"
   "success": true,
   "action": "duplicate",
   "taskId": "tc-task-abc12345",
-  "instanceId": "tc-task-abc12345::2026-02-27::dup-mm2ran40-e4235ae2",
+  "instanceId": "tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2",
   "sourceInstanceId": "tc-task-abc12345::2026-02-27",
   "date": "2026-02-27",
   "slotKey": "8:00-12:00",

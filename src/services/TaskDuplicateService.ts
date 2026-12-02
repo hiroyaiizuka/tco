@@ -56,12 +56,9 @@ export class TaskDuplicateService {
     if (options.time !== undefined && !isValidTime(options.time)) {
       throw new Error(`Invalid time: "${options.time}". Expected HH:mm.`);
     }
-    if (options.slot !== undefined && !this.sectionConfig.isValidSlotKey(options.slot)) {
-      const available = [...this.sectionConfig.getSlotKeys(), 'none'];
-      throw new Error(`Invalid slot key: "${options.slot}". Use one of: ${available.join(', ')}`);
-    }
+    if (options.slot !== undefined) this.sectionConfig.requireValidSlotKey(options.slot);
 
-    const instances = await this.taskLoaderService.loadTasksForDate(dateKey, now);
+    const { instances, dayState } = await this.taskLoaderService.loadDay(dateKey, now);
     const source = pickSource(instances.filter(inst => inst.task.taskId === taskId));
     if (!source) {
       const exists = await this.taskMutationService.findTaskByTaskId(taskId);
@@ -70,7 +67,6 @@ export class TaskDuplicateService {
         : `Task not found: ${taskId}`);
     }
 
-    const dayState = await this.dayStateService.loadDay(dateKey);
     const sourceEntry = source.isDuplicate === true
       ? dayState.duplicatedInstances.find(entry => entry.instanceId === source.instanceId)
       : undefined;
@@ -97,7 +93,7 @@ export class TaskDuplicateService {
     const task = scheduledTime === undefined
       ? source.task
       : { ...source.task, scheduledTime: scheduledTime ?? undefined };
-    const orders = duplicateOrders(instances, dayState, source, {
+    const orders = duplicateOrders(instances, dayState, this.sectionConfig.getSlotKeys(), source, {
       task, instanceId, state: 'idle', slotKey, date: dateKey, createdMillis, isDuplicate: true,
     });
 

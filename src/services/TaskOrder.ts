@@ -153,6 +153,7 @@ function calculateSimpleOrder(targetIndex: number, peers: Row[]): number {
 export function duplicateOrders(
   instances: TaskInstance[],
   dayState: DayState,
+  slotKeys: string[],
   source: TaskInstance,
   duplicate: TaskInstance,
 ): Record<string, number> {
@@ -166,7 +167,8 @@ export function duplicateOrders(
     const slot = row.inst.slotKey || 'none';
     bySlot.set(slot, [...(bySlot.get(slot) ?? []), row]);
   }
-  bySlot.forEach(ensureOrdersForSlot);
+  // ensureOrdersAcrossSlots: only 'none' and the configured slots get orders.
+  for (const slot of new Set(['none', ...slotKeys])) ensureOrdersForSlot(bySlot.get(slot) ?? []);
 
   const targetSlot = duplicate.slotKey || source.slotKey || 'none';
   const sourceSlot = source.slotKey || 'none';

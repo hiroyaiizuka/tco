@@ -247,12 +247,14 @@ function withDuplicateOverrides(task: TaskData, entry: DuplicatedInstance): Task
 /**
  * Plugin TaskLoaderService.addDuplicatedInstances: a row already on the list
  * with the duplicate's instanceId (it ran) is marked as the duplicate; any other
- * entry adds an idle row of the note at `originalPath`, whether or not the note
- * itself is listed that day. Mutates and extends `instances`.
+ * entry adds a row of the note at `originalPath`, whether or not the note itself
+ * is listed that day: done when a run carries its instanceId (one hidden with its
+ * routine's path still shows), else idle. Mutates and extends `instances`.
  */
 export function restoreDuplicatedInstances(
   instances: TaskInstance[],
   tasks: TaskData[],
+  executions: TaskLogEntry[],
   dateKey: string,
   dayState: DayState,
   sectionConfig: SectionConfigService,
@@ -282,15 +284,24 @@ export function restoreDuplicatedInstances(
     // ignorePathHidden: hiding the note's routine for the day leaves its duplicates.
     if (DayStateService.isInstanceDeleted(dayState, task.filePath, instanceId, task.taskId)) continue;
     if (dayState.hiddenRoutines.some(hidden => DayStateService.isHidden(hidden) && hidden.instanceId === instanceId)) continue;
+    const run = executions.find(execution => text(execution.instanceId) === instanceId);
     instances.push({
       task,
       instanceId,
-      state: 'idle',
-      slotKey: text(entry.slotKey) ?? sectionConfig.calculateSlotKeyFromTime(task.scheduledTime) ?? 'none',
+      state: run ? 'done' : 'idle',
+      slotKey: text(entry.slotKey) ?? text(run?.slotKey) ?? sectionConfig.calculateSlotKeyFromTime(task.scheduledTime) ?? 'none',
       originalSlotKey: entry.originalSlotKey,
       date: dateKey,
       createdMillis: entry.createdMillis ?? entry.timestamp ?? now.getTime(),
       isDuplicate: true,
+      ...(run
+        ? {
+            startTime: text(run.startTime),
+            stopTime: text(run.stopTime),
+            durationSec: resolveDurationSec(run),
+            ...reviewOf(run),
+          }
+        : {}),
     });
   }
 }

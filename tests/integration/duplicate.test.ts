@@ -7,7 +7,7 @@ const DAY = '2026-02-26';
 const SLOT = '8:00-12:00';
 const RUNNING = `${LOG}/running-task.json`;
 const STATE = `${LOG}/2026-02-state.json`;
-const DUP_ID = new RegExp(`^${DAILY}::${DAY}::dup-[0-9a-z]+-[0-9a-f]{8}$`);
+const DUP_ID = new RegExp(`^${DAILY}_${DAY}_dup-[0-9a-z]+-[0-9a-f]{8}$`);
 
 type Day = Record<string, unknown> & {
   duplicatedInstances: Array<Record<string, unknown>>;
@@ -216,6 +216,32 @@ describe('tco duplicate', () => {
       const shown = await box.show(DAILY, at(DAY, '10:00:00'), DAY);
       expect((shown.body.instances as Array<Record<string, unknown>>).map(row => row.isDuplicate)).toEqual([false, true]);
     });
+
+    it('writes an order key whose part after the first "::" is the slot, which the plugin keeps', async () => {
+      await box.duplicate(DAILY, at(DAY, '10:00:00'));
+
+      // migrateDayStateSlotKeys / isOrderKeyCompatibleWithSections take the slot after the first "::".
+      for (const key of Object.keys((await day()).orders)) {
+        expect(['none', '0:00-8:00', '8:00-12:00', '12:00-16:00', '16:00-0:00']).toContain(key.slice(key.indexOf('::') + 2));
+      }
+    });
+
+    it('lists a duplicate that ran as done even when its routine is hidden for the day', async () => {
+      const ROUTINE = 'tc-task-routine-001';
+      const dupId = (await box.duplicate(ROUTINE, at(DAY, '10:00:00'))).body.instanceId as string;
+      await box.start(ROUTINE, at(DAY, '10:05:00'), undefined, dupId);
+      await box.stop(ROUTINE, at(DAY, '10:25:00'), undefined, {}, dupId);
+      await editDay(d => {
+        d.hiddenRoutines = [{ path: 'TaskChute/Task/routine-task.md', instanceId: null, hiddenAt: at(DAY, '11:00:00').getTime() }];
+      });
+
+      // addDuplicatedInstances: the run's row comes back as done (ignorePathHidden), not as a new idle row.
+      expect((await rowsOf(ROUTINE)).map(row => [row.instanceId, row.state, row.isDuplicate, row.startTime])).toEqual([
+        [dupId, 'done', true, '10:05:00'],
+      ]);
+      const again = await box.start(ROUTINE, at(DAY, '11:30:00'), undefined, dupId);
+      expect(String(again.body.error)).toContain('is already done');
+    });
   });
 
   describe('--instance', () => {
@@ -292,6 +318,38 @@ describe('tco duplicate', () => {
       expect(String(notRunning.body.error)).toBe(`${dupId} of ${DAILY} is not running on ${DAY}.`);
       expect(String(pastDay.body.error)).toContain('a duplicate starts on its own day only');
       expect([done, unknown, notRunning, pastDay].map(run => run.exitCode)).toEqual([1, 1, 1, 1]);
+    });
+
+    it('never acts on another task\'s timer named by --instance', async () => {
+      await box.start(REMINDER, at(DAY, '10:00:00'));
+      const reminderId = `${REMINDER}::${DAY}`;
+      const before = await box.readText(RUNNING);
+
+      const started = await box.start(DAILY, at(DAY, '10:05:00'), undefined, reminderId);
+      const stopped = await box.stop(DAILY, at(DAY, '10:06:00'), undefined, {}, reminderId);
+      const commented = await box.comment(DAILY, 'wrong task', at(DAY, '10:07:00'), undefined, reminderId);
+
+      expect(String(started.body.error)).toContain(`has no row ${reminderId}`);
+      expect(String(stopped.body.error)).toBe(`${reminderId} is not a timer of ${DAILY}.`);
+      expect(String(commented.body.error)).toBe(`${reminderId} is not a timer of ${DAILY}.`);
+      expect(await box.readText(RUNNING)).toBe(before);
+      expect((await day()).comments).toBeUndefined();
+    });
+
+    it('starts a task left on a past day although its duplicate already ran today', async () => {
+      const today = '2026-02-27';
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      // The duplicate is on the past day; move its entry to today, where it runs.
+      await editDay((d, month) => {
+        month.days[today] = { ...d, duplicatedInstances: d.duplicatedInstances.map(e => ({ ...e })), orders: {} };
+        d.duplicatedInstances = [];
+      });
+      await box.start(DAILY, at(today, '09:00:00'), today, dupId);
+      await box.stop(DAILY, at(today, '09:30:00'), today, {}, dupId);
+
+      const run = await box.start(DAILY, at(today, '10:00:00'), DAY);
+
+      expect(run.body).toMatchObject({ success: true, instanceId: `${DAILY}::${today}`, date: today });
     });
   });
 });
