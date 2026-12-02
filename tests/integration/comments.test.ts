@@ -192,6 +192,17 @@ describe('tco comment / review', () => {
       expect(row).toMatchObject({ state: 'done', executionComment: 'done well', focusLevel: 4, energyLevel: 3 });
     });
 
+    it('shows no review on a row that is running again (stop died before dropping its timer)', async () => {
+      await box.start(DAILY, at(DAY, '09:00:00'));
+      const timers = await box.readJson(`${LOG}/running-task.json`);
+      await box.stop(DAILY, at(DAY, '09:30:00'), undefined, { comment: 'done', focus: '4' });
+      await box.writeJson(`${LOG}/running-task.json`, timers);
+
+      const row = (await box.list(DAY)).find(task => task.taskId === DAILY);
+
+      expect(row).toMatchObject({ state: 'running', executionComment: null, focusLevel: null, energyLevel: null });
+    });
+
     it('refuses a level out of range before stopping', async () => {
       await box.start(DAILY, at(DAY, '09:00:00'));
 
@@ -299,6 +310,44 @@ describe('tco comment / review', () => {
       const run = await box.review(DAILY, at(DAY, '12:00:00'), { energy: '1' });
 
       expect(run.body).toMatchObject({ success: true, instanceId: 'untagged', energyLevel: 1 });
+    });
+
+    it('skips an execution deleted on the board and one without an instanceId', async () => {
+      const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [
+          { ...base, instanceId: 'kept', startTime: '09:00:00', stopTime: '09:30:00' },
+          { ...base, instanceId: 'deleted', startTime: '13:00:00', stopTime: '13:30:00' },
+          { ...base, startTime: '18:00:00', stopTime: '18:30:00' },
+        ] },
+        dailySummary: {},
+        meta: {},
+      });
+      const state = await box.readJson<StateFile>(STATE);
+      state.days[DAY].deletedInstances = [{ instanceId: 'deleted', deletionType: 'temporary', deletedAt: 1 }];
+      await box.writeJson(STATE, state);
+
+      const run = await box.review(DAILY, at(DAY, '20:00:00'), { focus: '3' });
+
+      expect(run.body).toMatchObject({ success: true, instanceId: 'kept' });
+    });
+
+    it('keeps its recordedAt ahead of a stored one from a clock that runs fast', async () => {
+      const ahead = '2026-02-26T23:59:00.000Z';
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [{
+          taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, instanceId: INSTANCE,
+          startTime: '09:00:00', stopTime: '09:30:00', executionComment: 'old', recordedAt: ahead,
+        }] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      await box.review(DAILY, at(DAY, '10:00:00'), { comment: 'new' });
+
+      const [line] = await inboxLines();
+      expect(line.recordedAt).toBe('2026-02-26T23:59:00.001Z');
+      expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ executionComment: 'new' });
     });
 
     it('counts a run past midnight as stopping after the day\'s other runs', async () => {

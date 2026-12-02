@@ -187,6 +187,10 @@ export function restoreRunningInstances(
       running.startTime = startTime;
       running.stopTime = undefined;
       running.durationSec = undefined;
+      running.executionComment = undefined;
+
+      running.focusLevel = undefined;
+      running.energyLevel = undefined;
       if (record.instanceId) running.instanceId = record.instanceId;
       running.originalSlotKey ??= record.originalSlotKey;
       continue;

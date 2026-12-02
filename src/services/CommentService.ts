@@ -87,7 +87,7 @@ export class CommentService {
     instanceId?: string,
   ): Promise<ReviewResult> {
     if (!hasReview(review)) throw new Error('Pass at least one of --comment, --focus or --energy.');
-    const target = await this.findExecution(taskId, dateKey, instanceId);
+    const target = await this.findExecution(taskId, dateKey, now, instanceId);
 
     // The whole entry goes back so the plugin's merge keeps every field; only the
     // line's own id and time are new, so it wins over the entry it replaces.
@@ -99,8 +99,11 @@ export class CommentService {
     }
     payload.isCompleted = true;
 
+    // The newer recordedAt wins; keep ours ahead of the stored one even if this clock is behind.
+    const storedAt = Date.parse(target.recordedAt ?? '');
+    const recordedAt = Number.isFinite(storedAt) && storedAt >= now.getTime() ? new Date(storedAt + 1) : now;
     const deviceId = await this.configService.getOrCreateDeviceId();
-    await this.executionLogService.appendUpsert(deviceId, dateKey, payload, now);
+    await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
     return {
@@ -125,31 +128,33 @@ export class CommentService {
     });
   }
 
-  private async findExecution(taskId: string, dateKey: string, instanceId?: string): Promise<TaskLogEntry> {
-    const all = await this.executionLogService.loadExecutionsForDate(dateKey);
-    const untagged = all.filter(entry => !text(entry.taskId));
-    const executions = all.filter(entry => text(entry.taskId) === taskId);
-    // The note is read only for entries logged without a taskId (matched by path) or for the error.
-    const task = untagged.length > 0 || executions.length === 0
-      ? await this.taskMutationService.findTaskByTaskId(taskId)
-      : null;
-    if (task) executions.push(...untagged.filter(entry => text(entry.taskPath) === task.filePath));
+  /**
+   * The log entry of a done row `tco list` shows for the task that day (so not
+   * one hidden or deleted on the board), found by the row's instanceId.
+   */
+  private async findExecution(taskId: string, dateKey: string, now: Date, instanceId?: string): Promise<TaskLogEntry> {
+    const rows = (await this.taskLoaderService.loadTasksForDate(dateKey, now))
+      .filter(inst => inst.state === 'done' && inst.task.taskId === taskId);
+    const entries = await this.executionLogService.loadExecutionsForDate(dateKey);
+    // A row whose entry has no instanceId cannot be matched; the plugin's merge would skip it too.
+    const executions = rows
+      .map(row => entries.find(entry => text(entry.instanceId) === row.instanceId))
+      .filter((entry): entry is TaskLogEntry => entry !== undefined);
     const target = instanceId
       ? executions.find(entry => entry.instanceId === instanceId)
       : executions.reduce<TaskLogEntry | undefined>(
           (latest, entry) => (!latest || stopMoment(entry) >= stopMoment(latest) ? entry : latest),
           undefined,
         );
-    if (!target) {
-      if (instanceId) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
-      throw new Error(task
-        ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`
-        : `Task not found: ${taskId}`);
-    }
-    if (!text(target.instanceId)) {
+    if (target) return target;
+    if (instanceId) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
+    if (rows.length > 0) {
       throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
     }
-    return target;
+    const task = await this.taskMutationService.findTaskByTaskId(taskId);
+    throw new Error(task
+      ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`
+      : `Task not found: ${taskId}`);
   }
 }
 
