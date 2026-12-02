@@ -61,28 +61,31 @@ function logFileName(taskName: string): RegExp {
   return new RegExp(`^\\d{8}-\\d{6}-${name}(?:-\\d+)?\\.md$`, 'u');
 }
 
+/** A string value, or null when it is not one or is empty. */
 function text(value: unknown): string | null {
-  return typeof value === 'string' ? value : null;
+  return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
 function finite(value: unknown): number | null {
   return isFiniteNumber(value) ? value : null;
 }
 
-/** The YYYY-MM folders of the AI run logs, newest first. */
+/** The YYYY-MM names of the AI run log folders, newest first. */
 async function monthFolders(vault: VaultService, logsPath: string): Promise<string[]> {
-  return (await vault.listFolders(logsPath))
-    .filter(name => MONTH_FOLDER.test(name))
-    .sort()
-    .reverse()
-    .map(name => `${logsPath}/${name}`);
+  return (await vault.listFolders(logsPath)).filter(name => MONTH_FOLDER.test(name)).sort().reverse();
 }
 
-/** How many month folders and run notes the AI log folder holds (tco doctor's ai-logs). */
+/** The notes right in a month folder, where the plugin writes its logs (a subfolder is not read). */
+async function monthLogFiles(vault: VaultService, logsPath: string, month: string): Promise<string[]> {
+  const folder = `${logsPath}/${month}/`;
+  return (await vault.listMarkdownFiles(folder.slice(0, -1))).filter(path => !path.slice(folder.length).includes('/'));
+}
+
+/** How many month folders and run notes the AI log folder holds (tco doctor's ai-logs), counted as monthRuns reads them. */
 export async function aiLogsInventory(vault: VaultService, logsPath: string): Promise<AiLogsInventory> {
   const months = await monthFolders(vault, logsPath);
   let notes = 0;
-  for (const month of months) notes += (await vault.listMarkdownFiles(month)).length;
+  for (const month of months) notes += (await monthLogFiles(vault, logsPath, month)).length;
   return { path: logsPath, exists: vault.fileExists(logsPath), months: months.length, notes };
 }
 
@@ -108,8 +111,8 @@ export class AiRunLogService {
    * has no `started_at` date is skipped.
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
-    for (const folder of await monthFolders(this.vault, this.logsPath)) {
-      const { runs } = await this.monthRuns(folder.slice(this.logsPath.length + 1), task.name);
+    for (const month of await monthFolders(this.vault, this.logsPath)) {
+      const { runs } = await this.monthRuns(month, task.name);
       const latest = runs.filter(entry => isRunOfNote(entry.taskPath, entry.taskName, task)).sort(newestFirst)[0];
       if (latest) return latest.run;
     }
@@ -124,13 +127,11 @@ export class AiRunLogService {
    * `skipped`, in file name order. An empty string reads as null.
    */
   async monthRuns(month: string, taskName?: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
-    const folder = `${this.logsPath}/${month}`;
     const named = taskName === undefined ? null : logFileName(taskName.normalize('NFC'));
     const runs: AiRunLogEntry[] = [];
     const skipped: string[] = [];
-    for (const logPath of await this.vault.listMarkdownFiles(folder)) {
-      const fileName = logPath.slice(folder.length + 1);
-      if (fileName.includes('/') || (named && !named.test(fileName.normalize('NFC')))) continue;
+    for (const logPath of await monthLogFiles(this.vault, this.logsPath, month)) {
+      if (named && !named.test(logPath.slice(logPath.lastIndexOf('/') + 1).normalize('NFC'))) continue;
       const found = await this.readRun(logPath);
       if (!found) {
         skipped.push(logPath);
@@ -140,10 +141,10 @@ export class AiRunLogService {
       runs.push({
         run: found.run,
         at: found.at,
-        taskPath: text(taskPath) || null,
-        taskName: text(name) || null,
-        host: text(host) || null,
-        recipePath: text(recipePath) || null,
+        taskPath: text(taskPath),
+        taskName: text(name),
+        host: text(host),
+        recipePath: text(recipePath),
       });
     }
     return { runs, skipped: skipped.sort() };
@@ -167,7 +168,7 @@ export class AiRunLogService {
     const taskIdAt = (filePath: string): Promise<string | null> => {
       const known = taskIds.get(filePath);
       if (known) return known;
-      const read = this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId) || null, () => null);
+      const read = this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId), () => null);
       taskIds.set(filePath, read);
       return read;
     };
@@ -191,14 +192,14 @@ export class AiRunLogService {
     if (startedAt === null || Number.isNaN(at)) return null;
     const run: AiRunSummary = {
       logPath,
-      status: text(frontmatter.status) || null,
-      mode: text(frontmatter.mode) || 'headless',
+      status: text(frontmatter.status),
+      mode: text(frontmatter.mode) ?? 'headless',
       startedAt,
-      endedAt: text(frontmatter.ended_at) || null,
+      endedAt: text(frontmatter.ended_at),
       exitCode: finite(frontmatter.exit_code),
       costUsd: finite(frontmatter.cost_usd),
       numTurns: finite(frontmatter.num_turns),
-      error: text(frontmatter.error) || null,
+      error: text(frontmatter.error),
     };
     return { run, at, frontmatter };
   }

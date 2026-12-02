@@ -1,5 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
 import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { durationOf, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
@@ -33,18 +34,6 @@ export interface AiRunRow {
   numTurns: number | null;
   error: string | null;
   recipePath: string | null;
-}
-
-export interface AiRunTotal {
-  runs: number;
-  succeeded: number;
-  failed: number;
-  stopped: number;
-  interrupted: number;
-  /** The sum of the runs that have a cost; null when none has. */
-  costUsd: number | null;
-  /** The sum of the runs that have both times; null when none has. */
-  durationSec: number | null;
 }
 
 /**
@@ -112,12 +101,6 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-/** ended_at − started_at in whole seconds, or null without an ended_at at or after the start. */
-function durationOf(entry: AiRunLogEntry): number | null {
-  const endedAt = entry.run.endedAt === null ? NaN : Date.parse(entry.run.endedAt);
-  return endedAt >= entry.at ? Math.round((endedAt - entry.at) / 1000) : null;
-}
-
 /** A run as `--json` lists it; `taskId` is that of the note it is of (AiRunLogService.taskIdsOf), when there is one. */
 function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
   const { run } = entry;
@@ -138,26 +121,6 @@ function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
     error: run.error,
     recipePath: entry.recipePath,
   };
-}
-
-function totalOf(entries: AiRunLogEntry[]): AiRunTotal {
-  const count = (status: string): number => entries.filter(entry => entry.run.status === status).length;
-  return {
-    runs: entries.length,
-    succeeded: count('succeeded'),
-    failed: count('failed'),
-    stopped: count('stopped'),
-    interrupted: count('interrupted'),
-    costUsd: sumOf(entries.map(entry => entry.run.costUsd)),
-    durationSec: sumOf(entries.map(durationOf)),
-  };
-}
-
-/** The sum of the known values, rounded off past 1e-6 so float noise (0.1 + 0.2) does not show; null when none is known. */
-function sumOf(values: Array<number | null>): number | null {
-  const known = values.filter((value): value is number => value !== null);
-  if (known.length === 0) return null;
-  return Number(known.reduce((sum, value) => sum + value, 0).toFixed(6));
 }
 
 /**
@@ -185,11 +148,19 @@ function formatTable(period: string, isDay: boolean, rows: AiRunRow[], total: Ai
     padRow(header.map(title => '-'.repeat(title.length)), widths),
     ...cells.map(cell => padRow(cell, widths)),
     '',
-    `Total: ${plural(total.runs, 'run')} (${total.succeeded} succeeded, ${total.failed} failed, ${total.stopped} stopped, ` +
-    `${total.interrupted} interrupted), ${total.durationSec === null ? '-' : `${Math.floor(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
+    `Total: ${plural(total.runs, 'run')} (${describeStatuses(total)}), ` +
+    `${total.durationSec === null ? '-' : `${Math.floor(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
   ].join('\n');
 }
 
+/** The counts by status; runs still starting, running or stopping (or without a status) are "other", so the parts add up. */
+function describeStatuses(total: AiRunTotal): string {
+  const other = total.runs - total.succeeded - total.failed - total.stopped - total.interrupted;
+  const counted = `${total.succeeded} succeeded, ${total.failed} failed, ${total.stopped} stopped, ${total.interrupted} interrupted`;
+  return other > 0 ? `${counted}, ${other} other` : counted;
+}
+
+/** A cost as the JSON total rounds it (six places). */
 function dollars(value: number | null): string {
-  return value === null ? '-' : `$${Number(value.toFixed(4))}`;
+  return value === null ? '-' : `$${Number(value.toFixed(6))}`;
 }

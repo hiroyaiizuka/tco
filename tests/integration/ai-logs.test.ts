@@ -1,6 +1,7 @@
 import { aiLogsCommand } from '../../src/commands/aiLogs';
 import { ExecutionSandbox, at } from './execution-sandbox';
 import { FrontmatterService } from '../../src/services/FrontmatterService';
+import { aiLogsInventory } from '../../src/services/AiRunLogService';
 
 const NOW = at('2026-02-26', '10:00:00');
 const LOGS = 'TaskChute/AI/Logs';
@@ -224,6 +225,9 @@ describe('tco ai logs (reads only)', () => {
 
     expect(paths(body)).toEqual([`${LOGS}/2026-02/20260202-090000-task.md`]);
     expect(body.runs[0]).toMatchObject({ taskPath: null, taskName: null, host: null, recipePath: null, taskId: null });
+    // tco doctor's ai-logs counts the notes these commands read.
+    const services = await box.services();
+    expect(await aiLogsInventory(services.vault, LOGS)).toMatchObject({ months: 1, notes: 1 });
   });
 
   it('names the same run as tco show\'s lastAiRun when two runs started at the same time', async () => {
@@ -296,9 +300,12 @@ describe('tco ai logs (reads only)', () => {
       endedAt: at('2026-02-02', '09:00:45'), costUsd: 0.1,
     }));
     await box.write(`${LOGS}/2026-02/20260203-090000-c.md`, runLog({
-      taskPath: AI_PATH, taskName: 'c', status: 'failed', startedAt: at('2026-02-03', '09:00:00'), costUsd: 0.2,
+      taskPath: AI_PATH, taskName: 'c', status: 'failed', startedAt: at('2026-02-03', '09:00:00'), costUsd: 0.00004,
     }));
-    expect((await logs()).total).toMatchObject({ runs: 3, costUsd: 0.3, durationSec: 45 });
+    expect((await logs()).total).toMatchObject({ runs: 3, costUsd: 0.10004, durationSec: 45 });
+    // The running run is "other" in the human total, so the parts add up; the cost is rounded as the JSON is.
+    expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stdout.split('\n').at(-1))
+      .toBe('Total: 3 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted, 1 other), 0m, $0.10004');
   });
 
   it('skips a log whose frontmatter is broken or has no started_at, with one line on stderr, and exits 0', async () => {
