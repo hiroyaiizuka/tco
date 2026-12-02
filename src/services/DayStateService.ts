@@ -179,12 +179,20 @@ export class DayStateService {
 
   /** Whether a day's deletions remove this instance: by taskId, by instanceId, or a permanent deletion of the path. */
   static isInstanceDeleted(dayState: DayState, path: string, instanceId: string, taskId: string | undefined): boolean {
-    return dayState.deletedInstances.some(entry => {
-      if (!DayStateService.isDeleted(entry)) return false;
-      if (taskId && entry.taskId === taskId) return true;
-      if (entry.instanceId === instanceId) return true;
-      return entry.deletionType === 'permanent' && entry.path === path;
-    });
+    return dayState.deletedInstances.some(entry =>
+      DayStateService.isInForce(entry) && DayStateService.deletionMatches(entry, path, instanceId, taskId));
+  }
+
+  /** Whether a deletion entry still takes effect: deleted after its last restore, or from an older plugin with no time at all (plugin: isDeletedEntry || isLegacyDeletionEntry). */
+  static isInForce(entry: DeletedInstance): boolean {
+    return DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
+  }
+
+  /** Whether a deletion entry is about this instance: by taskId, by instanceId, or a permanent deletion of the path. */
+  static deletionMatches(entry: DeletedInstance, path: string, instanceId: string, taskId: string | undefined): boolean {
+    if (taskId && entry.taskId === taskId) return true;
+    if (entry.instanceId === instanceId) return true;
+    return entry.deletionType === 'permanent' && !!path && entry.path === path;
   }
 
   /** Check if a hidden routine is actually hidden */

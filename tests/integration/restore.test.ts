@@ -182,6 +182,28 @@ describe('tco restore', () => {
     expect(await listed(DAILY)).toBe(true);
   });
 
+  it('a permanent deletion of the note\'s path under an older taskId is one restore brings back (it hides the note)', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ taskId: 'tc-task-old', path: DAILY_PATH, deletionType: 'permanent', deletedAt: 5 });
+    await box.writeJson(STATE, state);
+    expect(await listed(DAILY)).toBe(false);
+
+    const run = await box.restore(DAILY, at(DAY, '12:00:00'));
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect(await listed(DAILY)).toBe(true);
+  });
+
+  it('a timeless deletion from an older plugin hides the row in tco list too, as in the plugin', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ instanceId: `${DAILY}::${DAY}`, path: DAILY_PATH, deletionType: 'temporary' });
+    await box.writeJson(STATE, state);
+
+    expect(await listed(DAILY)).toBe(false);
+    await box.restore(DAILY, at(DAY, '12:00:00'));
+    expect(await listed(DAILY)).toBe(true);
+  });
+
   it('keeps every other entry and every field tco does not know, changing only restoredAt and lastUpdated', async () => {
     const state = await box.readJson<StateFile>(STATE);
     state.pluginMonthKey = { keep: true };

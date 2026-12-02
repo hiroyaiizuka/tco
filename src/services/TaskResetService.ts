@@ -122,6 +122,7 @@ export class TaskResetService {
     return [...running, ...done];
   }
 
+  /** Refuse an instance the day's DayState takes off the board, saying whether tco restore brings it back. */
   private async assertOnTheDay(taskId: string, dateKey: string, taskPath: string | undefined, instanceId: string): Promise<void> {
     const day = await this.dayStateService.loadDay(dateKey);
     if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId)) {

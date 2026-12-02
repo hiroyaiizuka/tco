@@ -31,13 +31,11 @@ export class TaskRestoreService {
   async restore(taskId: string, dateKey: string, now: Date): Promise<RestoreResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const day = await this.dayStateService.loadDay(dateKey);
-    // By taskId; an entry without one by the task's instance that day or by its note (plugin: isSameDeletedEntry).
+    // Every deletion that keeps the task off the board (as `tco list` decides), and one without a taskId on its note (plugin: isSameDeletedEntry).
     const ownInstanceId = generateInstanceId(taskId, dateKey);
-    const isOwn = (entry: DeletedInstance) => entry.taskId
-      ? entry.taskId === taskId
-      : entry.instanceId === ownInstanceId || (!!task && entry.path === task.filePath);
-    // A deletion from an older plugin, with no time at all, still counts (plugin: DayStateStoreService.isDeleted › isLegacyDeletionEntry).
-    const inForce = (entry: DeletedInstance) => DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
+    const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId) ||
+      (!entry.taskId && !!task && entry.path === task.filePath);
+    const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 
     const trashed = deleted.find(entry => entry.deletionType === 'permanent');
