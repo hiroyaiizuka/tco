@@ -5,6 +5,7 @@ import { isValidTaskId } from '../utils/security.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
+import { displayTitle } from '../utils/taskTitle.js';
 
 const BODY_PREVIEW_LINES = 20;
 
@@ -42,6 +43,7 @@ export async function showCommand(
         success: true,
         taskId,
         name: task.name,
+        title: displayTitle(task),
         filePath: task.filePath,
         frontmatter: note.frontmatter,
         body: note.body,
@@ -85,7 +87,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
   const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value || '-'}`;
   const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project || task.projectPath;
   const lines = [
-    task.name,
+    displayTitle(task),
     field('taskId', taskId),
     field('path', task.filePath),
     field('scheduled', task.scheduledTime),

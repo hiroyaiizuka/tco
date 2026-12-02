@@ -9,7 +9,7 @@ const WEEKLY = 'tc-task-weekly-001';
 const DAY = '2026-02-26'; // a Thursday
 const INSTANCE = `${DAILY}::${DAY}`;
 const TOP_KEYS = [
-  'success', 'taskId', 'name', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
+  'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
   'projectPath', 'reminderTime', 'isRoutine', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
 ];
 
@@ -36,6 +36,7 @@ describe('tco show', () => {
       success: true,
       taskId: DAILY,
       name: 'daily-task',
+      title: 'daily-task',
       filePath: 'TaskChute/Task/daily-task.md',
       frontmatter: { target_date: DAY, taskId: DAILY, scheduled_time: '09:00', tags: ['task'] },
       body: '\n# Daily Task\n',

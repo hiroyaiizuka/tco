@@ -6,6 +6,7 @@ import type { TaskMutationService } from './TaskMutationService.js';
 import { applyOrders, boardState, duplicateOrders } from './TaskOrder.js';
 import { withDuplicateOverrides } from './TaskStateService.js';
 import { generateDuplicateInstanceId } from '../utils/id.js';
+import { displayTitle } from '../utils/taskTitle.js';
 import { isValidTime } from '../utils/date.js';
 
 export interface DuplicateOptions {
@@ -16,7 +17,8 @@ export interface DuplicateOptions {
 
 export interface DuplicateResult {
   taskId: string;
-  taskTitle: string;
+  /** The name TaskChute shows (frontmatter title, else the file name). */
+  title: string;
   instanceId: string;
   sourceInstanceId: string;
   date: string;
@@ -103,7 +105,7 @@ export class TaskDuplicateService {
 
     return {
       taskId,
-      taskTitle: source.task.name,
+      title: displayTitle(source.task),
       instanceId,
       sourceInstanceId: source.instanceId,
       date: dateKey,

@@ -27,6 +27,7 @@ export async function startCommand(
         success: true,
         action: 'start',
         taskId: result.taskId,
+        title: result.title,
         instanceId: result.instanceId,
         date: result.date,
         startTime: result.startTime,
@@ -34,9 +35,9 @@ export async function startCommand(
         alreadyRunning: result.alreadyRunning,
       }, true));
     } else if (result.alreadyRunning) {
-      console.log(`Already running: ${result.taskTitle} (since ${result.startTime.slice(0, 5)} on ${result.date})`);
+      console.log(`Already running: ${result.title} (since ${result.startTime.slice(0, 5)} on ${result.date})`);
     } else {
-      console.log(`Started ${result.taskTitle} at ${result.startTime.slice(0, 5)}`);
+      console.log(`Started ${result.title} at ${result.startTime.slice(0, 5)}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

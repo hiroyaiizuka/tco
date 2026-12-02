@@ -298,7 +298,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const shown = sandbox.json<Shown>('show', taskId);
     expect(shown.status).toBe(0);
     expect(Object.keys(shown.body)).toEqual([
-      'success', 'taskId', 'name', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
+      'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
       'projectPath', 'reminderTime', 'isRoutine', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
     ]);
     expect(shown.body).toMatchObject({
@@ -436,7 +436,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(duplicated.status).toBe(0);
     const dupId = duplicated.body.instanceId as string;
     expect(duplicated.body).toEqual({
-      success: true, action: 'duplicate', taskId, instanceId: dupId, sourceInstanceId: `${taskId}::${today}`,
+      success: true, action: 'duplicate', taskId, title: 'e2e twice', instanceId: dupId, sourceInstanceId: `${taskId}::${today}`,
       date: today, slotKey: '16:00-0:00', scheduledTime: '23:30',
     });
     expect(dupId).toMatch(new RegExp(`^${taskId}_${today}_dup-`));

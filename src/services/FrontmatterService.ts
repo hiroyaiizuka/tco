@@ -2,6 +2,7 @@ import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
+import { joinNote, setFrontmatterKeys, setTopLevelKeys } from '../utils/noteText.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -43,36 +44,32 @@ export class FrontmatterService {
     return { frontmatter, body: noteBody(result.content) };
   }
 
-  /** Update frontmatter fields and write back to file */
+  /**
+   * Set (or, with `undefined`, remove) top-level frontmatter keys, rewriting
+   * only their own lines: every other line stays byte for byte as written.
+   * Re-serializing the whole block (gray-matter) turned an unquoted date the
+   * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
+   * and the plugin's string compare then dropped the task from its day.
+   * Writes nothing when every key already holds its value.
+   */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
   ): Promise<void> {
     const raw = await this.vault.readFile(vaultRelativePath);
-    const result = matter(raw);
-    const data = normalizeSexagesimal(cloneData(result.data));
-
-    // Apply updates
-    for (const [key, value] of Object.entries(updates)) {
-      if (value === undefined) {
-        delete data[key];
-      } else {
-        data[key] = value;
-      }
-    }
-
-    const output = matter.stringify(result.content, data);
-    await this.vault.writeFile(vaultRelativePath, output);
+    const next = setFrontmatterKeys(raw, Object.entries(updates));
+    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
   }
 
-  /** Create a new markdown file with frontmatter */
+  /** Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it */
   async createFile(
     vaultRelativePath: string,
     frontmatter: Record<string, unknown>,
     bodyContent: string,
   ): Promise<void> {
-    const output = matter.stringify(bodyContent, frontmatter);
-    await this.vault.writeFile(vaultRelativePath, output);
+    const body = bodyContent.endsWith('\n') ? bodyContent : `${bodyContent}\n`;
+    const lines = setTopLevelKeys([], Object.entries(frontmatter), '\n');
+    await this.vault.writeFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
   }
 }
 

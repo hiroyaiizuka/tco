@@ -8,12 +8,14 @@ import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { displayTitle } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 
+/** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
   taskId: string;
-  taskTitle: string;
+  title: string;
   instanceId: string;
   date: string;
   startTime: string; // HH:mm:ss (local), like stop, list and the execution log
@@ -23,7 +25,7 @@ export interface StartResult {
 
 export interface StopResult {
   taskId: string;
-  taskTitle: string;
+  title: string;
   instanceId: string;
   date: string;
   startTime: string; // HH:mm:ss
@@ -75,12 +77,12 @@ export class TaskExecutionService {
     // A duplicate's timer is its own row's and does not count.
     const records = await this.withoutDuplicates(await this.runningTaskService.listAll());
     const byTaskId = records.find(record => record.taskId === taskId);
-    if (byTaskId) return this.alreadyRunning(taskId, byTaskId);
+    if (byTaskId) return await this.alreadyRunning(taskId, byTaskId);
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
     // An Obsidian timer whose record carries no taskId is found by its note.
     const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
-    if (byPath) return this.alreadyRunning(taskId, byPath);
+    if (byPath) return await this.alreadyRunning(taskId, byPath);
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
@@ -103,7 +105,7 @@ export class TaskExecutionService {
     }
     if (target.state !== 'idle') {
       const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
-      if (running) return this.alreadyRunning(taskId, running);
+      if (running) return await this.alreadyRunning(taskId, running);
       throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
     }
     if (boardDate !== formatDate(now)) {
@@ -152,7 +154,7 @@ export class TaskExecutionService {
 
     return {
       taskId,
-      taskTitle: record.taskTitle,
+      title: displayTitle(target.task),
       instanceId,
       date: todayKey,
       startTime: formatTimeHMS(now),
@@ -181,8 +183,10 @@ export class TaskExecutionService {
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
     const deviceId = await this.configService.getOrCreateDeviceId();
     const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
+    const title = await this.titleOf(record);
     const payload: TaskLogEntry = {
-      taskTitle: record.taskTitle,
+      // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
+      taskTitle: title,
       taskPath: record.taskPath,
       taskId: record.taskId ?? taskId,
       instanceId: loggedId,
@@ -203,7 +207,7 @@ export class TaskExecutionService {
 
     return {
       taskId,
-      taskTitle: record.taskTitle,
+      title,
       instanceId: loggedId,
       date: record.date,
       startTime: payload.startTime!,
@@ -216,10 +220,19 @@ export class TaskExecutionService {
     };
   }
 
-  private alreadyRunning(taskId: string, record: RunningTaskRecord): StartResult {
+  /** The shown name of the task a timer runs: its note's title, else the record's file name. */
+  private async titleOf(record: RunningTaskRecord): Promise<string> {
+    const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
+      .then(note => note.data)
+      // A note renamed or removed since the timer started still has the record's name.
+      .catch(() => ({}));
+    return displayTitle({ frontmatter, name: record.taskTitle });
+  }
+
+  private async alreadyRunning(taskId: string, record: RunningTaskRecord): Promise<StartResult> {
     return {
       taskId,
-      taskTitle: record.taskTitle,
+      title: await this.titleOf(record),
       instanceId: record.instanceId ?? generateInstanceId(taskId, record.date),
       date: record.date,
       startTime: formatTimeHMS(new Date(record.startTime)),
