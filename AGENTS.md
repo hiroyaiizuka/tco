@@ -56,7 +56,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 - 本物の Vault（`~/Desktop/Evergreens`、`~/Documents/株式会社Levers` など）に tco を書き込みで動かさない。Evergreens の bot が毎日 tco を使っている。`~/.tcorc` の `vaultPath` は本物の Vault を指しているので、裸の `tco` / `node dist/tco.js` を打たない。試すときは必ず `--vault <一時フォルダの見本 Vault>` を付け、`TCO_VAULT_PATH` と `HOME` も一時フォルダに向ける。
 - テストは一時フォルダに複製した見本 Vault（`tests/fixtures/vault` の複製）だけで回す。
-- Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。
+- 手元（この Mac）で Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。実機で確かめるのは CI の `plugin-e2e` だけ（専用の一時 HOME で起動する）。
 - 保存形式の正本は TaskChute プラグインのコード（`~/orca/taskchute-for-obsidian`、読むだけ）。形式で迷ったらそこを読み、推測で書かない。
 - リリース済みのコマンド名・オプション名と `--json` の出力フィールドは変えない・消さない（足すのは可）。
-- ネットワーク通信をしない。利用者のデータを外へ送らない。
+- tco はネットワーク通信をしない。利用者のデータを外へ送らない（CI の `plugin-e2e` が Obsidian とプラグインの固定版を取ってくるのは試験の準備で、tco の動作ではない）。

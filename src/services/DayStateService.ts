@@ -113,7 +113,9 @@ export class DayStateService {
    * all the board never learns of tco's write. The create never replaces a
    * file the plugin wrote in the meantime; that one is touched instead. An
    * earlier month with no file is poked through the current month. A file it
-   * cannot parse is left alone. Returns whether it wrote.
+   * cannot parse, or cannot create, is left alone: the write tco poked for is
+   * already done, and the board picks it up on its next reload. Returns
+   * whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
@@ -121,11 +123,13 @@ export class DayStateService {
       // Any month's state file makes the view reload, so a month without one is
       // poked through the current month: an earlier month's file may only not
       // have synced here yet, and an empty one made now could win over it.
-      const currentMonth = formatDate(now).slice(0, 7);
+      const currentMonth = this.getMonthKey(formatDate(now));
       if (monthKey !== currentMonth) return this.touchMonth(currentMonth, now);
       const empty = this.normalizeMonthlyState({});
       empty.metadata.lastUpdated = now.toISOString();
-      if (await this.vault.createFile(path, JSON.stringify(empty, null, 2))) {
+      const created = await this.vault.createFile(path, JSON.stringify(empty, null, 2)).catch(() => undefined);
+      if (created === undefined) return false;
+      if (created) {
         this.cache.delete(monthKey);
         return true;
       }

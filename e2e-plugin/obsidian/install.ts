@@ -45,9 +45,14 @@ export async function ensureObsidian(): Promise<string> {
   fs.renameSync(partial, appImage);
   fs.chmodSync(appImage, 0o755);
 
+  // Extract beside the cache and move it in whole: an interrupted extraction
+  // must not leave a squashfs-root/obsidian that the check above would reuse.
   console.log('[e2e] Extracting the AppImage…');
+  const extracting = fs.mkdtempSync(path.join(dir, 'extract-'));
+  execFileSync(appImage, ['--appimage-extract'], { cwd: extracting, stdio: 'ignore' });
   fs.rmSync(path.join(dir, 'squashfs-root'), { recursive: true, force: true });
-  execFileSync(appImage, ['--appimage-extract'], { cwd: dir, stdio: 'ignore' });
+  fs.renameSync(path.join(extracting, 'squashfs-root'), path.join(dir, 'squashfs-root'));
+  fs.rmSync(extracting, { recursive: true, force: true });
   fs.rmSync(appImage);
 
   if (!fs.existsSync(executable)) {

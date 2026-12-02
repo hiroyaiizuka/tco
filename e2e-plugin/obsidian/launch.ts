@@ -118,12 +118,15 @@ function samePath(left: string, right: string): boolean {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
-async function connect(port: number): Promise<Browser> {
+/** Retries until Obsidian listens, giving up at once with `gone()` if the process is no longer there. */
+async function connect(port: number, gone: () => Error | undefined): Promise<Browser> {
   const deadline = Date.now() + CONNECT_TIMEOUT_MS;
   for (;;) {
     try {
       return await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
     } catch (error) {
+      const reason = gone();
+      if (reason) throw reason;
       if (Date.now() > deadline) throw error;
       await sleep(250);
     }
@@ -194,11 +197,15 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   });
   const onExit = () => killGroup(child);
   process.once('exit', onExit);
-  // A missing or non-executable binary is reported as an 'error' event; with no
-  // listener it would crash the worker instead of failing this launch.
-  let spawnError: Error | undefined;
+  // A missing or non-executable binary is reported as an 'error' event (with no
+  // listener it would crash the worker), and one that starts and dies at once
+  // (a library loaded later is missing) as 'exit'. Either ends the wait.
+  let gone: Error | undefined;
   child.once('error', error => {
-    spawnError = error;
+    gone = new Error(`Could not start ${options.obsidianExecutable}: ${error.message}`);
+  });
+  child.once('exit', (code, signal) => {
+    gone ??= new Error(`Obsidian exited before it could be driven (code ${code}, signal ${signal}).`);
   });
 
   let browser: Browser | undefined;
@@ -209,7 +216,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   };
 
   try {
-    browser = await connect(port);
+    browser = await connect(port, () => gone);
     const page = await findVaultWindow(browser, vaultDir);
 
     // Neither setting can be passed on the command line. Obsidian reads the
@@ -255,7 +262,9 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
 
     return { page, vaultDir, errors, consoleLines, close };
   } catch (error) {
+    // Read before close(): killing Obsidian there fires 'exit' too.
+    const reason = gone ?? error;
     await close();
-    throw spawnError ? new Error(`Could not start ${options.obsidianExecutable}: ${spawnError.message}`) : error;
+    throw reason;
   }
 }

@@ -174,6 +174,30 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
     });
 
+    it('leaves no half-written file when the fallback write fails partway', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const realOpen = fsPromises.open;
+      const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
+      const openSpy = jest.spyOn(fsPromises, 'open').mockImplementationOnce(async (path, flags) => {
+        const handle = await realOpen(path, flags);
+        jest.spyOn(handle, 'writeFile').mockImplementationOnce(async data => {
+          await handle.write(String(data).slice(0, 3));
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        });
+        return handle;
+      });
+
+      try {
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('ENOSPC');
+      } finally {
+        linkSpy.mockRestore();
+        openSpy.mockRestore();
+      }
+
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+    });
+
     it('leaves a file that is already there untouched (another writer got there first)', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
       await writeFile(target, '{"days":{"2026-12-01":{"comments":[1]}}}', 'utf-8');

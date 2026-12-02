@@ -66,6 +66,18 @@ describe('DayStateService', () => {
   });
 
   describe('touchMonth', () => {
+    it('reports no poke, rather than failing, when the month file cannot be created', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const vaultService = new VaultService(workDir);
+        jest.spyOn(vaultService, 'createFile').mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+
+        expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', new Date('2026-12-02T12:00:00.000Z'))).toBe(false);
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
     it('pokes an earlier month without a file through the current month, creating neither twice', async () => {
       const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
       try {
