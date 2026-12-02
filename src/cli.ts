@@ -41,7 +41,7 @@ import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { aiScheduleCommand } from './commands/aiSchedule.js';
-import { AI_SCHEDULE_NOTE } from './utils/aiTask.js';
+import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
@@ -464,9 +464,10 @@ export function createProgram(): Command {
   // tco ai schedule <taskId>
   ai
     .command('schedule')
-    .description(`Schedule an AI task for today at a time, for the plugin's automatic run. ${AI_SCHEDULE_NOTE}`)
+    .description(`Schedule an AI task for today at a time, for the plugin's automatic run. ${AI_SCHEDULE_NOTE} ` +
+      `A routine needs --at: the time becomes its time on every day it is due. ${AI_SCHEDULE_ROUTINE_ONLY_TODAY}`)
     .argument('<taskId>', 'Task ID')
-    .option('--at <HH:mm>', 'Time to run it today (default: now)')
+    .option('--at <HH:mm>', 'Time to run it today (default: now; required for a routine)')
     .action(async (taskId: string, cmdOpts: { at?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiScheduleCommand(services, taskId, { json, ...cmdOpts });

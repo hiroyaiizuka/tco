@@ -32,7 +32,7 @@ export class AiScheduleService {
     private readonly taskLoaderService: TaskLoaderService,
   ) {}
 
-  /** `time` is a valid HH:mm; without it, the current minute. */
+  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). */
   async schedule(taskId: string, time: string | undefined, now: Date = new Date()): Promise<AiScheduleResult> {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
@@ -54,6 +54,10 @@ export class AiScheduleService {
     // The plugin's candidate finder takes a routine only when RoutineService.isDue, which a disabled one never is.
     if (routine && (task.routineEnabled === false || !this.taskLoaderService.isDueOn(task, date, now))) {
       throw new Error(`${title} is a routine that is not due today.`);
+    }
+    // A routine has one scheduled_time for every day it is due: writing "now" there by default would move all of them.
+    if (routine && time === undefined) {
+      throw new Error(`${title} is a routine; pass --at HH:mm because the time becomes the routine's daily time, not just today's.`);
     }
     // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed).
     if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState)) {

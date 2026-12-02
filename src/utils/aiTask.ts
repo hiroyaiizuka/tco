@@ -18,6 +18,12 @@ export const AI_TASK_START_WARNING = `${TIMER_ONLY_EFFECT} Run the AI with ▶ i
 /** The one line of `tco ai schedule` (its `note`, its human output and its help): tco writes the time, the plugin runs it. */
 export const AI_SCHEDULE_NOTE = 'If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it.';
 
+/** The `warning` of `tco ai schedule` on a routine: it has one scheduled_time for every day it is due. */
+export const AI_SCHEDULE_ROUTINE_WARNING = 'This time becomes the routine\'s time on every day it is due, not only today.';
+
+/** In the help of `tco ai schedule`: a routine cannot be put on today alone (the plugin has no per-day time for it yet). */
+export const AI_SCHEDULE_ROUTINE_ONLY_TODAY = 'There is no way to run a routine only today until the plugin\'s entry point (LEV-459) lands.';
+
 export const AI_TASK_STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
 
 /** `tco start` on an AI task without --timer-only: refused before anything is written. */

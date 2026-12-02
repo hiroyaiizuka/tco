@@ -2,7 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
-import { AI_SCHEDULE_NOTE } from '../utils/aiTask.js';
+import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_WARNING } from '../utils/aiTask.js';
 
 interface AiScheduleOptions {
   json: boolean;
@@ -35,12 +35,13 @@ export async function aiScheduleCommand(
         scheduledTime: result.scheduledTime,
         changed: result.changed,
         note: AI_SCHEDULE_NOTE,
+        ...(result.routine ? { warning: AI_SCHEDULE_ROUTINE_WARNING } : {}),
       }, true));
     } else {
       const line = result.changed
         ? `Scheduled ${result.title} for today (${result.date}) at ${result.scheduledTime}.`
         : `${result.title} is already scheduled for today (${result.date}) at ${result.scheduledTime}.`;
-      const routine = result.routine ? '\nIt is a routine: the new time holds on every day it is due, not only today.' : '';
+      const routine = result.routine ? `\nWarning: ${AI_SCHEDULE_ROUTINE_WARNING}` : '';
       console.log(`${line}${routine}\n${AI_SCHEDULE_NOTE}`);
     }
   } catch (err) {

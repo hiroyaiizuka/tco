@@ -6,6 +6,8 @@ const AI = 'tc-task-ai-001';
 const AI_PATH = 'TaskChute/Task/inbox-digest.md';
 const DAY = '2026-02-26'; // a Thursday
 const NOTE = 'If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it.';
+const ROUTINE_WARNING = 'This time becomes the routine\'s time on every day it is due, not only today.';
+const ROUTINE = ['isRoutine: true', 'routine_type: "daily"', 'routine_start: "2026-01-01"', 'target_date: "2026-01-01"', 'scheduled_time: "08:00"'];
 
 /**
  * An AI task note as the plugin and a person leave it: an unquoted date, a comment,
@@ -110,16 +112,26 @@ describe('tco ai schedule', () => {
       expect(await box.files()).toEqual(before);
     });
 
-    it('leaves a routine\'s target_date alone and writes only scheduled_time', async () => {
-      const routine = ['isRoutine: true', 'routine_type: "daily"', 'routine_start: "2026-01-01"', 'target_date: "2026-01-01"', 'scheduled_time: "08:00"'];
-      await box.write(AI_PATH, aiNote(routine));
+    it('on a routine with --at, writes only scheduled_time (target_date stays) and warns the time holds on every due day', async () => {
+      await box.write(AI_PATH, aiNote(ROUTINE));
 
-      await box.aiSchedule(AI, at(DAY, '09:30:00'), '10:15');
+      const run = await box.aiSchedule(AI, at(DAY, '09:30:00'), '10:15');
 
-      expect(await box.readText(AI_PATH)).toBe(aiNote(routine.map(line => (line.startsWith('scheduled_time') ? 'scheduled_time: \'10:15\'' : line))));
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toEqual({
+        success: true, action: 'ai-schedule', taskId: AI, date: DAY, scheduledTime: '10:15', changed: true, note: NOTE, warning: ROUTINE_WARNING,
+      });
+      expect(await box.readText(AI_PATH)).toBe(aiNote(ROUTINE.map(line => (line.startsWith('scheduled_time') ? 'scheduled_time: \'10:15\'' : line))));
       const human = await box.text(services => aiScheduleCommand(services, AI, { json: false, at: '10:20' }, at(DAY, '09:30:00')));
-      expect(human.stdout).toBe(`Scheduled Inbox digest for today (${DAY}) at 10:20.\n` +
-        `It is a routine: the new time holds on every day it is due, not only today.\n${NOTE}`);
+      expect(human.stdout).toBe(`Scheduled Inbox digest for today (${DAY}) at 10:20.\nWarning: ${ROUTINE_WARNING}\n${NOTE}`);
+    });
+
+    it('has no warning for a task that is not a routine', async () => {
+      await box.write(AI_PATH, aiNote());
+
+      const run = await box.aiSchedule(AI, at(DAY, '09:30:00'), '10:15');
+
+      expect(run.body).not.toHaveProperty('warning');
     });
 
     it('writes nothing to the day state, the running timers or the logs', async () => {
@@ -182,6 +194,12 @@ describe('tco ai schedule', () => {
       await box.stop(AI, at(DAY, '09:10:00'));
 
       await refused(AI, 'Inbox digest already has a run today; the plugin starts a scheduled AI task once a day.', at(DAY, '09:30:00'));
+    });
+
+    it('a routine without --at: its time would change on every day it is due', async () => {
+      await box.write(AI_PATH, aiNote(ROUTINE));
+
+      await refused(AI, 'Inbox digest is a routine; pass --at HH:mm because the time becomes the routine\'s daily time, not just today\'s.');
     });
 
     it('a routine that is not due today, or a disabled one', async () => {
