@@ -25,6 +25,11 @@ export interface AiRunLogEntry {
   at: number;
   taskPath: string | null;
   taskName: string | null;
+  /**
+   * The log's `task_path` is the empty string: a shell session the plugin
+   * opened (AiTaskManager.startShellSession, `host: shell`), no task's run.
+   */
+  taskless: boolean;
   host: string | null;
   recipePath: string | null;
 }
@@ -118,7 +123,7 @@ export class AiRunLogService {
     for (const month of await monthFolders(this.vault, this.logsPath)) {
       const { runs } = await this.monthRuns(month, task.name);
       const latest = runs
-        .filter(entry => isRunOfNote(entry.taskPath, entry.taskName, task))
+        .filter(entry => isRunOfNote(entry, task))
         .reduce<AiRunLogEntry | null>((newest, entry) => (newest && newestFirst(newest, entry) <= 0 ? newest : entry), null);
       if (latest) return latest.run;
     }
@@ -149,6 +154,7 @@ export class AiRunLogService {
         at: found.at,
         taskPath: text(taskPath),
         taskName: text(name),
+        taskless: taskPath === '',
         host: text(host),
         recipePath: text(recipePath),
       });
@@ -180,9 +186,11 @@ export class AiRunLogService {
       return read;
     };
     return Promise.all(entries.map(entry => {
-      const filePath = entry.taskPath === null
-        ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
-        : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
+      const filePath = entry.taskless
+        ? null
+        : entry.taskPath === null
+          ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
+          : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
       // A log not named after the note is not its run in --task (monthRuns), so it has no taskId either.
       return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logFileNameOf(entry.run.logPath)) ? null : taskIdAt(filePath);
     }));
@@ -216,12 +224,17 @@ export class AiRunLogService {
 /**
  * Whether a run is of this note, in `tco show`'s lastAiRun and `tco ai logs --task`:
  * its `task_path` is the note's path, or, in a log without a `task_path`, its
- * `task_name` is the note's name. Compared in NFC, as Obsidian names files:
- * the plugin's `task_path` is NFC whatever the disk holds.
+ * `task_name` is the note's name. A shell session (`task_path: ""`) is no note's.
+ * Compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC
+ * whatever the disk holds.
  */
-export function isRunOfNote(taskPath: string | null, taskName: string | null, note: { filePath: string; name: string }): boolean {
-  if (taskPath !== null) return taskPath.normalize('NFC') === note.filePath.normalize('NFC');
-  return taskName !== null && taskName.normalize('NFC') === note.name.normalize('NFC');
+export function isRunOfNote(
+  entry: Pick<AiRunLogEntry, 'taskPath' | 'taskName' | 'taskless'>,
+  note: { filePath: string; name: string },
+): boolean {
+  if (entry.taskless) return false;
+  if (entry.taskPath !== null) return entry.taskPath.normalize('NFC') === note.filePath.normalize('NFC');
+  return entry.taskName !== null && entry.taskName.normalize('NFC') === note.name.normalize('NFC');
 }
 
 /**

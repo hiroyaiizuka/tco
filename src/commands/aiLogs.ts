@@ -69,7 +69,7 @@ export async function aiLogsCommand(
     }
     const matched = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
-      .filter(entry => !note || isRunOfNote(entry.taskPath, entry.taskName, note))
+      .filter(entry => !note || isRunOfNote(entry, note))
       .sort(newestFirst);
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
@@ -82,7 +82,7 @@ export async function aiLogsCommand(
         success: true, month, ...(date === undefined ? {} : { date }), runs: shown, count: shown.length, total,
       }, true));
     } else {
-      const where = `${found ? `of ${taskNoteName(found.filePath)} ` : ''}${date === undefined ? `in ${month}` : `on ${date}`}`;
+      const where = `${note ? `of ${note.name} ` : ''}${date === undefined ? `in ${month}` : `on ${date}`}`;
       console.log(formatTable(where, shown, total));
     }
   } catch (err) {

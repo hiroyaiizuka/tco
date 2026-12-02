@@ -249,6 +249,19 @@ describe('tco ai logs (reads only)', () => {
     expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: first.logPath });
   });
 
+  it('lists a shell session (task_path "") as no task\'s run, even beside a note of its name', async () => {
+    const TERMINAL = 'tc-task-ai-logs-terminal';
+    await box.write('TaskChute/Task/Terminal.md', taskNote(TERMINAL));
+    // As the plugin's AiTaskManager.startShellSession records it, through composeFrontmatter.
+    await box.write(`${LOGS}/2026-02/20260223-090000-Terminal.md`, runLog({
+      taskPath: '', taskName: 'Terminal', host: 'shell', status: 'stopped', mode: 'terminal', startedAt: at('2026-02-23', '09:00:00'),
+    }));
+
+    expect((await logs()).runs).toEqual([expect.objectContaining({ taskPath: null, taskName: 'Terminal', host: 'shell', taskId: null })]);
+    expect((await logs({ task: TERMINAL })).count).toBe(0);
+    expect((await box.show(TERMINAL, NOW)).body.lastAiRun).toBeNull();
+  });
+
   it('gives a run of a note whose frontmatter is broken no taskId, and no other note of that name', async () => {
     await box.write('TaskChute/Task/broken/weekly.md', '---\ntaskId: [tc-task-x\n---\n');
     await box.write('TaskChute/Task/weekly.md', taskNote(WEEKLY));
