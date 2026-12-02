@@ -1,6 +1,6 @@
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import { FrontmatterService } from './FrontmatterService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
 
 /** One AI run, from the frontmatter of the log note the plugin writes (AiTaskLogWriter.composeFrontmatter). */
 export interface AiRunSummary {
@@ -58,11 +58,11 @@ function finite(value: unknown): number | null {
  * tco never writes them: the plugin does, when it runs an AI task.
  */
 export class AiRunLogService {
-  private readonly frontmatter: FrontmatterService;
-
-  constructor(private readonly vault: VaultService, private readonly pathService: PathService) {
-    this.frontmatter = new FrontmatterService(vault);
-  }
+  constructor(
+    private readonly vault: VaultService,
+    private readonly pathService: PathService,
+    private readonly frontmatter: FrontmatterService,
+  ) {}
 
   /** The YYYY-MM folders, newest first. */
   private async monthFolders(): Promise<string[]> {
@@ -91,10 +91,10 @@ export class AiRunLogService {
    * the note's name when the run started, which a log of this path shares.
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
-    const named = logFileName(task.name);
+    const named = logFileName(task.name.normalize('NFC'));
     for (const month of await this.monthFolders()) {
       let latest: { run: AiRunSummary; at: number } | null = null;
-      const logs = (await this.vault.listMarkdownFiles(month)).filter(path => named.test(path.slice(path.lastIndexOf('/') + 1)));
+      const logs = (await this.vault.listMarkdownFiles(month)).filter(path => named.test(path.slice(path.lastIndexOf('/') + 1).normalize('NFC')));
       for (const logPath of logs.sort()) {
         const found = await this.readRun(logPath);
         if (!found || !this.isRunOf(found.frontmatter, task)) continue;
@@ -105,10 +105,11 @@ export class AiRunLogService {
     return null;
   }
 
+  /** Compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC whatever the disk holds. */
   private isRunOf(frontmatter: Record<string, unknown>, task: { filePath: string; name: string }): boolean {
-    const taskPath = frontmatter.task_path;
-    if (typeof taskPath === 'string' && taskPath.length > 0) return taskPath === task.filePath;
-    return frontmatter.task_name === task.name;
+    const { task_path: taskPath, task_name: taskName } = frontmatter;
+    if (typeof taskPath === 'string' && taskPath.length > 0) return taskPath.normalize('NFC') === task.filePath.normalize('NFC');
+    return typeof taskName === 'string' && taskName.normalize('NFC') === task.name.normalize('NFC');
   }
 
   private async readRun(logPath: string): Promise<{ run: AiRunSummary; at: number; frontmatter: Record<string, unknown> } | null> {

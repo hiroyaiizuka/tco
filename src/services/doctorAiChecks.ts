@@ -3,6 +3,7 @@ import type { PathService } from './PathService.js';
 import type { DoctorCheckId } from './DoctorService.js';
 import { SETTINGS_PATH } from './SettingsService.js';
 import { AiRunLogService } from './AiRunLogService.js';
+import { FrontmatterService } from './FrontmatterService.js';
 import { errorMessage, firstPaths, type TaskNoteScan } from './doctorProbes.js';
 import { isObject } from '../utils/object.js';
 
@@ -28,7 +29,7 @@ export async function checkAiSettingAndLogs(vault: VaultService, pathService: Pa
   check('ai-setting', true,
     `aiTaskEnabled is ${await aiTaskEnabled(vault)}. AI tasks run only in the plugin, with its Pro AI setting on; tco never starts them`);
   try {
-    const logs = await new AiRunLogService(vault, pathService).inventory();
+    const logs = await new AiRunLogService(vault, pathService, new FrontmatterService(vault)).inventory();
     check('ai-logs', true, logs.exists
       ? `${logs.path}: ${logs.months} month folder(s), ${logs.notes} run note(s)`
       : `${logs.path} not present (the plugin creates it on the first AI run)`);

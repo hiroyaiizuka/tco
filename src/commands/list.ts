@@ -4,13 +4,10 @@ import { formatTaskTable, formatOutput, taskRow } from '../utils/output.js';
 import { commentView, dayComments, normalizeDayComments } from '../utils/dayComments.js';
 import { isAiTask } from '../utils/aiTask.js';
 
-/** The plugin's board views (AiTaskBoardView): 'ai' shows only AI task notes, 'human' hides them, 'mixed' shows all. */
-export type BoardView = 'ai' | 'human' | 'mixed';
-
 export async function listCommand(
   services: ServiceContainer,
   dateArg?: string,
-  options: { json: boolean; slot?: string; view?: BoardView } = { json: false },
+  options: { json: boolean; slot?: string; ai?: boolean; human?: boolean } = { json: false },
 ): Promise<void> {
   const dateKey = resolveDate(dateArg);
   let instances = await services.taskLoaderService.loadTasksForDate(dateKey);
@@ -20,9 +17,9 @@ export async function listCommand(
   if (options.slot) {
     instances = instances.filter(i => i.slotKey === options.slot);
   }
-  const view = options.view ?? 'mixed';
-  if (view !== 'mixed') {
-    instances = instances.filter(i => isAiTask(i.task.frontmatter) === (view === 'ai'));
+  // The plugin's board views (matchesAiTaskBoardView): ai shows only AI task notes, human hides them.
+  if (options.ai || options.human) {
+    instances = instances.filter(i => isAiTask(i.task.frontmatter) === (options.ai === true));
   }
 
   if (options.json) {

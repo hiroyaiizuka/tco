@@ -2,7 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { isValidTaskId } from '../utils/security.js';
-import { formatDate, resolveDate } from '../utils/date.js';
+import { formatDate, formatTimeHMS, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -41,7 +41,8 @@ export async function showCommand(
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
-    const lastAiRun = ai ? await services.aiRunLogService.latestRun(task) : null;
+    // A log folder tco cannot list (tco doctor's ai-logs says why) leaves the rest of show as it is.
+    const lastAiRun = ai ? await services.aiRunLogService.latestRun(task).catch(() => null) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -156,8 +157,7 @@ function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: strin
 function localTime(iso: string): string {
   const time = new Date(iso);
   if (Number.isNaN(time.getTime())) return iso;
-  const hhmm = `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`;
-  return `${formatDate(time)} ${hhmm}`;
+  return `${formatDate(time)} ${formatTimeHMS(time).slice(0, 5)}`;
 }
 
 // --- The routine rule in words ---

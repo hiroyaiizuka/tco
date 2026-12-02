@@ -1,8 +1,7 @@
-import { mkdir, unlink } from 'node:fs/promises';
+import { chmod, mkdir, unlink } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
-import { listCommand, type BoardView } from '../../src/commands/list';
+import { listCommand } from '../../src/commands/list';
 import { doctorCommand } from '../../src/commands/doctor';
-import { AiRunLogService } from '../../src/services/AiRunLogService';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -136,7 +135,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       const services = await box.services();
       const read = jest.spyOn(services.vault, 'readFile');
 
-      await new AiRunLogService(services.vault, services.pathService).latestRun({ filePath: AI_PATH, name: 'ai-digest' });
+      await services.aiRunLogService.latestRun({ filePath: AI_PATH, name: 'ai-digest' });
 
       expect(read.mock.calls.map(([path]) => path).filter(path => path.includes('/2026-01/'))).toEqual([]);
       expect(read.mock.calls.length).toBeGreaterThan(0);
@@ -154,13 +153,35 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       const services = await box.services();
       const read = jest.spyOn(services.vault, 'readFile');
 
-      const run = await new AiRunLogService(services.vault, services.pathService).latestRun({ filePath: path, name: 'AI #1  digest' });
+      const run = await services.aiRunLogService.latestRun({ filePath: path, name: 'AI #1  digest' });
 
       expect(run).toMatchObject({ status: 'failed', logPath: `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md` });
       expect(read.mock.calls.map(([read]) => read).sort()).toEqual([
         `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md`,
         `${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,
       ]);
+    });
+
+    it('finds the runs of a note whose name is NFD on disk, as Obsidian names it in NFC', async () => {
+      const nfd = 'ブログ'.normalize('NFD');
+      await box.write(`TaskChute/Task/${nfd}.md`, aiNote('tc-task-ai-nfd', [], ['# x']));
+      await box.write(`${LOGS}/2026-02/20260220-090000-${'ブログ'.normalize('NFC')}.md`,
+        runLog({ task_path: 'TaskChute/Task/ブログ.md'.normalize('NFC'), status: 'succeeded', started_at: '2026-02-20T00:00:00Z' }));
+
+      expect((await show('tc-task-ai-nfd')).lastAiRun).toMatchObject({ status: 'succeeded' });
+    });
+
+    it('still shows the task, with lastAiRun null, when the log folder cannot be listed', async () => {
+      await writeLogs();
+      await chmod(box.path(LOGS), 0o000);
+      try {
+        const run = await box.show(AI, NOW, DAY);
+
+        expect(run.exitCode).toBeUndefined();
+        expect(run.body).toMatchObject({ success: true, taskId: AI, lastAiRun: null, ai: expect.objectContaining({ host: 'codex' }) });
+      } finally {
+        await chmod(box.path(LOGS), 0o755);
+      }
     });
 
     it('prints the host, cwd, link, last run and the prompt\'s first five lines', async () => {
@@ -186,8 +207,8 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
   });
 
   describe('list', () => {
-    async function rows(view?: BoardView): Promise<Array<Record<string, unknown>>> {
-      const { stdout } = await box.text(services => listCommand(services, DAY, { json: true, view }));
+    async function rows(view: { ai?: boolean; human?: boolean } = {}): Promise<Array<Record<string, unknown>>> {
+      const { stdout } = await box.text(services => listCommand(services, DAY, { json: true, ...view }));
       return (JSON.parse(stdout) as { tasks: Array<Record<string, unknown>> }).tasks;
     }
 
@@ -196,15 +217,15 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       await box.write('TaskChute/Task/ai-string.md', aiNote('tc-task-ai-string', [], ['# x']).replace('ai_task: true', 'ai_task: "true"'));
 
       const all = await rows();
-      const ai = await rows('ai');
-      const human = await rows('human');
+      const ai = await rows({ ai: true });
+      const human = await rows({ human: true });
 
       expect(ai.map(row => [row.taskId, row.aiHost])).toEqual([[AI, 'codex'], ['tc-task-ai-unknown', 'claude']]);
       expect(human.map(row => row.taskId)).toEqual(all.filter(row => row.isAiTask === false).map(row => row.taskId));
       expect(human.map(row => row.taskId)).toContain('tc-task-ai-string');
       expect(human.every(row => !('aiHost' in row))).toBe(true);
       expect(all).toHaveLength(ai.length + human.length);
-      expect(await rows('mixed')).toEqual(all);
+      expect(await rows({ ai: false, human: false })).toEqual(all);
     });
 
     it('refuses --ai with --human: exit 1 and a JSON error', async () => {
@@ -296,8 +317,8 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
 
     await show();
     await box.showText(AI, NOW, DAY);
-    await box.text(services => listCommand(services, DAY, { json: true, view: 'ai' }));
-    await box.text(services => listCommand(services, DAY, { json: false, view: 'human' }));
+    await box.text(services => listCommand(services, DAY, { json: true, ai: true }));
+    await box.text(services => listCommand(services, DAY, { json: false, human: true }));
     await box.text(() => doctorCommand({ json: true, vault: box.vault }, NOW));
     await box.text(() => doctorCommand({ json: false, vault: box.vault }, NOW));
 

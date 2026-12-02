@@ -117,7 +117,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskResetService,
     taskRestoreService,
     taskEditService,
-    aiRunLogService: new AiRunLogService(vault, pathService),
+    aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
   };
 }
 
@@ -209,9 +209,8 @@ export function createProgram(): Command {
     .addOption(new Option('--ai', 'Only AI tasks (ai_task: true), as the plugin\'s AI board view').conflicts('human'))
     .addOption(new Option('--human', 'Only tasks that are not AI tasks, as the plugin\'s human board view'))
     .action(async (date: string | undefined, cmdOpts: { slot?: string; ai?: boolean; human?: boolean }) => {
-      const view = cmdOpts.ai ? 'ai' : cmdOpts.human ? 'human' : 'mixed';
       await withServices(program, async (services, { json }) => {
-        await listCommand(services, date, { json, slot: cmdOpts.slot, view });
+        await listCommand(services, date, { json, ...cmdOpts });
       });
     });
 

@@ -1,4 +1,5 @@
-import { AI_TASK_HOSTS, PROMPT_END_MARKER, PROMPT_START_MARKER, tokenizeArgString, type AiTaskHost } from './aiTaskNote.js';
+import { PROMPT_END_MARKER, PROMPT_START_MARKER, isAiTaskHost, tokenizeArgString, type AiTaskHost } from './aiTaskNote.js';
+import { isObject } from './object.js';
 import { isAiTask } from './aiTask.js';
 import { normalizeRecipeReference } from './recipeReference.js';
 
@@ -31,7 +32,7 @@ export interface AiTaskView {
 export function knownAiTaskHost(value: unknown): AiTaskHost | null {
   if (typeof value !== 'string') return null;
   const normalized = value.trim().toLowerCase();
-  return AI_TASK_HOSTS.find(host => host === normalized) ?? null;
+  return isAiTaskHost(normalized) ? normalized : null;
 }
 
 /** The host the plugin runs an AI task note with: its `ai_task_host` when known, else claude. */
@@ -52,8 +53,8 @@ function readArgs(value: unknown): string[] {
  */
 export function readAiTaskLink(frontmatter: Record<string, unknown>): AiTaskLink | null {
   const config = frontmatter.obsidian_sync;
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return null;
-  const { enabled, taskTitle, matchType } = config as Record<string, unknown>;
+  if (!isObject(config)) return null;
+  const { enabled, taskTitle, matchType } = config;
   if (typeof enabled !== 'boolean' || typeof taskTitle !== 'string' || taskTitle.trim().length === 0) return null;
   if (matchType !== 'exact' && matchType !== 'contains') return null;
   return { enabled, taskTitle: taskTitle.trim(), matchType };
