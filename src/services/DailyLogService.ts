@@ -1,5 +1,5 @@
 import type { TaskLogEntry } from '../types/index.js';
-import { executionsOf, type MonthLog } from './ExecutionLogService.js';
+import { executionsOf, isObject, type MonthLog } from './ExecutionLogService.js';
 import { computeExecutionInstanceKey } from '../utils/logKeys.js';
 import { isFiniteNumber } from '../utils/number.js';
 import { isValidDayKey } from '../utils/security.js';
@@ -13,7 +13,10 @@ import { timeToSeconds } from '../utils/date.js';
 
 export interface DailySummary {
   totalMinutes: number;
-  /** Tasks on that day's list, which only the plugin's screen knows; null when it has not written it. */
+  /**
+   * Tasks on that day's list as the snapshot's dailySummary holds it; null when it holds none. The plugin's
+   * screen writes it, but a recompute before that fills in max(completed, executions), which is then kept.
+   */
   totalTasks: number | null;
   completedTasks: number;
   procrastinatedTasks: number;
@@ -28,10 +31,6 @@ export interface DayLog {
   executions: TaskLogEntry[];
   summary: DailySummary;
   summarySource: SummarySource;
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 /** Plugin isExecutionLogEntryCompleted (src/utils/executionLogUtils.ts): every entry counts unless it says isCompleted: false. */

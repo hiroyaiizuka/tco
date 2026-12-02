@@ -9,7 +9,7 @@ import { isValidDeviceId } from './ConfigService.js';
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
