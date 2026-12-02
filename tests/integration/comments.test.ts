@@ -350,6 +350,19 @@ describe('tco comment / review', () => {
       expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ executionComment: 'new' });
     });
 
+    it('lists levels from an older 0-10 log as the plugin\'s stars show them', async () => {
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [{
+          taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, instanceId: INSTANCE,
+          startTime: '09:00:00', stopTime: '09:30:00', focusLevel: 8, energyLevel: -1,
+        }] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ focusLevel: 4, energyLevel: 0 });
+    });
+
     it('counts a run past midnight as stopping after the day\'s other runs', async () => {
       const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
       await box.writeJson(SNAPSHOT, {

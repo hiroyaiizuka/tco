@@ -38,14 +38,24 @@ export function normalizeDayComments(value: unknown): DayComment[] {
 }
 
 /**
- * The comments the plugin shows (visibleComments): not deleted, and either the
- * day's (no instanceId) or one instance's. Oldest first, as its windows list them.
+ * The comments the plugin shows (visibleComments), not deleted, oldest first as
+ * its windows list them. The plugin's store returns them newest first and its
+ * windows reverse that; tco keeps the reading order.
  */
-export function visibleComments(comments: DayComment[], instanceId?: string): DayComment[] {
+function visible(comments: DayComment[], keep: (comment: DayComment) => boolean): DayComment[] {
   return comments
-    .filter(comment => comment.deletedAt === undefined)
-    .filter(comment => (instanceId ? comment.instanceId === instanceId : !comment.instanceId))
+    .filter(comment => comment.deletedAt === undefined && keep(comment))
     .sort((a, b) => a.at - b.at || a.updatedAt - b.updatedAt || (a.id < b.id ? -1 : 1));
+}
+
+/** The day's comments: those without an instanceId. */
+export function dayComments(comments: DayComment[]): DayComment[] {
+  return visible(comments, comment => !comment.instanceId);
+}
+
+/** One instance's comments; none for a row without an instanceId. */
+export function instanceComments(comments: DayComment[], instanceId: string | undefined): DayComment[] {
+  return instanceId ? visible(comments, comment => comment.instanceId === instanceId) : [];
 }
 
 /** A new comment as the plugin's addComment builds it. */

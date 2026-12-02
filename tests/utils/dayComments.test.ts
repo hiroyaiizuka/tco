@@ -1,4 +1,4 @@
-import { normalizeDayComments, visibleComments } from '../../src/utils/dayComments';
+import { dayComments, instanceComments, normalizeDayComments } from '../../src/utils/dayComments';
 
 describe('day comments, read as the plugin reads them', () => {
   it('drops unusable entries and keeps the newer write of a duplicated id', () => {
@@ -26,8 +26,10 @@ describe('day comments, read as the plugin reads them', () => {
       { id: 'i2', at: 16, text: 'gone', instanceId: 'inst', updatedAt: 17, deletedAt: 17 },
     ]);
 
-    expect(visibleComments(comments).map(comment => comment.id)).toEqual(['d1', 'd2']);
-    expect(visibleComments(comments, 'inst').map(comment => comment.id)).toEqual(['i1']);
-    expect(visibleComments(comments, 'other')).toEqual([]);
+    expect(dayComments(comments).map(comment => comment.id)).toEqual(['d1', 'd2']);
+    expect(instanceComments(comments, 'inst').map(comment => comment.id)).toEqual(['i1']);
+    expect(instanceComments(comments, 'other')).toEqual([]);
+    expect(instanceComments(comments, undefined)).toEqual([]);
+    expect(instanceComments(comments, '')).toEqual([]);
   });
 });

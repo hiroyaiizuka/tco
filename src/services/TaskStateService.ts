@@ -30,12 +30,18 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
 }
 
+/** A stored level as the plugin's stars show it (convertToFiveScale): older logs used 0-10. */
+function toFiveScale(value: number): number {
+  if (value <= 0) return 0;
+  return value > 5 ? Math.min(5, Math.ceil(value / 2)) : value;
+}
+
 /** The comment and levels left on an execution, as the plugin's log view reads them. */
 function reviewOf(entry: TaskLogEntry): ExecutionReview {
   const review: ExecutionReview = {};
   if (typeof entry.executionComment === 'string') review.executionComment = entry.executionComment;
-  if (isFiniteNumber(entry.focusLevel)) review.focusLevel = entry.focusLevel;
-  if (isFiniteNumber(entry.energyLevel)) review.energyLevel = entry.energyLevel;
+  if (isFiniteNumber(entry.focusLevel)) review.focusLevel = toFiveScale(entry.focusLevel);
+  if (isFiniteNumber(entry.energyLevel)) review.energyLevel = toFiveScale(entry.energyLevel);
   return review;
 }
 

@@ -108,7 +108,7 @@ export class CommentService {
 
     return {
       taskId,
-      instanceId: payload.instanceId!,
+      instanceId: text(payload.instanceId)!,
       date: dateKey,
       executionComment: payload.executionComment ?? null,
       focusLevel: payload.focusLevel ?? null,
@@ -117,8 +117,6 @@ export class CommentService {
   }
 
   private async appendComment(dateKey: string, comment: DayComment): Promise<void> {
-    // Re-read the month: the board load above cached it, and the plugin may have saved since.
-    this.dayStateService.clearCache();
     await this.dayStateService.updateDay(dateKey, day => {
       const existing: unknown = day.comments;
       if (existing !== undefined && !Array.isArray(existing)) {
@@ -141,7 +139,7 @@ export class CommentService {
       .map(row => entries.find(entry => text(entry.instanceId) === row.instanceId))
       .filter((entry): entry is TaskLogEntry => entry !== undefined);
     const target = instanceId
-      ? executions.find(entry => entry.instanceId === instanceId)
+      ? executions.find(entry => text(entry.instanceId) === instanceId.trim())
       : executions.reduce<TaskLogEntry | undefined>(
           (latest, entry) => (!latest || stopMoment(entry) >= stopMoment(latest) ? entry : latest),
           undefined,

@@ -1,12 +1,12 @@
 import type { DayComment, TaskInstance } from '../types/index.js';
-import { visibleComments } from './dayComments.js';
+import { dayComments, instanceComments } from './dayComments.js';
 
 /**
  * Format task instances as a human-readable table. Comments show as counts
  * only (`💬2` on a task's row, and a line for the day's); `--json` has the text.
  */
 export function formatTaskTable(instances: TaskInstance[], dateKey: string, comments: DayComment[] = []): string {
-  const dayCount = visibleComments(comments).length;
+  const dayCount = dayComments(comments).length;
   const dayLine = dayCount > 0 ? `\nComments for the day: ${dayCount}` : '';
   if (instances.length === 0) {
     return `No tasks for ${dateKey}.${dayLine}`;
@@ -22,7 +22,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
   lines.push('-'.repeat(header.length));
 
   instances.forEach((inst, i) => {
-    const count = visibleComments(comments, inst.instanceId).length;
+    const count = instanceComments(comments, inst.instanceId).length;
     const time = inst.task.scheduledTime || '--:--';
     const name = inst.task.name;
     const slot = inst.slotKey === 'none' ? '-' : inst.slotKey;

@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import { resolveDate } from '../utils/date.js';
 import { formatTaskTable, formatOutput } from '../utils/output.js';
-import { commentView, normalizeDayComments, visibleComments } from '../utils/dayComments.js';
+import { commentView, dayComments, instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 
 export async function listCommand(
   services: ServiceContainer,
@@ -36,13 +36,14 @@ export async function listCommand(
       stopTime: i.stopTime ?? null,
       actualMinutes: i.durationSec === undefined ? null : Math.floor(i.durationSec / 60),
       durationSec: i.durationSec ?? null,
-      comments: visibleComments(comments, i.instanceId).map(commentView),
+      comments: instanceComments(comments, i.instanceId).map(commentView),
       executionComment: i.executionComment ?? null,
       focusLevel: i.focusLevel ?? null,
       energyLevel: i.energyLevel ?? null,
     }));
-    const dayComments = visibleComments(comments).map(commentView);
-    console.log(formatOutput({ date: dateKey, tasks: output, count: output.length, dayComments }, true));
+    console.log(formatOutput({
+      date: dateKey, tasks: output, count: output.length, dayComments: dayComments(comments).map(commentView),
+    }, true));
   } else {
     console.log(formatTaskTable(instances, dateKey, comments));
   }

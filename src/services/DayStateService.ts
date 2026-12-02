@@ -88,6 +88,8 @@ export class DayStateService {
   /** Update DayState with a mutator function */
   async updateDay(dateStr: string, mutator: (state: DayState) => DayState | void): Promise<DayState> {
     const monthKey = this.getMonthKey(dateStr);
+    // Start from the file as it is now: the plugin may have saved since this month was cached.
+    this.cache.delete(monthKey);
     const month = await this.loadMonth(monthKey);
     const current = month.days[dateStr] ?? createEmptyDayState();
     const working = cloneDayState(current);

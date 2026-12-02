@@ -38,6 +38,33 @@ describe('DayStateService', () => {
     });
   });
 
+  describe('updateDay', () => {
+    it('starts from the file as it is now, not from a month read earlier', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const path = join(logDir, '2026-02-state.json');
+        const day = { hiddenRoutines: [], deletedInstances: [], duplicatedInstances: [], slotOverrides: {}, orders: {} };
+        await writeFile(path, JSON.stringify({ days: { '2026-02-26': day }, metadata: { version: '1.0', lastUpdated: 'x' } }));
+        const service = new DayStateService(new VaultService(workDir), pathService);
+        await service.loadDay('2026-02-26');
+        const savedByPlugin = { ...day, comments: [{ id: 'p', at: 1, text: 'from the plugin', updatedAt: 1 }] };
+        await writeFile(path, JSON.stringify({ days: { '2026-02-26': savedByPlugin }, metadata: { version: '1.0', lastUpdated: 'y' } }));
+
+        await service.updateDay('2026-02-26', state => {
+          state.orders['tc-task-a::8:00-12:00'] = 1;
+        });
+
+        const written = JSON.parse(await readFile(path, 'utf-8')) as { days: Record<string, Record<string, unknown>> };
+        expect(written.days['2026-02-26'].comments).toEqual(savedByPlugin.comments);
+        expect(written.days['2026-02-26'].orders).toEqual({ 'tc-task-a::8:00-12:00': 1 });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe('isDeleted', () => {
     it('should detect deleted entries', () => {
       const entry: DeletedInstance = { deletedAt: 1000, restoredAt: undefined };
