@@ -73,8 +73,21 @@ export class ExecutionSandbox {
     return { exitCode: exitCall?.[0], body: printed ? JSON.parse(printed) as Record<string, unknown> : {} };
   }
 
-  start(taskId: string, now: Date, date?: string, instance?: string): Promise<CommandRun> {
-    return this.capture(services => startCommand(services, taskId, { json: true, date, instance }, now));
+  start(taskId: string, now: Date, date?: string, instance?: string, timerOnly?: boolean): Promise<CommandRun> {
+    return this.capture(services => startCommand(services, taskId, { json: true, date, instance, timerOnly }, now));
+  }
+
+  /** What `tco <command>` prints without --json: stdout lines, then stderr lines. */
+  async text(run: (services: ServiceContainer) => Promise<void>): Promise<{ stdout: string; stderr: string }> {
+    const log = jest.mocked(console.log);
+    const error = jest.mocked(console.error);
+    log.mockClear();
+    error.mockClear();
+    await run(await this.services());
+    return {
+      stdout: log.mock.calls.map(call => String(call[0])).join('\n'),
+      stderr: error.mock.calls.map(call => String(call[0])).join('\n'),
+    };
   }
 
   stop(taskId: string, now: Date, date?: string, review: ReviewArgs = {}, instance?: string): Promise<CommandRun> {

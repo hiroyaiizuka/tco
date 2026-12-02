@@ -2,6 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
+import { AI_TASK_STOP_WARNING } from '../utils/aiTask.js';
 import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
 
 interface StopOptions extends ReviewFlags {
@@ -39,9 +40,11 @@ export async function stopCommand(
         executionComment: result.executionComment ?? null,
         focusLevel: result.focusLevel ?? null,
         energyLevel: result.energyLevel ?? null,
+        ...(result.isAiTask ? { warning: AI_TASK_STOP_WARNING } : {}),
       }, true));
     } else {
-      console.log(`Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`);
+      const line = `Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`;
+      console.log(result.isAiTask ? `${line}\nWarning: ${AI_TASK_STOP_WARNING}` : line);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

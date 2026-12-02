@@ -10,7 +10,7 @@ const DAY = '2026-02-26'; // a Thursday
 const INSTANCE = `${DAILY}::${DAY}`;
 const TOP_KEYS = [
   'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
-  'projectPath', 'reminderTime', 'isRoutine', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
+  'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate',
 ];
 
 type Body = Record<string, unknown> & { instances: Array<Record<string, unknown>> };
@@ -46,6 +46,7 @@ describe('tco show', () => {
       projectPath: null,
       reminderTime: null,
       isRoutine: false,
+      isAiTask: false,
       routine: null,
       targetDate: DAY,
       date: DAY,
