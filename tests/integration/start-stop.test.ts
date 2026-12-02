@@ -190,7 +190,7 @@ describe('tco start / stop', () => {
 
       expect(run.exitCode).toBe(1);
       expect(String(run.body.error)).toContain('already done');
-      expect(String(run.body.error)).toContain('To run it once more, use "tco duplicate"');
+      expect(String(run.body.error)).toContain(`tco duplicate ${DAILY}\n  tco start ${DAILY} --instance <instanceId printed by duplicate>`);
     });
   });
 

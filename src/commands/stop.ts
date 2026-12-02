@@ -7,6 +7,7 @@ import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
 interface StopOptions extends ReviewFlags {
   json: boolean;
   date?: string;
+  instance?: string;
 }
 
 export async function stopCommand(
@@ -21,7 +22,7 @@ export async function stopCommand(
     }
     const review = parseReviewFlags(options);
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review);
+    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review, options.instance);
 
     if (options.json) {
       console.log(formatOutput({

@@ -33,7 +33,7 @@ export class TaskRestoreService {
     const day = await this.dayStateService.loadDay(dateKey);
     // Every deletion that keeps the task off the board (as `tco list` decides), and one without a taskId on its note (plugin: isSameDeletedEntry).
     const ownInstanceId = generateInstanceId(taskId, dateKey);
-    const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId) ||
+    const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
       (!entry.taskId && !!task && entry.path === task.filePath);
     const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));

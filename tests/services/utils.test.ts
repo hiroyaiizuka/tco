@@ -1,5 +1,5 @@
 import { formatDate, parseDate, resolveDate, getMonthKey, today, isValidTime } from '../../src/utils/date';
-import { generateTaskId, generateInstanceId } from '../../src/utils/id';
+import { generateTaskId, generateInstanceId, parseInstanceIdOption } from '../../src/utils/id';
 
 describe('date utils', () => {
   describe('formatDate', () => {
@@ -117,5 +117,12 @@ describe('id utils', () => {
       const id = generateInstanceId('tc-task-123', '2026-02-26');
       expect(id).toBe('tc-task-123::2026-02-26');
     });
+  });
+});
+
+describe('parseInstanceIdOption', () => {
+  it('trims the ID and refuses an empty one', () => {
+    expect(parseInstanceIdOption('  tc-task-a::2026-02-26 ')).toBe('tc-task-a::2026-02-26');
+    expect(() => parseInstanceIdOption('   ')).toThrow('An instanceId cannot be empty.');
   });
 });

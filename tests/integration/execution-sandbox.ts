@@ -13,6 +13,7 @@ import { resetCommand } from '../../src/commands/reset';
 import { restoreCommand } from '../../src/commands/restore';
 import { deleteCommand } from '../../src/commands/delete';
 import { logCommand } from '../../src/commands/log';
+import { duplicateCommand } from '../../src/commands/duplicate';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -72,16 +73,20 @@ export class ExecutionSandbox {
     return { exitCode: exitCall?.[0], body: printed ? JSON.parse(printed) as Record<string, unknown> : {} };
   }
 
-  start(taskId: string, now: Date, date?: string): Promise<CommandRun> {
-    return this.capture(services => startCommand(services, taskId, { json: true, date }, now));
+  start(taskId: string, now: Date, date?: string, instance?: string): Promise<CommandRun> {
+    return this.capture(services => startCommand(services, taskId, { json: true, date, instance }, now));
   }
 
-  stop(taskId: string, now: Date, date?: string, review: ReviewArgs = {}): Promise<CommandRun> {
-    return this.capture(services => stopCommand(services, taskId, { json: true, date, ...review }, now));
+  stop(taskId: string, now: Date, date?: string, review: ReviewArgs = {}, instance?: string): Promise<CommandRun> {
+    return this.capture(services => stopCommand(services, taskId, { json: true, date, instance, ...review }, now));
   }
 
-  comment(taskId: string, text: string, now: Date, date?: string): Promise<CommandRun> {
-    return this.capture(services => commentCommand(services, taskId, text.split(' '), { json: true, date }, now));
+  comment(taskId: string, text: string, now: Date, date?: string, instance?: string): Promise<CommandRun> {
+    return this.capture(services => commentCommand(services, taskId, text.split(' '), { json: true, date, instance }, now));
+  }
+
+  duplicate(taskId: string, now: Date, options: { date?: string; time?: string; slot?: string } = {}): Promise<CommandRun> {
+    return this.capture(services => duplicateCommand(services, taskId, { json: true, ...options }, now));
   }
 
   dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {

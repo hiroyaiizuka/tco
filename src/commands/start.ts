@@ -6,6 +6,7 @@ import { isValidTaskId } from '../utils/security.js';
 interface StartOptions {
   json: boolean;
   date?: string;
+  instance?: string;
 }
 
 export async function startCommand(
@@ -19,7 +20,7 @@ export async function startCommand(
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.start(taskId, boardDate, now);
+    const result = await services.taskExecutionService.start(taskId, boardDate, now, options.instance);
 
     if (options.json) {
       console.log(formatOutput({

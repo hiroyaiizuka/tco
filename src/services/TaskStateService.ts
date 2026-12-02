@@ -1,4 +1,6 @@
-import type { DayState, DeletedInstance, ExecutionReview, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type {
+  DayState, DeletedInstance, DuplicatedInstance, ExecutionReview, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry,
+} from '../types/index.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
@@ -209,6 +211,95 @@ export function restoreRunningInstances(
       startTime,
       createdMillis: task.createdMillis,
       timers: [record],
+    });
+  }
+}
+
+/** Plugin TaskLoaderService.applyDuplicatedRecordOverrides: the duplicate's own scheduled time and reminder. */
+export function withDuplicateOverrides(task: TaskData, entry: DuplicatedInstance): TaskData {
+  if (entry.scheduledTime === undefined && entry.reminderTime === undefined) return task;
+  const frontmatter = { ...task.frontmatter };
+  const cloned: TaskData = { ...task, frontmatter };
+  if (entry.scheduledTime !== undefined) {
+    if (entry.scheduledTime === null) {
+      delete cloned.scheduledTime;
+      delete frontmatter.scheduled_time;
+    } else {
+      cloned.scheduledTime = entry.scheduledTime;
+      frontmatter.scheduled_time = entry.scheduledTime;
+    }
+    delete frontmatter['開始時刻'];
+  }
+  if (entry.reminderTime !== undefined) {
+    if (typeof entry.reminderTime === 'string') {
+      cloned.reminderTime = entry.reminderTime;
+      frontmatter.reminder_time = entry.reminderTime;
+    } else {
+      delete cloned.reminderTime;
+      delete frontmatter.reminder_time;
+    }
+  }
+  return cloned;
+}
+
+/**
+ * Plugin TaskLoaderService.addDuplicatedInstances: a row already on the list
+ * with the duplicate's instanceId (it ran) is marked as the duplicate; any other
+ * entry adds a row of the note at `originalPath`, whether or not the note itself
+ * is listed that day: done when a run carries its instanceId (one hidden with its
+ * routine's path still shows), else idle. Mutates and extends `instances`.
+ */
+export function restoreDuplicatedInstances(
+  instances: TaskInstance[],
+  tasks: TaskData[],
+  executions: TaskLogEntry[],
+  dateKey: string,
+  dayState: DayState,
+  sectionConfig: SectionConfigService,
+  now: Date,
+): void {
+  for (const entry of dayState.duplicatedInstances) {
+    const instanceId = text(entry.instanceId);
+    const originalPath = text(entry.originalPath);
+    if (!instanceId || !originalPath) continue;
+    if (entry.restoredAt && entry.createdMillis && entry.restoredAt > entry.createdMillis) continue;
+
+    const existing = instances.find(inst => inst.instanceId === instanceId);
+    if (existing) {
+      existing.isDuplicate = true;
+      existing.task = withDuplicateOverrides(existing.task, entry);
+      if (!existing.task.taskId && entry.originalTaskId) existing.task = { ...existing.task, taskId: entry.originalTaskId };
+      existing.originalSlotKey ??= entry.originalSlotKey;
+      existing.createdMillis ??= entry.createdMillis ?? entry.timestamp;
+      continue;
+    }
+
+    const file = tasks.find(task => task.filePath === originalPath);
+    const base: TaskData = file
+      ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
+      : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };
+    const task = withDuplicateOverrides(base, entry);
+    if (DayStateService.isInstanceDeleted(dayState, task.filePath, instanceId, task.taskId)) continue;
+    // ignorePathHidden: hiding the note's routine for the day leaves its duplicates.
+    if (dayState.hiddenRoutines.some(hidden => DayStateService.isHidden(hidden) && hidden.instanceId === instanceId)) continue;
+    const run = executions.find(execution => text(execution.instanceId) === instanceId);
+    instances.push({
+      task,
+      instanceId,
+      state: run ? 'done' : 'idle',
+      slotKey: text(entry.slotKey) ?? text(run?.slotKey) ?? sectionConfig.calculateSlotKeyFromTime(task.scheduledTime) ?? 'none',
+      originalSlotKey: entry.originalSlotKey,
+      date: dateKey,
+      createdMillis: entry.createdMillis ?? entry.timestamp ?? now.getTime(),
+      isDuplicate: true,
+      ...(run
+        ? {
+            startTime: text(run.startTime),
+            stopTime: text(run.stopTime),
+            durationSec: resolveDurationSec(run),
+            ...reviewOf(run),
+          }
+        : {}),
     });
   }
 }
