@@ -2,7 +2,7 @@ import { Command, CommanderError } from 'commander';
 import { ConfigService } from './services/ConfigService.js';
 import { VaultService } from './services/VaultService.js';
 import { PlannedVaultService } from './services/PlannedVaultService.js';
-import type { WritePlan } from './services/WritePlan.js';
+import type { WritePlan } from './utils/writePlan.js';
 import { SettingsService } from './services/SettingsService.js';
 import { PathService } from './services/PathService.js';
 import { FrontmatterService } from './services/FrontmatterService.js';

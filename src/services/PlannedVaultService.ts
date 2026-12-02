@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { VaultService } from './VaultService.js';
-import type { WritePlan } from './WritePlan.js';
+import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {

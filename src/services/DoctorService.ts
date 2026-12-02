@@ -2,7 +2,7 @@ import { resolve } from 'node:path';
 import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import type { VaultService } from './VaultService.js';
 import { PlannedVaultService } from './PlannedVaultService.js';
-import { WritePlan } from './WritePlan.js';
+import { PLANNED_DEVICE_ID, WritePlan } from '../utils/writePlan.js';
 import { PLUGIN_DIR, SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
@@ -234,10 +234,10 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   for (const file of [log.runningTaskJson, log.stateJson]) {
     if (!(await vault.canWrite(file.path))) unwritable.push(file.path);
   }
-  if (deviceId) {
-    const inboxFile = executionLogService.getDeltaPath(deviceId, month);
+  {
+    const inboxFile = executionLogService.getDeltaPath(deviceId ?? PLANNED_DEVICE_ID, month);
     try {
-      if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile);
+      if (!(await vault.canAppend(inboxFile))) unwritable.push(inboxFile.split(PLANNED_DEVICE_ID).join('<new deviceId>'));
     } catch {
       // An inbox that resolves outside the vault: the inbox check below reports it.
     }

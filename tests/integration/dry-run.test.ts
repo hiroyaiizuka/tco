@@ -249,6 +249,7 @@ describe('--dry-run and TCO_READONLY', () => {
       plannedWrites: [{ op: 'write', path: join(sandbox.vault, 'TaskChute/Task/stray.md'), bytes: 1 }],
     });
     expect(sandbox.exists('TaskChute/Task/stray.md')).toBe(false);
+    expect(jest.mocked(console.log)).toHaveBeenCalledTimes(1);
     write.mockRestore();
   });
 

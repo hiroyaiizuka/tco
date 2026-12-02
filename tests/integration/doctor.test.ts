@@ -143,7 +143,7 @@ describe('tco doctor', () => {
 
     expect(exitCode).toBeUndefined();
     expect((body.checks as Check[]).find(c => c.id === 'log-writable')).toEqual({
-      id: 'log-writable', ok: false, message: `Cannot write ${LOG}/running-task.json, ${LOG}/2026-02-state.json`,
+      id: 'log-writable', ok: false, message: `Cannot write ${LOG}/running-task.json, ${LOG}/2026-02-state.json, ${LOG}/inbox/<new deviceId>/2026-02.jsonl`,
     });
   });
 

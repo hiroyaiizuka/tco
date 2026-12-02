@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
-import { WritePlan } from '../../src/services/WritePlan';
+import { WritePlan } from '../../src/utils/writePlan';
 
 /**
  * VaultService methods that never change the disk. Any other method must be

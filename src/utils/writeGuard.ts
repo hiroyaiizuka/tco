@@ -1,5 +1,7 @@
-import { WritePlan, type PlannedWrite } from '../services/WritePlan.js';
+import { WritePlan, type PlannedWrite } from './writePlan.js';
+import { format } from 'node:util';
 import { formatOutput } from './output.js';
+import { isObject } from '../services/ExecutionLogService.js';
 
 /**
  * live writes; dry-run records and reports; readonly records and refuses with
@@ -27,16 +29,19 @@ export function writeModeOf(dryRun: boolean, env: NodeJS.ProcessEnv = process.en
   return isReadonlyEnv(env) ? 'readonly' : 'live';
 }
 
-function successObject(printed: unknown): Record<string, unknown> | null {
+/** What a command printed, as a JSON object, or null when it is not one (a line of human output). */
+function printedObject(printed: unknown): Record<string, unknown> | null {
   try {
     const parsed: unknown = typeof printed === 'string' ? JSON.parse(printed) : printed;
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).success === true) {
-      return parsed as Record<string, unknown>;
-    }
+    return isObject(parsed) ? parsed : null;
   } catch {
-    // Not JSON: a line of human output.
+    return null;
   }
-  return null;
+}
+
+function successObject(printed: unknown): Record<string, unknown> | null {
+  const parsed = printedObject(printed);
+  return parsed?.success === true ? parsed : null;
 }
 
 function formatPlannedWrites(writes: PlannedWrite[]): string[] {
@@ -71,12 +76,18 @@ export async function runWriting(
   const plan = new WritePlan(mode === 'dry-run');
   const print = console.log;
   const held: unknown[] = [];
+  // A failure goes out at once (the command exits right after). A write
+  // command's success, or anything a read command prints (its JSON has no
+  // `success`), waits for the end of the run.
+  const passesThrough = (printed: unknown): boolean => mode === 'read-only-command'
+    ? printedObject(printed)?.success === false
+    : !successObject(printed);
   console.log = (...args: unknown[]): void => {
-    if (json && !successObject(args[0])) {
+    if (json && passesThrough(args[0])) {
       print(...args);
       return;
     }
-    held.push(json ? args[0] : args.map(String).join(' '));
+    held.push(json ? args[0] : format(...args));
   };
   try {
     await run(plan);

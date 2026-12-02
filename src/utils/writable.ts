@@ -13,9 +13,9 @@ export function nearestExistingAncestor(absPath: string): string {
   return current;
 }
 
-async function writable(absPath: string): Promise<boolean> {
+async function writable(absPath: string, mode: number = constants.W_OK): Promise<boolean> {
   try {
-    await access(absPath, constants.W_OK);
+    await access(absPath, mode);
     return true;
   } catch {
     return false;
@@ -29,7 +29,7 @@ async function writable(absPath: string): Promise<boolean> {
  */
 export async function canWriteIn(absPath: string): Promise<boolean> {
   const folder = nearestExistingAncestor(dirname(absPath));
-  return statSync(folder).isDirectory() && writable(folder);
+  return statSync(folder).isDirectory() && writable(folder, constants.W_OK | constants.X_OK);
 }
 
 /**

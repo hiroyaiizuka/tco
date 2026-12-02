@@ -10,7 +10,6 @@ src/
 │   ├─ ConfigService        ~/.tcorc と Vault のパスの解決（--vault > TCO_VAULT_PATH > ~/.tcorc）
 │   ├─ VaultService         Vault 内のファイルの読み書き（Vault の外へは出ない）
 │   ├─ PlannedVaultService  --dry-run / TCO_READONLY の Vault。書きを WritePlan に記録するだけで、後の読みは記録した中身を見る
-│   ├─ WritePlan            書く予定（plannedWrites）の記録
 │   ├─ DoctorService        tco doctor の診断（読むだけ）
 │   ├─ SettingsService      プラグインの設定 .obsidian/plugins/taskchute-plus/data.json を読む
 │   ├─ PathService          設定からタスク・ログのフォルダを決める
@@ -26,7 +25,7 @@ src/
 │   ├─ TaskRestoreService   restore（日次状態の削除・非表示の記録に restoredAt を立てる）
 │   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）
+└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。

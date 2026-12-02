@@ -45,6 +45,7 @@ export async function doctorCommand(options: DoctorOptions, now: Date = new Date
     console.log(formatOutput(fatal ? { success: false, error: fatal.message, ...report } : { success: true, ...report }, true));
   } else {
     console.log(formatDoctor(report));
+    if (fatal) console.error(`Error: ${fatal.message}`);
   }
   if (fatal) process.exit(1);
 }

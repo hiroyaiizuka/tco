@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { TcoConfig } from '../types/index.js';
-import { PLANNED_DEVICE_ID, type WritePlan } from './WritePlan.js';
+import { PLANNED_DEVICE_ID, type WritePlan } from '../utils/writePlan.js';
 import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
 
 const CONFIG_FILENAME = '.tcorc';
