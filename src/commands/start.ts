@@ -23,8 +23,9 @@ export async function startCommand(
     }
     const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
     const result = await services.taskExecutionService.start(taskId, boardDate, now, options.instance, options.timerOnly === true);
-    // Only an AI task's output changes: --timer-only is what let it start.
-    const aiNote = result.isAiTask ? { timerOnly: true, warning: AI_TASK_START_WARNING } : {};
+    // Only an AI task's timer started now changes the output: --timer-only is what let it start.
+    const timerOnlyStart = result.isAiTask && !result.alreadyRunning;
+    const aiNote = timerOnlyStart ? { timerOnly: true, warning: AI_TASK_START_WARNING } : {};
 
     if (options.json) {
       console.log(formatOutput({
@@ -43,7 +44,7 @@ export async function startCommand(
       const line = result.alreadyRunning
         ? `Already running: ${result.title} (since ${result.startTime.slice(0, 5)} on ${result.date})`
         : `Started ${result.title} at ${result.startTime.slice(0, 5)}`;
-      console.log(result.isAiTask ? `${line}\nWarning: ${AI_TASK_START_WARNING}` : line);
+      console.log(timerOnlyStart ? `${line}\nWarning: ${AI_TASK_START_WARNING}` : line);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

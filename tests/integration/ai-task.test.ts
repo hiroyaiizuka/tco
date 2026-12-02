@@ -1,3 +1,4 @@
+import { unlink } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
 import { listCommand } from '../../src/commands/list';
 import { showCommand } from '../../src/commands/show';
@@ -144,6 +145,31 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       });
     });
 
+    it.each([
+      ['refuses the AI note listed on the day though a human copy is found first', 'false', 'true', 1],
+      ['starts the human note listed on the day though an AI copy is found first', 'true', 'false', undefined],
+    ])('judges the row it starts, not another note with the taskId: %s', async (_label, copy, listed, exitCode) => {
+      // A copy of the note (as Obsidian makes one) keeps the taskId; it sorts first and is on another day.
+      await box.write('TaskChute/Task/aaa-copy.md', aiNote(copy, '2026-02-20'));
+      await box.write(AI_PATH, aiNote(listed));
+
+      const run = await box.start(AI, at(DAY, '10:00:00'));
+
+      expect(run.exitCode).toBe(exitCode);
+      expect(box.exists(RUNNING)).toBe(exitCode === undefined);
+    });
+
+    it('--timer-only on a running AI task reports alreadyRunning, without the timer-only warning', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+
+      const run = await box.start(AI, at(DAY, '10:05:00'), undefined, undefined, true);
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({ success: true, alreadyRunning: true, startTime: '10:00:00' });
+      expect(run.body).not.toHaveProperty('warning');
+      expect(run.body).not.toHaveProperty('timerOnly');
+    });
+
     it('--timer-only on a human task changes nothing in its output', async () => {
       const run = await box.start(DAILY, at(DAY, '09:00:00'), undefined, undefined, true);
 
@@ -193,6 +219,17 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       const out = await box.text(services => stopCommand(services, AI, { json: false }, at(DAY, '10:30:00')));
 
       expect(out).toEqual({ stdout: `Stopped Inbox digest at 10:30 (30 min)\nWarning: ${STOP_WARNING}`, stderr: '' });
+    });
+
+    it('still warns when the AI note was renamed after its timer started', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+      await box.write('TaskChute/Task/inbox-digest-renamed.md', await box.readText(AI_PATH));
+      await unlink(box.path(AI_PATH));
+
+      const run = await box.stop(AI, at(DAY, '10:30:00'));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({ success: true, warning: STOP_WARNING });
     });
 
     it('gives a human task no warning', async () => {
