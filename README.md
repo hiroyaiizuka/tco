@@ -861,6 +861,53 @@ tco ai schedule tc-task-abc12345
 
 ---
 
+### `tco ai link` / `tco ai unlink` - AI タスクを人間タスクに連動させる
+
+AI タスク（`ai_task: true`）を、表示名の合う人間タスクに連動させます。Obsidian でその人間タスクを始めると、プラグインが AI を起動し、以後の停止・未実行に戻す・削除・日付の移動も両方に伝わります。tco は起動しません。書くのはノートの frontmatter の `obsidian_sync` だけで、ほかの行はそのままです。
+
+```bash
+# 「朝のレビュー」という名前の人間タスクが始まったら AI を動かす（全体が同じ名前。大文字小文字も区別）
+tco ai link tc-task-abc12345 --to "朝のレビュー" --json
+
+# 名前に「レビュー」を含む人間タスクで動かす
+tco ai link tc-task-abc12345 --to "レビュー" --match contains
+
+# 連動を外す（無ければ何もしない）
+tco ai unlink tc-task-abc12345
+```
+
+ノートにはプラグインのルーチン編集画面と同じ形で入ります。
+
+```yaml
+obsidian_sync:
+  enabled: true
+  taskTitle: 朝のレビュー
+  matchType: exact
+```
+
+- 人間タスクの表示名は、frontmatter の `title`、無ければファイル名です。`--to` の前後の空白は落とします。
+- プラグインが連動で起動するのは、有効な AI ルーチンだけです。ルーチンでない AI タスクや無効のルーチンにも書きますが、`warning` が付きます。
+- 連動したノートは、予定時刻の自動実行（`tco ai schedule`）の対象から外れます。人間タスクの開始で起動するためです。
+- タスクのフォルダに合う人間タスクが無い時と、2 つ以上ある時（プラグインはその日の一覧で最初に合う 1 つと組にします）も `warning` が付きます。書くことは書きます。
+- 人間タスク・空の `--to`・`exact` / `contains` 以外の `--match` は exit 1 で、何も書きません。同じ値でもう一度打つと `changed: false` で何も書きません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-link",
+  "taskId": "tc-task-abc12345",
+  "linked": { "enabled": true, "taskTitle": "朝のレビュー", "matchType": "exact" },
+  "matchedHumanTasks": [{ "taskId": "tc-task-def67890", "title": "朝のレビュー" }],
+  "changed": true
+}
+```
+
+`tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。
+
+---
+
 ## AI Agent Integration
 
 `tco` は AIエージェントからの利用を想定して設計されています。

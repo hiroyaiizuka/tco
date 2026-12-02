@@ -709,4 +709,43 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(due.status).toBe(0);
     expect(due.body.warning).toMatch(/^This task has scheduled_time 00:00 earlier than now; .*within 60 seconds\./);
   });
+
+  it('add --ai → ai link --to 既存の人間タスク → show の ai.linked と doctor の linked → もう一度で changed: false → ai unlink で linked null', () => {
+    const added = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e link ai', '--date', DATE, '--ai', '--prompt', 'Summarize');
+    expect(added.status).toBe(0);
+    const { taskId, filePath } = added.body;
+    const before = readFileSync(sandbox.path(filePath), 'utf8');
+    const linked = { enabled: true, taskTitle: 'daily-task', matchType: 'exact' };
+
+    const link = sandbox.json<Record<string, unknown>>('ai', 'link', taskId, '--to', 'daily-task');
+    expect(link).toMatchObject({ status: 0, body: {
+      success: true, action: 'ai-link', taskId, linked, changed: true,
+      matchedHumanTasks: [{ taskId: 'tc-task-daily-001', title: 'daily-task' }],
+      warning: expect.stringMatching(/^e2e link ai is not a routine\. /),
+    } });
+    const written = readFileSync(sandbox.path(filePath), 'utf8');
+    expect(written).toBe(before.replace(/\n---\n/, '\nobsidian_sync:\n  enabled: true\n  taskTitle: daily-task\n  matchType: exact\n---\n'));
+    expect(sandbox.json<{ ai: { linked: unknown } }>('show', taskId).body.ai.linked).toEqual(linked);
+    const doctor = sandbox.json<{ checks: Array<{ id: string; message: string }> }>('doctor').body;
+    expect(doctor.checks.find(check => check.id === 'ai-tasks')?.message).toMatch(/^1 AI task note\(s\): 1 linked/);
+    // A linked note starts with its human task, so the plugin's automatic run (ai schedule) leaves it out.
+    const scheduled = sandbox.json<{ success: boolean; error: string }>('ai', 'schedule', taskId, '--at', '23:59');
+    expect(scheduled.status).toBe(1);
+    expect(scheduled.body.error).toMatch(/^e2e link ai is linked to a human task \(obsidian_sync\)/);
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
+
+    expect(sandbox.json('ai', 'link', taskId, '--to', 'daily-task').body).toMatchObject({ success: true, changed: false });
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
+    expect(sandbox.json('ai', 'link', 'tc-task-daily-001', '--to', 'x')).toEqual({
+      status: 1, body: { success: false, error: 'daily-task is not an AI task.' },
+    });
+
+    const unlink = sandbox.json<Record<string, unknown>>('ai', 'unlink', taskId);
+    expect(unlink).toEqual({ status: 0, body: {
+      success: true, action: 'ai-unlink', taskId, linked: null, matchedHumanTasks: [], changed: true,
+    } });
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(before);
+    expect(sandbox.json<{ ai: { linked: unknown } }>('show', taskId).body.ai.linked).toBeNull();
+    expect(sandbox.json('ai', 'unlink', taskId).body).toMatchObject({ success: true, changed: false });
+  });
 });

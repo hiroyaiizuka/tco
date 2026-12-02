@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import yaml from 'js-yaml';
 import { asWrittenSchema } from './yamlAsWritten.js';
+import { isObject } from './object.js';
 
 /**
  * A note split at its frontmatter, byte for byte: joinNote(splitNote(raw)) === raw.
@@ -126,11 +127,16 @@ const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*
 
 /**
  * `key: value` as YAML lines in the note's line ends, quoted the way `tco add` writes it (js-yaml's dump).
- * A sequence takes more than one line (`key:` then `  - item`).
+ * A sequence or a map takes more than one line (`key:` then `  - item` or `  sub: value`);
+ * a map's entries are written one by one, so a string in it is quoted as a top-level one.
  */
 function entryLines(key: string, value: unknown, eol: string): string[] {
   if (value instanceof WrittenAs) return value.lines.map(line => line + eol);
   const dumped = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
+  if (isObject(value) && Object.keys(value).length > 0) {
+    const nested = Object.entries(value).flatMap(([subKey, subValue]) => entryLines(subKey, subValue, eol));
+    return [dumped.split('\n')[0] + eol, ...nested.map(line => `  ${line}`)];
+  }
   // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
   // when every character is one YAML prints as is.
   if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(dumped) && PRINTABLE.test(value)) {

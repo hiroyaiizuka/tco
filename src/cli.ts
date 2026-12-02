@@ -20,6 +20,7 @@ import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { TaskEditService } from './services/TaskEditService.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
+import { AiLinkService } from './services/AiLinkService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -42,6 +43,8 @@ import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { aiScheduleCommand } from './commands/aiSchedule.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
+import { aiLinkCommand } from './commands/aiLink.js';
+import { aiUnlinkCommand } from './commands/aiUnlink.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
@@ -65,6 +68,7 @@ export interface ServiceContainer {
   taskEditService: TaskEditService;
   aiRunLogService: AiRunLogService;
   aiScheduleService: AiScheduleService;
+  aiLinkService: AiLinkService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -123,6 +127,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskEditService,
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
+    aiLinkService: new AiLinkService(vault, pathService, frontmatterService),
   };
 }
 
@@ -481,6 +486,31 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: { at?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiScheduleCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai link <aiTaskId> --to <text>
+  ai
+    .command('link')
+    .description('Link an AI routine to a human task by its display name (obsidian_sync): the plugin starts the AI ' +
+      'when that task starts and keeps the two in step. A linked note is left out of the plugin\'s automatic run')
+    .argument('<aiTaskId>', 'Task ID of the AI task')
+    .requiredOption('--to <text>', 'Display name of the human task (its title, else its file name)')
+    .option('--match <type>', 'exact (the whole name, case-sensitive) or contains (the name holds the text)', 'exact')
+    .action(async (taskId: string, cmdOpts: { to: string; match: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiLinkCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai unlink <aiTaskId>
+  ai
+    .command('unlink')
+    .description('Remove an AI task\'s link to a human task (obsidian_sync); nothing changes when it has none')
+    .argument('<aiTaskId>', 'Task ID of the AI task')
+    .action(async (taskId: string) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiUnlinkCommand(services, taskId, { json });
       });
     });
 
