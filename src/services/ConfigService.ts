@@ -4,8 +4,11 @@ import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import type { TcoConfig } from '../types/index.js';
+import { PLANNED_DEVICE_ID, type WritePlan } from './WritePlan.js';
 
 const CONFIG_FILENAME = '.tcorc';
+
+export const VAULT_NOT_CONFIGURED = 'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.';
 
 /**
  * The inbox folder `<log>/inbox/<deviceId>/` is named after the device id, so
@@ -17,10 +20,15 @@ export function isValidDeviceId(value: unknown): value is string {
   return typeof value === 'string' && DEVICE_ID_RE.test(value);
 }
 
-export class ConfigService {
-  private configPath: string;
+/** Where the vault path came from, in priority order. */
+export type VaultPathSource = '--vault' | 'TCO_VAULT_PATH' | '~/.tcorc';
 
-  constructor() {
+export class ConfigService {
+  readonly configPath: string;
+  /** Under a write plan, ~/.tcorc as the planned write left it; the file itself is never written. */
+  private planned: Record<string, unknown> | null = null;
+
+  constructor(private readonly plan: WritePlan | null = null) {
     this.configPath = join(homedir(), CONFIG_FILENAME);
   }
 
@@ -64,12 +72,13 @@ export class ConfigService {
   async getOrCreateDeviceId(): Promise<string> {
     const existing = await this.loadDeviceId();
     if (existing) return existing;
-    const deviceId = `tc-dev-tco-${randomUUID()}`;
+    const deviceId = this.plan ? PLANNED_DEVICE_ID : `tc-dev-tco-${randomUUID()}`;
     await this.writeRaw({ ...(await this.readRaw()), deviceId });
     return deviceId;
   }
 
   private async readRaw(): Promise<Record<string, unknown>> {
+    if (this.planned) return { ...this.planned };
     if (!existsSync(this.configPath)) return {};
     const content = await readFile(this.configPath, 'utf-8');
     let parsed: unknown;
@@ -85,8 +94,14 @@ export class ConfigService {
   }
 
   private async writeRaw(config: Record<string, unknown>): Promise<void> {
+    const content = JSON.stringify(config, null, 2);
+    if (this.plan) {
+      this.plan.record('write', this.configPath, content);
+      this.planned = config;
+      return;
+    }
     await mkdir(dirname(this.configPath), { recursive: true });
-    await writeFile(this.configPath, JSON.stringify(config, null, 2), 'utf-8');
+    await writeFile(this.configPath, content, 'utf-8');
   }
 
   /**
@@ -96,17 +111,22 @@ export class ConfigService {
    * 3. ~/.tcorc config file
    */
   async resolveVaultPath(cliOption?: string): Promise<string> {
-    if (cliOption) return cliOption;
+    const found = await this.findVaultPath(cliOption);
+    if (found) return found.path;
+    throw new Error(VAULT_NOT_CONFIGURED);
+  }
+
+  /** The vault path and where it came from, by the same priority as resolveVaultPath; null when none is set. */
+  async findVaultPath(cliOption?: string): Promise<{ path: string; source: VaultPathSource } | null> {
+    if (cliOption) return { path: cliOption, source: '--vault' };
 
     const envPath = process.env.TCO_VAULT_PATH;
-    if (envPath) return envPath;
+    if (envPath) return { path: envPath, source: 'TCO_VAULT_PATH' };
 
     const config = await this.loadConfig();
-    if (config?.vaultPath) return config.vaultPath;
+    if (config?.vaultPath) return { path: config.vaultPath, source: '~/.tcorc' };
 
-    throw new Error(
-      'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.',
-    );
+    return null;
   }
 
   /** Validate that path is an existing Obsidian vault and return absolute path */

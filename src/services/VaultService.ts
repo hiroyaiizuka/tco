@@ -143,6 +143,16 @@ export class VaultService {
     return existsSync(this.resolve(vaultRelativePath));
   }
 
+  /** Whether tco could write there: the path, or the nearest folder it would be made in, is writable. Writes nothing. */
+  async canWrite(vaultRelativePath: string): Promise<boolean> {
+    try {
+      await access(this.findNearestExistingAncestor(this.resolve(vaultRelativePath)), constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /** List all .md files in a directory (recursive) */
   async listMarkdownFiles(vaultRelativeDir: string): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
@@ -228,7 +238,7 @@ export class VaultService {
     await rename(absSource, absDest);
   }
 
-  private getAvailableTrashPath(fileName: string, trashDir: string): string {
+  protected getAvailableTrashPath(fileName: string, trashDir: string): string {
     const extIndex = fileName.lastIndexOf('.');
     const hasExtension = extIndex > 0;
     const baseName = hasExtension ? fileName.slice(0, extIndex) : fileName;

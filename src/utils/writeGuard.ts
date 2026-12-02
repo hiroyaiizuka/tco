@@ -1,0 +1,97 @@
+import { WritePlan, type PlannedWrite } from '../services/WritePlan.js';
+import { formatOutput } from './output.js';
+
+/** live writes; dry-run records and reports; readonly records and refuses with exit 1. */
+export type WriteMode = 'live' | 'dry-run' | 'readonly';
+
+export const READONLY_ERROR = 'TCO_READONLY is set; refusing to write';
+
+export function isReadonlyEnv(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.TCO_READONLY === '1';
+}
+
+/** --dry-run wins over TCO_READONLY: both set reports the plan with exit 0. */
+export function writeModeOf(dryRun: boolean, env: NodeJS.ProcessEnv = process.env): WriteMode {
+  if (dryRun) return 'dry-run';
+  return isReadonlyEnv(env) ? 'readonly' : 'live';
+}
+
+function successObject(printed: unknown): Record<string, unknown> | null {
+  if (typeof printed !== 'string') return null;
+  try {
+    const parsed: unknown = JSON.parse(printed);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && (parsed as Record<string, unknown>).success === true) {
+      return parsed as Record<string, unknown>;
+    }
+  } catch {
+    // Not JSON: a line of human output.
+  }
+  return null;
+}
+
+function formatPlannedWrites(writes: PlannedWrite[]): string[] {
+  if (writes.length === 0) return ['Nothing to write.'];
+  return [
+    `Planned writes (${writes.length}):`,
+    ...writes.map(w => `  ${w.op.padEnd(6)} ${w.path}${w.bytes === undefined ? '' : ` (${w.bytes} bytes)`}`),
+  ];
+}
+
+/**
+ * Run a command that writes. Live, it just runs. Otherwise the command gets a
+ * WritePlan, which its VaultService and ConfigService record writes into
+ * instead of making them, and runs through all its reads. Its success output
+ * is held back until it finishes and then reported here, in the one place:
+ * dry-run adds `dryRun: true` and `plannedWrites` (human: a `[dry-run]` head
+ * and the list), readonly replaces it with the refusal and exit 1. Failure
+ * output (success:false, or anything on stderr) passes through as it is. A run
+ * that plans no write is not refused: there is nothing to refuse.
+ */
+export async function runWriting(
+  mode: WriteMode,
+  json: boolean,
+  run: (plan: WritePlan | null) => Promise<void>,
+): Promise<void> {
+  if (mode === 'live') {
+    await run(null);
+    return;
+  }
+
+  const plan = new WritePlan();
+  const print = console.log;
+  const held: unknown[] = [];
+  console.log = (...args: unknown[]): void => {
+    if (json && !successObject(args[0])) {
+      print(...args);
+      return;
+    }
+    held.push(...args);
+  };
+  try {
+    await run(plan);
+  } finally {
+    console.log = print;
+  }
+  if (held.length === 0) return;
+
+  if (mode === 'readonly' && plan.writes.length > 0) {
+    if (json) {
+      print(formatOutput({ success: false, error: READONLY_ERROR, plannedWrites: plan.writes }, true));
+    } else {
+      console.error([`Error: ${READONLY_ERROR}`, ...formatPlannedWrites(plan.writes)].join('\n'));
+    }
+    process.exit(1);
+    return;
+  }
+
+  if (mode === 'readonly') {
+    for (const line of held) print(line);
+  } else if (json) {
+    for (const line of held) {
+      print(formatOutput({ ...successObject(line), dryRun: true, plannedWrites: plan.writes }, true));
+    }
+  } else {
+    const [first, ...rest] = held.map(String);
+    print([`[dry-run] ${first}`, ...rest, ...formatPlannedWrites(plan.writes)].join('\n'));
+  }
+}

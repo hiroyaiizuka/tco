@@ -1,0 +1,213 @@
+import { chmod, mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { doctorCommand } from '../../src/commands/doctor';
+import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+
+const NOW = at('2026-02-10', '09:00:00');
+const DEVICE = 'tc-dev-tco-doctor';
+
+interface Check {
+  id: string;
+  ok: boolean;
+  message: string;
+}
+
+describe('tco doctor', () => {
+  const sandbox = new ExecutionSandbox();
+  const savedVaultEnv = process.env.TCO_VAULT_PATH;
+
+  beforeEach(async () => {
+    await sandbox.setUp();
+    delete process.env.TCO_VAULT_PATH;
+  });
+
+  afterEach(async () => {
+    delete process.env.TCO_READONLY;
+    process.env.TCO_VAULT_PATH = savedVaultEnv;
+    await chmod(sandbox.path(LOG), 0o755).catch(() => undefined);
+    await sandbox.tearDown();
+  });
+
+  /** `null` runs without --vault. */
+  async function doctor(vault: string | null = sandbox.vault): Promise<{ exitCode: number | undefined; body: Record<string, unknown> }> {
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+    await doctorCommand({ json: true, vault: vault ?? undefined }, NOW);
+    return {
+      exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0],
+      body: JSON.parse(log.mock.calls.at(-1)?.[0] as string) as Record<string, unknown>,
+    };
+  }
+
+  function checks(body: Record<string, unknown>): Record<string, boolean> {
+    return Object.fromEntries((body.checks as Check[]).map(c => [c.id, c.ok]));
+  }
+
+  it('reports the fixture vault, its plugin folders and log files, with every check ok', async () => {
+    await sandbox.writeJson('.obsidian/plugins/taskchute-plus/manifest.json', { id: 'taskchute-plus', version: '3.0.9' });
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(body).toEqual({
+      success: true,
+      vault: { path: sandbox.vault, source: '--vault', configPath: join(sandbox.home, '.tcorc') },
+      plugin: {
+        installed: true,
+        version: '3.0.9',
+        locationMode: 'vaultRoot',
+        specifiedFolder: null,
+        taskFolder: { path: 'TaskChute/Task', exists: true },
+        logDataPath: { path: LOG, exists: true },
+      },
+      device: { deviceId: null, inbox: null },
+      log: {
+        month: '2026-02',
+        stateJson: { path: `${LOG}/2026-02-state.json`, exists: true },
+        tasksJson: { path: `${LOG}/2026-02-tasks.json`, exists: false },
+        runningTaskJson: { path: `${LOG}/running-task.json`, exists: false },
+        runningRecords: 0,
+        processedCursor: null,
+        unfoldedLines: null,
+      },
+      checks: [
+        { id: 'vault-exists', ok: true, message: `${sandbox.vault} (from --vault)` },
+        { id: 'obsidian-vault', ok: true, message: '.obsidian found' },
+        { id: 'plugin-installed', ok: true, message: 'TaskChute plugin 3.0.9 at .obsidian/plugins/taskchute-plus' },
+        { id: 'task-folder', ok: true, message: 'TaskChute/Task found' },
+        { id: 'log-writable', ok: true, message: `${LOG} is writable` },
+        { id: 'running-task-json', ok: true, message: `${LOG}/running-task.json not present (no timer running)` },
+        { id: 'state-json', ok: true, message: `${LOG}/2026-02-state.json parses` },
+        {
+          id: 'device-id',
+          ok: true,
+          message: `No deviceId in ${join(sandbox.home, '.tcorc')} yet; the first start/stop/comment/reset creates one`,
+        },
+        { id: 'readonly', ok: true, message: 'TCO_READONLY is not set: write commands write' },
+      ],
+      tco: { version: '0.1.0', node: process.version, readonly: false },
+    });
+  });
+
+  it('writes nothing, and issues no device id', async () => {
+    await sandbox.writeJson(`${LOG}/running-task.json`, []);
+    const before = await sandbox.files();
+
+    await doctor();
+
+    expect(await sandbox.files()).toEqual(before);
+    expect(sandbox.exists('../home/.tcorc')).toBe(false);
+  });
+
+  it('counts this device\'s inbox lines and the ones the plugin has not folded yet', async () => {
+    await sandbox.writeTcorc({ deviceId: DEVICE });
+    await sandbox.write(`${LOG}/inbox/${DEVICE}/2026-02.jsonl`, '{"op":"upsert"}\n{"op":"upsert"}\nnot json\n{"op":"delete"}\n');
+    await sandbox.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: {}, meta: { processedCursor: { [DEVICE]: 2 } } });
+    await sandbox.writeJson(`${LOG}/running-task.json`, [{ date: '2026-02-10', taskTitle: 't', taskPath: 'p', startTime: 's' }, { junk: true }]);
+
+    const { body } = await doctor();
+
+    expect(body.device).toEqual({
+      deviceId: DEVICE,
+      inbox: { path: `${LOG}/inbox/${DEVICE}`, exists: true, monthFile: `${LOG}/inbox/${DEVICE}/2026-02.jsonl`, lines: 3 },
+    });
+    expect(body.log).toEqual(expect.objectContaining({ runningRecords: 1, processedCursor: 2, unfoldedLines: 1 }));
+    expect(checks(body)).toEqual(expect.objectContaining({ 'device-id': true, 'inbox': true }));
+  });
+
+  it('flags a missing plugin, and still exits 0', async () => {
+    await rm(sandbox.path('.obsidian/plugins'), { recursive: true });
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(body.success).toBe(true);
+    expect(checks(body)['plugin-installed']).toBe(false);
+    expect(body.plugin).toEqual(expect.objectContaining({ installed: false, version: null }));
+  });
+
+  const asRoot = process.getuid?.() === 0;
+  (asRoot ? it.skip : it)('flags a log folder tco cannot write to', async () => {
+    await chmod(sandbox.path(LOG), 0o555);
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect((body.checks as Check[]).find(c => c.id === 'log-writable')).toEqual({
+      id: 'log-writable', ok: false, message: `${LOG} is not writable`,
+    });
+  });
+
+  it('flags a running-task.json and a state.json that do not parse', async () => {
+    await sandbox.write(`${LOG}/running-task.json`, '[{"date":');
+    await sandbox.write(`${LOG}/2026-02-state.json`, '{ nope');
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(checks(body)).toEqual(expect.objectContaining({ 'running-task-json': false, 'state-json': false }));
+    expect((body.log as Record<string, unknown>).runningRecords).toBeNull();
+  });
+
+  it('flags a deviceId of the wrong form', async () => {
+    await sandbox.writeTcorc({ deviceId: '../escape' });
+
+    const { body } = await doctor();
+
+    expect(checks(body)['device-id']).toBe(false);
+    expect((body.device as Record<string, unknown>).deviceId).toBeNull();
+  });
+
+  it('says when TCO_READONLY is set', async () => {
+    process.env.TCO_READONLY = '1';
+
+    const { body } = await doctor();
+
+    expect((body.tco as Record<string, unknown>).readonly).toBe(true);
+    expect((body.checks as Check[]).find(c => c.id === 'readonly')).toEqual({
+      id: 'readonly', ok: true, message: 'TCO_READONLY=1: write commands are refused',
+    });
+  });
+
+  it('names where the vault path came from: TCO_VAULT_PATH, then ~/.tcorc', async () => {
+    process.env.TCO_VAULT_PATH = sandbox.vault;
+    expect((await doctor(null)).body.vault).toEqual(expect.objectContaining({ source: 'TCO_VAULT_PATH' }));
+
+    delete process.env.TCO_VAULT_PATH;
+    await sandbox.writeTcorc({ vaultPath: sandbox.vault });
+    expect((await doctor(null)).body.vault).toEqual(expect.objectContaining({ source: '~/.tcorc', path: sandbox.vault }));
+  });
+
+  it('exits 1 with success:false when no vault is configured, the folder is missing, or it is not an Obsidian vault', async () => {
+    const none = await doctor(null);
+    const missing = await doctor(join(sandbox.workDir, 'nowhere'));
+    const plain = join(sandbox.workDir, 'plain');
+    await mkdir(plain);
+    const notVault = await doctor(plain);
+
+    expect(none.exitCode).toBe(1);
+    expect(none.body).toEqual(expect.objectContaining({ success: false, plugin: null, log: null }));
+    expect(checks(none.body)['vault-exists']).toBe(false);
+    expect(missing.exitCode).toBe(1);
+    expect(missing.body.error).toBe(`Directory does not exist: ${join(sandbox.workDir, 'nowhere')}`);
+    expect(notVault.exitCode).toBe(1);
+    expect(notVault.body.error).toBe(`Not an Obsidian vault (no .obsidian directory): ${plain}`);
+    expect(checks(notVault.body)).toEqual(expect.objectContaining({ 'vault-exists': true, 'obsidian-vault': false }));
+  });
+
+  it('prints a table with the checks that are not ok first', async () => {
+    await rm(sandbox.path('.obsidian/plugins'), { recursive: true });
+    const log = jest.mocked(console.log);
+    log.mockClear();
+
+    await doctorCommand({ json: false, vault: sandbox.vault }, NOW);
+
+    const text = log.mock.calls.at(-1)?.[0] as string;
+    const rows = text.split('\n').filter(line => /^(ok|NG) /.test(line));
+    expect(rows[0]).toMatch(/^NG\s+plugin-installed\s+TaskChute plugin not found/);
+    expect(rows.slice(1).every(row => row.startsWith('ok'))).toBe(true);
+    expect(text).toContain(`Vault:   ${sandbox.vault} (from --vault)`);
+  });
+});

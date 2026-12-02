@@ -1,0 +1,303 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { createProgram, runCli } from '../../src/cli';
+import { VaultService } from '../../src/services/VaultService';
+import { formatDate } from '../../src/utils/date';
+import { ExecutionSandbox } from './execution-sandbox';
+
+const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
+const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
+/** Commands that write nothing; --dry-run and TCO_READONLY leave them as they are. */
+const READ_ONLY_COMMANDS = ['list', 'show', 'log', 'doctor'];
+const VAULT_WRITES = ['writeFile', 'appendFile', 'createFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
+
+interface Run {
+  exitCode: number | undefined;
+  body: Record<string, unknown>;
+  /** How many times the run reached the disk to write: node:fs and VaultService's own write methods. */
+  diskWrites: number;
+}
+
+describe('--dry-run and TCO_READONLY', () => {
+  const sandbox = new ExecutionSandbox();
+
+  beforeEach(async () => {
+    await sandbox.setUp();
+  });
+
+  afterEach(async () => {
+    delete process.env.TCO_READONLY;
+    await sandbox.tearDown();
+  });
+
+  /** Every file and folder under the sandbox (vault and HOME), with content and mtime. */
+  function tree(): Map<string, string> {
+    const entries = new Map<string, string>();
+    const walk = (dir: string): void => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const path = join(dir, entry.name);
+        const key = relative(sandbox.workDir, path);
+        if (entry.isDirectory()) {
+          entries.set(`${key}/`, '');
+          walk(path);
+        } else {
+          entries.set(key, `${fs.statSync(path).mtimeMs} ${fs.readFileSync(path, 'utf-8')}`);
+        }
+      }
+    };
+    walk(sandbox.workDir);
+    return entries;
+  }
+
+  async function tco(args: string[], options: { countWrites?: boolean } = {}): Promise<Run> {
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+    const spies = options.countWrites
+      ? [
+          ...ASYNC_FS_WRITES.map(name => jest.spyOn(fsp, name)),
+          ...SYNC_FS_WRITES.map(name => jest.spyOn(fs, name)),
+          ...VAULT_WRITES.map(name => jest.spyOn(VaultService.prototype, name)),
+        ]
+      : [];
+    try {
+      await runCli(['node', 'tco', ...args, '--vault', sandbox.vault, '--json']);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    const printed = log.mock.calls.at(-1)?.[0] as string | undefined;
+    return {
+      exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0],
+      body: printed ? JSON.parse(printed) as Record<string, unknown> : {},
+      diskWrites: spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0),
+    };
+  }
+
+  async function add(name: string, ...extra: string[]): Promise<string> {
+    const run = await tco(['add', name, ...extra]);
+    expect(run.body.success).toBe(true);
+    return run.body.taskId as string;
+  }
+
+  async function live(...args: string[]): Promise<void> {
+    const run = await tco(args);
+    expect(run.body.success).toBe(true);
+  }
+
+  /** plannedWrites as `op path-under-the-sandbox`, for literal comparison. */
+  function planned(body: Record<string, unknown>): string[] {
+    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => `${w.op} ${relative(sandbox.workDir, w.path)}`);
+  }
+
+  const month = (): string => formatDate(new Date()).slice(0, 7);
+  const LOG = 'vault/TaskChute/Log';
+
+  interface Case {
+    command: string;
+    /** Live setup; returns the arguments of the run under test. */
+    prepare: () => Promise<string[]>;
+    writes: () => string[];
+  }
+
+  const cases: Case[] = [
+    {
+      command: 'add',
+      prepare: async () => ['add', 'Planned task'],
+      writes: () => ['write vault/TaskChute/Task/Planned task.md'],
+    },
+    {
+      command: 'move',
+      prepare: async () => ['move', await add('Mover'), '--date', 'tomorrow'],
+      writes: () => [`write ${LOG}/${month()}-state.json`, 'write vault/TaskChute/Task/Mover.md'],
+    },
+    {
+      command: 'delete',
+      prepare: async () => ['delete', await add('Goner')],
+      writes: () => [`write ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'routinize',
+      prepare: async () => ['routinize', await add('Daily')],
+      writes: () => ['write vault/TaskChute/Task/Daily.md'],
+    },
+    {
+      command: 'remind',
+      prepare: async () => ['remind', await add('Ping', '--time', '10:00'), '--time', '09:50'],
+      writes: () => ['write vault/TaskChute/Task/Ping.md'],
+    },
+    {
+      command: 'start',
+      prepare: async () => ['start', await add('Runner')],
+      writes: () => [`write ${LOG}/running-task.json`, `create ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'stop',
+      prepare: async () => {
+        const taskId = await add('Stopper');
+        await live('start', taskId);
+        return ['stop', taskId];
+      },
+      writes: () => [
+        'write home/.tcorc',
+        `append ${LOG}/inbox/<new deviceId>/${month()}.jsonl`,
+        `write ${LOG}/running-task.json`,
+        `write ${LOG}/${month()}-state.json`,
+      ],
+    },
+    {
+      command: 'comment',
+      prepare: async () => {
+        const taskId = await add('Talker');
+        await live('start', taskId);
+        return ['comment', taskId, 'hello'];
+      },
+      writes: () => [`write ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'review',
+      prepare: async () => {
+        const taskId = await add('Reviewed');
+        await live('start', taskId);
+        await live('stop', taskId);
+        return ['review', taskId, '--comment', 'good'];
+      },
+      writes: () => [`append ${LOG}/inbox/${deviceIdIn()}/${month()}.jsonl`, `write ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'reset',
+      prepare: async () => {
+        const taskId = await add('Resetter');
+        await live('start', taskId);
+        return ['reset', taskId];
+      },
+      writes: () => [`write ${LOG}/running-task.json`, `write ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'restore',
+      prepare: async () => {
+        const taskId = await add('Returner');
+        await live('delete', taskId);
+        return ['restore', taskId];
+      },
+      writes: () => [`write ${LOG}/${month()}-state.json`],
+    },
+    {
+      command: 'init',
+      prepare: async () => ['init', sandbox.vault],
+      writes: () => ['write home/.tcorc'],
+    },
+  ];
+
+  function deviceIdIn(): string {
+    return JSON.parse(fs.readFileSync(join(sandbox.home, '.tcorc'), 'utf-8')).deviceId as string;
+  }
+
+  it('covers every command: each one either only reads or has a case here', () => {
+    const covered = [...cases.map(c => c.command), ...READ_ONLY_COMMANDS].sort();
+
+    expect(createProgram().commands.map(command => command.name()).sort()).toEqual(covered);
+  });
+
+  it.each(cases)('$command --dry-run writes nothing to the vault or HOME and lists the writes it would make', async ({ prepare, writes }) => {
+    const args = await prepare();
+    const before = tree();
+
+    const run = await tco([...args, '--dry-run'], { countWrites: true });
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body.success).toBe(true);
+    expect(run.body.dryRun).toBe(true);
+    expect(planned(run.body)).toEqual(writes());
+    expect(run.diskWrites).toBe(0);
+    expect(tree()).toEqual(before);
+  });
+
+  it.each(cases)('$command under TCO_READONLY=1 reads, then refuses with exit 1 and the same plannedWrites', async ({ prepare, writes }) => {
+    const args = await prepare();
+    const before = tree();
+    process.env.TCO_READONLY = '1';
+
+    const run = await tco(args, { countWrites: true });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body).toEqual({ success: false, error: 'TCO_READONLY is set; refusing to write', plannedWrites: expect.any(Array) });
+    expect(planned(run.body)).toEqual(writes());
+    expect(run.diskWrites).toBe(0);
+    expect(tree()).toEqual(before);
+  });
+
+  it('a write command run for real still writes and its output has no dryRun or plannedWrites', async () => {
+    const run = await tco(['add', 'Real task']);
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body).not.toHaveProperty('dryRun');
+    expect(run.body).not.toHaveProperty('plannedWrites');
+    expect(sandbox.exists('TaskChute/Task/Real task.md')).toBe(true);
+  });
+
+  it('--dry-run with TCO_READONLY=1 gives the dry-run output and exit 0', async () => {
+    process.env.TCO_READONLY = '1';
+
+    const run = await tco(['add', 'Both', '--dry-run']);
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body.dryRun).toBe(true);
+    expect(planned(run.body)).toEqual(['write vault/TaskChute/Task/Both.md']);
+  });
+
+  it('a dry start leaves the task idle in tco list', async () => {
+    const taskId = await add('Twice');
+
+    const run = await tco(['start', taskId, '--dry-run']);
+
+    expect(run.body.alreadyRunning).toBe(false);
+    expect((await tco(['list', 'today'])).body.tasks).toEqual(
+      expect.arrayContaining([expect.objectContaining({ taskId, state: 'idle' })]),
+    );
+  });
+
+  it('a failing write command keeps its own error under --dry-run and TCO_READONLY', async () => {
+    const dry = await tco(['start', 'tc-task-missing', '--dry-run']);
+    process.env.TCO_READONLY = '1';
+    const readonly = await tco(['start', 'tc-task-missing']);
+
+    for (const run of [dry, readonly]) {
+      expect(run.exitCode).toBe(1);
+      expect(run.body.success).toBe(false);
+      expect(run.body.error).toContain('tc-task-missing');
+      expect(run.body).not.toHaveProperty('plannedWrites');
+    }
+  });
+
+  it('TCO_READONLY=1 does not refuse a write command that has nothing to write', async () => {
+    const taskId = await add('Already');
+    await live('start', taskId);
+    process.env.TCO_READONLY = '1';
+
+    const run = await tco(['start', taskId]);
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body).toEqual(expect.objectContaining({ success: true, alreadyRunning: true }));
+  });
+
+  it.each([
+    ['list', ['list', 'today']],
+    ['show', ['show', 'tc-task-routine-001']],
+    ['log', ['log', 'today']],
+    ['doctor', ['doctor']],
+  ])('%s ignores --dry-run and runs as usual under TCO_READONLY=1', async (_name, args) => {
+    const plain = await tco(args);
+    const dry = await tco([...args, '--dry-run']);
+    process.env.TCO_READONLY = '1';
+    const readonly = await tco(args);
+
+    for (const run of [plain, dry, readonly]) {
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body.success).not.toBe(false);
+      expect(run.body).not.toHaveProperty('dryRun');
+    }
+    expect(dry.body).toEqual(plain.body);
+  });
+});

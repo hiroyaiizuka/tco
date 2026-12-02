@@ -33,9 +33,10 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'doctor']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
+    expect(result.stdout).toContain('--dry-run');
   });
 
   it('list --json がその日のタスクを JSON で返す', () => {
@@ -369,5 +370,59 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const both = sandbox.json<{ success: boolean; error: string }>('log', today, '--month', month);
     expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.' } });
+  });
+  it('doctor --json が見本 Vault とプラグインのフォルダを示し、何も書かない', () => {
+    const doctor = sandbox.json<{
+      success: boolean;
+      vault: { path: string; source: string };
+      plugin: { taskFolder: { path: string; exists: boolean } };
+      checks: Array<{ id: string; ok: boolean }>;
+      tco: { readonly: boolean };
+    }>('doctor');
+
+    expect(doctor.status).toBe(0);
+    expect(doctor.body.success).toBe(true);
+    expect(doctor.body.vault).toEqual(expect.objectContaining({ path: sandbox.vault, source: '--vault' }));
+    expect(doctor.body.plugin.taskFolder).toEqual({ path: 'TaskChute/Task', exists: true });
+    expect(doctor.body.checks.filter(check => !check.ok)).toEqual([]);
+    expect(doctor.body.tco.readonly).toBe(false);
+    expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);
+  });
+
+  it('add --dry-run は書く予定だけ返し、list に出ず、ノートもできない', () => {
+    const dry = sandbox.json<{ success: boolean; dryRun: boolean; taskId: string; plannedWrites: Array<{ op: string; path: string }> }>(
+      'add', 'e2e dry', '--date', DATE, '--dry-run',
+    );
+
+    expect(dry.status).toBe(0);
+    expect(dry.body).toEqual(expect.objectContaining({ success: true, dryRun: true }));
+    expect(dry.body.plannedWrites).toEqual([
+      { op: 'write', path: sandbox.path('TaskChute', 'Task', 'e2e dry.md'), bytes: expect.any(Number) },
+    ]);
+    expect(existsSync(sandbox.path('TaskChute', 'Task', 'e2e dry.md'))).toBe(false);
+    expect(sandbox.json<ListBody>('list', DATE).body.tasks.map(task => task.taskId)).not.toContain(dry.body.taskId);
+
+    const human = sandbox.run('add', 'e2e dry', '--date', DATE, '--dry-run');
+    expect(human.status).toBe(0);
+    expect(human.stdout).toMatch(/^\[dry-run\] Created task: e2e dry/);
+    expect(human.stdout).toContain('Planned writes (1):');
+  });
+
+  it('TCO_READONLY=1 で start は exit 1（書かない）、list はいつもどおり動く', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e readonly', '--date', today).body.taskId;
+    const runningTask = sandbox.path('TaskChute', 'Log', 'running-task.json');
+
+    const start = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'start', taskId, '--json');
+    expect(start.status).toBe(1);
+    const body = JSON.parse(start.stdout) as { success: boolean; error: string; plannedWrites: Array<{ op: string; path: string }> };
+    expect(body.success).toBe(false);
+    expect(body.error).toBe('TCO_READONLY is set; refusing to write');
+    expect(body.plannedWrites).toContainEqual(expect.objectContaining({ op: 'write', path: runningTask }));
+    expect(existsSync(runningTask)).toBe(false);
+
+    const list = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'list', today, '--json');
+    expect(list.status).toBe(0);
+    expect((JSON.parse(list.stdout) as ListBody).tasks).toContainEqual(expect.objectContaining({ taskId, state: 'idle' }));
   });
 });

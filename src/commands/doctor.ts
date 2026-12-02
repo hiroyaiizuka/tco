@@ -1,0 +1,51 @@
+import { diagnose, FATAL_CHECKS, type DoctorReport } from '../services/DoctorService.js';
+import { formatOutput } from '../utils/output.js';
+import { isReadonlyEnv } from '../utils/writeGuard.js';
+import { TCO_VERSION } from '../utils/version.js';
+
+interface DoctorOptions {
+  json: boolean;
+  vault?: string;
+}
+
+function formatDoctor(report: DoctorReport): string {
+  const { vault, plugin, device, log, tco } = report;
+  const lines = [
+    `Vault:   ${vault.path ?? '(not configured)'}${vault.source ? ` (from ${vault.source})` : ''}`,
+    `Config:  ${vault.configPath}`,
+  ];
+  if (plugin) {
+    lines.push(`Plugin:  ${plugin.installed ? `TaskChute ${plugin.version ?? '(version unknown)'}` : 'not installed'}, ` +
+      `locationMode ${plugin.locationMode}${plugin.specifiedFolder ? ` (${plugin.specifiedFolder})` : ''}`);
+    lines.push(`Tasks:   ${plugin.taskFolder.path}${plugin.taskFolder.exists ? '' : ' (missing)'}`);
+    lines.push(`Log:     ${plugin.logDataPath.path}${plugin.logDataPath.exists ? '' : ' (missing)'}`);
+  }
+  const inbox = device.inbox ? `, inbox ${device.inbox.lines} lines` : '';
+  const unfolded = log?.unfoldedLines != null ? `, ${log.unfoldedLines} not folded` : '';
+  lines.push(`Device:  ${device.deviceId ?? '(none yet)'}${inbox}${unfolded}`);
+  if (log) {
+    lines.push(`Month:   ${log.month}, running timers ${log.runningRecords ?? '?'}`);
+  }
+  lines.push(`tco:     ${tco.version} on node ${tco.node}${tco.readonly ? ', TCO_READONLY=1' : ''}`);
+  lines.push('');
+
+  const checks = [...report.checks.filter(c => !c.ok), ...report.checks.filter(c => c.ok)];
+  const width = Math.max(...checks.map(c => c.id.length));
+  lines.push(`${'Status'.padEnd(6)}  ${'Check'.padEnd(width)}  Message`);
+  for (const c of checks) {
+    lines.push(`${(c.ok ? 'ok' : 'NG').padEnd(6)}  ${c.id.padEnd(width)}  ${c.message}`);
+  }
+  return lines.join('\n');
+}
+
+/** Show which vault tco would use, where it reads and writes, and what looks wrong. Writes nothing. */
+export async function doctorCommand(options: DoctorOptions, now: Date = new Date()): Promise<void> {
+  const report = await diagnose({ vault: options.vault, version: TCO_VERSION, readonly: isReadonlyEnv(), now });
+  const fatal = report.checks.find(c => !c.ok && FATAL_CHECKS.has(c.id));
+  if (options.json) {
+    console.log(formatOutput(fatal ? { success: false, error: fatal.message, ...report } : { success: true, ...report }, true));
+  } else {
+    console.log(formatDoctor(report));
+  }
+  if (fatal) process.exit(1);
+}

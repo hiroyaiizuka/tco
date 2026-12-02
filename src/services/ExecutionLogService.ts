@@ -170,6 +170,26 @@ export class ExecutionLogService {
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
   }
 
+  /**
+   * This device's inbox for a month as the plugin counts it: the lines that
+   * parse, the snapshot's processedCursor for the device, and how many lines
+   * past it the plugin has not folded yet. Throws when the inbox cannot be read.
+   */
+  async inboxStatus(deviceId: string, monthKey: string): Promise<{
+    folder: string; path: string; lines: number; processedCursor: number; unfoldedLines: number;
+  }> {
+    const path = this.getDeltaPath(deviceId, monthKey);
+    const records = await this.readDeltaLines(path, true);
+    const processedCursor = this.cursorOf(await this.readSnapshot(monthKey, false), deviceId);
+    return {
+      folder: path.slice(0, path.lastIndexOf('/')),
+      path,
+      lines: records.length,
+      processedCursor,
+      unfoldedLines: unfoldedRecords(records, processedCursor).length,
+    };
+  }
+
   /** Append one upsert line for a finished execution to tco's inbox; returns the line written. */
   async appendUpsert(deviceId: string, dateKey: string, payload: TaskLogEntry, now: Date): Promise<ExecutionLogDeltaRecord> {
     return this.append('upsert', deviceId, dateKey, payload, now);

@@ -5,6 +5,7 @@ import { formatOutput } from '../utils/output.js';
 export async function initCommand(
   vaultPathArg?: string,
   options: { json: boolean } = { json: false },
+  configService: ConfigService = new ConfigService(),
 ): Promise<void> {
   let vaultPath = vaultPathArg;
 
@@ -29,7 +30,6 @@ export async function initCommand(
     }
   }
 
-  const configService = new ConfigService();
   try {
     vaultPath = configService.validateObsidianVaultPath(vaultPath);
   } catch (error) {

@@ -1,6 +1,8 @@
 import { Command, CommanderError } from 'commander';
 import { ConfigService } from './services/ConfigService.js';
 import { VaultService } from './services/VaultService.js';
+import { PlannedVaultService } from './services/PlannedVaultService.js';
+import type { WritePlan } from './services/WritePlan.js';
 import { SettingsService } from './services/SettingsService.js';
 import { PathService } from './services/PathService.js';
 import { FrontmatterService } from './services/FrontmatterService.js';
@@ -29,6 +31,9 @@ import { commentCommand } from './commands/comment.js';
 import { reviewCommand } from './commands/review.js';
 import { resetCommand } from './commands/reset.js';
 import { restoreCommand } from './commands/restore.js';
+import { doctorCommand } from './commands/doctor.js';
+import { runWriting, writeModeOf } from './utils/writeGuard.js';
+import { TCO_VERSION } from './utils/version.js';
 import { parseStrictInteger } from './utils/number.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
@@ -49,9 +54,10 @@ export interface ServiceContainer {
   taskRestoreService: TaskRestoreService;
 }
 
-export async function createServices(vaultPath: string): Promise<ServiceContainer> {
-  const configService = new ConfigService();
-  const vault = new VaultService(vaultPath);
+/** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
+export async function createServices(vaultPath: string, plan: WritePlan | null = null): Promise<ServiceContainer> {
+  const configService = new ConfigService(plan);
+  const vault = plan ? new PlannedVaultService(vaultPath, plan) : new VaultService(vaultPath);
   const settingsService = new SettingsService(vault);
   await settingsService.loadSettings();
   const pathService = new PathService(settingsService.getSettings());
@@ -100,17 +106,40 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
   };
 }
 
-// Helper to resolve services for commands that need vault access
+interface GlobalOptions {
+  vault?: string;
+  json: boolean;
+  dryRun: boolean;
+}
+
+async function resolveVault(opts: GlobalOptions): Promise<string> {
+  const configService = new ConfigService();
+  return configService.validateObsidianVaultPath(await configService.resolveVaultPath(opts.vault));
+}
+
+/** Services for a command that only reads: --dry-run and TCO_READONLY change nothing. */
 async function withServices(
   program: Command,
   fn: (services: ServiceContainer, options: { json: boolean }) => Promise<void>,
 ): Promise<void> {
-  const opts = program.opts() as { vault?: string; json: boolean };
-  const configService = new ConfigService();
-  const unresolvedVaultPath = await configService.resolveVaultPath(opts.vault);
-  const vaultPath = configService.validateObsidianVaultPath(unresolvedVaultPath);
-  const services = await createServices(vaultPath);
+  const opts = program.opts<GlobalOptions>();
+  const services = await createServices(await resolveVault(opts));
   await fn(services, { json: opts.json });
+}
+
+/** Run a command that writes, under --dry-run / TCO_READONLY when set (utils/writeGuard.ts). */
+async function withWrites(program: Command, fn: (plan: WritePlan | null, options: { json: boolean }) => Promise<void>): Promise<void> {
+  const opts = program.opts<GlobalOptions>();
+  await runWriting(writeModeOf(opts.dryRun), opts.json, plan => fn(plan, { json: opts.json }));
+}
+
+/** Services for a command that writes; see withWrites. */
+async function withWritingServices(
+  program: Command,
+  fn: (services: ServiceContainer, options: { json: boolean }) => Promise<void>,
+): Promise<void> {
+  const opts = program.opts<GlobalOptions>();
+  await withWrites(program, async (plan, options) => fn(await createServices(await resolveVault(opts), plan), options));
 }
 
 function normalizeCommanderErrorMessage(message: string): string {
@@ -130,9 +159,10 @@ export function createProgram(): Command {
   program
     .name('tco')
     .description('TaskChute for Obsidian CLI - AI agent-friendly task management')
-    .version('0.1.0')
+    .version(TCO_VERSION)
     .option('--vault <path>', 'Path to Obsidian vault')
-    .option('--json', 'Output as JSON', false);
+    .option('--json', 'Output as JSON', false)
+    .option('--dry-run', 'Read everything, write nothing, and list the writes a command would make', false);
 
   // tco init
   program
@@ -140,8 +170,16 @@ export function createProgram(): Command {
     .description('Initialize tco with vault path')
     .argument('[vaultPath]', 'Path to Obsidian vault')
     .action(async (vaultPath?: string) => {
-      const opts = program.opts() as { json: boolean };
-      await initCommand(vaultPath, { json: opts.json });
+      await withWrites(program, (plan, options) => initCommand(vaultPath, options, new ConfigService(plan)));
+    });
+
+  // tco doctor
+  program
+    .command('doctor')
+    .description('Show which vault, plugin folders and log files tco would use, and what looks wrong (reads only)')
+    .action(async () => {
+      const opts = program.opts<GlobalOptions>();
+      await doctorCommand({ json: opts.json, vault: opts.vault });
     });
 
   // tco list [date]
@@ -191,7 +229,7 @@ export function createProgram(): Command {
     .option('--project <name>', 'Project name')
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
     .action(async (name: string, cmdOpts: { date?: string; time?: string; estimate?: number; project?: string; remind?: number }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await addCommand(services, name, { json, ...cmdOpts });
       });
     });
@@ -205,7 +243,7 @@ export function createProgram(): Command {
     .option('--slot <key>', 'New slot key')
     .option('--from <date>', 'Source date for the move (default: today)')
     .action(async (taskId: string, cmdOpts: { date?: string; slot?: string; from?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await moveCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -218,7 +256,7 @@ export function createProgram(): Command {
     .option('--permanent', 'Permanently delete the task', false)
     .option('--date <date>', 'Date for the deletion (default: today)')
     .action(async (taskId: string, cmdOpts: { permanent: boolean; date?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await deleteCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -239,7 +277,7 @@ export function createProgram(): Command {
       type: string; interval: number; weekday?: string; week?: string;
       monthday?: string; start?: string; end?: string;
     }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await routinizeCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -252,7 +290,7 @@ export function createProgram(): Command {
     .option('--time <time>', 'Reminder time (HH:mm)')
     .option('--clear', 'Clear the reminder', false)
     .action(async (taskId: string, cmdOpts: { time?: string; clear: boolean }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await remindCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -264,7 +302,7 @@ export function createProgram(): Command {
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await startCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -279,7 +317,7 @@ export function createProgram(): Command {
     .option('--focus <0-5>', 'Focus level, 0-5')
     .option('--energy <0-5>', 'Energy level, 0-5')
     .action(async (taskId: string, cmdOpts: { date?: string; comment?: string; focus?: string; energy?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await stopCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -293,7 +331,7 @@ export function createProgram(): Command {
     .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
     .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await commentCommand(services, taskId, words, { json, ...cmdOpts });
       });
     });
@@ -311,7 +349,7 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: {
       date?: string; instance?: string; comment?: string; focus?: string; energy?: string;
     }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await reviewCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -324,7 +362,7 @@ export function createProgram(): Command {
     .option('--date <date>', 'Date the task is listed on (default: today)')
     .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day')
     .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await resetCommand(services, taskId, { json, ...cmdOpts });
       });
     });
@@ -336,7 +374,7 @@ export function createProgram(): Command {
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date it was deleted from (default: today)')
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
-      await withServices(program, async (services, { json }) => {
+      await withWritingServices(program, async (services, { json }) => {
         await restoreCommand(services, taskId, { json, ...cmdOpts });
       });
     });
