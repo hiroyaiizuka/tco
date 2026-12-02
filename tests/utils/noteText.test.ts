@@ -77,6 +77,7 @@ describe('setTopLevelKeys', () => {
     expect(edit('---\r\ntitle: a\r\n---\r\n', [['estimatedMinutes', 30]])).toBe('---\r\ntitle: a\r\nestimatedMinutes: 30\r\n---\r\n');
     expect(edit('---\n---\n', [['project', '[[P]]']])).toBe('---\nproject: \'[[P]]\'\n---\n');
     expect(edit('---\n---\n', [['title', 'it\'s 😀 振り返り']])).toBe('---\ntitle: \'it\'\'s 😀 振り返り\'\n---\n');
+    expect(edit('---\n---\n', [['title', '🎉\u0086x']])).toBe('---\ntitle: "\\U0001F389\\x86x"\n---\n');
   });
 
   it('does nothing when removing a key that is not there', () => {

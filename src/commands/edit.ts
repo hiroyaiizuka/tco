@@ -1,4 +1,5 @@
-import { readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { open } from 'node:fs/promises';
 import type { ServiceContainer } from '../cli.js';
 import type { EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
@@ -126,17 +127,29 @@ const TOO_LARGE = `The body is larger than ${MAX_BODY_BYTES} bytes.`;
  */
 async function readBodyFile(path: string, readStdin: () => Promise<string>): Promise<string> {
   if (path === '-') return readStdin();
-  let size: number;
+  // One handle for the check and the read, opened without blocking on a FIFO.
+  let handle;
   try {
-    const info = await stat(path);
-    if (!info.isFile()) throw new Error('not a regular file');
-    size = info.size;
+    handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!(await handle.stat()).isFile()) throw new Error('not a regular file');
   } catch (err) {
+    await handle?.close();
     const reason = err instanceof Error ? err.message : String(err);
     throw new Error(`Cannot read --body-file "${path}": ${reason}`);
   }
-  if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
-  return decodeBody(await readFile(path), `--body-file "${path}"`);
+  try {
+    const buffer = Buffer.alloc(MAX_BODY_BYTES + 1);
+    let length = 0;
+    for (;;) {
+      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+      if (bytesRead === 0) break;
+      length += bytesRead;
+      if (length > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
+    }
+    return decodeBody(buffer.subarray(0, length), `--body-file "${path}"`);
+  } finally {
+    await handle.close();
+  }
 }
 
 /**

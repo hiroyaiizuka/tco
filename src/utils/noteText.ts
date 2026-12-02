@@ -83,11 +83,17 @@ function entrySpan(lines: string[], key: string): [number, number] | undefined {
   return [start, end];
 }
 
+// YAML 1.1's printable set, as js-yaml checks it when loading.
+const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*$/u;
+
 /** `key: value` as one YAML line, quoted the way `tco add` writes it (js-yaml's dump). */
 function entryLine(key: string, value: unknown, eol: string): string {
   const line = yaml.safeDump({ [key]: value }, { lineWidth: -1 }).replace(/\n$/, '');
-  // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed.
-  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(line)) return `${key}: '${value.replace(/'/g, '\'\'')}'${eol}`;
+  // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
+  // when every character is one YAML prints as is.
+  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(line) && PRINTABLE.test(value)) {
+    return `${key}: '${value.replace(/'/g, '\'\'')}'${eol}`;
+  }
   return line + eol;
 }
 
