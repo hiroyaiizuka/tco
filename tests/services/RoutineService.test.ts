@@ -261,8 +261,9 @@ describe('RoutineService', () => {
       [{ routine_type: 'daily', routine_interval: 2 }, 'an interval needs a start date'],
       [{ routine_type: 'weekly' }, 'no weekday'],
       [{ routine_type: 'monthly', routine_week: 1 }, 'no weekday'],
-      [{ routine_type: 'monthly', routine_weekday: 1 }, 'no week'],
-      [{ routine_type: 'monthly' }, 'no week, no weekday'],
+      [{ routine_type: 'monthly', routine_weekday: 1 }, 'no week (1-5 or last)'],
+      [{ routine_type: 'monthly', routine_week: 6, routine_weekday: 1 }, 'no week (1-5 or last)'],
+      [{ routine_type: 'monthly' }, 'no week (1-5 or last), no weekday'],
       [{ routine_type: 'monthly_date' }, 'no day of the month'],
     ])('names why %j is never due, and isDue agrees', (fm, reason) => {
       expect(RoutineService.matchesNoDay(rule(fm))).toBe(reason);

@@ -41,7 +41,7 @@ export class TaskLoaderService {
     return (await this.loadDay(dateKey, now)).instances;
   }
 
-  /** The day's instances, and every task note they were built from. */
+  /** The day's instances, and every task note in the folder (due that day or not). */
   async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[] }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);

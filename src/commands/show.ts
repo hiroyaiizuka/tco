@@ -102,7 +102,8 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
   for (const inst of instances) {
     const count = instanceComments(comments, inst.instanceId).length;
     const slot = inst.slotKey === 'none' ? '' : `  [${inst.slotKey}]`;
-    lines.push(`  ${formatState(inst)}${slot}${count > 0 ? `  💬${count}` : ''}`);
+    const renamed = inst.task.name === task.name ? '' : `  (as "${inst.task.name}")`;
+    lines.push(`  ${formatState(inst)}${slot}${count > 0 ? `  💬${count}` : ''}${renamed}`);
   }
 
   lines.push('', 'Body:');

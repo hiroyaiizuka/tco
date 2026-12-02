@@ -133,8 +133,10 @@ export class RoutineService {
   }
 
   /**
-   * Why the rule itself matches no date, as the calculators below decide it
-   * (a moved target_date still comes up), or undefined when it matches some.
+   * Why the rule's own fields match no date, as the calculators below decide it
+   * (a moved target_date still comes up), or undefined. An interval and start
+   * that never land on a set day (e.g. the 31st every 12 months from February)
+   * are not detected.
    */
   static matchesNoDay(rule: RoutineRule): string | undefined {
     switch (rule.type) {
@@ -144,7 +146,7 @@ export class RoutineService {
         return this.weeklyWeekdays(rule).length === 0 ? 'no weekday' : undefined;
       case 'monthly': {
         const missing = [
-          this.monthlyWeeks(rule).length === 0 ? 'no week' : '',
+          this.monthlyWeeks(rule).every(week => week !== 'last' && week > 5) ? 'no week (1-5 or last)' : '',
           this.monthlyWeekdays(rule).length === 0 ? 'no weekday' : '',
         ].filter(Boolean);
         return missing.length > 0 ? missing.join(', ') : undefined;
