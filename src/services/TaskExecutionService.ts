@@ -82,7 +82,7 @@ export class TaskExecutionService {
     const target = await this.findStartableInstance(taskId, boardDate, now);
     // An Obsidian timer whose record carries no taskId is found by its note.
     const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
-    if (byPath) return await this.alreadyRunning(taskId, byPath);
+    if (byPath) return await this.alreadyRunning(taskId, byPath, displayTitle(target.task));
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
@@ -105,7 +105,7 @@ export class TaskExecutionService {
     }
     if (target.state !== 'idle') {
       const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
-      if (running) return await this.alreadyRunning(taskId, running);
+      if (running) return await this.alreadyRunning(taskId, running, displayTitle(target.task));
       throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
     }
     if (boardDate !== formatDate(now)) {
@@ -137,14 +137,12 @@ export class TaskExecutionService {
     };
     if (crossDay) {
       // As the plugin does: the task moves to today, then its timer starts there.
-      // An unquoted YAML date parses as a Date; put it back as the date string it was.
-      const previous = target.task.frontmatter.target_date;
-      const previousTargetDate = previous instanceof Date ? previous.toISOString().slice(0, 10) : previous;
-      await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
+      const undoMove = await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
       try {
         await this.runningTaskService.add(record);
       } catch (err) {
-        await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: previousTargetDate });
+        // The start failed either way; report why, not a failed undo.
+        await undoMove().catch(() => undefined);
         throw err;
       }
     } else {
@@ -229,10 +227,10 @@ export class TaskExecutionService {
     return displayTitle({ frontmatter, name: record.taskTitle });
   }
 
-  private async alreadyRunning(taskId: string, record: RunningTaskRecord): Promise<StartResult> {
+  private async alreadyRunning(taskId: string, record: RunningTaskRecord, title?: string): Promise<StartResult> {
     return {
       taskId,
-      title: await this.titleOf(record),
+      title: title ?? await this.titleOf(record),
       instanceId: record.instanceId ?? generateInstanceId(taskId, record.date),
       date: record.date,
       startTime: formatTimeHMS(new Date(record.startTime)),

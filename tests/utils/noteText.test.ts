@@ -83,4 +83,11 @@ describe('setTopLevelKeys', () => {
   it('does nothing when removing a key that is not there', () => {
     expect(edit(RAW, [['project_path', undefined]])).toBe(RAW);
   });
+
+  it('keeps an indented comment after an entry it rewrites, but not one inside a block scalar\'s text', () => {
+    const raw = '---\ntarget_date: 2026-02-26\n  # keep me\n\ntags:\n  - task\n---\n';
+    expect(edit(raw, [['target_date', '2026-03-01']])).toBe(raw.replace('target_date: 2026-02-26\n', 'target_date: \'2026-03-01\'\n'));
+    expect(edit(raw, [['target_date', undefined]])).toBe(raw.replace('target_date: 2026-02-26\n', ''));
+    expect(edit('---\nnotes: |\n  text\n  # also text\nx: 1\n---\n', [['notes', undefined]])).toBe('---\nx: 1\n---\n');
+  });
 });

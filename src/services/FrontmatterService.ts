@@ -2,7 +2,7 @@ import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
-import { joinNote, setFrontmatterKeys, setTopLevelKeys } from '../utils/noteText.js';
+import { editKeys, joinNote, setFrontmatterKeys } from '../utils/noteText.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -28,6 +28,20 @@ export class FrontmatterService {
   } {
     const result = matter(raw);
     const data = normalizeSexagesimal(cloneData(result.data));
+    // The plugin reads `title: 10:30` or `title: 2026-02-26` as the string written; keep that string.
+    if (data.title !== undefined && typeof data.title !== 'string') {
+      const written = this.readAsWritten(raw).data.title;
+      if (typeof written === 'string') data.title = written;
+    }
+    return { data, content: result.content };
+  }
+
+  private readAsWritten(raw: string): { data: Record<string, unknown>; content: string } {
+    const result = matter(raw, {
+      engines: { yaml: text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object },
+    });
+    const loaded: unknown = result.data;
+    const data = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};
     return { data, content: result.content };
   }
 
@@ -36,12 +50,8 @@ export class FrontmatterService {
    * frontmatter stays the string in the file (see asWrittenSchema).
    */
   async readNote(vaultRelativePath: string): Promise<{ frontmatter: Record<string, unknown>; body: string }> {
-    const result = matter(await this.vault.readFile(vaultRelativePath), {
-      engines: { yaml: text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object },
-    });
-    const loaded: unknown = result.data;
-    const frontmatter = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};
-    return { frontmatter, body: noteBody(result.content) };
+    const { data, content } = this.readAsWritten(await this.vault.readFile(vaultRelativePath));
+    return { frontmatter: data, body: noteBody(content) };
   }
 
   /**
@@ -51,14 +61,20 @@ export class FrontmatterService {
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
+   *
+   * Returns an undo that puts the note back byte for byte, unless it changed after this write.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<() => Promise<void>> {
     const raw = await this.vault.readFile(vaultRelativePath);
     const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
+    if (next === raw) return async () => {};
+    await this.vault.writeFile(vaultRelativePath, next);
+    return async () => {
+      if (await this.vault.readFile(vaultRelativePath) === next) await this.vault.writeFile(vaultRelativePath, raw);
+    };
   }
 
   /** Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it */
@@ -68,7 +84,7 @@ export class FrontmatterService {
     bodyContent: string,
   ): Promise<void> {
     const body = bodyContent.endsWith('\n') ? bodyContent : `${bodyContent}\n`;
-    const lines = setTopLevelKeys([], Object.entries(frontmatter), '\n');
+    const { lines } = editKeys([], {}, Object.entries(frontmatter), '\n');
     await this.vault.writeFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
   }
 }
