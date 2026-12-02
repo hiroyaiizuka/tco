@@ -488,7 +488,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(dry.status).toBe(0);
     expect(dry.body).toEqual(expect.objectContaining({ success: true, dryRun: true }));
     expect(dry.body.plannedWrites).toEqual([
-      { op: 'write', path: sandbox.path('TaskChute', 'Task', 'e2e dry.md'), bytes: expect.any(Number) },
+      { op: 'create', path: sandbox.path('TaskChute', 'Task', 'e2e dry.md'), bytes: expect.any(Number) },
     ]);
     expect(existsSync(sandbox.path('TaskChute', 'Task', 'e2e dry.md'))).toBe(false);
     expect(sandbox.json<ListBody>('list', DATE).body.tasks.map(task => task.taskId)).not.toContain(dry.body.taskId);

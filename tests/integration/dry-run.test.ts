@@ -106,7 +106,7 @@ describe('--dry-run and TCO_READONLY', () => {
     {
       command: 'add',
       prepare: async () => ['add', 'Planned task'],
-      writes: () => ['write vault/TaskChute/Task/Planned task.md'],
+      writes: () => ['create vault/TaskChute/Task/Planned task.md'],
     },
     {
       command: 'move',
@@ -290,7 +290,7 @@ describe('--dry-run and TCO_READONLY', () => {
 
     expect(run.exitCode).toBeUndefined();
     expect(run.body.dryRun).toBe(true);
-    expect(planned(run.body)).toEqual(['write vault/TaskChute/Task/Both.md']);
+    expect(planned(run.body)).toEqual(['create vault/TaskChute/Task/Both.md']);
   });
 
   it('a dry start leaves the task idle in tco list', async () => {

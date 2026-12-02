@@ -93,7 +93,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 # {
 #   "success": true, "taskId": "tc-task-...", ...,
 #   "dryRun": true,
-#   "plannedWrites": [{ "op": "write", "path": "/path/to/vault/TaskChute/Task/新しいタスク.md", "bytes": 120 }]
+#   "plannedWrites": [{ "op": "create", "path": "/path/to/vault/TaskChute/Task/新しいタスク.md", "bytes": 120 }]
 # }
 ```
 
