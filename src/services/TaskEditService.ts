@@ -7,6 +7,7 @@ import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } 
 import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
 import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
+import { isPluginTaskFile } from '../utils/taskFile.js';
 
 /** What to change; `null` removes the field, a missing key leaves it alone. Values are already validated. */
 export interface EditRequest {
@@ -119,14 +120,6 @@ function bodyHead(body: string): string[] {
   return lines.slice(0, BODY_HEAD_LINES);
 }
 
-/** The plugin's isTaskFile: a `#task` anywhere in the file, `task` in tags, or a truthy estimatedMinutes. */
-function pluginSeesTask(raw: string, data: Record<string, unknown>): boolean {
-  if (raw.includes('#task')) return true;
-  const tags = data.tags;
-  if (Array.isArray(tags) ? tags.includes('task') : tags === 'task') return true;
-  return Boolean(data.estimatedMinutes);
-}
-
 /** Edits a task note's frontmatter fields and body in place. Never renames the file or touches runs and routine rules. */
 export class TaskEditService {
   constructor(
@@ -151,7 +144,7 @@ export class TaskEditService {
     const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
     const next = joinNote({ ...note, lines, body });
 
-    if (pluginSeesTask(raw, before) && !pluginSeesTask(next, after)) {
+    if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
       throw new Error('After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }
 
