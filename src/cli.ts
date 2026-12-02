@@ -15,6 +15,7 @@ import { CommentService } from './services/CommentService.js';
 import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
+import { TaskEditService } from './services/TaskEditService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -31,6 +32,7 @@ import { reviewCommand } from './commands/review.js';
 import { duplicateCommand } from './commands/duplicate.js';
 import { resetCommand } from './commands/reset.js';
 import { restoreCommand } from './commands/restore.js';
+import { editCommand, type EditOptions } from './commands/edit.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
@@ -51,6 +53,7 @@ export interface ServiceContainer {
   taskDuplicateService: TaskDuplicateService;
   taskResetService: TaskResetService;
   taskRestoreService: TaskRestoreService;
+  taskEditService: TaskEditService;
 }
 
 export async function createServices(vaultPath: string): Promise<ServiceContainer> {
@@ -87,6 +90,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     configService, taskLoaderService, runningTaskService, executionLogService, dayStateService,
   );
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
+  const taskEditService = new TaskEditService(vault, taskMutationService);
 
   return {
     configService,
@@ -104,6 +108,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     taskDuplicateService,
     taskResetService,
     taskRestoreService,
+    taskEditService,
   };
 }
 
@@ -366,6 +371,30 @@ export function createProgram(): Command {
         await restoreCommand(services, taskId, { json, ...cmdOpts });
       });
     });
+
+  // tco edit <taskId>
+  const edit = program
+    .command('edit')
+    .description('Edit a task note: display title, scheduled time, estimate, project, body. ' +
+      'The display name is the frontmatter title; the file name does not change (renaming is not supported yet)')
+    .argument('<taskId>', 'Task ID')
+    .option('--title <text>', 'Display name (frontmatter title)')
+    .option('--time <HH:mm>', 'Scheduled time')
+    .option('--no-time', 'Remove the scheduled time (the reminder stays, as in the plugin)')
+    .option('--estimate <minutes>', 'Estimated minutes (a positive integer)')
+    .option('--no-estimate', 'Remove the estimate')
+    .option('--project <name>', 'Project name')
+    .option('--no-project', 'Remove the project')
+    .option('--body <text>', 'Replace the whole body (everything after the frontmatter)')
+    .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)');
+  // --time and --no-time share one value, so the last one would win silently; record each flag given to refuse both.
+  const given = new Set<string>();
+  for (const option of edit.options) edit.on(`option:${option.name()}`, () => given.add(option.name()));
+  edit.action(async (taskId: string, cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help'>) => {
+    await withServices(program, async (services, { json }) => {
+      await editCommand(services, taskId, { json, ...cmdOpts, given, help: edit.helpInformation() });
+    });
+  });
 
   return program;
 }
