@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'edit']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'duplicate', 'edit']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -420,5 +420,44 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const both = sandbox.json<{ success: boolean; error: string }>('log', today, '--month', month);
     expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.' } });
+  });
+
+  it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done（元の行はプラグインと同じく出ない）→ reset --instance → 両方 idle', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const logDir = sandbox.path('TaskChute', 'Log');
+    type Row = { taskId: string; instanceId: string; state: string; isDuplicate: boolean };
+    const rows = (taskId: string): Array<[string, string, boolean]> => sandbox.json<{ tasks: Row[] }>('list', today).body.tasks
+      .filter(task => task.taskId === taskId)
+      .map((task): [string, string, boolean] => [task.instanceId, task.state, task.isDuplicate])
+      .sort((a, b) => Number(a[2]) - Number(b[2]));
+
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e twice', '--date', today).body.taskId;
+    const duplicated = sandbox.json<Record<string, unknown>>('duplicate', taskId, '--time', '23:30');
+    expect(duplicated.status).toBe(0);
+    const dupId = duplicated.body.instanceId as string;
+    expect(duplicated.body).toEqual({
+      success: true, action: 'duplicate', taskId, instanceId: dupId, sourceInstanceId: `${taskId}::${today}`,
+      date: today, slotKey: '16:00-0:00', scheduledTime: '23:30',
+    });
+    expect(dupId).toMatch(new RegExp(`^${taskId}_${today}_dup-`));
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'idle', true]]);
+
+    expect(sandbox.json('start', taskId, '--instance', dupId).body).toMatchObject({ success: true, instanceId: dupId });
+    expect(rows(taskId)).toEqual(expect.arrayContaining([[`${taskId}::${today}`, 'idle', false], [dupId, 'running', true]]));
+    const [record] = JSON.parse(readFileSync(join(logDir, 'running-task.json'), 'utf8')) as Array<Record<string, unknown>>;
+    expect(record).toMatchObject({ instanceId: dupId, taskId, taskPath: 'TaskChute/Task/e2e twice.md' });
+
+    const stopped = sandbox.json<Record<string, unknown>>('stop', taskId, '--instance', dupId);
+    expect(stopped.body).toMatchObject({ success: true, instanceId: dupId });
+    // The plugin's loader lists a task that ran that day only through its runs (TaskLoaderService.loadTasksForContext).
+    expect(rows(taskId)).toEqual([[dupId, 'done', true]]);
+
+    const again = sandbox.json<{ error: string }>('start', taskId);
+    expect(again.status).toBe(1);
+    expect(again.body.error).toContain(`tco duplicate ${taskId}\n  tco start ${taskId} --instance <instanceId printed by duplicate>`);
+
+    const reset = sandbox.json<Record<string, unknown>>('reset', taskId, '--instance', dupId);
+    expect(reset.status).toBe(0);
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'idle', true]]);
   });
 });

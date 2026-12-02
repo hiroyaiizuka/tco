@@ -19,6 +19,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco stop` の後の `tco reset <taskId>` で、`tco list` のその行が `idle` に戻り、inbox に `op: "delete"` の 1 行が足される（`YYYY-MM-tasks.json` は作らない）。実行中なら `running-task.json` から外れる。未実行なら exit 0 で `was: "idle"`。同じ日に終えた実行が 2 つ以上なら `--instance` が無いと exit 1。その日に削除されたタスクは exit 1。
 - `tco delete` の後の `tco restore <taskId>` で、`tco list` にそのタスクが戻る（ルーチンも）。2 回目は exit 0 で `restored` が 0。`--permanent` で消したタスクは exit 1。
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco duplicate <taskId> --json` の後の `tco list --json` に、元の行のすぐ後ろに `isDuplicate: true` の行が 1 つ増える（`--time` ならその時刻、`--slot` ならその時間帯）。その複製は `tco start` / `stop` / `comment` の `--instance <instanceId>` で動かせ、running-task.json の記録と実行ログの instanceId は複製の物になる。`--instance` を付けなければ元（複製でない方）を選ぶ。その日に出ていないタスクは exit 1。
 - `tco edit <taskId> --title --time --estimate --project --json` の後の `tco show --json` で `frontmatter.title`・`scheduledTime`・`estimatedMinutes`・`project` が新しい値になり、ほかの frontmatter のキーと順序はそのまま。`--body` / `--body-file`（`-` で stdin）の後は `body` だけが変わる。`--no-time` の後は `scheduledTime` が `null`。同じ項目の書く／消すを両方、または何も指定しないと exit 1。出力の `before` / `after` に `bodyLength`・`bodyHead`。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
@@ -37,18 +38,18 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
 | `tco routinize <taskId>` | タスクをルーチンにする |
 | `tco remind <taskId>` | リマインダーの時刻を付ける・外す |
-| `tco start <taskId>` | タスクを始める（`--date`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る |
-| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
-| `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date`）。`--day <text>` ならその日のコメント |
+| `tco duplicate <taskId>` | その日にタスクのインスタンスをもう 1 つ作る（`--date` `--time` `--slot`）。プラグインの「Duplicate selected task」と同じく、日次状態の `duplicatedInstances` に 1 件と並び順を足す |
+| `tco start <taskId>` | タスクを始める（`--date` `--instance`）。`running-task.json` に記録を足し、プラグインの画面にも実行中で出る |
+| `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--instance` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
+| `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date` `--instance`）。`--day <text>` ならその日のコメント |
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
 
-`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel` を出し、最上位に `dayComments` を出す。
+`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate` を出し、最上位に `dayComments` を出す。
 
 ## 次に来る予定
 
-- `tco duplicate <taskId>`：同じ日に終えたタスクをもう一度やる。
 - 実行後コメントをプロジェクトノートにも書き写す（プラグインの ProjectNoteSyncService と同じ）。
 
 ## マイルストーン
@@ -58,9 +59,14 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | 0.1.0 | 上の 7 コマンド | `npm run check` と `npm run test:e2e` が PASS |
 | 0.2.0 | start / stop / comment | 同上。実行ログの形式をプラグインのコードと突き合わせる |
 
-## やらないこと／後回し
+## 後回し
 
-- 後回し：`tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
+- `tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
+- `tco list` の並びを state 優先（done → running → idle）までプラグインに合わせる。
+- `hiddenRoutines` の `_base` id への対応。
+- `TaskExecutionService`（339 行）の分割。
+
+## やらないこと
 
 - Obsidian の画面を操作しない・Obsidian を起動しない。プラグインの代わりに画面を出さない。
 - ネットワーク通信（同期・クラウド・テレメトリ）。

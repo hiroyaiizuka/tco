@@ -12,6 +12,7 @@ import { RunningTaskService } from './services/RunningTaskService.js';
 import { ExecutionLogService } from './services/ExecutionLogService.js';
 import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { CommentService } from './services/CommentService.js';
+import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { TaskEditService } from './services/TaskEditService.js';
@@ -28,10 +29,12 @@ import { startCommand } from './commands/start.js';
 import { stopCommand } from './commands/stop.js';
 import { commentCommand } from './commands/comment.js';
 import { reviewCommand } from './commands/review.js';
+import { duplicateCommand } from './commands/duplicate.js';
 import { resetCommand } from './commands/reset.js';
 import { restoreCommand } from './commands/restore.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { parseStrictInteger } from './utils/number.js';
+import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
 export interface ServiceContainer {
@@ -47,6 +50,7 @@ export interface ServiceContainer {
   executionLogService: ExecutionLogService;
   taskExecutionService: TaskExecutionService;
   commentService: CommentService;
+  taskDuplicateService: TaskDuplicateService;
   taskResetService: TaskResetService;
   taskRestoreService: TaskRestoreService;
   taskEditService: TaskEditService;
@@ -67,6 +71,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     vault, pathService, frontmatterService, dayStateService, settingsService, executionLogService, runningTaskService,
   );
   const taskMutationService = new TaskMutationService(vault, pathService, frontmatterService, dayStateService);
+  const sectionConfig = new SectionConfigService(settingsService.getSettings().customSections);
   const taskExecutionService = new TaskExecutionService(
     configService,
     taskLoaderService,
@@ -75,11 +80,12 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     runningTaskService,
     executionLogService,
     dayStateService,
-    new SectionConfigService(settingsService.getSettings().customSections),
+    sectionConfig,
   );
   const commentService = new CommentService(
     configService, dayStateService, executionLogService, taskExecutionService, taskMutationService, taskLoaderService,
   );
+  const taskDuplicateService = new TaskDuplicateService(taskLoaderService, dayStateService, taskMutationService, sectionConfig);
   const taskResetService = new TaskResetService(
     configService, taskLoaderService, runningTaskService, executionLogService, dayStateService,
   );
@@ -99,6 +105,7 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     executionLogService,
     taskExecutionService,
     commentService,
+    taskDuplicateService,
     taskResetService,
     taskRestoreService,
     taskEditService,
@@ -268,7 +275,8 @@ export function createProgram(): Command {
     .description('Start a task (records a running timer the plugin shows)')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
-    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+    .option('--instance <instanceId>', 'Row to start, such as a duplicate (default: the task\'s own row)', parseInstanceIdOption)
+    .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await startCommand(services, taskId, { json, ...cmdOpts });
       });
@@ -280,10 +288,13 @@ export function createProgram(): Command {
     .description('Stop a running task and log the execution')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the timer runs on (default: today)')
+    .option('--instance <instanceId>', 'Timer to stop, such as a duplicate\'s (default: the task\'s own)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution (as the plugin\'s "Leave a comment")')
     .option('--focus <0-5>', 'Focus level, 0-5')
     .option('--energy <0-5>', 'Energy level, 0-5')
-    .action(async (taskId: string, cmdOpts: { date?: string; comment?: string; focus?: string; energy?: string }) => {
+    .action(async (taskId: string, cmdOpts: {
+      date?: string; instance?: string; comment?: string; focus?: string; energy?: string;
+    }) => {
       await withServices(program, async (services, { json }) => {
         await stopCommand(services, taskId, { json, ...cmdOpts });
       });
@@ -297,7 +308,8 @@ export function createProgram(): Command {
     .argument('[text...]', 'Comment text (words are joined with spaces)')
     .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
-    .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string }) => {
+    .option('--instance <instanceId>', 'Running row to comment on, such as a duplicate (default: the task\'s own)', parseInstanceIdOption)
+    .action(async (taskId: string | undefined, words: string[], cmdOpts: { day?: string; date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await commentCommand(services, taskId, words, { json, ...cmdOpts });
       });
@@ -309,7 +321,7 @@ export function createProgram(): Command {
     .description('Leave a comment and focus/energy levels on a finished execution')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task ran (default: today)')
-    .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)')
+    .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution')
     .option('--focus <0-5>', 'Focus level, 0-5')
     .option('--energy <0-5>', 'Energy level, 0-5')
@@ -321,13 +333,27 @@ export function createProgram(): Command {
       });
     });
 
+  // tco duplicate <taskId>
+  program
+    .command('duplicate')
+    .description('Add one more instance of a task on a day (as the plugin\'s "Duplicate selected task")')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date the task is listed on (default: today)')
+    .option('--time <HH:mm>', 'Scheduled time of the duplicate (default: the task\'s)')
+    .option('--slot <key>', 'Slot of the duplicate (default: the task\'s, or --time\'s)')
+    .action(async (taskId: string, cmdOpts: { date?: string; time?: string; slot?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await duplicateCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
   // tco reset <taskId>
   program
     .command('reset')
     .description('Put a running or done task back to idle (as the plugin\'s "Reset selected task")')
     .argument('<taskId>', 'Task ID')
     .option('--date <date>', 'Date the task is listed on (default: today)')
-    .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day')
+    .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day', parseInstanceIdOption)
     .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
       await withServices(program, async (services, { json }) => {
         await resetCommand(services, taskId, { json, ...cmdOpts });

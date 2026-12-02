@@ -8,7 +8,8 @@ import { SectionConfigService } from './SectionConfigService.js';
 import type { SettingsService } from './SettingsService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
-import { buildDoneInstances, restoreRunningInstances } from './TaskStateService.js';
+import { buildDoneInstances, restoreDuplicatedInstances, restoreRunningInstances } from './TaskStateService.js';
+import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, timeToSeconds } from '../utils/date.js';
 
@@ -41,8 +42,10 @@ export class TaskLoaderService {
     return (await this.loadDay(dateKey, now)).instances;
   }
 
-  /** The day's instances, every task note in the folder (due that day or not), and the day's executions they were built from. */
-  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[] }> {
+  /** The day's instances, every task note in the folder (due that day or not), and the day's executions and state they were built from. */
+  async loadDay(dateKey: string, now: Date = new Date()): Promise<{
+    instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
+  }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
@@ -61,9 +64,7 @@ export class TaskLoaderService {
       }
     }
 
-    // Add duplicated instances
-    const duplicated = this.restoreDuplicatedInstances(dayState, instances, dateKey);
-    instances.push(...duplicated);
+    restoreDuplicatedInstances(instances, tasks, executions, dateKey, dayState, this.sectionConfig, now);
 
     const runningRecords = await this.runningTaskService.loadForDate(dateKey);
     restoreRunningInstances(runningRecords, instances, tasks, dateKey, dayState, this.sectionConfig, now);
@@ -71,7 +72,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return { instances, tasks, executions };
+    return { instances, tasks, executions, dayState };
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */
@@ -142,7 +143,7 @@ export class TaskLoaderService {
 
     // Check deleted instances
     const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
-    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId)) {
+    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId, dateKey)) {
       return [];
     }
 
@@ -255,45 +256,6 @@ export class TaskLoaderService {
     return formatDate(new Date(taskData.createdMillis));
   }
 
-  private restoreDuplicatedInstances(
-    dayState: DayState,
-    existingInstances: TaskInstance[],
-    dateKey: string,
-  ): TaskInstance[] {
-    const result: TaskInstance[] = [];
-    const existingIds = new Set(existingInstances.map(i => i.instanceId));
-    const deletedDuplicatedIds = new Set(
-      dayState.deletedInstances
-        .filter(d => typeof d.instanceId === 'string' && DayStateService.isDeleted(d))
-        .map(d => d.instanceId as string),
-    );
-
-    for (const dup of dayState.duplicatedInstances) {
-      if (existingIds.has(dup.instanceId)) continue;
-      if (deletedDuplicatedIds.has(dup.instanceId)) continue;
-      if (dup.restoredAt && dup.createdMillis && dup.restoredAt > dup.createdMillis) continue;
-
-      // Find the original task in existing instances
-      const original = existingInstances.find(i =>
-        i.task.filePath === dup.originalPath || i.task.taskId === dup.originalTaskId,
-      );
-
-      if (original) {
-        const instance: TaskInstance = {
-          task: { ...original.task },
-          instanceId: dup.instanceId,
-          state: 'idle',
-          slotKey: dup.slotKey || original.slotKey,
-          date: dateKey,
-          createdMillis: dup.createdMillis,
-        };
-        result.push(instance);
-      }
-    }
-
-    return result;
-  }
-
   private sortInstances(instances: TaskInstance[], dayState: DayState): void {
     const slotKeys = this.sectionConfig.getSlotKeys();
     const slotIndex = (key: string): number => {
@@ -303,23 +265,19 @@ export class TaskLoaderService {
     };
 
     instances.sort((a, b) => {
-      if (this.useOrderBasedSort) {
-        // Sort by order if enabled and available
-        const orderKeyA = `${a.task.taskId || a.task.filePath}::${a.slotKey}`;
-        const orderKeyB = `${b.task.taskId || b.task.filePath}::${b.slotKey}`;
-        const orderA = (Object.hasOwn(dayState.orders, orderKeyA) ? dayState.orders[orderKeyA] : undefined) ??
-          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyA) ? dayState.ordersMeta[orderKeyA]?.order : undefined);
-        const orderB = (Object.hasOwn(dayState.orders, orderKeyB) ? dayState.orders[orderKeyB] : undefined) ??
-          (dayState.ordersMeta && Object.hasOwn(dayState.ordersMeta, orderKeyB) ? dayState.ordersMeta[orderKeyB]?.order : undefined);
+      // Slots in time order; a saved order counts only within its slot, as on the plugin's board.
+      const slotDiff = slotIndex(a.slotKey) - slotIndex(b.slotKey);
+      if (slotDiff !== 0) return slotDiff;
+      if (this.useOrderBasedSort && a.slotKey === b.slotKey) {
+        const orderA = savedOrderOf(dayState, orderKeyOf(a));
+        const orderB = savedOrderOf(dayState, orderKeyOf(b));
 
         if (orderA !== undefined && orderB !== undefined) return orderA - orderB;
         if (orderA !== undefined) return -1;
         if (orderB !== undefined) return 1;
       }
 
-      // Fallback: sort by slot index (time order), then scheduled time, then name
-      const slotDiff = slotIndex(a.slotKey) - slotIndex(b.slotKey);
-      if (slotDiff !== 0) return slotDiff;
+      // Then scheduled time, then name
       const timeA = a.task.scheduledTime || '';
       const timeB = b.task.scheduledTime || '';
       if (timeA !== timeB) {

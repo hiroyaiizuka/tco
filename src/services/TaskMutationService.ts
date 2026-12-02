@@ -82,10 +82,8 @@ export class TaskMutationService {
       // Restore deleted tombstones on destination so moved tasks become visible again.
       await updateDay(toDate, state => {
         for (const entry of state.deletedInstances) {
-          const matchesTaskId = entry.taskId === taskId;
-          const matchesInstance = entry.instanceId === destinationInstanceId;
-          const matchesPermanentPath = entry.deletionType === 'permanent' && entry.path === filePath;
-          if (!matchesTaskId && !matchesInstance && !matchesPermanentPath) continue;
+          // The deletions that keep the task's own row off that day, as tco list reads them (not a duplicate's).
+          if (!DayStateService.deletionMatches(entry, filePath, destinationInstanceId, taskId, toDate)) continue;
 
           const deletedAt = DayStateService.deletedAtOf(entry);
           const restoredAt = entry.restoredAt ?? 0;

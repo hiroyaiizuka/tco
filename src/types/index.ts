@@ -82,6 +82,8 @@ export interface TaskInstance {
   executionComment?: string; // done only
   focusLevel?: number; // done only, 0-5
   energyLevel?: number; // done only, 0-5
+  /** A row from `duplicatedInstances` (the plugin's "Duplicate selected task"). */
+  isDuplicate?: boolean;
   /** running only: the running-task.json records the board shows as this row (not printed). */
   timers?: RunningTaskRecord[];
 }
@@ -175,6 +177,10 @@ export interface DuplicatedInstance {
   restoredAt?: number;
   slotKey?: string;
   originalSlotKey?: string;
+  /** The duplicate's own scheduled time (null clears the note's), over the note's. */
+  scheduledTime?: string | null;
+  /** The duplicate's own reminder (null clears the note's). tco carries it over but never sets it. */
+  reminderTime?: string | null;
 }
 
 export interface SlotOverrideEntry {

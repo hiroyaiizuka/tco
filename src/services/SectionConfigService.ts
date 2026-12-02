@@ -84,6 +84,12 @@ export class SectionConfigService {
     return this.slotKeysCache.includes(slotKey);
   }
 
+  /** A slot key given on the command line, or an error naming the ones there are. */
+  requireValidSlotKey(slotKey: string): string {
+    if (this.isValidSlotKey(slotKey)) return slotKey;
+    throw new Error(`Invalid slot key: "${slotKey}". Use one of: ${[...this.slotKeysCache, 'none'].join(', ')}`);
+  }
+
   private getSlotIndex(totalMinutes: number): number {
     for (let i = this.boundaryMinutesCache.length - 1; i >= 0; i--) {
       if (totalMinutes >= this.boundaryMinutesCache[i]) return i;

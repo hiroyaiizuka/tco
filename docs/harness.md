@@ -28,7 +28,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 
 | テスト | 確かめること |
 | --- | --- |
-| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名（start・stop・comment・review・show・log・reset・restore・edit を含む）を出す |
+| `e2e/cli.test.ts` › help | `tco --help` が exit 0 で、全コマンド名（start・stop・comment・review・show・log・reset・restore・duplicate・edit を含む）を出す |
 | › list | `tco list 2026-02-15 --json` が exit 0 で、`date`・`tasks`・`count` を持つ JSON を返す |
 | › add → list | `tco add "e2e task" --date 2026-02-15 --json` で足したタスクが `list` に出て、タスクノートが Vault にできる |
 | › add → delete → list | `tco delete <taskId> --date 2026-02-15 --json` の後、`list` から消える |

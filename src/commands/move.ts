@@ -44,11 +44,7 @@ export async function moveCommand(
   try {
     if (options.slot) {
       const settings = services.settingsService.getSettings();
-      const sectionConfig = new SectionConfigService(settings.customSections);
-      if (!sectionConfig.isValidSlotKey(options.slot)) {
-        const available = [...sectionConfig.getSlotKeys(), 'none'];
-        throw new Error(`Invalid slot key: "${options.slot}". Use one of: ${available.join(', ')}`);
-      }
+      new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
 
     if (options.date) {

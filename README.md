@@ -10,7 +10,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
 - 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）
-- タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）
+- タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
@@ -143,7 +143,8 @@ Tasks for 2026-02-27 (3 tasks):
       ],
       "executionComment": "思ったより早く終わった",
       "focusLevel": 4,
-      "energyLevel": 3
+      "energyLevel": 3,
+      "isDuplicate": false
     }
   ],
   "count": 3,
@@ -155,7 +156,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
 
 ---
 
@@ -487,12 +488,16 @@ tco start tc-task-abc12345
 
 # 過去の日に残っているタスクを開始（プラグインと同じく、今日に移してから開始）
 tco start tc-task-abc12345 --date 2026-02-26
+
+# tco duplicate で足した複製を開始
+tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2
 ```
 
 - 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
 - もう実行中なら（日付をまたいで動いているタイマーも含む）何も足さず、`alreadyRunning: true` で成功します。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
-- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始するのも、今は未対応です（exit 1。後で入る `tco duplicate` を案内します）。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
+- `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 
 **JSON出力例：**
 
@@ -527,6 +532,7 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
 ```
 
 - 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
+- `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
 
@@ -566,7 +572,7 @@ tco comment --day "今日は午前に集中する"
 tco comment --day "前日の振り返り" --date 2026-02-26
 ```
 
-- 実行中でなければ exit 1（プラグインも実行中のタスクにしか付けられません）。その日に消した・隠した実行中タスクと、AI タスク（`ai_task: true`）も exit 1 です。
+- 実行中でなければ exit 1（プラグインも実行中のタスクにしか付けられません）。複製の実行中タスクには `--instance <instanceId>` を付けます。その日に消した・隠した実行中タスクと、AI タスク（`ai_task: true`）も exit 1 です。
 - 空のコメントは exit 1。前後の空白は取ります。`<taskId>` の後に引用符なしで続けた語は、空白でつないで 1 つのコメントにします（`--day` のコメントは引用符で囲みます）。`-` で始まるコメントは、`tco --json comment -- tc-task-abc12345 "-5分で終わりそう"` のように `--` の後に置きます（オプションは `--` より前に）。
 - 日次状態（`YYYY-MM-state.json`）のその日の `comments` に 1 件足します。ほかのコメントと、tco が知らないプラグインの項目もそのまま保ちます（書く直前にファイルを読み直します）。
 
@@ -684,6 +690,45 @@ tco restore tc-task-abc12345 --date 2026-02-26
   "restored": { "deletedInstances": 1, "hiddenRoutines": 0 }
 }
 ```
+
+---
+
+### `tco duplicate` - 同じ日にもう 1 回やる
+
+その日にタスクのインスタンスをもう 1 つ作ります（プラグインの「Duplicate selected task」）。同じ日に終えたタスクをもう一度やるときに使います。
+
+```bash
+# 今日の一覧にあるタスクを複製し、その複製を開始・終了する
+tco duplicate tc-task-abc12345 --json
+tco start tc-task-abc12345 --instance <instanceId>
+tco stop tc-task-abc12345 --instance <instanceId>
+
+# 複製の予定時刻（その時刻の時間帯に入る）や時間帯を指定
+tco duplicate tc-task-abc12345 --time 15:30
+tco duplicate tc-task-abc12345 --date 2026-02-26 --slot "16:00-0:00"
+```
+
+- その日の `tco list` にそのタスクが出ていなければ exit 1。元にするのは、タスクそのものの行（無ければ複製の行）です。
+- 日次状態（`YYYY-MM-state.json`）のその日の `duplicatedInstances` に 1 件と、元のすぐ後ろに来る並び順（`orders`・`ordersMeta`）を足します。ほかの項目はそのまま保ちます。Obsidian を開いていれば、画面に 2 行目が出ます。
+- 時間帯は `--slot`、無ければ `--time` の時刻の時間帯、どちらも無ければ元の行の時間帯です。
+- 打つたびに複製が 1 つ増えます（プラグインと同じ）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "duplicate",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2",
+  "sourceInstanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "slotKey": "8:00-12:00",
+  "scheduledTime": "09:00"
+}
+```
+
+`scheduledTime` は複製の予定時刻（`--time` が無ければ元のタスクの物、無ければ `null`）。
 
 ---
 

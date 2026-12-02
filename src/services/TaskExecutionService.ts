@@ -62,14 +62,18 @@ export class TaskExecutionService {
    * board: starting a task from a past day moves it to today (target_date),
    * as the plugin's cross-day start does.
    */
-  async start(taskId: string, boardDate: string, now: Date): Promise<StartResult> {
+  async start(taskId: string, boardDate: string, now: Date, instanceId?: string): Promise<StartResult> {
     const todayKey = formatDate(now);
     if (boardDate > todayKey) {
       throw new Error(`Cannot start a task on a future date (${boardDate}). Start it on ${todayKey} or earlier.`);
     }
+    if (instanceId !== undefined && instanceId !== generateInstanceId(taskId, boardDate)) {
+      return this.startDuplicate(taskId, boardDate, now, instanceId);
+    }
 
     // Any date: a timer started before midnight is still running, and a second one would double-count.
-    const records = await this.runningTaskService.listAll();
+    // A duplicate's timer is its own row's and does not count.
+    const records = await this.withoutDuplicates(await this.runningTaskService.listAll());
     const byTaskId = records.find(record => record.taskId === taskId);
     if (byTaskId) return this.alreadyRunning(taskId, byTaskId);
 
@@ -78,9 +82,44 @@ export class TaskExecutionService {
     const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
     if (byPath) return this.alreadyRunning(taskId, byPath);
 
-    const instanceId = generateInstanceId(taskId, todayKey);
+    const newInstanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
-    if (crossDay) await this.assertFreeToday(taskId, instanceId, todayKey, now);
+    if (crossDay) await this.assertFreeToday(taskId, newInstanceId, todayKey, now);
+    return this.startRow(target, taskId, newInstanceId, crossDay, now);
+  }
+
+  /**
+   * Start a duplicate's own row (`tco duplicate`). It runs on its own day only:
+   * the plugin moves the note of a task started from a past day, never a duplicate's.
+   */
+  private async startDuplicate(taskId: string, boardDate: string, now: Date, instanceId: string): Promise<StartResult> {
+    const rows = (await this.taskLoaderService.loadTasksForDate(boardDate, now)).filter(inst => inst.task.taskId === taskId);
+    const target = rows.find(inst => inst.instanceId === instanceId);
+    if (!target) {
+      throw new Error(`Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
+    }
+    if (target.state === 'done') {
+      throw new Error(`${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
+    }
+    if (target.state !== 'idle') {
+      const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
+      if (running) return this.alreadyRunning(taskId, running);
+      throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
+    }
+    if (boardDate !== formatDate(now)) {
+      throw new Error(`${instanceId} is a row of ${boardDate}; a duplicate starts on its own day only. Duplicate the task on today's list instead.`);
+    }
+    return this.startRow(target, taskId, instanceId, false, now);
+  }
+
+  private async startRow(
+    target: TaskInstance,
+    taskId: string,
+    instanceId: string,
+    crossDay: boolean,
+    now: Date,
+  ): Promise<StartResult> {
+    const todayKey = formatDate(now);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
     const record: RunningTaskRecord = {
@@ -126,8 +165,14 @@ export class TaskExecutionService {
    * Stop the timer `taskId` has on `boardDate` and log the execution. A review
    * (comment, focus, energy) goes into the same inbox line, as one upsert.
    */
-  async stop(taskId: string, boardDate: string, now: Date, review: ExecutionReview = {}): Promise<StopResult> {
-    const record = await this.findRunningRecord(taskId, boardDate);
+  async stop(
+    taskId: string,
+    boardDate: string,
+    now: Date,
+    review: ExecutionReview = {},
+    instanceId?: string,
+  ): Promise<StopResult> {
+    const record = await this.findRunningRecord(taskId, boardDate, instanceId);
     const start = new Date(record.startTime);
     if (Number.isNaN(start.getTime())) {
       throw new Error(`The running record of ${taskId} has an invalid startTime: "${record.startTime}"`);
@@ -135,12 +180,12 @@ export class TaskExecutionService {
 
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
     const deviceId = await this.configService.getOrCreateDeviceId();
-    const instanceId = record.instanceId ?? generateInstanceId(taskId, record.date);
+    const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
     const payload: TaskLogEntry = {
       taskTitle: record.taskTitle,
       taskPath: record.taskPath,
       taskId: record.taskId ?? taskId,
-      instanceId,
+      instanceId: loggedId,
       slotKey: record.slotKey,
       startTime: formatTimeHMS(start),
       stopTime: formatTimeHMS(now),
@@ -159,7 +204,7 @@ export class TaskExecutionService {
     return {
       taskId,
       taskTitle: record.taskTitle,
-      instanceId,
+      instanceId: loggedId,
       date: record.date,
       startTime: payload.startTime!,
       stopTime: payload.stopTime!,
@@ -183,15 +228,26 @@ export class TaskExecutionService {
     };
   }
 
+  /** The timers of the tasks' own rows: a record whose instanceId is a duplicate of its day is left out. */
+  private async withoutDuplicates(records: RunningTaskRecord[]): Promise<RunningTaskRecord[]> {
+    const dates = [...new Set(records.filter(record => record.instanceId).map(record => record.date))];
+    const perDate = await Promise.all(dates.map(date => this.dayStateService.loadDay(date)
+      .then(day => day.duplicatedInstances.map(entry => entry.instanceId))
+      // A month whose state file cannot be read names no duplicates; its timers count as the tasks' own, as before.
+      .catch(() => [] as string[])));
+    const duplicates = new Set(perDate.flat());
+    return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
+  }
+
   /** A task moved from a past day must not already have run or be running on today's board. */
   private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
-    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId);
+    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new Error(`Task ${taskId} is already running on ${todayKey}.`);
     }
     const executions = await this.executionLogService.loadExecutionsForDate(todayKey);
     if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
-      throw new Error(`Task ${taskId} is already done on ${todayKey}. Starting it again the same day is not supported yet. To run it once more, use "tco duplicate" (coming in a later release).`);
+      throw new Error(`Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey)}`);
     }
   }
 
@@ -202,11 +258,19 @@ export class TaskExecutionService {
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
+    const idleDuplicates = rows.filter(inst => inst.isDuplicate === true && inst.state === 'idle').map(inst => inst.instanceId);
     if (rows.some(inst => inst.state === 'done')) {
-      throw new Error(`Task ${taskId} is already done on ${boardDate}. Starting it again the same day is not supported yet. To run it once more, use "tco duplicate" (coming in a later release).`);
+      const next = idleDuplicates.length > 0 && boardDate === formatDate(now)
+        ? `Start the duplicate waiting there: tco start ${taskId} --instance ${idleDuplicates[0]}`
+        : runOnceMore(taskId, boardDate, formatDate(now));
+      throw new Error(`Task ${taskId} is already done on ${boardDate}. ${next}`);
     }
-    if (rows.some(inst => inst.state === 'running')) {
+    if (rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true)) {
       throw new Error(`Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
+    }
+    const duplicates = rows.filter(inst => inst.isDuplicate === true).map(inst => inst.instanceId);
+    if (duplicates.length > 0) {
+      throw new Error(`Task ${taskId} has only duplicates on ${boardDate}; pass --instance with one of: ${duplicates.join(', ')}.`);
     }
     const exists = await this.taskMutationService.findTaskByTaskId(taskId);
     throw new Error(exists
@@ -214,13 +278,29 @@ export class TaskExecutionService {
       : `Task not found: ${taskId}`);
   }
 
-  /** Plugin order: instanceId, then taskId, then taskPath; a fallback must match exactly one record. */
-  async findRunningRecord(taskId: string, boardDate: string): Promise<RunningTaskRecord> {
-    const records = await this.runningTaskService.listForDate(boardDate);
+  /**
+   * The timer `instanceId` names, or else the task's own timer (not a
+   * duplicate's), found in the plugin's order: instanceId, then taskId, then
+   * taskPath; a fallback must match exactly one record.
+   */
+  async findRunningRecord(taskId: string, boardDate: string, instanceId?: string): Promise<RunningTaskRecord> {
+    const all = await this.runningTaskService.listForDate(boardDate);
+    if (instanceId !== undefined) {
+      const named = all.find(record => record.instanceId === instanceId);
+      // A record without a taskId (an older plugin's) is the task's when it runs the task's note.
+      const ownerPath = named && !named.taskId ? (await this.taskMutationService.findTaskByTaskId(taskId))?.filePath : undefined;
+      if (named && (named.taskId === taskId || (!named.taskId && named.taskPath === ownerPath))) return named;
+      if (named) throw new Error(`${instanceId} is not a timer of ${taskId}.`);
+      const other = (await this.runningTaskService.listAll()).find(record => record.instanceId === instanceId);
+      throw new Error(other
+        ? `${instanceId} of ${taskId} is not running on ${boardDate}; it is running on ${other.date}. Pass --date ${other.date}.`
+        : `${instanceId} of ${taskId} is not running on ${boardDate}.`);
+    }
     const baseId = generateInstanceId(taskId, boardDate);
-    const exact = records.find(record => record.instanceId === baseId);
+    const exact = all.find(record => record.instanceId === baseId);
     if (exact) return exact;
 
+    const records = await this.withoutDuplicates(all);
     const byTaskId = records.filter(record => record.taskId === taskId);
     if (byTaskId.length === 1) return byTaskId[0];
     if (byTaskId.length > 1) {
@@ -233,11 +313,28 @@ export class TaskExecutionService {
     if (byPath.length > 1) {
       throw new Error(`Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
-    const elsewhere = [...new Set((await this.runningTaskService.listAll())
+    const duplicates = all.filter(record => !records.includes(record) &&
+      (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
+    if (duplicates.length > 0) {
+      throw new Error(`Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
+    }
+    const elsewhere = [...new Set((await this.withoutDuplicates(await this.runningTaskService.listAll()))
       .filter(record => record.taskId === taskId || (!!task && record.taskPath === task.filePath))
       .map(record => record.date))];
     throw new Error(elsewhere.length > 0
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);
   }
+}
+
+/**
+ * How to run a task again the day it already ran: the plugin's "Duplicate
+ * selected task", then start the duplicate. A duplicate starts on its own day
+ * only, so a past day gets no such advice.
+ */
+function runOnceMore(taskId: string, boardDate: string, todayKey: string): string {
+  if (boardDate !== todayKey) return 'A duplicate starts on its own day only, so it cannot run there again.';
+  return 'To run it once more, duplicate it and start the duplicate:\n' +
+    `  tco duplicate ${taskId}\n` +
+    `  tco start ${taskId} --instance <instanceId printed by duplicate>`;
 }

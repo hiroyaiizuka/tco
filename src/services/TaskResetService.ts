@@ -61,7 +61,9 @@ export class TaskResetService {
       if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
       // An instance named on this day is answered for this day.
       if (instanceId === undefined) await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
-      const idle = instanceId !== undefined ? rows.find(row => row.instanceId === instanceId) : rows[0];
+      const idle = instanceId !== undefined
+        ? rows.find(row => row.instanceId === instanceId)
+        : rows.find(row => row.isDuplicate !== true) ?? rows[0];
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
@@ -113,19 +115,27 @@ export class TaskResetService {
       throw new Error(`No instance ${wanted} of ${taskId} on ${dateKey}. ${describeCandidates(rows)}`);
     }
 
-    const running = rows.filter(row => row.state === 'running');
-    const done = rows.filter(row => row.state === 'done');
+    // As start and stop: without --instance, the task's own rows, not its duplicates' (tco duplicate).
+    const own = rows.filter(row => row.isDuplicate !== true);
+    const running = own.filter(row => row.state === 'running');
+    const done = own.filter(row => row.state === 'done');
+    if (running.length + done.length === 0 && rows.some(row => row.isDuplicate === true && row.state !== 'idle')) {
+      throw new Error(`Only duplicates of ${taskId} ran on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
+    }
     if (running.length > 1 || done.length > 1) {
       throw new Error(`Task ${taskId} has ${running.length + done.length} runs on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
     }
-    if (rows.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
+    if (own.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
     return [...running, ...done];
   }
 
   /** Refuse an instance the day's DayState takes off the board, saying whether tco restore brings it back. */
   private async assertOnTheDay(taskId: string, dateKey: string, taskPath: string | undefined, instanceId: string): Promise<void> {
     const day = await this.dayStateService.loadDay(dateKey);
-    if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId)) {
+    if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId, dateKey)) {
+      if (instanceId !== generateInstanceId(taskId, dateKey)) {
+        throw new Error(`${instanceId} of ${taskId} is deleted on ${dateKey}; nothing there to reset. tco restore brings back only the task's own row.`);
+      }
       throw new Error(`Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
     }
     if (!isInstanceVisible(instanceId, taskPath ?? '', taskId, day)) {
