@@ -62,7 +62,8 @@ export class FrontmatterService {
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
    *
-   * Returns an undo that puts the note back byte for byte, unless it changed after this write.
+   * Returns an undo that puts the note back byte for byte. It throws, leaving
+   * the note alone, when the note changed after this write.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
@@ -73,7 +74,10 @@ export class FrontmatterService {
     if (next === raw) return async () => {};
     await this.vault.writeFile(vaultRelativePath, next);
     return async () => {
-      if (await this.vault.readFile(vaultRelativePath) === next) await this.vault.writeFile(vaultRelativePath, raw);
+      if (await this.vault.readFile(vaultRelativePath) !== next) {
+        throw new Error('the note changed after tco wrote it, so tco left it as it is');
+      }
+      await this.vault.writeFile(vaultRelativePath, raw);
     };
   }
 
