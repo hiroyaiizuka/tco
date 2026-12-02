@@ -12,7 +12,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | 単体・結合 | `npm test` | CI | jest（ts-jest）。`tests/**/*.test.ts`。services は `tests/fixtures/vault` を読み、書く物は一時フォルダで |
 | build | `npm run build` | CI | esbuild で `dist/tco.js` を作る |
 | CLI E2E | `npm run test:e2e` | CI（e2e ジョブ）、手元 | `dist/tco.js` を子プロセスで動かし、出力・exit code・Vault の変化を見る |
-| 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review / reset / restore が出るか、AI タスクの行が出て start で崩れないか |
+| 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review / reset / restore が出るか、AI タスクの行が出て start で崩れないか、`add --ai` のノートがプラグインに AI タスクとして読まれるか |
 
 `npm run check` は上から build までを順に回す。`npm run test:e2e` は先に build してから E2E を回す。実機 E2E は `npm run check` に入れず、CI の別ジョブで回す。
 
@@ -43,6 +43,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › add → edit → show | `edit --title --time --estimate --project` の後の `show` に新しい値、frontmatter のキーの順序はそのままで新しいキーは後ろ、`reminder_time` も残る。`--body-file`（ファイルと `-` の stdin）で本文だけが変わり frontmatter はバイト単位で同じ。`--no-time` で `scheduledTime` が `null`、2 回目は `changed: []`。`--time` と `--no-time` の両方、何も無しは exit 1（help に「ファイル名は変わらない」）。人向けに `title: 旧 → 新` |
 | › ルーチンの delete → restore、完全削除 | ルーチンを `delete` → `restore` で `deletedInstances: 1`・`hiddenRoutines: 1`、`list` に戻る。`delete --permanent` したタスクの `restore` は exit 1 で `.trash/<名前>` を案内する |
 | › AI タスク（`ai_task: true`）の start → start --timer-only → stop | プラグインの形の AI ノートを置き、`start` が exit 1 で `reason: "ai-task"`・`isAiTask: true`（人向けは stderr）、`TaskChute/Log` は不変。`start --timer-only` で `timerOnly: true` と `warning`、`list --json` の行が `running`・`isAiTask: true`（ほかの行は `false`）、人向けの `list` に `🤖`。`stop` で `warning`、`show --json` が `isAiTask: true` と `done` |
+| › add --ai → list → show → start | `add --ai --host codex --args --cwd --prompt-file -`（stdin、CRLF・`#` 行）で `isAiTask: true` と `ai`、ノートに AI のキーとマーカー（`#` 行は `\#`）。`list --json` の行が idle・`isAiTask: true`、`show --json` の frontmatter に `ai_task: true` と args の配列、本文にマーカー。`start` は exit 1 で `running-task.json` を作らない。人向けの add に「tco does not start it」。`--ai` 無しの `--prompt --recipe` は exit 1 でノートが増えない |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -63,6 +64,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `restore.spec.ts` | `tco routinize` したルーチンを画面の「Delete task」で消し（ノートは残る）、`tco restore` で行が画面に戻る（poke なし。プラグインが state.json を監視して restoredAt を採る）。開き直しても出て、`tco list` にも出る |
 | `persistence.spec.ts` | tco だけ・画面だけ・画面 → tco の 3 本と各コメントの後、ビューを開き直して畳んでも、行は全部 done、`comments` と実行ログの entry が全部残り、`tco list` も同じに読む |
 | `ai-task.spec.ts` | プラグインの形の AI ノート（`ai_task: true`）が盤面に行として出て idle、`tco list` で `isAiTask: true`。`tco start`（`--timer-only` なし）は exit 1 で、`running-task.json` は空のまま、行も idle のまま。🤖 の行飾りと AI の実行は Pro ライセンスが要るので見ない（CI に無い） |
+| `add-ai.spec.ts` | `tco add --ai --host codex --args --cwd --prompt`（`#` 行入り）のノートを、Obsidian の metadataCache が `ai_task: true`・args の配列・cwd と読み、見出しは `# 名前` と `## Prompt` の 2 つだけ（プロンプトの `#` 行が節を切らない）。盤面に行として出て idle、`tco list` で `isAiTask: true`。何も起動しない（`running-task.json` は空） |
 
 ### CI だけで回す
 

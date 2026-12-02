@@ -12,7 +12,7 @@ src/
 │   ├─ PlannedVaultService  --dry-run / TCO_READONLY の Vault。書きを WritePlan に記録するだけで、後の読みは記録した中身を見る
 │   ├─ DoctorService        tco doctor の診断（読むだけ）
 │   ├─ SettingsService      プラグインの設定 .obsidian/plugins/taskchute-plus/data.json を読む
-│   ├─ PathService          設定からタスク・ログのフォルダを決める
+│   ├─ PathService          設定からタスク・ログ・レシピのフォルダを決める
 │   ├─ FrontmatterService   タスクノートの frontmatter
 │   ├─ DayStateService      月ごとの日次状態 JSON
 │   ├─ TaskLoaderService / RoutineService / SectionConfigService   その日の一覧を組む
@@ -26,7 +26,7 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える）
 │   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）
+└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（aiTaskNote・recipeReference）・ファイルか stdin のテキスト（textInput）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -58,6 +58,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-02 `tco add --ai` は、AI の部分（frontmatter の `ai_task`〜`recipe` と本文）をプラグインの `createTaskFile` と同じ文字列で書く（`utils/aiTaskNote.ts`。`FrontmatterService.createFile` の `verbatimLines` で、tco add のいつものキーの後ろに足す）。いつものキーは今までどおり js-yaml の書き方（`target_date: '…'`）のままにし、AI の部分だけプラグインの書き方（`"…"` の JSON 文字列）にする。理由：既存の `tco add` の出力を変えないことと、プラグインが読み戻す AI の部分をプラグインと 1 バイトも違えないことの両方を守るため。確かめはプラグインのコードの写し（`tests/integration/plugin-ai-task.ts`）との比較で、tco のコードとは比べない。`--prompt-file` はファイルの最後の改行 1 つを落とす（ファイルの行末であってプロンプトの一部ではないため。CRLF も同じ）。`--cwd` は前後の空白を落とすだけで、パスは解決しない（プラグインが相対パスを Vault から読む。tco は Vault の外を見ない）。`--prompt-file` の読みは `--body-file` と同じ物（`utils/textInput.ts`）。書く前に AI の行を YAML として読み戻し、spec どおりでなければ書かない（`checkedAiTaskFrontmatter`）。`--recipe` の有無はレシピのフォルダの一覧（大文字小文字・ファイルかまで合わせる。macOS の `existsSync` は大文字小文字を区別しない）で見る。ファイル名は stdin を読み終えてから決める。プラグインと同じ限界：プロンプトの `#` で始まる行は節を切らないよう逃がすが、setext の見出し（文の行の直後の `---`・`===`）など `#` で始まらない見出しは逃がさないので、Obsidian の見出しキャッシュではそこで `## Prompt` の節が切れる（プラグインのモーダルで入れても同じ。直すならプラグイン側）。崩れる条件：プラグインが `createTaskFile` の AI の書き方を変える。その時は写しを更新し、バイト一致のテストで差分を見る。
 - 2026-12-02 AI タスク（`ai_task: true`）への `tco start` は、開始する行（`startRow`）か既に動いているタイマーのノート（`alreadyRunning`）で判定し、書く前に拒否する（`AiTaskStartRefused`、`--timer-only` で通す）。taskId で最初に見つかるノートでは判定しない（ノートの複製が同じ taskId を持つため）。`stop` は止めた後で `StopResult.isAiTask` を見てコマンドが `warning` を足す。タイマーのノートが改名・削除されていたら taskId で引き直して判定する（引けなければ人間タスク扱い）。理由：拒否は書く前でないと「何も書かない」を守れず、警告は出力の話なのでコマンドに置く。オプション名 `--timer-only` と `--json` の `reason`・`isAiTask`・`timerOnly`・`warning` は開発マスターの決定。崩れる条件：プラグインが計測だけの AI 行を idle に戻さなくなったら、拒否は要らなくなる。
 - 2026-12-02 `--dry-run` と `TCO_READONLY=1` は、書きを 2 か所でだけ止める。Vault は `createServices` が `VaultService` の代わりに `PlannedVaultService`（書くメソッドを全部上書きし、`WritePlan` に `{ op, path, bytes }` を記録するだけ。フォルダも作らない）を組み、`~/.tcorc` は `ConfigService` に同じ `WritePlan` を渡して `writeRaw` で記録だけにする。各コマンドには if を入れない。記録した中身は同じ実行の後の読みに見せる（overlay）ので、書いてから読み直すコマンドも本番と同じ道を通る。deviceId が無ければ作らず、本物と同じ長さの仮の id（`tc-dev-tco-00000000-…`）で進めて、`plannedWrites` には `<new deviceId>` と出す。出力は `cli.ts` の `withWrites`（`utils/writeGuard.ts` の `runWriting`）の 1 か所で直す：コマンドの成功の出力（`--json` なら `success: true` の JSON、人向けなら stdout の全行）を実行が終わるまで預かり、dry-run なら `dryRun: true` と `plannedWrites` を足して、readonly なら拒否と exit 1 に差し替える。失敗の出力（`success: false`、stderr）はそのまま通す。readonly でも書く予定が 0 件なら拒否しない（拒む物が無い）。`TCO_READONLY` は空と `0` 以外の値をすべて立っているとみなす（`true` などの綴り違いで書きが通らないように、安全側に倒す）。dry-run の書きも、書けないファイル・フォルダには本番と同じく `EACCES` で失敗する（`utils/writable.ts`。readonly は見ずに拒否する）。readonly は、成功の出力が見つからなくても書く予定があれば拒否する。`--dry-run` と `TCO_READONLY` の下では読むだけのコマンド（`withServices`）も `PlannedVaultService` で動かし（出力はいつもどおり）、万一書こうとしたら readonly と同じく拒否する（書くか読むかの振り分けを cli.ts の登録に頼り切らない）。`plannedWrites` の `path` は絶対パス（Vault の中も `~/.tcorc` も同じ形にするため。`tco add` の `filePath` などは今まで通り Vault からの相対）。`VaultService` に書くメソッドが足されて `PlannedVaultService` が上書きしていなければ、`tests/services/PlannedVaultService.test.ts` が落ちる。崩れる条件：コマンドが `console.log` 以外で成功を出すようになる、Vault や `~/.tcorc` を `VaultService`・`ConfigService` を通さずに書くようになる。
 

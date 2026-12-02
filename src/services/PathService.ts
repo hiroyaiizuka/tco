@@ -3,6 +3,7 @@ import type { TaskChuteSettings } from '../types/index.js';
 const GROUP = 'TaskChute';
 const SUBDIR_TASK = 'Task';
 const SUBDIR_LOG = 'Log';
+const SUBDIR_RECIPE = 'Recipes';
 
 /**
  * PathService - Resolves paths based on plugin settings.
@@ -33,6 +34,11 @@ export class PathService {
   getTaskFolderPath(): string {
     const base = this.resolveBase();
     return this.join(base, GROUP, SUBDIR_TASK);
+  }
+
+  /** Get TaskChute/Recipes folder path (the plugin's getRecipeFolderPath) */
+  getRecipeFolderPath(): string {
+    return this.join(this.resolveBase(), GROUP, SUBDIR_RECIPE);
   }
 
   /** Get TaskChute/Log folder path */

@@ -2,7 +2,7 @@ import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
-import { editKeys, joinNote, setFrontmatterKeys } from '../utils/noteText.js';
+import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -82,16 +82,22 @@ export class FrontmatterService {
   }
 
   /**
-   * Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it.
+   * Create a new markdown file with frontmatter, each key written as updateFrontmatter writes it,
+   * then `verbatimLines` (without line ends) exactly as given, for keys whose spelling the plugin fixes (aiTaskNote.ts).
    * Never replaces a file: throws when one already sits at the path.
    */
   async createFile(
     vaultRelativePath: string,
     frontmatter: Record<string, unknown>,
     bodyContent: string,
+    verbatimLines: readonly string[] = [],
   ): Promise<void> {
     const body = bodyContent.endsWith('\n') ? bodyContent : `${bodyContent}\n`;
-    const { lines } = editKeys([], {}, Object.entries(frontmatter), '\n');
+    const { lines: keyLines } = editKeys([], {}, Object.entries(frontmatter), '\n');
+    const extraLines = verbatimLines.map(line => `${line}\n`);
+    const twice = Object.keys(loadFrontmatter(extraLines)).filter(key => Object.hasOwn(frontmatter, key));
+    if (twice.length > 0) throw new Error(`${twice.join(', ')} would be written twice; nothing was written.`);
+    const lines = [...keyLines, ...extraLines];
     const created = await this.vault.createFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
     if (!created) throw new Error(`${vaultRelativePath} already exists; nothing was written.`);
   }

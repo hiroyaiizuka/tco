@@ -1,11 +1,12 @@
-import { constants } from 'node:fs';
-import { open } from 'node:fs/promises';
 import type { ServiceContainer } from '../cli.js';
 import type { EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
+import { readTextInput, stdinReader } from '../utils/textInput.js';
+
+const BODY_FILE = { option: '--body-file', noun: 'body' };
 
 export interface EditOptions {
   json: boolean;
@@ -31,7 +32,7 @@ export async function editCommand(
   services: ServiceContainer,
   taskId: string,
   options: EditOptions = { json: false },
-  readStdin: () => Promise<string> = readAllStdin,
+  readStdin: () => Promise<string> = stdinReader(BODY_FILE),
 ): Promise<void> {
   try {
     if (!isValidTaskId(taskId)) {
@@ -92,7 +93,7 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.project = checkText('--project', options.project);
   }
 
-  const body = options.bodyFile === undefined ? options.body : await readBodyFile(options.bodyFile, readStdin);
+  const body = options.bodyFile === undefined ? options.body : await readTextInput(BODY_FILE, options.bodyFile, readStdin);
   if (body !== undefined) {
     if (body.includes('\0')) throw new Error('The body must not contain null bytes.');
     // Clearing the body is spelled out (--body ''); an empty file or pipe is more likely a mistake.
@@ -115,66 +116,6 @@ function checkText(option: string, value: string): string {
     throw new Error(`${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
   }
   return value;
-}
-
-/** A note body larger than this is surely a wrong file or pipe. */
-const MAX_BODY_BYTES = 1024 * 1024;
-const TOO_LARGE = `The body is larger than ${MAX_BODY_BYTES} bytes.`;
-
-/**
- * The one file tco reads outside the vault: the body the caller hands over, as
- * it could through stdin. Only a regular file, and only up to MAX_BODY_BYTES.
- */
-async function readBodyFile(path: string, readStdin: () => Promise<string>): Promise<string> {
-  if (path === '-') return readStdin();
-  // One handle for the check and the read, opened without blocking on a FIFO.
-  let handle;
-  try {
-    handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    if (!(await handle.stat()).isFile()) throw new Error('not a regular file');
-  } catch (err) {
-    await handle?.close();
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Cannot read --body-file "${path}": ${reason}`);
-  }
-  try {
-    const buffer = Buffer.allocUnsafe(MAX_BODY_BYTES + 1);
-    let length = 0;
-    for (;;) {
-      const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
-      if (bytesRead === 0) break;
-      length += bytesRead;
-      if (length > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
-    }
-    return decodeBody(buffer.subarray(0, length), `--body-file "${path}"`);
-  } finally {
-    await handle.close();
-  }
-}
-
-/**
- * UTF-8 only: text in another encoding (Shift_JIS, …) is refused rather than
- * written over the body as U+FFFD. A BOM belongs to the file, not to the body, and is dropped.
- */
-function decodeBody(bytes: Uint8Array, source: string): string {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new Error(`${source} is not UTF-8 text.`);
-  }
-}
-
-async function readAllStdin(): Promise<string> {
-  if (process.stdin.isTTY) throw new Error('--body-file - reads the body from stdin; pipe it in.');
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of process.stdin) {
-    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as string);
-    size += buffer.length;
-    if (size > MAX_BODY_BYTES) throw new Error(TOO_LARGE);
-    chunks.push(buffer);
-  }
-  return decodeBody(Buffer.concat(chunks), 'stdin');
 }
 
 const SHOWN: Record<string, keyof NoteFields> = {

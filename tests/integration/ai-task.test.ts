@@ -13,10 +13,10 @@ const DAILY = 'tc-task-daily-001';
 const DAY = '2026-02-26';
 const RUNNING = `${LOG}/running-task.json`;
 
-const START_WARNING = '計測だけ始めるとプラグインが idle に戻し、その日の自動実行も止まる。' +
-  'AI を動かすには Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い）';
-const STOP_WARNING = 'AI の実行（ペインのターミナル）は止まっていない。止めるのは Obsidian の ■ かタブの ×';
-const REFUSAL = `Inbox digest は AI タスク。${START_WARNING}。計測だけでよければ --timer-only`;
+const START_WARNING = 'Starting only the timer makes the plugin reset it to idle and skips today\'s automatic run. ' +
+  'Run the AI with ▶ in Obsidian or, later, `tco ai schedule <taskId>` (not yet available).';
+const STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
+const REFUSAL = `Inbox digest is an AI task. ${START_WARNING} Use --timer-only to start the timer anyway.`;
 
 /** A note as the plugin's add-task modal writes an AI task (TaskCreationService.createTaskFile). */
 function aiNote(aiTask: string, date = DAY): string {

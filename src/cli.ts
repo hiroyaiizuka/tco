@@ -22,7 +22,7 @@ import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
 import { logCommand } from './commands/log.js';
-import { addCommand } from './commands/add.js';
+import { addCommand, type AddOptions } from './commands/add.js';
 import { moveCommand } from './commands/move.js';
 import { deleteCommand } from './commands/delete.js';
 import { routinizeCommand } from './commands/routinize.js';
@@ -243,7 +243,15 @@ export function createProgram(): Command {
     .option('--estimate <minutes>', 'Estimated minutes', parseStrictInteger)
     .option('--project <name>', 'Project name')
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
-    .action(async (name: string, cmdOpts: { date?: string; time?: string; estimate?: number; project?: string; remind?: number }) => {
+    .option('--ai', 'Make it an AI task (ai_task: true) as the plugin\'s add-task modal writes it; ' +
+    'tco only writes the note, TaskChute in Obsidian runs it')
+    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex or cursor (default: claude)')
+    .option('--prompt <text>', 'AI task: the prompt')
+    .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)')
+    .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list')
+    .option('--cwd <path>', 'AI task: the folder to run in (a relative one is read against the vault)')
+    .option('--recipe <path>', 'AI task: a recipe note in the plugin\'s recipe folder (TaskChute/Recipes), by its vault path or [[vault path]]')
+    .action(async (name: string, cmdOpts: Omit<AddOptions, 'json'>) => {
       await withWritingServices(program, async (services, { json }) => {
         await addCommand(services, name, { json, ...cmdOpts });
       });
