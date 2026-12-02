@@ -68,7 +68,10 @@ describe('tco ai link / ai unlink', () => {
 
       const run = await tco('ai', 'link', AI, '--to', 'routine-task', '--match', 'contains');
 
-      expect(run.body).toMatchObject({ success: true, changed: true, linked: { enabled: true, taskTitle: 'routine-task', matchType: 'contains' } });
+      expect(run.body).toMatchObject({
+        success: true, changed: true, linked: { enabled: true, taskTitle: 'routine-task', matchType: 'contains' },
+        warning: 'Replaced the earlier link to "old" (contains, disabled).',
+      });
       expect(await box.readText(AI_PATH)).toBe(before.replace(
         'obsidian_sync: {enabled: false, taskTitle: old, matchType: contains, extra: 1}',
         LINK_LINES('routine-task', 'contains').join('\r\n'),
@@ -111,7 +114,8 @@ describe('tco ai link / ai unlink', () => {
 
       const many = await tco('ai', 'link', AI, '--to', 'task', '--match', 'contains');
       expect((many.body.matchedHumanTasks as unknown[]).length).toBe(5);
-      expect(many.body.warning).toBe('5 human tasks match "task" (contains). The plugin pairs this task with the first of them in the day\'s list.');
+      expect(many.body.warning).toBe('Replaced the earlier link to "2026-03-01" (exact). 5 human tasks match "task" (contains). ' +
+        'Starting any of them starts this task; the plugin keeps it in step with the first of them in the day\'s list.');
     });
 
     it('warns that the plugin starts only an enabled AI routine from a link, and still writes it', async () => {
@@ -130,6 +134,18 @@ describe('tco ai link / ai unlink', () => {
       expect(once.body.warning).toBe('ai-review is not a routine. The plugin starts only an AI routine from a linked human task, ' +
         'and leaves linked notes out of its automatic run, so this task now runs only with ▶ in Obsidian.');
       expect(await linkedInShow()).toEqual({ enabled: true, taskTitle: 'daily-task', matchType: 'exact' });
+    });
+
+    it('warns when another enabled AI routine is already linked to a matching human task', async () => {
+      await box.write('TaskChute/Task/other-ai.md', ['---', 'taskId: "tc-task-other-ai"', 'isRoutine: true', 'ai_task: true',
+        ...LINK_LINES('daily', 'contains'), '---', ''].join('\n'));
+      await box.write('TaskChute/Task/off-ai.md', ['---', 'taskId: "tc-task-off-ai"', 'isRoutine: true', 'routine_enabled: false',
+        'ai_task: true', ...LINK_LINES('daily-task'), '---', ''].join('\n'));
+
+      const run = await tco('ai', 'link', AI, '--to', 'daily-task');
+
+      expect(run.body.warning).toBe('other-ai is also linked to a matching human task. ' +
+        'The plugin starts only the first matching AI routine in the day\'s list.');
     });
 
     it.each([

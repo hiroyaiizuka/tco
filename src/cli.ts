@@ -496,8 +496,8 @@ export function createProgram(): Command {
       'when that task starts and keeps the two in step. A linked note is left out of the plugin\'s automatic run')
     .argument('<aiTaskId>', 'Task ID of the AI task')
     .requiredOption('--to <text>', 'Display name of the human task (its title, else its file name)')
-    .option('--match <type>', 'exact (the whole name, case-sensitive) or contains (the name holds the text)', 'exact')
-    .action(async (taskId: string, cmdOpts: { to: string; match: string }) => {
+    .option('--match <type>', 'exact (the whole name, case-sensitive; the default) or contains (the name holds the text)')
+    .action(async (taskId: string, cmdOpts: { to: string; match?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiLinkCommand(services, taskId, { json, ...cmdOpts });
       });

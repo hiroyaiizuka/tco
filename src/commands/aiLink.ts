@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import type { AiLinkMatchType, AiLinkResult } from '../services/AiLinkService.js';
+import type { AiLinkMatchType } from '../services/AiLinkService.js';
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 
@@ -11,36 +11,7 @@ interface AiLinkOptions {
   match?: string;
 }
 
-export function checkTaskId(taskId: string): void {
-  if (!isValidTaskId(taskId)) {
-    throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-  }
-}
-
-/** The `--json` body of `tco ai link` and `tco ai unlink`. */
-export function aiLinkOutput(action: 'ai-link' | 'ai-unlink', result: AiLinkResult): Record<string, unknown> {
-  return {
-    success: true,
-    action,
-    taskId: result.taskId,
-    linked: result.linked,
-    matchedHumanTasks: result.matchedHumanTasks,
-    changed: result.changed,
-    ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
-  };
-}
-
-export function failAiLink(err: unknown, json: boolean): void {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (json) {
-    console.log(formatOutput({ success: false, error: msg }, true));
-  } else {
-    console.error(`Error: ${msg}`);
-  }
-  process.exit(1);
-}
-
-/** --to trimmed, as the plugin keeps the title; --match exact (default) or contains. Checked before the vault is read. */
+/** --to trimmed, as the plugin keeps the title; --match exact (the default) or contains. Checked before the vault is read. */
 function linkRequest(options: AiLinkOptions): { taskTitle: string; matchType: AiLinkMatchType } {
   const taskTitle = options.to?.trim() ?? '';
   if (taskTitle === '') throw new Error('--to must name the human task (its display name); it must not be empty.');
@@ -61,11 +32,21 @@ export async function aiLinkCommand(
   options: AiLinkOptions = { json: false },
 ): Promise<void> {
   try {
-    checkTaskId(taskId);
+    if (!isValidTaskId(taskId)) {
+      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
+    }
     const { taskTitle, matchType } = linkRequest(options);
     const result = await services.aiLinkService.link(taskId, taskTitle, matchType);
     if (options.json) {
-      console.log(formatOutput(aiLinkOutput('ai-link', result), true));
+      console.log(formatOutput({
+        success: true,
+        action: 'ai-link',
+        taskId: result.taskId,
+        linked: result.linked,
+        matchedHumanTasks: result.matchedHumanTasks,
+        changed: result.changed,
+        ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
+      }, true));
       return;
     }
     const how = matchType === 'exact' ? `named "${taskTitle}"` : `whose name contains "${taskTitle}"`;
@@ -78,6 +59,12 @@ export async function aiLinkCommand(
     for (const warning of result.warnings) lines.push(`Warning: ${warning}`);
     console.log(lines.join('\n'));
   } catch (err) {
-    failAiLink(err, options.json);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      console.log(formatOutput({ success: false, error: msg }, true));
+    } else {
+      console.error(`Error: ${msg}`);
+    }
+    process.exit(1);
   }
 }
