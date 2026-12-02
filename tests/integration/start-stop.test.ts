@@ -379,14 +379,19 @@ describe('tco start / stop', () => {
       expect(await box.readJson(STATE)).toEqual(expected);
     });
 
-    it('does not create a state file that is not there', async () => {
+    // The plugin reloads on the state file's create as on its modify. Without a
+    // file, a month the plugin has saved nothing in yet never showed tco's run
+    // (seen in the plugin E2E), so tco creates the plugin's empty month.
+    it('creates the month\'s state file, empty, when it is not there', async () => {
       await unlink(box.path(STATE));
 
       const started = await box.start(DAILY, at(DAY, '09:00:00'));
-      const stopped = await box.stop(DAILY, at(DAY, '09:10:00'));
+      expect(started.body.success).toBe(true);
+      expect(await box.readJson(STATE)).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: at(DAY, '09:00:00').toISOString() } });
 
-      expect([started.body.success, stopped.body.success]).toEqual([true, true]);
-      expect(box.exists(STATE)).toBe(false);
+      const stopped = await box.stop(DAILY, at(DAY, '09:10:00'));
+      expect(stopped.body.success).toBe(true);
+      expect(await box.readJson(STATE)).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: at(DAY, '09:10:00').toISOString() } });
     });
   });
 });

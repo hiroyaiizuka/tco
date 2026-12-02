@@ -107,12 +107,19 @@ export class DayStateService {
    * reloads the board, which re-reads running-task.json and folds the inbox
    * (TaskChuteView.setupEventListeners / scheduleExternalStateChangeProcessing).
    *
-   * Never creates the file, and leaves a file it cannot parse alone. Returns
+   * A month with no file yet gets the plugin's empty month: the plugin reloads
+   * on the file's create as on its modify, and with no file at all the board
+   * never learns of tco's write. A file it cannot parse is left alone. Returns
    * whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
-    if (!this.vault.fileExists(path)) return false;
+    if (!this.vault.fileExists(path)) {
+      const empty: MonthlyDayStateFile = { days: {}, metadata: { version: DAY_STATE_VERSION, lastUpdated: now.toISOString() } };
+      await this.vault.writeFile(path, JSON.stringify(empty, null, 2));
+      this.cache.delete(monthKey);
+      return true;
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(await this.vault.readFile(path));

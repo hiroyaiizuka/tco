@@ -25,9 +25,10 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 ## 完了の条件（全部通るまで完了と言わない）
 
 1. `npm run check`（lint → typecheck → 単体テスト → build）。lint の無効化や広い抑制で逃げない。
-2. `npm run test:e2e`（ビルド済み `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす）。実機（Obsidian）の E2E は無い。
-3. PR を作る前に `/code-review high origin/main...HEAD`。範囲を省いた素の `/code-review` は打たない（push 済みのブランチでは対象が空のまま 0 件で通る）。指摘は同じブランチで直し、直したら 1 からやり直す。
-4. PR 本文は `visual-pr` スキルで書く。
+2. `npm run test:e2e`（ビルド済み `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす）。
+3. 実機 E2E：CI の `plugin-e2e` ジョブ（本物の Obsidian＋TaskChute プラグインの画面に tco の結果が出るか）が緑。手元では回さない（`npm run test:plugin-e2e` を打たない。`docs/harness.md`）。push して CI の結果で見る。
+4. PR を作る前に `/code-review high origin/main...HEAD`。範囲を省いた素の `/code-review` は打たない（push 済みのブランチでは対象が空のまま 0 件で通る）。指摘は同じブランチで直し、直したら 1 からやり直す。
+5. PR 本文は `visual-pr` スキルで書く。
 
 ## コードの約束
 

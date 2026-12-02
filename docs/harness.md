@@ -1,6 +1,6 @@
 # ハーネスと検証手順
 
-実機（Obsidian）の E2E は無い。tco は Obsidian の中で動かないので、E2E はビルド済みの `dist/tco.js` を、一時フォルダに複製した見本 Vault に対して子プロセスで動かす CLI E2E にしている。
+E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに複製した見本 Vault に対して子プロセスで動かす CLI E2E（`e2e/`、手元と CI）と、本物の Obsidian に TaskChute プラグインを入れて、tco が書いた物が画面に出るかを見る実機 E2E（`e2e-plugin/`、CI だけ）。
 
 ## テストの層
 
@@ -12,8 +12,9 @@
 | 単体・結合 | `npm test` | CI | jest（ts-jest）。`tests/**/*.test.ts`。services は `tests/fixtures/vault` を読み、書く物は一時フォルダで |
 | build | `npm run build` | CI | esbuild で `dist/tco.js` を作る |
 | CLI E2E | `npm run test:e2e` | CI（e2e ジョブ）、手元 | `dist/tco.js` を子プロセスで動かし、出力・exit code・Vault の変化を見る |
+| 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review が出るか |
 
-`npm run check` は上から build までを順に回す。`npm run test:e2e` は先に build してから E2E を回す。
+`npm run check` は上から build までを順に回す。`npm run test:e2e` は先に build してから E2E を回す。実機 E2E は `npm run check` に入れず、CI の別ジョブで回す。
 
 ## CLI E2E
 
@@ -35,6 +36,36 @@
 | › add → start → stop | `start` の後の `list` で `running`、`stop` の後で `done`・`actualMinutes`。`running-task.json` は空配列、inbox に 1 行、`YYYY-MM-tasks.json` は作られず、`-state.json` は `metadata.lastUpdated` だけ変わる。2 回目の `start` は `alreadyRunning`、2 回目の `stop` は exit 1 |
 | › add → start → comment → stop --comment → review → comment --day | `comment` の後の `list` でその行の `comments` が 1 件、`stop --comment 終わった --focus 4 --energy 3` の後で `executionComment`・`focusLevel`・`energyLevel`、`review --comment` の後で書き換わり、inbox は 2 行、`YYYY-MM-tasks.json` は作られない。`review --focus 6` は exit 1。`comment --day` は `dayComments` に出る。`-state.json` は `comments` と `metadata.lastUpdated` 以外そのまま |
 | › DayState の保全 | `comments`・`recipeProgress` を置いた `2026-02-state.json` に `move --slot` と `delete` を当てても、両方がそのまま残り、`TaskChute/Log` に書き込みの一時ファイルが残らない |
+
+## 実機 E2E（plugin-e2e）
+
+tco は、プラグインが読み戻すファイルに書き、月の `-state.json` を突いて（poke）開いているビューに読み直させる作り。ファイルの形だけでは「画面に出る」ことまでは分からないので、本物の Obsidian で確かめる。
+
+- 置き場：`e2e-plugin/`（Playwright。設定は `e2e-plugin/playwright.config.ts`）。起動まわり（`e2e-plugin/obsidian/`）は [obsidian-plugin-harness](https://github.com/hiroyaiizuka/obsidian-plugin-harness) の `e2e/obsidian/` の写し。`launch-plan.ts` の試験は `tests/e2e-plugin/launch-plan.test.ts`（`npm test` で回る）。
+- 1 テストごとに：`tests/fixtures/vault` を `os.tmpdir()` の下に複製 → `.obsidian/plugins/taskchute-plus/` に固定版のプラグインを置き、`community-plugins.json` と信頼の印を入れて Obsidian を起動 → `tco add` → TaskChute のビューを開く → tco を子プロセスで実行（`e2e/tco.ts` の `runTco`。`--vault`・`TCO_VAULT_PATH`・`HOME` は一時フォルダ）→ 画面が変わるのを待つ（10 秒以内）→ 確かめる。Obsidian の console にエラーが出たら、そのテストは落ちる。
+- tco と Obsidian はどちらも `TZ=Asia/Tokyo` で動かす（「今日」を揃えるため）。
+
+| テスト | 確かめること |
+| --- | --- |
+| `home.spec.ts` | プラグインが制限モードの外で読み込まれ、信頼の確認が出ない。Obsidian から見た HOME が専用の一時 HOME で、ランナーの HOME と違う。CI ではランナーの本物の HOME に `.obsidian-cli.sock` が無い |
+| `start-stop.spec.ts` › start | `tco start` で行が running（停止ボタン・経過時間が動く）。行の `data-instance-id` が `running-task.json` の記録の instanceId |
+| › stop | `tco stop` で行が done、実績時間が出る。tco の inbox の 1 行が `YYYY-MM-tasks.json` に畳まれる。ログ（ヒートマップ）の今日の明細に出る |
+| `handover.spec.ts` | 画面で開始 → `tco stop` で done、実行ログの startTime が画面で開始した時刻。`tco start` → 画面の停止ボタンで done、tco の inbox に行は無く、プラグインの端末の inbox に entry がある |
+| `comments.spec.ts` | 実行中コメント（💬 のポップオーバーに 2 件）、今日のコメント（`dayCommentsEnabled` を入れ、右下のボタンのウィンドウ）、`stop --comment --focus --energy` と `review` が完了モーダル（本文と星）に出る |
+| `persistence.spec.ts` | tco だけ・画面だけ・画面 → tco の 3 本と各コメントの後、ビューを開き直して畳んでも、行は全部 done、`comments` と実行ログの entry が全部残り、`tco list` も同じに読む |
+
+### CI だけで回す
+
+手元（Mac）では回さない。`npm run test:plugin-e2e` は macOS と Windows では、`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` が無ければ何も作らずに止まる（`launch-plan.ts` の `assertLocalRunAllowed`）。この変数を手元で付けない。確かめは push して CI の `plugin-e2e` の結果で見る。失敗したら、スクリーンショット・console・Vault の `TaskChute/Log` が artifact `plugin-e2e-results` に上がる。
+
+- なぜ：2026-11-29、プラグインの実機 E2E が起動した Obsidian が本物の HOME を使い、起動のたびに `~/.obsidian-cli.sock` を作り直し、終わるときに消していた。オーナーの Obsidian の CLI が切れ、それを使う bot が止まった。テストの Obsidian のウィンドウもオーナーの画面に出た。なので起動する Obsidian は必ず専用の一時 HOME と専用の `--user-data-dir` を持ち（本物の HOME を渡す選択肢は無い）、手元では起動しない。
+- 起動する Obsidian に渡す環境変数は、`launch-plan.ts` の許可した物だけ（`HOME`・`XDG_*`・`APPDATA` は一時 HOME の下を指す）。
+
+### 固定版の上げ方
+
+- Obsidian：`e2e-plugin/obsidian/paths.ts` の `OBSIDIAN_VERSION`。AppImage がある版だけ（Android だけのタグがある）。
+- TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。今はオーナーが Evergreens で使っている `3.0.9-beta.7`（Pre-release）。
+- どちらも、CI のキャッシュの鍵は `paths.ts` のハッシュなので、上げれば取り直す。
 
 ## 守ること
 
