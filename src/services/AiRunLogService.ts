@@ -40,9 +40,12 @@ function sanitizeTaskName(name: string): string {
   return cleaned.length > 0 ? cleaned : 'task';
 }
 
-/** `YYYYMMDD-HHmmss-<name>.md`, or `…-<name>-2.md` when that was taken: the plugin's names for this task's logs. */
+/**
+ * `YYYYMMDD-HHmmss-<name>.md`, or `…-<name>-2.md` when that was taken: the plugin's names for this task's logs.
+ * A surrogate pair the 60-unit cut split is stored on disk as U+FFFD.
+ */
 function logFileName(taskName: string): RegExp {
-  const name = sanitizeTaskName(taskName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const name = sanitizeTaskName(taskName).replace(/\p{Cs}/gu, '�').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^\\d{8}-\\d{6}-${name}(?:-\\d+)?\\.md$`, 'u');
 }
 

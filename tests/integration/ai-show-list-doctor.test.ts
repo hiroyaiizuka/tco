@@ -171,6 +171,15 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       expect((await show('tc-task-ai-nfd')).lastAiRun).toMatchObject({ status: 'succeeded' });
     });
 
+    it('finds the runs of a long name whose 60-unit cut splits an emoji, stored on disk with U+FFFD', async () => {
+      const name = `${'あ'.repeat(59)}😀`;
+      await box.write(`TaskChute/Task/${name}.md`, aiNote('tc-task-ai-long', [], ['# x']));
+      await box.write(`${LOGS}/2026-02/20260220-090000-${'あ'.repeat(59)}�.md`,
+        runLog({ task_path: `TaskChute/Task/${name}.md`, status: 'succeeded', started_at: '2026-02-20T00:00:00Z' }));
+
+      expect((await show('tc-task-ai-long')).lastAiRun).toMatchObject({ status: 'succeeded' });
+    });
+
     it('still shows the task, with lastAiRun null, when the log folder cannot be listed', async () => {
       await writeLogs();
       await chmod(box.path(LOGS), 0o000);
