@@ -1,0 +1,167 @@
+import type { ServiceContainer } from '../cli.js';
+import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
+import { taskNoteName } from '../utils/taskTitle.js';
+import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
+import { parseStrictInteger } from '../utils/number.js';
+import { formatOutput } from '../utils/output.js';
+import { padRow, plural } from '../utils/table.js';
+import { isValidMonthKey, isValidTaskId } from '../utils/security.js';
+
+export interface AiLogsOptions {
+  json: boolean;
+  task?: string;
+  date?: string;
+  month?: string;
+  limit?: string;
+}
+
+const DEFAULT_LIMIT = 50;
+
+export interface AiRunRow {
+  logPath: string;
+  taskPath: string | null;
+  taskName: string | null;
+  taskId: string | null;
+  host: string | null;
+  status: string | null;
+  mode: string;
+  startedAt: string;
+  endedAt: string | null;
+  durationSec: number | null;
+  exitCode: number | null;
+  costUsd: number | null;
+  numTurns: number | null;
+  error: string | null;
+  recipePath: string | null;
+}
+
+/**
+ * The AI run log notes the plugin wrote for a month (default: this month) or
+ * a day, newest first. Reads only; writes nothing to the vault or ~/.tcorc.
+ */
+export async function aiLogsCommand(
+  services: ServiceContainer,
+  options: AiLogsOptions = { json: false },
+  now: Date = new Date(),
+): Promise<void> {
+  try {
+    if (options.date !== undefined && options.month !== undefined) throw new Error('Give either --date or --month, not both.');
+    if (options.date === '') throw new Error('Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".');
+    if (options.month !== undefined && !isValidMonthKey(options.month)) {
+      throw new Error(`Invalid month format: "${options.month}". Use YYYY-MM.`);
+    }
+    if (options.task !== undefined && !isValidTaskId(options.task)) {
+      throw new Error(`Invalid taskId format: "${options.task}". Expected "tc-task-<id>".`);
+    }
+    const limit = parseLimit(options.limit);
+    const date = options.date === undefined ? undefined : resolveDate(options.date, now);
+    const month = options.month ?? (date === undefined ? getMonthKeyFromDate(now) : getMonthKey(date));
+
+    const taskId = options.task;
+    const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
+    if (taskId !== undefined && !found) throw new Error(`Task not found: ${taskId}`);
+    const note = found && { filePath: found.filePath, name: taskNoteName(found.filePath) };
+
+    const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note?.name);
+    if (skipped.length > 0) {
+      console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
+    }
+    const matched = runs
+      .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
+      .filter(entry => !note || isRunOfNote(entry, note))
+      .sort(newestFirst);
+    const total = totalOf(matched);
+    const listed = matched.slice(0, limit);
+    // With --task every run listed is that note's, so its taskId is the one given.
+    const taskIds = taskId === undefined ? await services.aiRunLogService.taskIdsOf(listed) : listed.map(() => taskId);
+    const shown = listed.map((entry, i) => runRow(entry, taskIds[i]));
+
+    if (options.json) {
+      console.log(formatOutput({
+        success: true, month, ...(date === undefined ? {} : { date }), runs: shown, count: shown.length, total,
+      }, true));
+    } else {
+      const where = `${note ? `of ${note.name} ` : ''}${date === undefined ? `in ${month}` : `on ${date}`}`;
+      console.log(formatTable(where, shown, total));
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (options.json) {
+      console.log(formatOutput({ success: false, error: msg }, true));
+    } else {
+      console.error(`Error: ${msg}`);
+    }
+    process.exit(1);
+  }
+}
+
+function parseLimit(value: string | undefined): number {
+  if (value === undefined) return DEFAULT_LIMIT;
+  const limit = parseStrictInteger(value);
+  if (!(limit >= 1)) throw new Error(`Invalid --limit: "${value}". Use a whole number of 1 or more.`);
+  return limit;
+}
+
+/** A run as `--json` lists it; `taskId` is that of the note it is of (AiRunLogService.taskIdsOf), when there is one. */
+function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
+  const { run } = entry;
+  return {
+    logPath: run.logPath,
+    taskPath: entry.taskPath,
+    taskName: entry.taskName,
+    taskId,
+    host: entry.host,
+    status: run.status,
+    mode: run.mode,
+    startedAt: run.startedAt,
+    endedAt: run.endedAt,
+    durationSec: durationOf(entry),
+    exitCode: run.exitCode,
+    costUsd: run.costUsd,
+    numTurns: run.numTurns,
+    error: run.error,
+    recipePath: entry.recipePath,
+  };
+}
+
+/**
+ * Each column as wide as its widest cell. The task name goes last, unpadded:
+ * a wide (Japanese) name would push the columns after it out of line.
+ */
+function formatTable(where: string, rows: AiRunRow[], total: AiRunTotal): string {
+  if (total.runs === 0) return `No AI runs ${where}.`;
+  const shown = rows.length < total.runs ? `${rows.length} of ${total.runs}` : String(total.runs);
+  const cells = rows.map(row => [
+    formatLocalDateTime(row.startedAt),
+    row.status ?? '-',
+    row.host ?? '-',
+    row.durationSec === null ? '-' : String(Math.round(row.durationSec / 60)),
+    dollars(row.costUsd),
+    row.taskName ?? row.taskPath ?? '(unknown)',
+  ]);
+  const header = ['Started', 'Status', 'Host', 'Min', 'Cost', 'Task'];
+  const widths = header.slice(0, -1).map((title, i) => Math.max(title.length, ...cells.map(cell => cell[i].length)));
+  return [
+    `AI runs ${where} (${shown}, newest first):`,
+    '',
+    padRow(header, widths),
+    padRow(header.map(title => '-'.repeat(title.length)), widths),
+    ...cells.map(cell => padRow(cell, widths)),
+    '',
+    `Total: ${plural(total.runs, 'run')} (${describeStatuses(total)}), ` +
+    `${total.durationSec === null ? '-' : `${Math.round(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
+  ].join('\n');
+}
+
+/** The counts by status; runs still starting, running or stopping (or without a status) are "other", so the parts add up. */
+function describeStatuses(total: AiRunTotal): string {
+  const other = total.runs - total.succeeded - total.failed - total.stopped - total.interrupted;
+  const counted = `${total.succeeded} succeeded, ${total.failed} failed, ${total.stopped} stopped, ${total.interrupted} interrupted`;
+  return other > 0 ? `${counted}, ${other} other` : counted;
+}
+
+/** A cost as the JSON total rounds it. */
+function dollars(value: number | null): string {
+  return value === null ? '-' : `$${roundOff(value)}`;
+}

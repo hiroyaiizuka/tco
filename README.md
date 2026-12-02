@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
-- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）
+- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
@@ -905,6 +905,63 @@ obsidian_sync:
 ```
 
 `tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。予定時刻のあるノートの連動を外すと、プラグインの自動実行の対象に戻る（その時刻を過ぎていれば 60 秒以内に始まりうる）ので、`warning` が付きます。
+
+---
+
+### `tco ai logs` - AI の実行ログを一覧する
+
+プラグインが AI タスクを 1 回動かすごとに書く実行ログ（`TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md`）を、新しい順に一覧し、合計を出します。読むだけで、何も書きません。
+
+```bash
+# 今月の実行（新しい順に 50 件まで）と合計
+tco ai logs --json
+
+# ある日・ある月
+tco ai logs --date yesterday
+tco ai logs --month 2026-11
+
+# 1 つのタスクの今月の実行だけ、5 件まで（前の月は --month で）
+tco ai logs --task tc-task-abc12345 --limit 5
+```
+
+- 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
+- `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。各行の `taskId` は渡した taskId です。
+- `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
+- `costUsd` と `durationSec` の合計は、値のある実行だけを足します。1 件も無ければ `null`。
+- frontmatter が壊れたログは飛ばし、stderr に 1 行出します（exit 0）。フォルダが無ければ `runs: []` です。
+- プラグインは保持日数（既定 30 日）を過ぎたログをゴミ箱へ送るので、古い月は空になりえます。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "month": "2026-12",
+  "runs": [
+    {
+      "logPath": "TaskChute/AI/Logs/2026-12/20261202-090000-Inbox-digest.md",
+      "taskPath": "TaskChute/Task/Inbox digest.md",
+      "taskName": "Inbox digest",
+      "taskId": "tc-task-abc12345",
+      "host": "codex",
+      "status": "succeeded",
+      "mode": "headless",
+      "startedAt": "2026-12-02T00:00:00.000Z",
+      "endedAt": "2026-12-02T00:05:30.000Z",
+      "durationSec": 330,
+      "exitCode": 0,
+      "costUsd": 0.12,
+      "numTurns": 3,
+      "error": null,
+      "recipePath": null
+    }
+  ],
+  "count": 1,
+  "total": { "runs": 1, "succeeded": 1, "failed": 0, "stopped": 0, "interrupted": 0, "costUsd": 0.12, "durationSec": 330 }
+}
+```
+
+`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
 
 ---
 

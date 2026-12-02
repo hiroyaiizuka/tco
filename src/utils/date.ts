@@ -30,19 +30,19 @@ export function today(): string {
 
 /**
  * Resolve user-friendly date input to YYYY-MM-DD.
- * Accepts: "today", "tomorrow", "yesterday", or YYYY-MM-DD
+ * Accepts: "today", "tomorrow", "yesterday" (from `now`), or YYYY-MM-DD
  */
-export function resolveDate(input?: string): string {
-  if (!input || input === 'today') return today();
+export function resolveDate(input?: string, now: Date = new Date()): string {
+  if (!input || input === 'today') return formatDate(now);
 
   if (input === 'tomorrow') {
-    const d = new Date();
+    const d = new Date(now);
     d.setDate(d.getDate() + 1);
     return formatDate(d);
   }
 
   if (input === 'yesterday') {
-    const d = new Date();
+    const d = new Date(now);
     d.setDate(d.getDate() - 1);
     return formatDate(d);
   }
@@ -81,6 +81,13 @@ export function isValidTime(time: string): boolean {
 export function formatTimeHMS(date: Date): string {
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** An ISO time as local "YYYY-MM-DD HH:mm", or as written when it is not one. */
+export function formatLocalDateTime(iso: string): string {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return iso;
+  return `${formatDate(time)} ${formatTimeHMS(time).slice(0, 5)}`;
 }
 
 /**

@@ -273,12 +273,12 @@ describe('tco ai link / ai unlink', () => {
 
   it('tco ai --json without a subcommand names the ones there are', async () => {
     expect(await tco('ai')).toEqual({
-      exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, link, unlink.' },
+      exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, logs, link, unlink.' },
     });
     // A vault folder named `ai` is the --vault value, not the group.
     const program = createProgram();
     expect(missingSubcommandMessage(program, ['node', 'tco', '--vault', 'ai', '--json'])).toMatch(/^Missing subcommand for "tco"\. Use one of: init, /);
     expect(missingSubcommandMessage(program, ['node', 'tco', 'ai', '--vault', 'link', '--json']))
-      .toBe('Missing subcommand for "tco ai". Use one of: schedule, link, unlink.');
+      .toBe('Missing subcommand for "tco ai". Use one of: schedule, logs, link, unlink.');
   });
 });

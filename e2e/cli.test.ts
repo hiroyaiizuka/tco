@@ -670,6 +670,47 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
   });
 
+  it('add --ai → AI/Logs に置いた実行ログ 3 件（1 件は壊れている）→ ai logs --json に新しい順の 2 件と合計、--task と --date で絞れ、何も書かない', () => {
+    const month = '2026-11';
+    const added = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e logs ai', '--date', `${month}-20`, '--ai', '--prompt', 'Summarize');
+    expect(added.status).toBe(0);
+    const { taskId, filePath } = added.body;
+    const logDir = sandbox.path('TaskChute', 'AI', 'Logs', month);
+    mkdirSync(logDir, { recursive: true });
+    // The frontmatter as the plugin's AiTaskLogWriter.composeFrontmatter writes it; started_at is 09:00 / 10:00 in Asia/Tokyo.
+    writeFileSync(join(logDir, '20261120-090000-e2e-logs-ai.md'), ['---', `task_path: ${JSON.stringify(filePath)}`, 'task_name: "e2e logs ai"',
+      'host: codex', 'status: succeeded', 'started_at: "2026-11-20T00:00:00.000Z"', 'ended_at: "2026-11-20T00:02:00.000Z"', 'exit_code: 0',
+      'cost_usd: 0.25', 'num_turns: 4', '---', '', '## Transcript', ''].join('\n'));
+    writeFileSync(join(logDir, '20261121-100000-other.md'), ['---', 'task_path: "TaskChute/Task/other.md"', 'task_name: "other"',
+      'host: claude', 'status: failed', 'mode: terminal', 'started_at: "2026-11-21T01:00:00.000Z"', 'ended_at: "2026-11-21T01:00:30.000Z"',
+      'exit_code: 1', 'error: "boom"', '---', ''].join('\n'));
+    writeFileSync(join(logDir, '20261122-100000-broken.md'), '---\nstatus: [running\n---\n');
+    const snapshot = (): Record<string, number> => Object.fromEntries(
+      (readdirSync(sandbox.root, { recursive: true }) as string[]).map(path => [path, statSync(join(sandbox.root, path)).mtimeMs]));
+    const before = snapshot();
+
+    const listed = sandbox.run('ai', 'logs', '--month', month, '--json');
+    expect(listed.status).toBe(0);
+    expect(listed.stderr).toContain('Warning: skipped 1 AI run log');
+    const body = JSON.parse(listed.stdout) as { month: string; runs: Array<Record<string, unknown>>; count: number; total: unknown };
+    expect(body.month).toBe(month);
+    expect(body.count).toBe(2);
+    expect(body.runs.map(run => [run.taskName, run.taskId, run.status, run.durationSec, run.costUsd])).toEqual([
+      ['other', null, 'failed', 30, null], ['e2e logs ai', taskId, 'succeeded', 120, 0.25],
+    ]);
+    expect(body.total).toEqual({ runs: 2, succeeded: 1, failed: 1, stopped: 0, interrupted: 0, costUsd: 0.25, durationSec: 150 });
+
+    expect(sandbox.json<{ count: number }>('ai', 'logs', '--month', month, '--task', taskId).body.count).toBe(1);
+    expect(sandbox.json<{ date: string; count: number }>('ai', 'logs', '--date', `${month}-21`).body).toMatchObject({ month, date: `${month}-21`, count: 1 });
+    expect(sandbox.json('ai', 'logs', '--date', `${month}-21`, '--month', month)).toEqual({
+      status: 1, body: { success: false, error: 'Give either --date or --month, not both.' },
+    });
+    const table = sandbox.run('ai', 'logs', '--month', month, '--limit', '1').stdout;
+    expect(table).toContain('AI runs in 2026-11 (1 of 2, newest first):');
+    expect(table).toContain('Total: 2 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted), 3m, $0.25');
+    expect(snapshot()).toEqual(before);
+  });
+
   it('add → edit --ai --prompt → show --json に ai → edit --prompt-file - → 反映 → edit --no-ai → show の ai が null、本文は残る', () => {
     const taskId = sandbox.json<{ taskId: string }>('add', 'e2e edit ai', '--date', DATE).body.taskId;
     const notePath = sandbox.path('TaskChute', 'Task', 'e2e edit ai.md');

@@ -5,6 +5,7 @@ import { executionTitle, resolveDurationSec, reviewOf } from '../services/TaskSt
 import { formatDate, resolveDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { formatOutput } from '../utils/output.js';
+import { padRow, plural, truncate } from '../utils/table.js';
 import { isValidMonthKey } from '../utils/security.js';
 
 /**
@@ -135,17 +136,4 @@ function clockTime(value: unknown): string | null {
   if (seconds === undefined) return null;
   const pad = (n: number): string => String(n).padStart(2, '0');
   return `${pad(Math.floor(seconds / 3600))}:${pad(Math.floor(seconds / 60) % 60)}:${pad(seconds % 60)}`;
-}
-
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 3)}...` : value;
-}
-
-/** Pads every column but the last to its width. */
-function padRow(cols: string[], widths: number[]): string {
-  return cols.map((col, i) => (i < widths.length ? col.padEnd(widths[i]) : col)).join('  ').trimEnd();
 }

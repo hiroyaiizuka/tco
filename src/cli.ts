@@ -42,6 +42,7 @@ import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { aiScheduleCommand } from './commands/aiSchedule.js';
+import { aiLogsCommand } from './commands/aiLogs.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
@@ -486,6 +487,21 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: { at?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiScheduleCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai logs [--task <taskId>] [--date <date> | --month <YYYY-MM>] [--limit <n>]
+  ai
+    .command('logs')
+    .description('List the AI run logs the plugin wrote (TaskChute/AI/Logs), newest first, for a month or a day, ' +
+      'with their totals (reads only)')
+    .option('--task <taskId>', 'Only the runs of this task, in the month read')
+    .option('--date <date>', 'Only the runs that started on this day (YYYY-MM-DD, "today", "yesterday")')
+    .option('--month <YYYY-MM>', 'The month to list (default: this month)')
+    .option('--limit <n>', `How many runs to list (default: 50)`)
+    .action(async (cmdOpts: { task?: string; date?: string; month?: string; limit?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await aiLogsCommand(services, { json, ...cmdOpts });
       });
     });
 

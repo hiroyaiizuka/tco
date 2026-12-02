@@ -12,7 +12,7 @@ import { buildDoneInstances, restoreDuplicatedInstances, restoreRunningInstances
 import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, timeToSeconds } from '../utils/date.js';
-import { displayTitle } from '../utils/taskTitle.js';
+import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 
 /**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
@@ -160,7 +160,7 @@ export class TaskLoaderService {
   }
 
   private buildTaskData(filePath: string, data: Record<string, unknown>): TaskData {
-    const name = filePath.split('/').pop()?.replace(/\.md$/, '') || '';
+    const name = taskNoteName(filePath);
     const scheduledTime = this.resolveScheduledTime(data);
     return {
       filePath,

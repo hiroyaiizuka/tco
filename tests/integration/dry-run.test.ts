@@ -11,7 +11,7 @@ import { ExecutionSandbox } from './execution-sandbox';
 const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
 /** Commands that write nothing; --dry-run and TCO_READONLY leave them as they are. */
-const READ_ONLY_COMMANDS = ['list', 'show', 'log', 'doctor'];
+const READ_ONLY_COMMANDS = ['list', 'show', 'log', 'doctor', 'ai logs'];
 const VAULT_WRITES = ['writeFile', 'appendFile', 'createFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
 
 interface Run {
@@ -450,6 +450,7 @@ describe('--dry-run and TCO_READONLY', () => {
     ['show', ['show', 'tc-task-routine-001']],
     ['log', ['log', 'today']],
     ['doctor', ['doctor']],
+    ['ai logs', ['ai', 'logs']],
   ])('%s ignores --dry-run and runs as usual under TCO_READONLY=1', async (_name, args) => {
     const plain = await tco(args);
     const dry = await tco([...args, '--dry-run']);
