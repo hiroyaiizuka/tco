@@ -100,7 +100,7 @@ export class CommentService {
     }
     payload.isCompleted = true;
 
-    const recordedAt = recordedAfter(target.recordedAt, now);
+    const recordedAt = recordedAfter(typeof target.recordedAt === 'string' ? target.recordedAt : undefined, now);
     const deviceId = await this.configService.getOrCreateDeviceId();
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
@@ -145,6 +145,10 @@ export class CommentService {
         text(candidate.startTime) === row.startTime && text(candidate.stopTime) === row.stopTime);
       // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
       if (!entry) throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
+      // The plugin merges an upsert into the first entry with its instanceId; with two, that may be the other run.
+      if (entries.filter(candidate => text(candidate.instanceId) === row.instanceId).length > 1) {
+        throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; leave its comment in Obsidian.`);
+      }
       return entry;
     }
     if (instanceId !== undefined) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
