@@ -19,6 +19,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco stop` の後の `tco reset <taskId>` で、`tco list` のその行が `idle` に戻り、inbox に `op: "delete"` の 1 行が足される（`YYYY-MM-tasks.json` は作らない）。実行中なら `running-task.json` から外れる。未実行なら exit 0 で `was: "idle"`。同じ日に終えた実行が 2 つ以上なら `--instance` が無いと exit 1。その日に削除されたタスクは exit 1。
 - `tco delete` の後の `tco restore <taskId>` で、`tco list` にそのタスクが戻る（ルーチンも）。2 回目は exit 0 で `restored` が 0。`--permanent` で消したタスクは exit 1。
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco doctor --json` が、使う Vault の絶対パスとその出どころ（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、プラグインの版とフォルダ、deviceId と inbox、今月のログファイル、`checks` を返す。Vault が無い・Obsidian の Vault でない時だけ exit 1。何も書かない（deviceId も作らない）。
+- 書くコマンドに `--dry-run` を付けると、Vault にも `~/.tcorc` にも何も書かず、成功の出力に `dryRun: true` と `plannedWrites`（`{ op, path, bytes? }`）が足されて exit 0。続く `tco list` に変化が無い。
+- `TCO_READONLY=1` では、書くコマンドが `{ success: false, error: "TCO_READONLY is set; refusing to write", plannedWrites }` で exit 1（書く物が無ければいつもどおり）。`--dry-run` と両方なら `--dry-run` の出力。読むだけのコマンドはどちらでもいつもどおり。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -41,6 +44,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
+| `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す。読むだけ |
+
+全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
 
 `tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel` を出し、最上位に `dayComments` を出す。
 
