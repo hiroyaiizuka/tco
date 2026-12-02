@@ -3,7 +3,7 @@ import type { AiLinkMatchType, AiLinkResult } from '../services/AiLinkService.js
 import { formatOutput } from '../utils/output.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 
-export const AI_LINK_MATCH_TYPES: readonly AiLinkMatchType[] = ['exact', 'contains'];
+const AI_LINK_MATCH_TYPES: readonly AiLinkMatchType[] = ['exact', 'contains'];
 
 interface AiLinkOptions {
   json: boolean;

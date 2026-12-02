@@ -109,5 +109,14 @@ describe('setTopLevelKeys', () => {
     expect(edit('---\r\nobsidian_sync: {enabled: false}\r\nx: 1\r\n---\r\n', [['obsidian_sync', { a: 'yes', b: ['c'] }]])).toBe(
       '---\r\nobsidian_sync:\r\n  a: \'yes\'\r\n  b:\r\n    - c\r\nx: 1\r\n---\r\n');
     expect(edit('---\nobsidian_sync:\n  enabled: true\n  # note\nx: 1\n---\n', [['obsidian_sync', undefined]])).toBe('---\nx: 1\n---\n');
+    // A key that needs quotes keeps them on the emoji path.
+    expect(edit('---\n---\n', [['meta', { '#tag': '😀' }]])).toBe('---\nmeta:\n  \'#tag\': \'😀\'\n---\n');
+  });
+
+  it('quotes a string YAML 1.2 (Obsidian) would read as a number, which js-yaml 3 leaves plain', () => {
+    for (const value of ['0o17', '+.5', '01.5']) {
+      expect(edit('---\n---\n', [['title', value]])).toBe(`---\ntitle: '${value}'\n---\n`);
+    }
+    expect(edit('---\n---\n', [['title', 'v0o17']])).toBe('---\ntitle: v0o17\n---\n');
   });
 });

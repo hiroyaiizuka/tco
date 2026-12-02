@@ -125,6 +125,11 @@ function plain(value: unknown): unknown {
 // YAML 1.1's printable set, as js-yaml checks it when loading.
 const PRINTABLE = /^[\x20-\x7E\x85\xA0-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]*$/u;
 
+// A plain scalar YAML 1.2's core schema reads as null, a boolean or a number (`0o17`, `+.5`, `01.5`, ...).
+const CORE_NON_STRING = new RegExp('^(?:~|null|Null|NULL|true|True|TRUE|false|False|FALSE' +
+  '|[-+]?[0-9]+|0o[0-7]+|0x[0-9a-fA-F]+' +
+  '|[-+]?(?:\\.[0-9]+|[0-9]+(?:\\.[0-9]*)?)(?:[eE][-+]?[0-9]+)?|[-+]?\\.(?:inf|Inf|INF)|\\.(?:nan|NaN|NAN))$');
+
 /**
  * `key: value` as YAML lines in the note's line ends, quoted the way `tco add` writes it (js-yaml's dump).
  * A sequence or a map takes more than one line (`key:` then `  - item` or `  sub: value`);
@@ -137,10 +142,15 @@ function entryLines(key: string, value: unknown, eol: string): string[] {
     const nested = Object.entries(value).flatMap(([subKey, subValue]) => entryLines(subKey, subValue, eol));
     return [dumped.split('\n')[0] + eol, ...nested.map(line => `  ${line}`)];
   }
-  // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
-  // when every character is one YAML prints as is.
-  if (typeof value === 'string' && /\\U[0-9A-F]{8}/.test(dumped) && PRINTABLE.test(value)) {
-    return [`${key}: '${value.replace(/'/g, '\'\'')}'${eol}`];
+  if (typeof value === 'string') {
+    // `key: ` as js-yaml writes the key (quoted when it has to be).
+    const prefix = yaml.safeDump({ [key]: '' }).replace(/''\n$/, '');
+    // js-yaml 3 writes a character outside the BMP (an emoji) as a \U escape; single quotes keep it as typed
+    // when every character is one YAML prints as is.
+    const emoji = /\\U[0-9A-F]{8}/.test(dumped) && PRINTABLE.test(value);
+    // js-yaml 3 quotes what YAML 1.1 would not read as a string, but leaves plain a few that YAML 1.2 (Obsidian) would.
+    const coreNonString = dumped === prefix + value && CORE_NON_STRING.test(value);
+    if (emoji || coreNonString) return [`${prefix}'${value.replace(/'/g, '\'\'')}'${eol}`];
   }
   return dumped.split('\n').map(line => line + eol);
 }

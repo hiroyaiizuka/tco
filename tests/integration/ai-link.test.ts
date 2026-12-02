@@ -1,4 +1,5 @@
 import { runCli } from '../../src/cli';
+import { aiUnlinkCommand } from '../../src/commands/aiUnlink';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -101,6 +102,13 @@ describe('tco ai link / ai unlink', () => {
       expect(contains.body).toMatchObject({
         matchedHumanTasks: [{ taskId: 'tc-task-titled', title: 'Daily review' }],
       });
+      // A note the plugin does not take as a task (no #task, `task` tag or estimate) is never the human side.
+      await box.write('TaskChute/Task/Daily memo.md', '---\ntaskId: "tc-task-memo"\n---\nnotes\n');
+      expect((await tco('ai', 'link', AI, '--to', 'Daily memo')).body.matchedHumanTasks).toEqual([]);
+      // An unquoted date title is the title as written, as Obsidian reads it.
+      await box.write('TaskChute/Task/dated.md', '---\ntaskId: "tc-task-dated"\ntitle: 2026-03-01\nestimatedMinutes: 5\n---\n');
+      expect((await tco('ai', 'link', AI, '--to', '2026-03-01')).body.matchedHumanTasks).toEqual([{ taskId: 'tc-task-dated', title: '2026-03-01' }]);
+
       const many = await tco('ai', 'link', AI, '--to', 'task', '--match', 'contains');
       expect((many.body.matchedHumanTasks as unknown[]).length).toBe(5);
       expect(many.body.warning).toBe('5 human tasks match "task" (contains). The plugin pairs this task with the first of them in the day\'s list.');
@@ -111,6 +119,11 @@ describe('tco ai link / ai unlink', () => {
       const disabled = await tco('ai', 'link', AI, '--to', 'daily-task');
       expect(disabled.body).toMatchObject({ success: true, changed: true,
         warning: 'ai-review is a disabled routine. The plugin starts only an enabled AI routine from a linked human task.' });
+
+      await box.write(AI_PATH, aiNote(['scheduled_time: "07:00"']));
+      const timed = await tco('ai', 'link', AI, '--to', 'daily-task');
+      expect(timed.body.warning).toBe('ai-review has scheduled_time 07:00. The plugin leaves linked notes out of its automatic run, ' +
+        'so it no longer starts at that time, only when the human task starts.');
 
       await box.write(AI_PATH, aiNote().replace('isRoutine: true\n', ''));
       const once = await tco('ai', 'link', AI, '--to', 'daily-task');
@@ -166,6 +179,14 @@ describe('tco ai link / ai unlink', () => {
       expect(await box.files()).toEqual(before);
     });
 
+    it('says in its human output which link it removed, read as the plugin reads it', async () => {
+      await box.write(AI_PATH, aiNote(LINK_LINES('2026-03-01')));
+
+      const { stdout } = await box.text(async services => aiUnlinkCommand(services, AI, { json: false }));
+
+      expect(stdout).toBe('Unlinked ai-review from the human task "2026-03-01".');
+    });
+
     it('removes an obsidian_sync the plugin cannot read as a link', async () => {
       await box.write(AI_PATH, aiNote(['obsidian_sync: true']));
 
@@ -177,6 +198,12 @@ describe('tco ai link / ai unlink', () => {
       expect(await tco('ai', 'unlink', 'tc-task-daily-001')).toEqual({
         exitCode: 1, body: { success: false, error: 'daily-task is not an AI task.' },
       });
+    });
+  });
+
+  it('tco ai --json without a subcommand names the ones there are', async () => {
+    expect(await tco('ai')).toEqual({
+      exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, link, unlink.' },
     });
   });
 });

@@ -47,7 +47,7 @@ import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
-import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
+import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
 
 export interface ServiceContainer {
   configService: ConfigService;
@@ -127,7 +127,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskEditService,
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
-    aiLinkService: new AiLinkService(vault, pathService, frontmatterService),
+    aiLinkService: new AiLinkService(vault, pathService, taskMutationService),
   };
 }
 
@@ -550,7 +550,8 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
       if (err.exitCode === 0) return;
 
       if (json) {
-        const commanderOutput = formatCliFatalError(new Error(normalizeCommanderErrorMessage(err.message)), true);
+        const message = err.code === 'commander.help' ? missingSubcommandMessage(program, argv) : normalizeCommanderErrorMessage(err.message);
+        const commanderOutput = formatCliFatalError(new Error(message), true);
         console.log(commanderOutput);
       }
       process.exit(err.exitCode > 0 ? err.exitCode : 1);
