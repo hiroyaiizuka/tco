@@ -34,5 +34,6 @@ export const AS_WRITTEN_SCHEMA = new yaml.Schema({
   implicit: base.compiledImplicit
     .filter(type => type.tag !== TIMESTAMP)
     .map(type => (NUMBERS.has(type.tag) ? withoutBase60(type) : type)),
-  explicit: [...base.compiledExplicit, ...base.compiledImplicit.filter(type => type.tag === TIMESTAMP)],
+  // Explicit tags look types up by tag, the later list winning: keep the stock int, float and timestamp there.
+  explicit: [...base.compiledExplicit, ...base.compiledImplicit.filter(type => type.tag === TIMESTAMP || NUMBERS.has(type.tag))],
 });

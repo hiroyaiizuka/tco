@@ -139,6 +139,7 @@ export class RoutineService {
    * are not detected.
    */
   static matchesNoDay(rule: RoutineRule): string | undefined {
+    if (rule.start && rule.end && rule.start > rule.end) return 'it ends before it starts';
     switch (rule.type) {
       case 'daily':
         return Math.max(1, rule.interval || 1) > 1 && !rule.start ? 'an interval needs a start date' : undefined;

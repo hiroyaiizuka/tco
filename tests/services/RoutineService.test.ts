@@ -265,6 +265,7 @@ describe('RoutineService', () => {
       [{ routine_type: 'monthly', routine_week: 6, routine_weekday: 1 }, 'no week (1-5 or last)'],
       [{ routine_type: 'monthly' }, 'no week (1-5 or last), no weekday'],
       [{ routine_type: 'monthly_date' }, 'no day of the month'],
+      [{ routine_type: 'daily', routine_start: '2026-05-01', routine_end: '2026-04-01' }, 'it ends before it starts'],
     ])('names why %j is never due, and isDue agrees', (fm, reason) => {
       expect(RoutineService.matchesNoDay(rule(fm))).toBe(reason);
       expect(days.filter(day => RoutineService.isDue(day, rule(fm)))).toEqual([]);

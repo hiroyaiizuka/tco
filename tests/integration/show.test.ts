@@ -150,14 +150,14 @@ describe('tco show', () => {
   it('prints unquoted YAML dates and times as written', async () => {
     await box.write('TaskChute/Task/dated.md', [
       '---', 'taskId: tc-task-dated', 'target_date: 2026-02-26', 'due: [2026-03-01]', 'at: 2026-02-26T10:00:00Z', 'mid: 2026-02-26T00:00:00Z', 'start: 09:55',
-      'scheduled_time: 10:30', 'late: 9:05', 'stamp: !!timestamp 2026-02-26', 'n: 12', '---', '',
+      'scheduled_time: 10:30', 'late: 9:05', 'stamp: !!timestamp 2026-02-26', 'tagged: !!int 10:30', 'n: 12', '---', '',
     ].join('\n'));
 
     const { body } = await show('tc-task-dated');
 
     expect(body.frontmatter).toEqual({
       taskId: 'tc-task-dated', target_date: DAY, due: ['2026-03-01'], at: '2026-02-26T10:00:00Z', mid: '2026-02-26T00:00:00Z', start: '09:55',
-      scheduled_time: '10:30', late: '9:05', stamp: '2026-02-26T00:00:00.000Z', n: 12,
+      scheduled_time: '10:30', late: '9:05', stamp: '2026-02-26T00:00:00.000Z', tagged: 630, n: 12,
     });
     expect(body).toMatchObject({ targetDate: DAY, shownOnDate: true });
   });
