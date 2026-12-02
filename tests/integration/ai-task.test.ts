@@ -1,4 +1,4 @@
-import { unlink } from 'node:fs/promises';
+import { chmod, unlink } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
 import { listCommand } from '../../src/commands/list';
 import { showCommand } from '../../src/commands/show';
@@ -254,6 +254,21 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       expect(run.exitCode).toBeUndefined();
       expect(run.body).toMatchObject({ success: true, title: 'inbox-digest', actualMinutes: 30 });
       expect(run.body).not.toHaveProperty('warning');
+    });
+
+    it('stops a timer whose note is gone even when the task folder cannot be read through', async () => {
+      await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
+      await unlink(box.path(AI_PATH));
+      await box.write('TaskChute/Task/locked/other.md', aiNote('false'));
+      await chmod(box.path('TaskChute/Task/locked'), 0o000);
+      try {
+        const run = await box.stop(AI, at(DAY, '10:30:00'));
+
+        expect(run.exitCode).toBeUndefined();
+        expect(run.body).toMatchObject({ success: true, actualMinutes: 30 });
+      } finally {
+        await chmod(box.path('TaskChute/Task/locked'), 0o755);
+      }
     });
 
     it('gives a human task no warning', async () => {
