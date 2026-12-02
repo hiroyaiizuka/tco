@@ -83,6 +83,13 @@ export function formatTimeHMS(date: Date): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
+/** An ISO time as local "YYYY-MM-DD HH:mm", or as written when it is not one. */
+export function formatLocalDateTime(iso: string): string {
+  const time = new Date(iso);
+  if (Number.isNaN(time.getTime())) return iso;
+  return `${formatDate(time)} ${formatTimeHMS(time).slice(0, 5)}`;
+}
+
 /**
  * Milliseconds from start to stop; a stop earlier than the start is taken as
  * the next day. Same rule as the plugin's calculateCrossDayDuration

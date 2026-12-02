@@ -28,13 +28,6 @@ export interface AiRunLogEntry {
   recipePath: string | null;
 }
 
-/** A task note as `tco ai logs` matches runs to it. */
-export interface AiLogTaskNote {
-  filePath: string;
-  name: string;
-  taskId: string | null;
-}
-
 export interface AiLogsInventory {
   path: string;
   exists: boolean;
@@ -131,13 +124,13 @@ export class AiRunLogService {
   }
 
   /**
-   * Every run log in one YYYY-MM folder, in file name order. A note whose
-   * frontmatter does not parse or has no `started_at` date is in `skipped`.
+   * Every run log in one YYYY-MM folder. A note whose frontmatter does not
+   * parse or has no `started_at` date is in `skipped`, in file name order.
    */
   async monthRuns(month: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
     const runs: AiRunLogEntry[] = [];
     const skipped: string[] = [];
-    for (const logPath of (await this.vault.listMarkdownFiles(`${this.logsPath}/${month}`)).sort()) {
+    for (const logPath of await this.vault.listMarkdownFiles(`${this.logsPath}/${month}`)) {
       const found = await this.readRun(logPath);
       if (!found) {
         skipped.push(logPath);
@@ -153,28 +146,41 @@ export class AiRunLogService {
         recipePath: text(recipePath),
       });
     }
-    return { runs, skipped };
+    return { runs, skipped: skipped.sort() };
   }
 
   /**
-   * Every note in the task folder, in the order TaskMutationService.findTaskByTaskId reads them.
-   * A note whose frontmatter does not parse is there with taskId null: it still holds its path and name.
+   * The taskId of the note each run belongs to (isRunOfNote), or null: the note
+   * at its `task_path`, or, in a log without one, the only note named its
+   * `task_name`. Reads the frontmatter of those notes only.
    */
-  async taskNotes(): Promise<AiLogTaskNote[]> {
-    const notes: AiLogTaskNote[] = [];
+  async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
+    if (entries.length === 0) return [];
+    const byPath = new Map<string, string>();
+    const byName = new Map<string, string | null>();
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      const name = filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
-      const taskId = await this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId), () => null);
-      notes.push({ filePath, name, taskId });
+      byPath.set(filePath.normalize('NFC'), filePath);
+      const name = noteName(filePath).normalize('NFC');
+      byName.set(name, byName.has(name) ? null : filePath);
     }
-    return notes;
+    const taskIds = new Map<string, Promise<string | null>>();
+    const taskIdAt = (filePath: string): Promise<string | null> => {
+      const known = taskIds.get(filePath);
+      if (known) return known;
+      const read = this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId), () => null);
+      taskIds.set(filePath, read);
+      return read;
+    };
+    return Promise.all(entries.map(entry => {
+      const filePath = entry.taskPath === null
+        ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
+        : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
+      return filePath === null ? null : taskIdAt(filePath);
+    }));
   }
 
-  /** Compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC whatever the disk holds. */
   private isRunOf(frontmatter: Record<string, unknown>, task: { filePath: string; name: string }): boolean {
-    const { task_path: taskPath, task_name: taskName } = frontmatter;
-    if (typeof taskPath === 'string' && taskPath.length > 0) return taskPath.normalize('NFC') === task.filePath.normalize('NFC');
-    return typeof taskName === 'string' && taskName.normalize('NFC') === task.name.normalize('NFC');
+    return isRunOfNote(text(frontmatter.task_path) || null, text(frontmatter.task_name), task);
   }
 
   private async readRun(logPath: string): Promise<{ run: AiRunSummary; at: number; frontmatter: Record<string, unknown> } | null> {
@@ -203,22 +209,17 @@ export class AiRunLogService {
 }
 
 /**
- * The note each run belongs to in `tco ai logs`: the note at its `task_path`;
- * or, when the log has no `task_path` or no note is at it now (the note was
- * moved), the one note whose name is its `task_name`. null when there is none,
- * or when two notes have that name. Compared in NFC, as in latestRun.
+ * Whether a run is of this note, in `tco show`'s lastAiRun and `tco ai logs --task`:
+ * its `task_path` is the note's path, or, in a log without a `task_path`, its
+ * `task_name` is the note's name. Compared in NFC, as Obsidian names files:
+ * the plugin's `task_path` is NFC whatever the disk holds.
  */
-export function runOwners(notes: AiLogTaskNote[]): (entry: AiRunLogEntry) => AiLogTaskNote | null {
-  const nfc = (value: string): string => value.normalize('NFC');
-  const byPath = new Map(notes.map(note => [nfc(note.filePath), note]));
-  const byName = new Map<string, AiLogTaskNote | null>();
-  for (const note of notes) {
-    const name = nfc(note.name);
-    byName.set(name, byName.has(name) ? null : note);
-  }
-  return entry => {
-    const atPath = entry.taskPath === null ? undefined : byPath.get(nfc(entry.taskPath));
-    if (atPath) return atPath;
-    return entry.taskName === null ? null : byName.get(nfc(entry.taskName)) ?? null;
-  };
+export function isRunOfNote(taskPath: string | null, taskName: string | null, note: { filePath: string; name: string }): boolean {
+  if (taskPath !== null) return taskPath.normalize('NFC') === note.filePath.normalize('NFC');
+  return taskName !== null && taskName.normalize('NFC') === note.name.normalize('NFC');
+}
+
+/** A task note's name: its file name without .md, as TaskLoaderService names it. */
+export function noteName(filePath: string): string {
+  return filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
 }

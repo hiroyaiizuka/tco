@@ -99,10 +99,9 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 **実行ログを見る（`tco ai logs`）**：読むだけで、何も書かない（deviceId も作らない）。プラグインは 1 回の実行ごとに `TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md` を書く（月と時刻は `started_at` の現地時刻。`AiTaskLogWriter`）。tco は 1 つの月のフォルダの `*.md` を、`tco show` の `lastAiRun` と同じ読み方（`AiRunLogService`）で読む。frontmatter が読めない・`started_at` が日時でないログは飛ばし、パスを stderr に 1 行で出す（exit 0）。本文（イベントと転記）は読まない。
 
 - 月は `--month`、`--date` ならその日の月、どちらも無ければ今月。`--date` は `started_at` の現地の日付がその日の物だけ。両方は exit 1。
-- 実行がどのノートの物か（`runOwners`）：`task_path` にノート（frontmatter が壊れたノートも数える）が今あればそのノート。ログに `task_path` が無いか、`task_path` のノートが今は無い（移した）時は、名前が `task_name` のノートが 1 つだけならそのノート、無いか 2 つ以上なら無し。照合は NFC。移した後に同じ名前の別のノートを作ると、古い実行はそのノートの物に見える（ログに taskId が無いので見分けられない）。`tco show` の `lastAiRun` は前からの読み方（`task_path` があればそれだけ）のまま。
-- `--task <taskId>` は、そのノート（`findTaskByTaskId` と同じく最初の 1 つ）の物の実行だけ。
+- `--task <taskId>` は、そのノート（`findTaskByTaskId` と同じく最初の 1 つ）の実行だけ。どのノートの実行かは `tco show` の `lastAiRun` と同じ 1 つの決まり（`isRunOfNote`）：`task_path` があれば、それがノートの今のパスの物だけ。ログに `task_path` が無ければ（プラグインはいつも書く。古い・手で書いたログ）、`task_name` がノートの名前の物。照合は NFC。ノートを移した・改名した後は、前のパスの実行は出ない（ログに taskId が無く、別のノートの実行と見分けられないため。前のパスに同じ名前の新しいノートを作ると、その実行はそのノートの物に見える）。
 - 並びは `started_at` の新しい順（同じならログのパスの逆順）。`--limit`（既定 50、1 以上の整数）は返す件数だけを切り、`total` は絞った全件の合計。
-- 各行の `taskId` は、その実行の持ち主のノート（上）の `taskId`、無ければ `null`（`--task` を付けても付けなくても同じ）。`mode` はプラグインが `terminal` の時だけ書くので、無ければ `headless`。`durationSec` は `ended_at` − `started_at`（秒、四捨五入）、片方でも無ければ `null`。値の無いキーは `null`。
+- 各行の `taskId` は、`task_path` のノートの `taskId`（ログに `task_path` が無ければ、名前が `task_name` のノートが 1 つだけの時その `taskId`）。ノートが無い・frontmatter が読めない・同じ名前のノートが 2 つ以上なら `null`。frontmatter を読むのは、返す行が指すノートだけ。`mode` はプラグインが `terminal` の時だけ書くので、無ければ `headless`。`durationSec` は `ended_at` − `started_at`（秒、四捨五入）、片方でも無ければ `null`。値の無いキーは `null`。
 - `total.costUsd` と `total.durationSec` は、値のある行だけの合計（無い行を 0 と数えない）。1 件も無ければ `null`。`succeeded`・`failed`・`stopped`・`interrupted` は status ごとの件数（`starting`・`running`・`stopping` は `runs` にだけ数える）。
 - 保持日数（`aiTaskLogRetentionDays`、既定 30）を過ぎたログはプラグインがゴミ箱へ送るので、古い月は空になりうる。
 

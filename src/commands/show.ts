@@ -3,7 +3,7 @@ import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
 import { isValidTaskId } from '../utils/security.js';
-import { formatDate, formatTimeHMS, resolveDate } from '../utils/date.js';
+import { formatDate, formatLocalDateTime, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -140,7 +140,7 @@ function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: strin
     ? `"${ai.linked.taskTitle}" (${ai.linked.matchType}${ai.linked.enabled ? '' : ', disabled'})`
     : undefined;
   const lastRun = run
-    ? `${run.status ?? '(no status)'}, ${localTime(run.startedAt)}${run.endedAt ? ` - ${localTime(run.endedAt)}` : ''} (${run.logPath})`
+    ? `${run.status ?? '(no status)'}, ${formatLocalDateTime(run.startedAt)}${run.endedAt ? ` - ${formatLocalDateTime(run.endedAt)}` : ''} (${run.logPath})`
     : 'none';
   const lines = [
     'AI task (run by the plugin; tco does not start it):',
@@ -155,13 +155,6 @@ function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: strin
   lines.push(...prompt.slice(0, PROMPT_PREVIEW_LINES).map(line => `    ${line}`));
   if (prompt.length > PROMPT_PREVIEW_LINES) lines.push(`    … (+${prompt.length - PROMPT_PREVIEW_LINES} lines)`);
   return lines;
-}
-
-/** An ISO time as local "YYYY-MM-DD HH:mm", or as written when it is not one. */
-function localTime(iso: string): string {
-  const time = new Date(iso);
-  if (Number.isNaN(time.getTime())) return iso;
-  return `${formatDate(time)} ${formatTimeHMS(time).slice(0, 5)}`;
 }
 
 // --- The routine rule in words ---

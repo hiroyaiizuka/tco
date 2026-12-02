@@ -1,6 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
-import { runOwners, type AiRunLogEntry } from '../services/AiRunLogService.js';
-import { formatDate, resolveDate } from '../utils/date.js';
+import { isRunOfNote, noteName, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { formatDate, formatLocalDateTime, getMonthKey, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural } from '../utils/table.js';
@@ -65,25 +65,24 @@ export async function aiLogsCommand(
     }
     const limit = parseLimit(options.limit);
     const date = options.date === undefined ? undefined : resolveDate(options.date, now);
-    const month = options.month ?? (date ?? formatDate(now)).slice(0, 7);
+    const month = options.month ?? getMonthKey(date ?? formatDate(now));
 
-    const notes = await services.aiRunLogService.taskNotes();
-    const task = options.task === undefined ? undefined : notes.find(note => note.taskId === options.task);
-    if (options.task !== undefined && !task) throw new Error(`Task not found: ${options.task}`);
+    const found = options.task === undefined ? null : await services.taskMutationService.findTaskByTaskId(options.task);
+    if (options.task !== undefined && !found) throw new Error(`Task not found: ${options.task}`);
+    const note = found && { filePath: found.filePath, name: noteName(found.filePath) };
 
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
     }
-    const ownerOf = runOwners(notes);
-    const rows = runs
+    const matched = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
-      .map(entry => ({ entry, owner: ownerOf(entry) }))
-      .filter(({ owner }) => task === undefined || owner === task)
-      .sort((a, b) => b.entry.at - a.entry.at || b.entry.run.logPath.localeCompare(a.entry.run.logPath))
-      .map(({ entry, owner }) => runRow(entry, owner?.taskId ?? null));
-    const shown = rows.slice(0, limit);
-    const total = totalOf(rows);
+      .filter(entry => !note || isRunOfNote(entry.taskPath, entry.taskName, note))
+      .sort((a, b) => b.at - a.at || b.run.logPath.localeCompare(a.run.logPath));
+    const total = totalOf(matched);
+    const listed = matched.slice(0, limit);
+    const taskIds = await services.aiRunLogService.taskIdsOf(listed);
+    const shown = listed.map((entry, i) => runRow(entry, taskIds[i]));
 
     if (options.json) {
       console.log(formatOutput({
@@ -110,10 +109,15 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-/** A run as `--json` lists it; `taskId` is that of the note it belongs to (runOwners), when there is one. */
+/** ended_at − started_at in whole seconds, or null without an ended_at at or after the start. */
+function durationOf(entry: AiRunLogEntry): number | null {
+  const endedAt = entry.run.endedAt === null ? NaN : Date.parse(entry.run.endedAt);
+  return endedAt >= entry.at ? Math.round((endedAt - entry.at) / 1000) : null;
+}
+
+/** A run as `--json` lists it; `taskId` is that of the note it is of (AiRunLogService.taskIdsOf), when there is one. */
 function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
   const { run } = entry;
-  const endedAt = run.endedAt === null ? NaN : Date.parse(run.endedAt);
   return {
     logPath: run.logPath,
     taskPath: entry.taskPath,
@@ -124,7 +128,7 @@ function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
     mode: run.mode,
     startedAt: run.startedAt,
     endedAt: run.endedAt,
-    durationSec: endedAt >= entry.at ? Math.round((endedAt - entry.at) / 1000) : null,
+    durationSec: durationOf(entry),
     exitCode: run.exitCode,
     costUsd: run.costUsd,
     numTurns: run.numTurns,
@@ -133,16 +137,16 @@ function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
   };
 }
 
-function totalOf(rows: AiRunRow[]): AiRunTotal {
-  const count = (status: string): number => rows.filter(row => row.status === status).length;
+function totalOf(entries: AiRunLogEntry[]): AiRunTotal {
+  const count = (status: string): number => entries.filter(entry => entry.run.status === status).length;
   return {
-    runs: rows.length,
+    runs: entries.length,
     succeeded: count('succeeded'),
     failed: count('failed'),
     stopped: count('stopped'),
     interrupted: count('interrupted'),
-    costUsd: sumOf(rows.map(row => row.costUsd)),
-    durationSec: sumOf(rows.map(row => row.durationSec)),
+    costUsd: sumOf(entries.map(entry => entry.run.costUsd)),
+    durationSec: sumOf(entries.map(durationOf)),
   };
 }
 
@@ -153,37 +157,34 @@ function sumOf(values: Array<number | null>): number | null {
   return Number(known.reduce((sum, value) => sum + value, 0).toFixed(6));
 }
 
-/** The task name goes last, unpadded: a wide (Japanese) name would push the columns after it out of line. */
-const WIDTHS = [16, 11, 6, 3, 7];
-
+/**
+ * Each column as wide as its widest cell. The task name goes last, unpadded:
+ * a wide (Japanese) name would push the columns after it out of line.
+ */
 function formatTable(period: string, isDay: boolean, rows: AiRunRow[], total: AiRunTotal): string {
   const where = isDay ? `on ${period}` : `in ${period}`;
   if (total.runs === 0) return `No AI runs ${where}.`;
   const shown = rows.length < total.runs ? `${rows.length} of ${total.runs}` : String(total.runs);
+  const cells = rows.map(row => [
+    formatLocalDateTime(row.startedAt),
+    row.status ?? '-',
+    row.host ?? '-',
+    row.durationSec === null ? '-' : String(Math.floor(row.durationSec / 60)),
+    dollars(row.costUsd),
+    row.taskName ?? row.taskPath ?? '(unknown)',
+  ]);
+  const header = ['Started', 'Status', 'Host', 'Min', 'Cost', 'Task'];
+  const widths = header.slice(0, -1).map((title, i) => Math.max(title.length, ...cells.map(cell => cell[i].length)));
   return [
     `AI runs ${where} (${shown}, newest first):`,
     '',
-    padRow(['Started', 'Status', 'Host', 'Min', 'Cost', 'Task'], WIDTHS),
-    padRow(['-------', '------', '----', '---', '----', '----'], WIDTHS),
-    ...rows.map(row => padRow([
-      localTime(row.startedAt),
-      row.status ?? '-',
-      row.host ?? '-',
-      row.durationSec === null ? '-' : String(Math.floor(row.durationSec / 60)),
-      dollars(row.costUsd),
-      row.taskName ?? row.taskPath ?? '(unknown)',
-    ], WIDTHS)),
+    padRow(header, widths),
+    padRow(header.map(title => '-'.repeat(title.length)), widths),
+    ...cells.map(cell => padRow(cell, widths)),
     '',
     `Total: ${plural(total.runs, 'run')} (${total.succeeded} succeeded, ${total.failed} failed, ${total.stopped} stopped, ` +
     `${total.interrupted} interrupted), ${total.durationSec === null ? '-' : `${Math.floor(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
   ].join('\n');
-}
-
-/** YYYY-MM-DD HH:mm in the local time zone. */
-function localTime(iso: string): string {
-  const date = new Date(iso);
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${formatDate(date)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function dollars(value: number | null): string {

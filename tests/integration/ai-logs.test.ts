@@ -1,5 +1,6 @@
 import { aiLogsCommand } from '../../src/commands/aiLogs';
 import { ExecutionSandbox, at } from './execution-sandbox';
+import { FrontmatterService } from '../../src/services/FrontmatterService';
 
 const NOW = at('2026-02-26', '10:00:00');
 const LOGS = 'TaskChute/AI/Logs';
@@ -10,7 +11,7 @@ const OTHER_PATH = 'TaskChute/Task/sub/ai-digest.md';
 const WEEKLY = 'tc-task-ai-logs-weekly';
 
 interface RunRecord {
-  taskPath: string;
+  taskPath?: string;
   taskName: string;
   host?: string;
   status: string;
@@ -28,7 +29,7 @@ interface RunRecord {
 
 /** The frontmatter as the plugin's AiTaskLogWriter.composeFrontmatter writes it, line for line, and a transcript. */
 function runLog(record: RunRecord): string {
-  const lines = ['---', `task_path: ${JSON.stringify(record.taskPath)}`, `task_name: ${JSON.stringify(record.taskName)}`,
+  const lines = ['---', ...(record.taskPath === undefined ? [] : [`task_path: ${JSON.stringify(record.taskPath)}`]), `task_name: ${JSON.stringify(record.taskName)}`,
     `host: ${record.host ?? 'claude'}`, `status: ${record.status}`];
   if (record.mode === 'terminal') lines.push('mode: terminal');
   if (record.recipePath) lines.push(`recipe_path: ${JSON.stringify(record.recipePath)}`);
@@ -156,38 +157,44 @@ describe('tco ai logs (reads only)', () => {
     expect(paths(body)).toEqual([`${LOGS}/2026-02/20260220-233000-late.md`]);
   });
 
-  it('keeps with --task the runs of its note: by task_path, or by task_name when the note was moved', async () => {
+  it('keeps with --task the runs of its note as tco show reads them: task_path is its path, or, in a log without one, task_name is its name', async () => {
     await writeMonth();
     await box.write('TaskChute/Task/weekly.md', taskNote(WEEKLY));
+    // No task_path (the plugin writes one; an older or hand-made log may not): matched by name.
     await box.write(`${LOGS}/2026-02/20260223-090000-weekly.md`, runLog({
-      taskPath: 'TaskChute/Task/old/weekly.md', taskName: 'weekly', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
+      taskName: 'weekly', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
     }));
+    // Run while the note was at another path: that path is another note's, as in tco show's lastAiRun.
     await box.write(`${LOGS}/2026-02/20260223-100000-weekly.md`, runLog({
-      taskPath: 'TaskChute/Task/old/weekly-2.md', taskName: 'weekly-2', status: 'succeeded', startedAt: at('2026-02-23', '10:00:00'),
+      taskPath: 'TaskChute/Task/old/weekly.md', taskName: 'weekly', status: 'succeeded', startedAt: at('2026-02-23', '10:00:00'),
     }));
-    // Moved, but two notes are named ai-digest now: the run is neither's.
+    // No task_path, and two notes are named ai-digest: it is listed under both, with neither's taskId.
     await box.write(`${LOGS}/2026-02/20260224-090000-ai-digest.md`, runLog({
-      taskPath: 'TaskChute/Task/old/ai-digest.md', taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-24', '09:00:00'),
+      taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-24', '09:00:00'),
     }));
 
     const body = await logs({ task: AI });
-    expect(paths(body)).toEqual([`${LOGS}/2026-02/20260225-080000-ai-digest.md`, `${LOGS}/2026-02/20260220-090000-ai-digest.md`]);
-    expect(body.runs.map(row => row.taskId)).toEqual([AI, AI]);
-    expect(paths(await logs({ task: OTHER }))).toEqual([`${LOGS}/2026-02/20260222-120000-ai-digest.md`]);
+    expect(paths(body)).toEqual([
+      `${LOGS}/2026-02/20260225-080000-ai-digest.md`,
+      `${LOGS}/2026-02/20260224-090000-ai-digest.md`,
+      `${LOGS}/2026-02/20260220-090000-ai-digest.md`,
+    ]);
+    expect(body.runs.map(row => row.taskId)).toEqual([AI, null, AI]);
+    expect(paths(await logs({ task: OTHER }))).toEqual([
+      `${LOGS}/2026-02/20260224-090000-ai-digest.md`,
+      `${LOGS}/2026-02/20260222-120000-ai-digest.md`,
+    ]);
 
     const weekly = await logs({ task: WEEKLY });
     expect(paths(weekly)).toEqual([`${LOGS}/2026-02/20260223-090000-weekly.md`]);
     expect(weekly.runs.map(row => row.taskId)).toEqual([WEEKLY]);
     expect(weekly.total.runs).toBe(1);
-    // Listed without --task, each run has the taskId of the note --task would put it under.
     expect((await logs()).runs.map(row => [row.logPath, row.taskId])).toEqual(expect.arrayContaining([
-      [`${LOGS}/2026-02/20260223-090000-weekly.md`, WEEKLY],
       [`${LOGS}/2026-02/20260223-100000-weekly.md`, null],
-      [`${LOGS}/2026-02/20260224-090000-ai-digest.md`, null],
     ]));
   });
 
-  it('does not take a note whose frontmatter is broken for a moved one: its path still names it', async () => {
+  it('gives a run of a note whose frontmatter is broken no taskId, and no other note of that name', async () => {
     await box.write('TaskChute/Task/broken/weekly.md', '---\ntaskId: [tc-task-x\n---\n');
     await box.write('TaskChute/Task/weekly.md', taskNote(WEEKLY));
     await box.write(`${LOGS}/2026-02/20260223-090000-weekly.md`, runLog({
@@ -306,6 +313,32 @@ describe('tco ai logs (reads only)', () => {
     expect(await box.files()).toEqual(before);
   });
 
+  it('reads the frontmatter of no task note but those its listed runs name', async () => {
+    const parse = jest.spyOn(FrontmatterService.prototype, 'parseFrontmatter');
+
+    await logs();
+    expect(parse).not.toHaveBeenCalled();
+
+    await writeMonth();
+    await logs({ limit: '1' });
+    expect(parse.mock.calls.map(([path]) => path)).toEqual([AI_PATH]);
+  });
+
+  it('widens a column to its widest cell, and puts the task name last', async () => {
+    await box.write(`${LOGS}/2026-02/20260201-090000-long.md`, runLog({
+      taskPath: AI_PATH, taskName: '朝のメールを要約する', host: 'cursor', status: 'succeeded',
+      startedAt: at('2026-02-01', '09:00:00'), endedAt: at('2026-02-02', '02:00:00'), costUsd: 12.3456,
+    }));
+
+    const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
+
+    expect(stdout.split('\n').slice(2, 5)).toEqual([
+      'Started           Status     Host    Min   Cost      Task',
+      '-------           ------     ----    ---   ----      ----',
+      '2026-02-01 09:00  succeeded  cursor  1020  $12.3456  朝のメールを要約する',
+    ]);
+  });
+
   it('prints a table, newest first, and the total in one line', async () => {
     await writeMonth();
 
@@ -314,11 +347,11 @@ describe('tco ai logs (reads only)', () => {
     expect(stdout).toBe([
       'AI runs in 2026-02 (3 of 4, newest first):',
       '',
-      'Started           Status       Host    Min  Cost     Task',
-      '-------           ------       ----    ---  ----     ----',
-      '2026-02-25 08:00  succeeded    claude  1    $0.2     ai-digest',
-      '2026-02-22 12:00  stopped      claude  -    -        ai-digest',
-      '2026-02-21 07:00  interrupted  claude  10   -        gone',
+      'Started           Status       Host    Min  Cost  Task',
+      '-------           ------       ----    ---  ----  ----',
+      '2026-02-25 08:00  succeeded    claude  1    $0.2  ai-digest',
+      '2026-02-22 12:00  stopped      claude  -    -     ai-digest',
+      '2026-02-21 07:00  interrupted  claude  10   -     gone',
       '',
       'Total: 4 runs (1 succeeded, 1 failed, 1 stopped, 1 interrupted), 16m, $0.3',
     ].join('\n'));
