@@ -309,6 +309,44 @@ describe('tco reset', () => {
     expect(await box.readText(STATE)).toBe(stateBefore);
   });
 
+  it('--instance removes only that instance\'s timer, not an older record without an instanceId on the same note', async () => {
+    const legacy = { date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at(DAY, '09:00:00').toISOString() };
+    await box.writeJson(RUNNING, [legacy, {
+      date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at(DAY, '10:00:00').toISOString(), instanceId: 'dup-1', taskId: DAILY,
+    }]);
+    expect((await rowsOf(box)).map(row => [row.instanceId, row.state])).toEqual(expect.arrayContaining([['dup-1', 'running'], [BASE_ID, 'running']]));
+
+    const run = await box.reset(DAILY, at(DAY, '10:30:00'), { instance: 'dup-1' });
+
+    expect(run.body).toMatchObject({ was: 'running', resetInstances: [{ instanceId: 'dup-1', was: 'running' }] });
+    expect(await box.readJson(RUNNING)).toEqual([legacy]);
+  });
+
+  it('--instance naming an idle row is answered for that day even when a timer runs on another date', async () => {
+    await box.writeJson(RUNNING, [{
+      date: '2026-02-25', taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at('2026-02-25', '23:50:00').toISOString(),
+      instanceId: `${DAILY}::2026-02-25`, taskId: DAILY,
+    }]);
+
+    const run = await box.reset(DAILY, at(DAY, '00:10:00'), { instance: BASE_ID });
+
+    expect(run.exitCode).toBeUndefined();
+    expect(run.body).toMatchObject({ was: 'idle', instanceId: BASE_ID, resetInstances: [] });
+  });
+
+  it('a legacy execution without an instanceId and a tco run share taskId::date: refuses to guess which one', async () => {
+    await box.writeJson(SNAPSHOT, snapshot([
+      execution({ instanceId: undefined }),
+      execution({ instanceId: BASE_ID, startTime: '13:00:00', stopTime: '13:20:00', durationSec: 1200 }),
+    ]));
+
+    const run = await box.reset(DAILY, at(DAY, '14:00:00'), { instance: BASE_ID });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toContain(`2 instances named ${BASE_ID}`);
+    expect(box.exists(INBOX)).toBe(false);
+  });
+
   it('only resets the date given: a run on another day stays', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     await box.stop(DAILY, at(DAY, '09:30:00'));

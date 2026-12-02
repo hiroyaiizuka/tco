@@ -154,6 +154,11 @@ export class DayStateService {
     return entry.deletedAt ?? entry.timestamp ?? 0;
   }
 
+  /** An entry from an older plugin with no time at all (plugin: isLegacyDeletionEntry); a permanent one still hides its note. */
+  static isLegacyDeletion(entry: DeletedInstance): boolean {
+    return !(entry.restoredAt && entry.restoredAt > 0) && !(DayStateService.deletedAtOf(entry) > 0);
+  }
+
   /** Check if a deleted instance is actually deleted (deletedAt >= restoredAt) */
   static isDeleted(entry: DeletedInstance): boolean {
     const deletedAt = DayStateService.deletedAtOf(entry);

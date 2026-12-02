@@ -23,7 +23,7 @@ export interface ResetResult {
 /** Everything one row's reset writes, worked out before anything is written. */
 interface ResetPlan {
   row: TaskInstance;
-  /** The timers in running-task.json that show as this row. */
+  /** The records in running-task.json that show as this row. */
   timers: RunningTaskRecord[];
   /** The recordedAt of the delete line, when the row has an execution in the log. */
   deleteAt?: Date;
@@ -58,13 +58,13 @@ export class TaskResetService {
 
     if (targets.length === 0) {
       if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
-      await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
+      // An instance named on this day is answered for this day.
+      if (instanceId === undefined) await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
       const idle = instanceId !== undefined ? rows.find(row => row.instanceId === instanceId.trim()) : rows[0];
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
-    const records = targets.some(row => row.state === 'running') ? await this.runningTaskService.listForDate(dateKey) : [];
-    const plans = targets.map(row => planReset(taskId, dateKey, row, executions, records, now));
+    const plans = targets.map(row => planReset(taskId, dateKey, row, executions, now));
 
     const deletes = plans.filter(plan => plan.deleteAt);
     if (deletes.length > 0) {
@@ -106,7 +106,12 @@ export class TaskResetService {
   ): Promise<TaskInstance[]> {
     if (instanceId !== undefined) {
       const wanted = instanceId.trim();
-      const row = rows.find(candidate => candidate.instanceId === wanted);
+      const named = rows.filter(candidate => candidate.instanceId === wanted);
+      if (named.length > 1) {
+        // A legacy execution without an instanceId gets the same `taskId::date` as a tco run; tco cannot tell which one is meant.
+        throw new Error(`Task ${taskId} has ${named.length} instances named ${wanted} on ${dateKey}; reset the one you mean in Obsidian.`);
+      }
+      const [row] = named;
       if (row) return row.state === 'idle' ? [] : [row];
       await this.assertOnTheDay(taskId, dateKey, taskPath, wanted);
       throw new Error(`No instance ${wanted} of ${taskId} on ${dateKey}. ${describeCandidates(rows)}`);
@@ -142,27 +147,18 @@ export class TaskResetService {
 
 /**
  * What resetting `row` writes, or why it cannot: its timers (the records the
- * board matches to it, as RunningTasksService.restoreForDate does) and, when
- * the log has its execution, the delete line's recordedAt.
+ * board showed as this row, from TaskStateService.restoreRunningInstances)
+ * and, when the log has its execution, the delete line's recordedAt.
  */
-function planReset(
-  taskId: string,
-  dateKey: string,
-  row: TaskInstance,
-  executions: TaskLogEntry[],
-  records: RunningTaskRecord[],
-  now: Date,
-): ResetPlan {
-  const timers = row.state !== 'running'
-    ? []
-    : records.filter(record => record.instanceId
-        ? record.instanceId === row.instanceId
-        : record.taskPath === row.task.filePath || (!!record.taskId && record.taskId === row.task.taskId));
+function planReset(taskId: string, dateKey: string, row: TaskInstance, executions: TaskLogEntry[], now: Date): ResetPlan {
+  const timers = row.state === 'running' ? row.timers ?? [] : [];
   if (row.state === 'running' && timers.length === 0) {
     throw new Error(`Cannot find the timer of ${taskId} on ${dateKey} in running-task.json; reset it in Obsidian.`);
   }
 
-  const logged = executions.filter(entry => text(entry.instanceId) === row.instanceId);
+  // A done row is its own execution only when the times agree too: a legacy entry without an instanceId gets the id a tco run has.
+  const logged = executions.filter(entry => text(entry.instanceId) === row.instanceId &&
+    (row.state !== 'done' || (text(entry.startTime) === row.startTime && text(entry.stopTime) === row.stopTime)));
   if (row.state === 'done' && logged.length === 0) {
     // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
     throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);

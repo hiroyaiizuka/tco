@@ -80,6 +80,30 @@ describe('tco restore', () => {
     expect(await listed(ROUTINE)).toBe(false);
   });
 
+  it('a deletion that names no path brings back no hide: a routine moved off the day stays off', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ taskId: ROUTINE, instanceId: `${ROUTINE}::${DAY}`, deletionType: 'temporary', deletedAt: 5 });
+    state.days[DAY].hiddenRoutines.push({ path: ROUTINE_PATH, instanceId: null, hiddenAt: 6 });
+    await box.writeJson(STATE, state);
+
+    const run = await box.restore(ROUTINE, at(DAY, '12:00:00'));
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect((await box.readJson<StateFile>(STATE)).days[DAY].hiddenRoutines).toEqual([{ path: ROUTINE_PATH, instanceId: null, hiddenAt: 6 }]);
+  });
+
+  it('a permanent deletion from an older plugin with no time at all is restored once the note is there', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ taskId: DAILY, path: DAILY_PATH, deletionType: 'permanent' });
+    await box.writeJson(STATE, state);
+    const now = at(DAY, '12:00:00');
+
+    const run = await box.restore(DAILY, now);
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect((await box.readJson<StateFile>(STATE)).days[DAY].deletedInstances[0].restoredAt).toBe(now.getTime());
+  });
+
   it('a tombstone from an older plugin, with only `timestamp`, counts as a deletion and is restored past it', async () => {
     const state = await box.readJson<StateFile>(STATE);
     const timestamp = at(DAY, '23:00:00').getTime();

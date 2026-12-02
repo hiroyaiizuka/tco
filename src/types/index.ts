@@ -82,6 +82,8 @@ export interface TaskInstance {
   executionComment?: string; // done only
   focusLevel?: number; // done only, 0-5
   energyLevel?: number; // done only, 0-5
+  /** running only: the running-task.json records the board shows as this row (not printed). */
+  timers?: RunningTaskRecord[];
 }
 
 // ============================================================================

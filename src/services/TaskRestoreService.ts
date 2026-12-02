@@ -42,7 +42,10 @@ export class TaskRestoreService {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const day = await this.dayStateService.loadDay(dateKey);
     const isOwn = (entry: DeletedInstance) => entry.taskId ? entry.taskId === taskId : !!task && entry.path === task.filePath;
-    const deleted = day.deletedInstances.filter(entry => isOwn(entry) && DayStateService.isDeleted(entry));
+    // A permanent deletion from an older plugin, with no time at all, still hides the note (plugin: isLegacyDeletionEntry).
+    const inForce = (entry: DeletedInstance) => DayStateService.isDeleted(entry) ||
+      (entry.deletionType === 'permanent' && DayStateService.isLegacyDeletion(entry));
+    const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 
     const trashed = deleted.find(entry => entry.deletionType === 'permanent');
     if (trashed && !task) {
@@ -54,12 +57,13 @@ export class TaskRestoreService {
     const restored = { deletedInstances: 0, hiddenRoutines: 0 };
     // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.
     if (deleted.length === 0) return { taskId, date: dateKey, restored };
-    const paths = new Set([task?.filePath, ...deleted.map(entry => entry.path)].filter((path): path is string => !!path));
+    // As the plugin does, only the paths the deletions name (a hide is never matched through the note alone).
+    const paths = new Set(deleted.map(entry => entry.path).filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
     await this.dayStateService.updateDay(dateKey, state => {
       for (const entry of state.deletedInstances) {
-        if (!entry || !isOwn(entry) || !DayStateService.isDeleted(entry)) continue;
+        if (!entry || !isOwn(entry) || !inForce(entry)) continue;
         entry.restoredAt = restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
         restored.deletedInstances += 1;
       }
