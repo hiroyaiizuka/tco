@@ -1,8 +1,9 @@
-import type { DayState, DeletedInstance, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { DayState, DeletedInstance, ExecutionReview, HiddenRoutine, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
+import { isFiniteNumber, toFiveScale } from '../utils/number.js';
 import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
 
 /**
@@ -27,6 +28,15 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   const stop = timeToSeconds(entry.stopTime);
   if (start === undefined || stop === undefined) return undefined;
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
+}
+
+/** The comment and levels left on an execution, as the plugin's log view reads them. */
+export function reviewOf(entry: TaskLogEntry): ExecutionReview {
+  const review: ExecutionReview = {};
+  if (typeof entry.executionComment === 'string') review.executionComment = entry.executionComment;
+  if (isFiniteNumber(entry.focusLevel)) review.focusLevel = toFiveScale(entry.focusLevel);
+  if (isFiniteNumber(entry.energyLevel)) review.energyLevel = toFiveScale(entry.energyLevel);
+  return review;
 }
 
 function isLegacyDeletion(entry: DeletedInstance): boolean {
@@ -98,6 +108,7 @@ export function buildDoneInstances(
         startTime: text(execution.entry.startTime),
         stopTime: text(execution.entry.stopTime),
         durationSec: resolveDurationSec(execution.entry),
+        ...reviewOf(execution.entry),
       });
       created += 1;
     }
@@ -176,6 +187,9 @@ export function restoreRunningInstances(
       running.startTime = startTime;
       running.stopTime = undefined;
       running.durationSec = undefined;
+      running.executionComment = undefined;
+      running.focusLevel = undefined;
+      running.energyLevel = undefined;
       if (record.instanceId) running.instanceId = record.instanceId;
       running.originalSlotKey ??= record.originalSlotKey;
       continue;

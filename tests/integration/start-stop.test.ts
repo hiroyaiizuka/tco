@@ -190,6 +190,7 @@ describe('tco start / stop', () => {
 
       expect(run.exitCode).toBe(1);
       expect(String(run.body.error)).toContain('already done');
+      expect(String(run.body.error)).toContain('To run it once more, use "tco duplicate"');
     });
   });
 
@@ -212,6 +213,9 @@ describe('tco start / stop', () => {
         stopTime: '09:35:10',
         durationSec: 1803,
         actualMinutes: 30,
+        executionComment: null,
+        focusLevel: null,
+        energyLevel: null,
       });
       expect(await box.readJson(RUNNING)).toEqual([]);
 
