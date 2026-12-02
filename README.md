@@ -291,7 +291,7 @@ Summary: 55m, 2/3 completed (67%), 1 procrastinated (snapshot)
 - 記録は `tco list` の done と同じ読み方です（プラグインの実行ログ `YYYY-MM-tasks.json` に、tco が止めてまだプラグインが取り込んでいない分を重ねる）。`executions` は開始時刻順で、`startTime`・`stopTime` は `HH:mm:ss`、無い値は `null`。
 - `summary` は、プラグインが書いた日次サマリーがあればそれ（`summarySource: "snapshot"`）。無い時と、tco の取り込まれていない記録がその日を変えている時は、プラグインと同じ式で計算します（`"computed"`）。
 - `totalTasks`（その日の一覧にあったタスク数）はプラグインが画面から書く値で、日次サマリーにある値をそのまま出し、無ければ `null`。プラグインは画面が書く前に計算し直すと「完了数と記録数の大きい方」を仮に入れて残すので、その値のこともあります（プラグインと同じく、その後に増えた完了で `completionRate` が 1 を超えることがあります）。`null` の時の `procrastinatedTasks`・`completionRate` は、プラグインと同じく「完了数と記録数の大きい方」を全体として数えた値です。
-- `summary.totalMinutes` はプラグインと同じく、各記録の `durationSec` を分に切り捨てて足した値です（`durationSec` の無い古い記録は 0 分と数えるので、行の `actualMinutes` の合計と合わないことがあります）。
+- `summary.totalMinutes` はプラグインと同じく、各記録の `durationSec`（無ければ旧形式の `duration`）を分に切り捨てて足した値です。どちらも無い記録は 0 分と数え、行の `actualMinutes` は開始〜終了から出すので、合計が合わないことがあります（tco の `stop` は必ず `durationSec` を書きます）。
 - `--month` の `days` は、記録か日次サマリーがある日だけです。記録の無い日・月は `executions: []`・`days: []` と 0 で exit 0。
 - 実行ログのファイルが壊れている時は、ファイル名を出して exit 1。日付と `--month` を両方付けても exit 1。
 
