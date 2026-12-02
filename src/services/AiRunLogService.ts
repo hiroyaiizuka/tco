@@ -237,12 +237,14 @@ export function isRunOfNote(
   return entry.taskName !== null && entry.taskName.normalize('NFC') === note.name.normalize('NFC');
 }
 
+/** Log paths without .md, the plugin's collision numbers read as numbers (`…-x` < `…-x-2` < `…-x-10`), in one fixed locale. */
+const LOG_STEM_ORDER = new Intl.Collator('en', { numeric: true });
+
 /**
- * Newest started_at first; the same start, by log path (UTF-16 code units, the
- * same in every locale), so the plugin's `…-2.md` for a second run in the
- * same second comes before the first one's `….md`.
+ * Newest started_at first; the same start, the later log first: the plugin
+ * names the next run in the same second `…-2.md`, then `…-3.md`.
  */
 export function newestFirst(a: AiRunLogEntry, b: AiRunLogEntry): number {
-  const [x, y] = [a.run.logPath, b.run.logPath];
-  return b.at - a.at || (x < y ? -1 : x > y ? 1 : 0);
+  const stem = (entry: AiRunLogEntry): string => entry.run.logPath.replace(/\.md$/, '');
+  return b.at - a.at || LOG_STEM_ORDER.compare(stem(b), stem(a));
 }

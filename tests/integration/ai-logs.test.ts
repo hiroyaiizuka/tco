@@ -232,8 +232,8 @@ describe('tco ai logs (reads only)', () => {
     expect(await aiLogsInventory(services.vault, LOGS)).toMatchObject({ months: 1, notes: 1 });
   });
 
-  it('names the same run as tco show\'s lastAiRun when two runs started at the same time', async () => {
-    for (const name of ['20260223-090000-ai-digest.md', '20260223-090000-ai-digest-2.md']) {
+  it('names the same run as tco show\'s lastAiRun when runs started at the same time: the plugin\'s latest collision number', async () => {
+    for (const name of ['20260223-090000-ai-digest.md', '20260223-090000-ai-digest-2.md', '20260223-090000-ai-digest-3.md', '20260223-090000-ai-digest-10.md']) {
       await box.write(`${LOGS}/2026-02/${name}`, runLog({
         taskPath: AI_PATH, taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
       }));
@@ -242,10 +242,10 @@ describe('tco ai logs (reads only)', () => {
       taskPath: AI_PATH, taskName: 'ai-digest', status: 'failed', startedAt: at('2026-02-24', '09:00:00'),
     }));
 
-    const [first] = (await logs({ task: AI, limit: '1' })).runs;
+    const body = await logs({ task: AI });
+    const [first] = body.runs;
 
-    // The plugin names a second run in the same second `…-2.md`: it comes first, as in tco show before this command.
-    expect(first.logPath).toBe(`${LOGS}/2026-02/20260223-090000-ai-digest-2.md`);
+    expect(paths(body)).toEqual(['-10', '-3', '-2', ''].map(n => `${LOGS}/2026-02/20260223-090000-ai-digest${n}.md`));
     expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: first.logPath });
   });
 
@@ -321,7 +321,7 @@ describe('tco ai logs (reads only)', () => {
     expect((await logs()).total).toMatchObject({ runs: 3, costUsd: 0.10004, durationSec: 45 });
     // The running run is "other" in the human total, so the parts add up; the cost is rounded as the JSON is.
     expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stdout.split('\n').at(-1))
-      .toBe('Total: 3 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted, 1 other), 0m, $0.10004');
+      .toBe('Total: 3 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted, 1 other), 1m, $0.10004');
   });
 
   it('skips a log whose frontmatter is broken or has no started_at, with one line on stderr, and exits 0', async () => {
@@ -425,7 +425,7 @@ describe('tco ai logs (reads only)', () => {
       '2026-02-22 12:00  stopped      claude  -    -     ai-digest',
       '2026-02-21 07:00  interrupted  claude  10   -     gone',
       '',
-      'Total: 4 runs (1 succeeded, 1 failed, 1 stopped, 1 interrupted), 16m, $0.3',
+      'Total: 4 runs (1 succeeded, 1 failed, 1 stopped, 1 interrupted), 17m, $0.3',
     ].join('\n'));
     expect((await box.text(services => aiLogsCommand(services, { json: false, date: '2026-02-26' }, NOW))).stdout)
       .toBe('No AI runs on 2026-02-26.');

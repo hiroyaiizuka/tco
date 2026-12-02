@@ -707,7 +707,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     });
     const table = sandbox.run('ai', 'logs', '--month', month, '--limit', '1').stdout;
     expect(table).toContain('AI runs in 2026-11 (1 of 2, newest first):');
-    expect(table).toContain('Total: 2 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted), 2m, $0.25');
+    expect(table).toContain('Total: 2 runs (1 succeeded, 1 failed, 0 stopped, 0 interrupted), 3m, $0.25');
     expect(snapshot()).toEqual(before);
   });
 

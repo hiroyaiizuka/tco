@@ -495,7 +495,7 @@ export function createProgram(): Command {
     .command('logs')
     .description('List the AI run logs the plugin wrote (TaskChute/AI/Logs), newest first, for a month or a day, ' +
       'with their totals (reads only)')
-    .option('--task <taskId>', 'Only the runs of this task')
+    .option('--task <taskId>', 'Only the runs of this task, in the month read')
     .option('--date <date>', 'Only the runs that started on this day (YYYY-MM-DD, "today", "yesterday")')
     .option('--month <YYYY-MM>', 'The month to list (default: this month)')
     .option('--limit <n>', `How many runs to list (default: 50)`)

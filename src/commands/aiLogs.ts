@@ -136,7 +136,7 @@ function formatTable(where: string, rows: AiRunRow[], total: AiRunTotal): string
     formatLocalDateTime(row.startedAt),
     row.status ?? '-',
     row.host ?? '-',
-    row.durationSec === null ? '-' : String(Math.floor(row.durationSec / 60)),
+    row.durationSec === null ? '-' : String(Math.round(row.durationSec / 60)),
     dollars(row.costUsd),
     row.taskName ?? row.taskPath ?? '(unknown)',
   ]);
@@ -150,7 +150,7 @@ function formatTable(where: string, rows: AiRunRow[], total: AiRunTotal): string
     ...cells.map(cell => padRow(cell, widths)),
     '',
     `Total: ${plural(total.runs, 'run')} (${describeStatuses(total)}), ` +
-    `${total.durationSec === null ? '-' : `${Math.floor(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
+    `${total.durationSec === null ? '-' : `${Math.round(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,
   ].join('\n');
 }
 
