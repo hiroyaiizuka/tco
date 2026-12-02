@@ -4,6 +4,7 @@ import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { applyOrders, duplicateOrders } from './TaskOrder.js';
+import { withDuplicateOverrides } from './TaskStateService.js';
 import { generateDuplicateInstanceId } from '../utils/id.js';
 import { isValidTime } from '../utils/date.js';
 
@@ -90,17 +91,13 @@ export class TaskDuplicateService {
       ...(scheduledTime !== undefined ? { scheduledTime } : {}),
       ...(reminderTime !== undefined ? { reminderTime } : {}),
     };
-    const task = scheduledTime === undefined
-      ? source.task
-      : { ...source.task, scheduledTime: scheduledTime ?? undefined };
+    const task = withDuplicateOverrides(source.task, entry);
     const orders = duplicateOrders(instances, dayState, this.sectionConfig.getSlotKeys(), source, {
       task, instanceId, state: 'idle', slotKey, date: dateKey, createdMillis, isDuplicate: true,
     });
 
     await this.dayStateService.updateDay(dateKey, day => {
-      if (!day.duplicatedInstances.some(existing => existing.instanceId === instanceId)) {
-        day.duplicatedInstances.push(entry);
-      }
+      day.duplicatedInstances.push(entry);
       applyOrders(day, orders, now);
     });
 

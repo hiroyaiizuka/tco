@@ -1,5 +1,6 @@
 import { formatDate, parseDate, resolveDate, getMonthKey, today, isValidTime } from '../../src/utils/date';
-import { generateTaskId, generateInstanceId, parseInstanceIdOption } from '../../src/utils/id';
+import { generateTaskId, generateInstanceId } from '../../src/utils/id';
+import { parseInstanceIdOption } from '../../src/cli';
 
 describe('date utils', () => {
   describe('formatDate', () => {

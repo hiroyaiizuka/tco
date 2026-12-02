@@ -291,7 +291,10 @@ export class TaskExecutionService {
       const ownerPath = named && !named.taskId ? (await this.taskMutationService.findTaskByTaskId(taskId))?.filePath : undefined;
       if (named && (named.taskId === taskId || (!named.taskId && named.taskPath === ownerPath))) return named;
       if (named) throw new Error(`${instanceId} is not a timer of ${taskId}.`);
-      throw new Error(`${instanceId} of ${taskId} is not running on ${boardDate}.`);
+      const other = (await this.runningTaskService.listAll()).find(record => record.instanceId === instanceId);
+      throw new Error(other
+        ? `${instanceId} of ${taskId} is not running on ${boardDate}; it is running on ${other.date}. Pass --date ${other.date}.`
+        : `${instanceId} of ${taskId} is not running on ${boardDate}.`);
     }
     const baseId = generateInstanceId(taskId, boardDate);
     const exact = all.find(record => record.instanceId === baseId);
@@ -314,7 +317,7 @@ export class TaskExecutionService {
     if (duplicates.length > 0) {
       throw new Error(`Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
     }
-    const elsewhere = [...new Set((await this.runningTaskService.listAll())
+    const elsewhere = [...new Set((await this.withoutDuplicates(await this.runningTaskService.listAll()))
       .filter(record => record.taskId === taskId || (!!task && record.taskPath === task.filePath))
       .map(record => record.date))];
     throw new Error(elsewhere.length > 0

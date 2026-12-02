@@ -143,7 +143,7 @@ export class TaskLoaderService {
 
     // Check deleted instances
     const instanceId = generateInstanceId(taskData.taskId || filePath, dateKey);
-    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId, `${filePath}_${dateKey}_base`)) {
+    if (DayStateService.isInstanceDeleted(dayState, filePath, instanceId, taskData.taskId, dateKey)) {
       return [];
     }
 

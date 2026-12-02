@@ -3,6 +3,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
 import { formatDate } from '../utils/date.js';
+import { generateInstanceId } from '../utils/id.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -177,24 +178,16 @@ export class DayStateService {
     return deletedAt >= restoredAt;
   }
 
-  /**
-   * Whether a day's deletions remove this instance (plugin DayStateStoreService.isDeleted):
-   * an entry naming the instance, or a permanent deletion of the task or its note. A
-   * temporary entry naming another instance (a duplicate, a run) removes only that one.
-   * `aliasId` is the plugin's ID for the same row (`<path>_<date>_base`); tco names it `<taskId>::<date>`.
-   */
+  /** Whether a day's deletions remove this instance (see deletionMatches). */
   static isInstanceDeleted(
     dayState: DayState,
     path: string,
     instanceId: string,
     taskId: string | undefined,
-    aliasId?: string,
+    dateKey?: string,
   ): boolean {
-    return dayState.deletedInstances.some(entry => {
-      if (!DayStateService.isInForce(entry)) return false;
-      if (entry.instanceId && (entry.instanceId === instanceId || entry.instanceId === aliasId)) return true;
-      return entry.deletionType === 'permanent' && ((!!taskId && entry.taskId === taskId) || (!!path && entry.path === path));
-    });
+    return dayState.deletedInstances.some(entry =>
+      DayStateService.isInForce(entry) && DayStateService.deletionMatches(entry, path, instanceId, taskId, dateKey));
   }
 
   /** Whether a deletion entry still takes effect: deleted after its last restore, or from an older plugin with no time at all (plugin: isDeletedEntry || isLegacyDeletionEntry). */
@@ -202,11 +195,28 @@ export class DayStateService {
     return DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
   }
 
-  /** Whether a deletion entry is about this instance: by taskId, by instanceId, or a permanent deletion of the path. */
-  static deletionMatches(entry: DeletedInstance, path: string, instanceId: string, taskId: string | undefined): boolean {
-    if (taskId && entry.taskId === taskId) return true;
-    if (entry.instanceId === instanceId) return true;
-    return entry.deletionType === 'permanent' && !!path && entry.path === path;
+  /**
+   * Whether a deletion entry is about this instance: one naming the instance, or a
+   * permanent deletion of the task or its note (plugin DayStateStoreService.isDeleted). A
+   * temporary entry naming another instance (a duplicate, a run) is about that one only;
+   * one naming no instance is about the whole task, as tco has always read it (the plugin
+   * reads it as about nothing). Given the day, the task's own row (tco's `<taskId>::<date>`)
+   * also answers to the plugin's `<path>_<date>_base`.
+   */
+  static deletionMatches(
+    entry: DeletedInstance,
+    path: string,
+    instanceId: string,
+    taskId: string | undefined,
+    dateKey?: string,
+  ): boolean {
+    const pluginId = dateKey && instanceId === generateInstanceId(taskId || path, dateKey) ? `${path}_${dateKey}_base` : undefined;
+    if (entry.instanceId) {
+      if (entry.instanceId === instanceId || entry.instanceId === pluginId) return true;
+    } else if (entry.deletionType !== 'permanent') {
+      return !!taskId && entry.taskId === taskId;
+    }
+    return entry.deletionType === 'permanent' && ((!!taskId && entry.taskId === taskId) || (!!path && entry.path === path));
   }
 
   /** Check if a hidden routine is actually hidden */

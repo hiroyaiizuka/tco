@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { InvalidArgumentError } from 'commander';
 
 /** Generate a unique task ID in the format tc-task-<uuid> */
 export function generateTaskId(): string {
@@ -20,11 +19,4 @@ export function generateInstanceId(taskId: string, dateKey: string): string {
  */
 export function generateDuplicateInstanceId(taskId: string, dateKey: string, now: Date): string {
   return `${taskId}_${dateKey}_dup-${now.getTime().toString(36)}-${randomUUID().slice(0, 8)}`;
-}
-
-/** `--instance <instanceId>`: the ID with surrounding spaces taken off; an empty one is refused. */
-export function parseInstanceIdOption(value: string): string {
-  const id = value.trim();
-  if (!id) throw new InvalidArgumentError('An instanceId cannot be empty.');
-  return id;
 }

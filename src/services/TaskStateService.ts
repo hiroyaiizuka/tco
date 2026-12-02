@@ -216,7 +216,7 @@ export function restoreRunningInstances(
 }
 
 /** Plugin TaskLoaderService.applyDuplicatedRecordOverrides: the duplicate's own scheduled time and reminder. */
-function withDuplicateOverrides(task: TaskData, entry: DuplicatedInstance): TaskData {
+export function withDuplicateOverrides(task: TaskData, entry: DuplicatedInstance): TaskData {
   if (entry.scheduledTime === undefined && entry.reminderTime === undefined) return task;
   const frontmatter = { ...task.frontmatter };
   const cloned: TaskData = { ...task, frontmatter };
@@ -279,8 +279,10 @@ export function restoreDuplicatedInstances(
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };
     const task = withDuplicateOverrides(base, entry);
+    // Plugin isDeleted: only an entry naming the duplicate, or a permanent deletion of the task or note, removes it.
+    if (dayState.deletedInstances.some(deleted => DayStateService.isInForce(deleted) && (deleted.instanceId === instanceId ||
+      (deleted.deletionType === 'permanent' && ((!!task.taskId && deleted.taskId === task.taskId) || deleted.path === task.filePath))))) continue;
     // ignorePathHidden: hiding the note's routine for the day leaves its duplicates.
-    if (DayStateService.isInstanceDeleted(dayState, task.filePath, instanceId, task.taskId)) continue;
     if (dayState.hiddenRoutines.some(hidden => DayStateService.isHidden(hidden) && hidden.instanceId === instanceId)) continue;
     const run = executions.find(execution => text(execution.instanceId) === instanceId);
     instances.push({

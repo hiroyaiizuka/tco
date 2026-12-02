@@ -231,6 +231,29 @@ describe('tco duplicate', () => {
       ]);
     });
 
+    it('leaves a duplicate Obsidian deleted alone when the task is restored', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      await editDay(d => {
+        d.deletedInstances = [{ instanceId: dupId, path: DAILY_PATH, deletionType: 'temporary', deletedAt: 5, taskId: DAILY }];
+      });
+
+      const run = await box.restore(DAILY, at(DAY, '11:00:00'));
+
+      expect(run.body).toMatchObject({ success: true, restored: { deletedInstances: 0 } });
+      expect(((await day()).deletedInstances as Array<{ restoredAt?: number }>)[0].restoredAt).toBeUndefined();
+      expect((await rowsOf(DAILY)).map(row => row.isDuplicate)).toEqual([false]);
+    });
+
+    it('refuses to reset a task Obsidian deleted for the day', async () => {
+      await editDay(d => {
+        d.deletedInstances = [{ instanceId: `${DAILY_PATH}_${DAY}_base`, path: DAILY_PATH, deletionType: 'temporary', deletedAt: 5, taskId: DAILY }];
+      });
+
+      const run = await box.reset(DAILY, at(DAY, '11:00:00'));
+
+      expect(String(run.body.error)).toContain(`Task ${DAILY} is deleted on ${DAY}`);
+    });
+
     it('hides a routine row Obsidian deleted for the day under its own instanceId', async () => {
       await editDay(d => {
         d.deletedInstances = [{
@@ -343,6 +366,29 @@ describe('tco duplicate', () => {
       expect(String(notRunning.body.error)).toBe(`${dupId} of ${DAILY} is not running on ${DAY}.`);
       expect(String(pastDay.body.error)).toContain('a duplicate starts on its own day only');
       expect([done, unknown, notRunning, pastDay].map(run => run.exitCode)).toEqual([1, 1, 1, 1]);
+    });
+
+    it('resets the task\'s own run without --instance, and asks for it when only a duplicate ran', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      await box.start(DAILY, at(DAY, '10:05:00'), undefined, dupId);
+      await box.stop(DAILY, at(DAY, '10:35:00'), undefined, {}, dupId);
+
+      const own = await box.reset(DAILY, at(DAY, '11:00:00'));
+      const named = await box.reset(DAILY, at(DAY, '11:01:00'), { instance: dupId });
+
+      expect(own.exitCode).toBe(1);
+      expect(String(own.body.error)).toContain(`Only duplicates of ${DAILY} ran on ${DAY}; pass --instance`);
+      expect(named.body).toMatchObject({ success: true });
+      expect((await rowsOf(DAILY)).map(row => [row.state, row.isDuplicate])).toEqual([['idle', false], ['idle', true]]);
+    });
+
+    it('names the day a duplicate\'s timer runs on when it started before midnight', async () => {
+      const dupId = (await box.duplicate(DAILY, at(DAY, '10:00:00'))).body.instanceId as string;
+      await box.start(DAILY, at(DAY, '23:50:00'), undefined, dupId);
+
+      const run = await box.stop(DAILY, at('2026-02-27', '00:10:00'), undefined, {}, dupId);
+
+      expect(String(run.body.error)).toBe(`${dupId} of ${DAILY} is not running on 2026-02-27; it is running on ${DAY}. Pass --date ${DAY}.`);
     });
 
     it('points a start of a done task at the duplicate already waiting', async () => {
