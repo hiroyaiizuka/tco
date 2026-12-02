@@ -2,6 +2,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { isFiniteNumber } from '../utils/number.js';
+import { taskNoteName } from '../utils/taskTitle.js';
 
 /** One AI run, from the frontmatter of the log note the plugin writes (AiTaskLogWriter.composeFrontmatter). */
 export interface AiRunSummary {
@@ -101,23 +102,15 @@ export class AiRunLogService {
   }
 
   /**
-   * The run of this note that started last: a log whose `task_path` is the
-   * note's path, or, in a log without a `task_path`, whose `task_name` is its
-   * name. Months are read newest first, stopping at the first that has one.
-   * A log note whose frontmatter does not parse or has no `started_at` date is skipped.
-   * Only notes named after the task are read: the plugin names a log after
-   * the note's name when the run started, which a log of this path shares.
+   * The run of this note that started last (isRunOfNote, newestFirst), read as
+   * `tco ai logs --task` reads a month. Months are read newest first, stopping
+   * at the first that has one. A log note whose frontmatter does not parse or
+   * has no `started_at` date is skipped.
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
-    const named = logFileName(task.name.normalize('NFC'));
-    for (const month of await monthFolders(this.vault, this.logsPath)) {
-      let latest: { run: AiRunSummary; at: number } | null = null;
-      const logs = (await this.vault.listMarkdownFiles(month)).filter(path => named.test(path.slice(path.lastIndexOf('/') + 1).normalize('NFC')));
-      for (const logPath of logs.sort()) {
-        const found = await this.readRun(logPath);
-        if (!found || !this.isRunOf(found.frontmatter, task)) continue;
-        if (!latest || found.at > latest.at) latest = { run: found.run, at: found.at };
-      }
+    for (const folder of await monthFolders(this.vault, this.logsPath)) {
+      const { runs } = await this.monthRuns(folder.slice(this.logsPath.length + 1), task.name);
+      const latest = runs.filter(entry => isRunOfNote(entry.taskPath, entry.taskName, task)).sort(newestFirst)[0];
       if (latest) return latest.run;
     }
     return null;
@@ -125,7 +118,8 @@ export class AiRunLogService {
 
   /**
    * The run logs right in one YYYY-MM folder, where the plugin writes them;
-   * with a task name, only those named after it, as latestRun reads them. A
+   * with a task name, only those named after it: the plugin names a log after
+   * the note's name when the run started, which a log of this path shares. A
    * note whose frontmatter does not parse or has no `started_at` date is in
    * `skipped`, in file name order. An empty string reads as null.
    */
@@ -166,14 +160,14 @@ export class AiRunLogService {
     const byName = new Map<string, string | null>();
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
       byPath.set(filePath.normalize('NFC'), filePath);
-      const name = noteName(filePath).normalize('NFC');
+      const name = taskNoteName(filePath).normalize('NFC');
       byName.set(name, byName.has(name) ? null : filePath);
     }
     const taskIds = new Map<string, Promise<string | null>>();
     const taskIdAt = (filePath: string): Promise<string | null> => {
       const known = taskIds.get(filePath);
       if (known) return known;
-      const read = this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId), () => null);
+      const read = this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId) || null, () => null);
       taskIds.set(filePath, read);
       return read;
     };
@@ -183,10 +177,6 @@ export class AiRunLogService {
         : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
       return filePath === null ? null : taskIdAt(filePath);
     }));
-  }
-
-  private isRunOf(frontmatter: Record<string, unknown>, task: { filePath: string; name: string }): boolean {
-    return isRunOfNote(text(frontmatter.task_path) || null, text(frontmatter.task_name), task);
   }
 
   private async readRun(logPath: string): Promise<{ run: AiRunSummary; at: number; frontmatter: Record<string, unknown> } | null> {
@@ -201,14 +191,14 @@ export class AiRunLogService {
     if (startedAt === null || Number.isNaN(at)) return null;
     const run: AiRunSummary = {
       logPath,
-      status: text(frontmatter.status),
-      mode: text(frontmatter.mode) ?? 'headless',
+      status: text(frontmatter.status) || null,
+      mode: text(frontmatter.mode) || 'headless',
       startedAt,
-      endedAt: text(frontmatter.ended_at),
+      endedAt: text(frontmatter.ended_at) || null,
       exitCode: finite(frontmatter.exit_code),
       costUsd: finite(frontmatter.cost_usd),
       numTurns: finite(frontmatter.num_turns),
-      error: text(frontmatter.error),
+      error: text(frontmatter.error) || null,
     };
     return { run, at, frontmatter };
   }
@@ -225,7 +215,8 @@ export function isRunOfNote(taskPath: string | null, taskName: string | null, no
   return taskName !== null && taskName.normalize('NFC') === note.name.normalize('NFC');
 }
 
-/** A task note's name: its file name without .md, as TaskLoaderService names it. */
-export function noteName(filePath: string): string {
-  return filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
+/** Newest started_at first; the same start, by log path from Z to A (UTF-16 code units, the same in every locale). */
+export function newestFirst(a: AiRunLogEntry, b: AiRunLogEntry): number {
+  const [x, y] = [a.run.logPath, b.run.logPath];
+  return b.at - a.at || (x < y ? 1 : x > y ? -1 : 0);
 }

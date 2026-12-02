@@ -914,7 +914,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 }
 ```
 
-`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId、無ければ `null` です。
+`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
 
 ---
 

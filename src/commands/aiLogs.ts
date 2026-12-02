@@ -1,5 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
-import { isRunOfNote, noteName, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
@@ -70,7 +71,7 @@ export async function aiLogsCommand(
     const taskId = options.task;
     const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
     if (taskId !== undefined && !found) throw new Error(`Task not found: ${taskId}`);
-    const note = found && { filePath: found.filePath, name: noteName(found.filePath) };
+    const note = found && { filePath: found.filePath, name: taskNoteName(found.filePath) };
 
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note?.name);
     if (skipped.length > 0) {
@@ -79,7 +80,7 @@ export async function aiLogsCommand(
     const matched = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
       .filter(entry => !note || isRunOfNote(entry.taskPath, entry.taskName, note))
-      .sort((a, b) => b.at - a.at || byCodeUnitDesc(a.run.logPath, b.run.logPath));
+      .sort(newestFirst);
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
     // With --task every run listed is that note's, so its taskId is the one given.
@@ -102,11 +103,6 @@ export async function aiLogsCommand(
     }
     process.exit(1);
   }
-}
-
-/** Z before A, by UTF-16 code unit: the same on every machine, whatever its locale. */
-function byCodeUnitDesc(a: string, b: string): number {
-  return a < b ? 1 : a > b ? -1 : 0;
 }
 
 function parseLimit(value: string | undefined): number {

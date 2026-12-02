@@ -226,6 +226,22 @@ describe('tco ai logs (reads only)', () => {
     expect(body.runs[0]).toMatchObject({ taskPath: null, taskName: null, host: null, recipePath: null, taskId: null });
   });
 
+  it('names the same run as tco show\'s lastAiRun when two runs started at the same time', async () => {
+    for (const name of ['20260223-090000-ai-digest.md', '20260223-090000-ai-digest-2.md']) {
+      await box.write(`${LOGS}/2026-02/${name}`, runLog({
+        taskPath: AI_PATH, taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
+      }));
+    }
+    await box.write(`${LOGS}/2026-02/old/20260224-090000-ai-digest.md`, runLog({
+      taskPath: AI_PATH, taskName: 'ai-digest', status: 'failed', startedAt: at('2026-02-24', '09:00:00'),
+    }));
+
+    const [first] = (await logs({ task: AI, limit: '1' })).runs;
+
+    expect(first.logPath).toBe(`${LOGS}/2026-02/20260223-090000-ai-digest.md`);
+    expect((await box.show(AI, NOW)).body.lastAiRun).toMatchObject({ logPath: first.logPath });
+  });
+
   it('gives a run of a note whose frontmatter is broken no taskId, and no other note of that name', async () => {
     await box.write('TaskChute/Task/broken/weekly.md', '---\ntaskId: [tc-task-x\n---\n');
     await box.write('TaskChute/Task/weekly.md', taskNote(WEEKLY));
