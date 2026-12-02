@@ -10,6 +10,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・移動・削除
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）
+- 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -507,6 +508,70 @@ tco review tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-
 
 ---
 
+### `tco reset` - 未実行に戻す
+
+間違えて始めた・終えたタスクを、その日の未実行（idle）に戻します（プラグインの「Reset selected task」）。
+
+```bash
+# 今日の実行を取り消す
+tco reset tc-task-abc12345
+
+# 日と実行を指定（同じ日に何度か実行したとき）
+tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-02-26
+```
+
+- 実行中なら `running-task.json` の記録を外し、終えた実行なら自分の inbox に `op: "delete"` の 1 行を足します。プラグインは次に読み込んだとき、その実行を実行ログから外します。
+- 実行中と終えた実行が 1 つずつあれば両方を戻します。終えた実行（または実行中）が 2 つ以上あれば `--instance` が必要で、無ければ exit 1 で候補の instanceId を出します。
+- 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。
+- その日に削除・非表示にされたタスクは戻さず exit 1（先に `tco restore`）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "reset",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "was": "done",
+  "resetInstances": [
+    { "instanceId": "tc-task-abc12345::2026-02-27", "was": "done" }
+  ]
+}
+```
+
+`instanceId` と `was` は戻した中の実行中だった方（無ければ終えた方）、`resetInstances` は戻した全部（未実行なら `[]`）。
+
+---
+
+### `tco restore` - 一時削除を戻す
+
+`tco delete`（`--permanent` なし）やプラグインでその日から外したタスクを、その日に戻します。
+
+```bash
+tco restore tc-task-abc12345
+tco restore tc-task-abc12345 --date 2026-02-26
+```
+
+- 日次状態の `deletedInstances` の削除の記録と、ルーチンの `hiddenRoutines`（その日まるごと非表示にした物）に `restoredAt` を立てます。記録は消さないので、ほかの端末にも同期で伝わります。
+- 完全削除（`--permanent`、プラグインでの通常タスクの削除）はノートが `.trash/` にあるので戻さず、exit 1 で場所を案内します。ノートを手で戻した後に打てば、その日の削除の記録も戻します。
+- 戻す物が無ければ何もせず exit 0（`restored` が両方 0）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "restore",
+  "taskId": "tc-task-abc12345",
+  "date": "2026-02-27",
+  "restored": { "deletedInstances": 1, "hiddenRoutines": 0 }
+}
+```
+
+---
+
 ## AI Agent Integration
 
 `tco` は AIエージェントからの利用を想定して設計されています。
@@ -557,6 +622,10 @@ tco routinize tc-task-yyy --type daily --json
 
 # 6. 不要なタスクを削除
 tco delete tc-task-zzz --json
+
+# 7. 間違えたら戻す（実行を未実行に、一時削除を元に）
+tco reset tc-task-www --json
+tco restore tc-task-zzz --json
 ```
 
 ## Data Structure

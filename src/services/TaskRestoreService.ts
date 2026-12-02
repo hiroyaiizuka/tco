@@ -1,0 +1,74 @@
+import type { DeletedInstance } from '../types/index.js';
+import type { TaskMutationService } from './TaskMutationService.js';
+import { DayStateService } from './DayStateService.js';
+
+export interface RestoreResult {
+  taskId: string;
+  date: string;
+  restored: { deletedInstances: number; hiddenRoutines: number };
+}
+
+/**
+ * The restoredAt the plugin stamps on a tombstone it brings back: past now,
+ * past the previous restore, and past the deletion, so the deletion stops
+ * counting (DayStateService.isDeleted: deletedAt >= restoredAt) and the newer
+ * timestamp wins when devices merge.
+ */
+export function restoredAtFor(takenOffAt: number | undefined, prevRestoredAt: number | undefined, nowMs: number): number {
+  const base = takenOffAt ?? 0;
+  return Math.max(prevRestoredAt ?? 0, nowMs, base > 0 ? base + 1 : nowMs);
+}
+
+/**
+ * Bring back a task deleted from one day, the way the plugin's
+ * TaskChuteView.restoreDeletedTask does: stamp `restoredAt` on its deletion
+ * tombstones in `deletedInstances`, and on the path-level `hiddenRoutines` of
+ * its note (a routine's deletion writes both). The entries stay, so the
+ * restore syncs to other devices. Hidden entries of one instance are left.
+ *
+ * A permanent deletion moved the note to the trash; tco leaves moving it back
+ * to a person, and restores the tombstone once the note is back.
+ *
+ * The plugin watches `-state.json` and merges the change itself, so no poke.
+ */
+export class TaskRestoreService {
+  constructor(
+    private readonly taskMutationService: TaskMutationService,
+    private readonly dayStateService: DayStateService,
+  ) {}
+
+  async restore(taskId: string, dateKey: string, now: Date): Promise<RestoreResult> {
+    const task = await this.taskMutationService.findTaskByTaskId(taskId);
+    const day = await this.dayStateService.loadDay(dateKey);
+    const isOwn = (entry: DeletedInstance) => entry.taskId ? entry.taskId === taskId : !!task && entry.path === task.filePath;
+    const deleted = day.deletedInstances.filter(entry => isOwn(entry) && DayStateService.isDeleted(entry));
+
+    const trashed = deleted.find(entry => entry.deletionType === 'permanent');
+    if (trashed && !task) {
+      const name = trashed.path?.split('/').pop() ?? `${taskId}.md`;
+      throw new Error(`Task ${taskId} was deleted permanently on ${dateKey}; its note went to the trash (.trash/${name}). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
+    }
+    if (!task && day.deletedInstances.every(entry => !isOwn(entry))) throw new Error(`Task not found: ${taskId}`);
+
+    const paths = new Set([task?.filePath, ...deleted.map(entry => entry.path)].filter((path): path is string => !!path));
+    const restored = { deletedInstances: 0, hiddenRoutines: 0 };
+    const hasHidden = day.hiddenRoutines.some(entry => !entry.instanceId && paths.has(entry.path) && DayStateService.isHidden(entry));
+    if (deleted.length === 0 && !hasHidden) return { taskId, date: dateKey, restored };
+
+    const nowMs = now.getTime();
+    await this.dayStateService.updateDay(dateKey, state => {
+      for (const entry of state.deletedInstances) {
+        if (!entry || !isOwn(entry) || !DayStateService.isDeleted(entry)) continue;
+        entry.restoredAt = restoredAtFor(entry.deletedAt, entry.restoredAt, nowMs);
+        restored.deletedInstances += 1;
+      }
+      for (const entry of state.hiddenRoutines) {
+        if (!entry || typeof entry !== 'object' || entry.instanceId || !paths.has(entry.path)) continue;
+        if (!DayStateService.isHidden(entry)) continue;
+        entry.restoredAt = restoredAtFor(entry.hiddenAt, entry.restoredAt, nowMs);
+        restored.hiddenRoutines += 1;
+      }
+    });
+    return { taskId, date: dateKey, restored };
+  }
+}

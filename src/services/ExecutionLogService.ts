@@ -72,6 +72,22 @@ export function unfoldedRecords(records: unknown[], cursor: number): ExecutionLo
 }
 
 /**
+ * The recordedAt for a line that must win over an entry recorded at `stored`.
+ * The plugin and tco keep the entry whose recordedAt sorts last as a string,
+ * so stay past the stored one even when this clock is behind it (the next
+ * whole second also sorts past a stored value without milliseconds).
+ */
+export function recordedAfter(stored: string | undefined, now: Date): Date {
+  if (!stored || now.toISOString() > stored) return now;
+  const parsed = Date.parse(stored);
+  const next = new Date(Math.floor(parsed / 1000) * 1000 + 1000);
+  if (!Number.isFinite(parsed) || next.toISOString() <= stored) {
+    throw new Error(`The execution's recordedAt "${stored}" sorts after now; the change would not take effect. Make it in Obsidian.`);
+  }
+  return next;
+}
+
+/**
  * The execution log: the plugin's monthly snapshot `<log>/YYYY-MM-tasks.json`
  * and the per-device inbox `<log>/inbox/<deviceId>/YYYY-MM.jsonl`.
  *
@@ -105,12 +121,40 @@ export class ExecutionLogService {
 
   /** Append one upsert line for a finished execution to tco's inbox; returns the line written. */
   async appendUpsert(deviceId: string, dateKey: string, payload: TaskLogEntry, now: Date): Promise<ExecutionLogDeltaRecord> {
+    return this.append('upsert', deviceId, dateKey, payload, now);
+  }
+
+  /**
+   * Append one delete line that takes an execution off the log, as the
+   * plugin's ExecutionLogService.removeTaskLogForInstanceOnDate does: the
+   * payload is only `{ instanceId, taskId, taskPath }`, and LogReconciler
+   * removes the entry with that instanceId on `dateKey`.
+   */
+  async appendDelete(
+    deviceId: string,
+    dateKey: string,
+    target: { instanceId: string; taskId?: string; taskPath?: string },
+    now: Date,
+  ): Promise<ExecutionLogDeltaRecord> {
+    const payload: TaskLogEntry = { instanceId: target.instanceId };
+    if (target.taskId) payload.taskId = target.taskId;
+    if (target.taskPath) payload.taskPath = target.taskPath;
+    return this.append('delete', deviceId, dateKey, payload, now);
+  }
+
+  private async append(
+    op: 'upsert' | 'delete',
+    deviceId: string,
+    dateKey: string,
+    payload: TaskLogEntry,
+    now: Date,
+  ): Promise<ExecutionLogDeltaRecord> {
     if (!isValidDeviceId(deviceId)) throw new Error(`Invalid deviceId: "${deviceId}"`);
     if (!isValidDayKey(dateKey)) throw new Error(`Invalid date key: "${dateKey}"`);
     const monthKey = dateKey.slice(0, 7);
     const record: ExecutionLogDeltaRecord = {
       schemaVersion: DELTA_SCHEMA_VERSION,
-      op: 'upsert',
+      op,
       entryId: `${deviceId}:${now.getTime().toString(36)}:${randomBase36(8)}`,
       deviceId,
       monthKey,

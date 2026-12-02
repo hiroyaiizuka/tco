@@ -16,6 +16,8 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - 実行中に `tco comment <taskId> <text>` で残したコメントが `tco list --json` のその行の `comments` に出る。走っていなければ exit 1。`tco comment --day <text>` は `dayComments` に出る。
 - `tco stop --comment --focus --energy` と `tco review` で残した実行後コメントと集中度・元気度が、`tco list --json` の `executionComment`・`focusLevel`・`energyLevel` に出る。0〜5 の整数以外は exit 1。
 - `tco show <taskId> --json` が、そのタスクの `frontmatter`・`body`・`routine`（ルーチンでなければ `null`）と、`--date`（既定は今日）の `tco list --json` の行（`instances`）を返す。start の後は `instances[0].state` が `running`、comment の後は `comments` に出る。その日に出ないなら `instances: []`・`shownOnDate: false`。無い taskId は exit 1。Vault にも `~/.tcorc` にも何も書かない。
+- `tco stop` の後の `tco reset <taskId>` で、`tco list` のその行が `idle` に戻り、inbox に `op: "delete"` の 1 行が足される（`YYYY-MM-tasks.json` は作らない）。実行中なら `running-task.json` から外れる。未実行なら exit 0 で `was: "idle"`。同じ日に終えた実行が 2 つ以上なら `--instance` が無いと exit 1。その日に削除されたタスクは exit 1。
+- `tco delete` の後の `tco restore <taskId>` で、`tco list` にそのタスクが戻る（ルーチンも）。2 回目は exit 0 で `restored` が 0。`--permanent` で消したタスクは exit 1。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
 - 既存のコマンド名・オプション・`--json` のフィールドは、版を上げても変わらない（足すのは可）。
 
@@ -35,6 +37,8 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco stop <taskId>` | 実行中のタスクを止める（`--date` `--comment` `--focus` `--energy`）。実績を自分の inbox に 1 行足し、プラグインが実行ログに取り込む |
 | `tco comment <taskId> <text>` | 実行中のタスクにコメントを残す（`--date`）。`--day <text>` ならその日のコメント |
 | `tco review <taskId>` | 終えた実行にコメントと集中度・元気度を残す（`--date` `--instance` `--comment` `--focus` `--energy`） |
+| `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
+| `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
 
 `tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel` を出し、最上位に `dayComments` を出す。
 

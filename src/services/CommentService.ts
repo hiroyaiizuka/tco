@@ -1,7 +1,7 @@
 import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
-import type { ExecutionLogService } from './ExecutionLogService.js';
+import { recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -170,21 +170,6 @@ function stopMoment(row: TaskInstance): number {
   const stop = timeToSeconds(row.stopTime);
   if (stop === undefined) return -1;
   return start !== undefined && stop < start ? stop + 24 * 60 * 60 : stop;
-}
-
-/**
- * The line's recordedAt. The plugin and tco keep the entry whose recordedAt
- * sorts last as a string, so stay past the stored one even when this clock is
- * behind it (the next whole second also sorts past a stored value without milliseconds).
- */
-function recordedAfter(stored: string | undefined, now: Date): Date {
-  if (!stored || now.toISOString() > stored) return now;
-  const parsed = Date.parse(stored);
-  const next = new Date(Math.floor(parsed / 1000) * 1000 + 1000);
-  if (!Number.isFinite(parsed) || next.toISOString() <= stored) {
-    throw new Error(`The execution's recordedAt "${stored}" sorts after now; the review would not take effect. Leave it in Obsidian.`);
-  }
-  return next;
 }
 
 /** The plugin trims a comment and drops a blank one. */

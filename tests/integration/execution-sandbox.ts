@@ -9,6 +9,9 @@ import { listCommand } from '../../src/commands/list';
 import { commentCommand } from '../../src/commands/comment';
 import { reviewCommand } from '../../src/commands/review';
 import { showCommand } from '../../src/commands/show';
+import { resetCommand } from '../../src/commands/reset';
+import { restoreCommand } from '../../src/commands/restore';
+import { deleteCommand } from '../../src/commands/delete';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -86,6 +89,18 @@ export class ExecutionSandbox {
 
   review(taskId: string, now: Date, args: ReviewArgs & { date?: string; instance?: string }): Promise<CommandRun> {
     return this.capture(services => reviewCommand(services, taskId, { json: true, ...args }, now));
+  }
+
+  reset(taskId: string, now: Date, args: { date?: string; instance?: string } = {}): Promise<CommandRun> {
+    return this.capture(services => resetCommand(services, taskId, { json: true, ...args }, now));
+  }
+
+  restore(taskId: string, now: Date, date?: string): Promise<CommandRun> {
+    return this.capture(services => restoreCommand(services, taskId, { json: true, date }, now));
+  }
+
+  delete(taskId: string, date: string, permanent = false): Promise<CommandRun> {
+    return this.capture(services => deleteCommand(services, taskId, { json: true, date, permanent }));
   }
 
   show(taskId: string, now: Date, date?: string): Promise<CommandRun> {
