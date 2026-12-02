@@ -82,6 +82,8 @@ export interface TaskInstance {
   executionComment?: string; // done only
   focusLevel?: number; // done only, 0-5
   energyLevel?: number; // done only, 0-5
+  /** running only: the running-task.json records the board shows as this row (not printed). */
+  timers?: RunningTaskRecord[];
 }
 
 // ============================================================================
@@ -151,6 +153,8 @@ export interface DeletedInstance {
   path?: string;
   deletionType?: 'temporary' | 'permanent';
   deletedAt?: number;
+  /** Written by older plugins instead of (and by newer ones beside) deletedAt. */
+  timestamp?: number;
   restoredAt?: number;
   taskId?: string;
 }

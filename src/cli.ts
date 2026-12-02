@@ -12,6 +12,8 @@ import { RunningTaskService } from './services/RunningTaskService.js';
 import { ExecutionLogService } from './services/ExecutionLogService.js';
 import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { CommentService } from './services/CommentService.js';
+import { TaskResetService } from './services/TaskResetService.js';
+import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -25,6 +27,8 @@ import { startCommand } from './commands/start.js';
 import { stopCommand } from './commands/stop.js';
 import { commentCommand } from './commands/comment.js';
 import { reviewCommand } from './commands/review.js';
+import { resetCommand } from './commands/reset.js';
+import { restoreCommand } from './commands/restore.js';
 import { parseStrictInteger } from './utils/number.js';
 import { formatCliFatalError, isJsonModeFromArgv } from './utils/cli-error.js';
 
@@ -41,6 +45,8 @@ export interface ServiceContainer {
   executionLogService: ExecutionLogService;
   taskExecutionService: TaskExecutionService;
   commentService: CommentService;
+  taskResetService: TaskResetService;
+  taskRestoreService: TaskRestoreService;
 }
 
 export async function createServices(vaultPath: string): Promise<ServiceContainer> {
@@ -71,6 +77,10 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
   const commentService = new CommentService(
     configService, dayStateService, executionLogService, taskExecutionService, taskMutationService, taskLoaderService,
   );
+  const taskResetService = new TaskResetService(
+    configService, taskLoaderService, runningTaskService, executionLogService, dayStateService,
+  );
+  const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
 
   return {
     configService,
@@ -85,6 +95,8 @@ export async function createServices(vaultPath: string): Promise<ServiceContaine
     executionLogService,
     taskExecutionService,
     commentService,
+    taskResetService,
+    taskRestoreService,
   };
 }
 
@@ -301,6 +313,31 @@ export function createProgram(): Command {
     }) => {
       await withServices(program, async (services, { json }) => {
         await reviewCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco reset <taskId>
+  program
+    .command('reset')
+    .description('Put a running or done task back to idle (as the plugin\'s "Reset selected task")')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date the task is listed on (default: today)')
+    .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day')
+    .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await resetCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco restore <taskId>
+  program
+    .command('restore')
+    .description('Bring back a task deleted from a day (not a permanent deletion)')
+    .argument('<taskId>', 'Task ID')
+    .option('--date <date>', 'Date it was deleted from (default: today)')
+    .action(async (taskId: string, cmdOpts: { date?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await restoreCommand(services, taskId, { json, ...cmdOpts });
       });
     });
 

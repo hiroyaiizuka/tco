@@ -153,12 +153,7 @@ export class TaskExecutionService {
     // still there and a second stop rewrites the same instanceId (an upsert)
     // instead of losing the execution.
     await this.executionLogService.appendUpsert(deviceId, formatDate(start), payload, now);
-    await this.runningTaskService.remove(candidate =>
-      candidate.date === record.date &&
-      candidate.startTime === record.startTime &&
-      candidate.taskPath === record.taskPath &&
-      candidate.instanceId === record.instanceId,
-    );
+    await this.runningTaskService.removeRecords([record]);
     await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
 
     return {

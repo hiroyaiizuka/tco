@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -150,6 +150,84 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
     expect(after.metadata.lastUpdated).not.toBe(state.metadata.lastUpdated);
     expect({ ...after, metadata: { ...after.metadata, lastUpdated: 'x' } }).toEqual({ ...state, metadata: { ...state.metadata, lastUpdated: 'x' } });
+  });
+
+  it('add → start → stop → list で done → reset → list で idle、inbox に delete 行が足され tasks.json は作られない', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const month = today.slice(0, 7);
+    const logDir = sandbox.path('TaskChute', 'Log');
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e reset', '--date', today).body.taskId;
+    const rowOf = () => sandbox.json<ListBody>('list', today).body.tasks.filter(task => task.taskId === taskId) as unknown as Array<Record<string, unknown>>;
+
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    const stopped = sandbox.json<{ instanceId: string }>('stop', taskId);
+    expect(stopped.status).toBe(0);
+    expect(rowOf()).toEqual([expect.objectContaining({ state: 'done' })]);
+
+    const reset = sandbox.json<Record<string, unknown>>('reset', taskId);
+    expect(reset.status).toBe(0);
+    expect(reset.body).toEqual({
+      success: true, action: 'reset', taskId, instanceId: stopped.body.instanceId, date: today, was: 'done',
+      resetInstances: [{ instanceId: stopped.body.instanceId, was: 'done' }],
+    });
+    expect(rowOf()).toEqual([expect.objectContaining({ state: 'idle', startTime: null, stopTime: null })]);
+
+    const { deviceId } = JSON.parse(readFileSync(join(sandbox.home, '.tcorc'), 'utf8')) as { deviceId: string };
+    const lines = readFileSync(join(logDir, 'inbox', deviceId, `${month}.jsonl`), 'utf8').trimEnd().split('\n').map(line => JSON.parse(line) as Record<string, unknown>);
+    expect(lines.map(line => line.op)).toEqual(['upsert', 'delete']);
+    expect(lines[1]).toMatchObject({ dateKey: today, monthKey: month, payload: { instanceId: stopped.body.instanceId, taskId, taskPath: 'TaskChute/Task/e2e reset.md' } });
+    expect(existsSync(join(logDir, `${month}-tasks.json`))).toBe(false);
+
+    // 2 回目は何もしない（冪等）。走っている時は running から戻す。
+    expect(sandbox.json('reset', taskId).body).toMatchObject({ success: true, was: 'idle', resetInstances: [] });
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    expect(sandbox.json('reset', taskId).body).toMatchObject({ success: true, was: 'running' });
+    expect(rowOf()).toEqual([expect.objectContaining({ state: 'idle' })]);
+    expect(JSON.parse(readFileSync(join(logDir, 'running-task.json'), 'utf8'))).toEqual([]);
+  });
+
+  it('add → delete → list に無い → restore → list に戻る。2 回目の restore は何もしない', () => {
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e restore', '--date', DATE).body.taskId;
+    const listed = () => sandbox.json<ListBody>('list', DATE).body.tasks.some(task => task.taskId === taskId);
+
+    expect(sandbox.json('delete', taskId, '--date', DATE).status).toBe(0);
+    expect(listed()).toBe(false);
+    expect(sandbox.json('reset', taskId, '--date', DATE).status).toBe(1);
+
+    const restored = sandbox.json<Record<string, unknown>>('restore', taskId, '--date', DATE);
+    expect(restored.status).toBe(0);
+    expect(restored.body).toEqual({
+      success: true, action: 'restore', taskId, date: DATE, restored: { deletedInstances: 1, hiddenRoutines: 0 },
+    });
+    expect(listed()).toBe(true);
+
+    const state = JSON.parse(readFileSync(sandbox.path('TaskChute', 'Log', '2026-02-state.json'), 'utf8')) as {
+      days: Record<string, { deletedInstances: Array<{ deletedAt: number; restoredAt: number }> }>;
+    };
+    const [tombstone] = state.days[DATE].deletedInstances;
+    expect(tombstone.restoredAt).toBeGreaterThan(tombstone.deletedAt);
+
+    expect(sandbox.json('restore', taskId, '--date', DATE).body).toMatchObject({ restored: { deletedInstances: 0, hiddenRoutines: 0 } });
+  });
+
+  it('ルーチンを delete → restore で、その日に戻る。--permanent の削除は exit 1 で .trash を案内する', () => {
+    const day = '2026-02-26';
+    const routine = 'tc-task-routine-001';
+    const listed = (taskId: string) => sandbox.json<ListBody>('list', day).body.tasks.some(task => task.taskId === taskId);
+    expect(listed(routine)).toBe(true);
+
+    expect(sandbox.json('delete', routine, '--date', day).status).toBe(0);
+    expect(listed(routine)).toBe(false);
+    const restored = sandbox.json<Record<string, unknown>>('restore', routine, '--date', day);
+    expect(restored.status).toBe(0);
+    expect(restored.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 1 } });
+    expect(listed(routine)).toBe(true);
+
+    expect(sandbox.json('delete', 'tc-task-daily-001', '--date', day, '--permanent').status).toBe(0);
+    const permanent = sandbox.json<{ success: boolean; error: string }>('restore', 'tc-task-daily-001', '--date', day);
+    expect(permanent.status).toBe(1);
+    expect(permanent.body.error).toContain('"daily-task.md" went to the trash (.trash/');
+    expect(existsSync(sandbox.path('.trash', 'daily-task.md'))).toBe(true);
   });
 
   it('add → start → comment → stop --comment --focus --energy → review → comment --day、list に出てファイルはプラグインの読む形だけ変わる', () => {

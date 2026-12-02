@@ -149,9 +149,29 @@ export class DayStateService {
     return true;
   }
 
+  /** When the entry was deleted; an entry from an older plugin has only `timestamp` (plugin: getEffectiveDeletedAt). */
+  static deletedAtOf(entry: DeletedInstance): number {
+    return entry.deletedAt ?? entry.timestamp ?? 0;
+  }
+
+  /**
+   * The restoredAt the plugin stamps on a tombstone it brings back: past now,
+   * past the previous restore, and past the deletion (or hide), so it stops
+   * counting (deletedAt >= restoredAt) and the newer stamp wins when devices merge.
+   */
+  static restoredAtFor(takenOffAt: number | undefined, prevRestoredAt: number | undefined, nowMs: number): number {
+    const base = takenOffAt ?? 0;
+    return Math.max(prevRestoredAt ?? 0, nowMs, base > 0 ? base + 1 : nowMs);
+  }
+
+  /** An entry from an older plugin with no time at all (plugin: isLegacyDeletionEntry); a permanent one still hides its note. */
+  static isLegacyDeletion(entry: DeletedInstance): boolean {
+    return !(entry.restoredAt && entry.restoredAt > 0) && !(DayStateService.deletedAtOf(entry) > 0);
+  }
+
   /** Check if a deleted instance is actually deleted (deletedAt >= restoredAt) */
   static isDeleted(entry: DeletedInstance): boolean {
-    const deletedAt = entry.deletedAt ?? 0;
+    const deletedAt = DayStateService.deletedAtOf(entry);
     if (deletedAt === 0) return false;
     const restoredAt = entry.restoredAt ?? 0;
     return deletedAt >= restoredAt;
@@ -159,12 +179,20 @@ export class DayStateService {
 
   /** Whether a day's deletions remove this instance: by taskId, by instanceId, or a permanent deletion of the path. */
   static isInstanceDeleted(dayState: DayState, path: string, instanceId: string, taskId: string | undefined): boolean {
-    return dayState.deletedInstances.some(entry => {
-      if (!DayStateService.isDeleted(entry)) return false;
-      if (taskId && entry.taskId === taskId) return true;
-      if (entry.instanceId === instanceId) return true;
-      return entry.deletionType === 'permanent' && entry.path === path;
-    });
+    return dayState.deletedInstances.some(entry =>
+      DayStateService.isInForce(entry) && DayStateService.deletionMatches(entry, path, instanceId, taskId));
+  }
+
+  /** Whether a deletion entry still takes effect: deleted after its last restore, or from an older plugin with no time at all (plugin: isDeletedEntry || isLegacyDeletionEntry). */
+  static isInForce(entry: DeletedInstance): boolean {
+    return DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
+  }
+
+  /** Whether a deletion entry is about this instance: by taskId, by instanceId, or a permanent deletion of the path. */
+  static deletionMatches(entry: DeletedInstance, path: string, instanceId: string, taskId: string | undefined): boolean {
+    if (taskId && entry.taskId === taskId) return true;
+    if (entry.instanceId === instanceId) return true;
+    return entry.deletionType === 'permanent' && !!path && entry.path === path;
   }
 
   /** Check if a hidden routine is actually hidden */
