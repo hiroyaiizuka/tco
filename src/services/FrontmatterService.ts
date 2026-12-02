@@ -1,7 +1,7 @@
 import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
-import { AS_WRITTEN_SCHEMA } from '../utils/yamlAsWritten.js';
+import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -32,11 +32,11 @@ export class FrontmatterService {
 
   /**
    * A note as written, for showing it: an unquoted date or HH:mm in the
-   * frontmatter stays the string in the file (see AS_WRITTEN_SCHEMA).
+   * frontmatter stays the string in the file (see asWrittenSchema).
    */
   async readNote(vaultRelativePath: string): Promise<{ frontmatter: Record<string, unknown>; body: string }> {
     const result = matter(await this.vault.readFile(vaultRelativePath), {
-      engines: { yaml: text => yaml.safeLoad(text, { schema: AS_WRITTEN_SCHEMA }) as object },
+      engines: { yaml: text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object },
     });
     const loaded: unknown = result.data;
     const frontmatter = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};

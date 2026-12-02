@@ -135,8 +135,8 @@ export class RoutineService {
   /**
    * Why the rule's own fields match no date, as the calculators below decide it
    * (a moved target_date still comes up), or undefined. An interval and start
-   * that never land on a set day (e.g. the 31st every 12 months from February)
-   * are not detected.
+   * that never land on a set day (e.g. the 31st every 12 months from February),
+   * or a start/end window that holds none of the rule's days, are not detected.
    */
   static matchesNoDay(rule: RoutineRule): string | undefined {
     if (rule.start && rule.end && rule.start > rule.end) return 'it ends before it starts';
