@@ -1,4 +1,4 @@
-import { Command, CommanderError } from 'commander';
+import { Command, CommanderError, Option } from 'commander';
 import { ConfigService } from './services/ConfigService.js';
 import { VaultService } from './services/VaultService.js';
 import { PlannedVaultService } from './services/PlannedVaultService.js';
@@ -18,6 +18,7 @@ import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { TaskEditService } from './services/TaskEditService.js';
+import { AiRunLogService } from './services/AiRunLogService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -59,6 +60,7 @@ export interface ServiceContainer {
   taskResetService: TaskResetService;
   taskRestoreService: TaskRestoreService;
   taskEditService: TaskEditService;
+  aiRunLogService: AiRunLogService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -115,6 +117,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskResetService,
     taskRestoreService,
     taskEditService,
+    aiRunLogService: new AiRunLogService(vault, pathService),
   };
 }
 
@@ -203,9 +206,12 @@ export function createProgram(): Command {
     .description('List tasks for a date')
     .argument('[date]', 'Date (YYYY-MM-DD, "today", "tomorrow", "yesterday")')
     .option('--slot <key>', 'Filter by slot key')
-    .action(async (date?: string, cmdOpts?: { slot?: string }) => {
+    .addOption(new Option('--ai', 'Only AI tasks (ai_task: true), as the plugin\'s AI board view').conflicts('human'))
+    .addOption(new Option('--human', 'Only tasks that are not AI tasks, as the plugin\'s human board view'))
+    .action(async (date: string | undefined, cmdOpts: { slot?: string; ai?: boolean; human?: boolean }) => {
+      const view = cmdOpts.ai ? 'ai' : cmdOpts.human ? 'human' : 'mixed';
       await withServices(program, async (services, { json }) => {
-        await listCommand(services, date, { json, slot: cmdOpts?.slot });
+        await listCommand(services, date, { json, slot: cmdOpts.slot, view });
       });
     });
 

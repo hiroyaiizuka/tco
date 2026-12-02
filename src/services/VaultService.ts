@@ -184,6 +184,13 @@ export class VaultService {
     return result;
   }
 
+  /** The names of the folders directly inside a directory; none when it does not exist. */
+  async listFolders(vaultRelativeDir: string): Promise<string[]> {
+    const absDir = this.resolve(vaultRelativeDir);
+    if (!existsSync(absDir)) return [];
+    return (await readdir(absDir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  }
+
   /** Ensure parent directory exists */
   async ensureDir(absoluteOrRelativePath: string): Promise<void> {
     const absPath = absoluteOrRelativePath.startsWith('/')

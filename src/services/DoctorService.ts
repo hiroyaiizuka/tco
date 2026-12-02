@@ -8,7 +8,8 @@ import { PathService } from './PathService.js';
 import { RunningTaskService } from './RunningTaskService.js';
 import { DayStateService } from './DayStateService.js';
 import { ExecutionLogService } from './ExecutionLogService.js';
-import { DATE_KEYS, errorMessage, fileStatus, jsonObjectProblem, notesWithDateTimes, pluginVersion, type FileStatus } from './doctorProbes.js';
+import { DATE_KEYS, errorMessage, fileStatus, firstPaths, jsonObjectProblem, pluginVersion, scanTaskNotes, type FileStatus } from './doctorProbes.js';
+import { checkAiNotes, checkAiSettingAndLogs } from './doctorAiChecks.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
 import { isReadonlyEnv } from '../utils/writeGuard.js';
 
@@ -28,6 +29,11 @@ export const DOCTOR_CHECKS = [
   'device-id',
   'inbox',
   'readonly',
+  'ai-setting',
+  'ai-logs',
+  'ai-tasks',
+  'ai-prompt-markers',
+  'ai-host',
 ] as const;
 
 export type DoctorCheckId = typeof DOCTOR_CHECKS[number];
@@ -207,13 +213,15 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     : taskFolder.exists ? `${taskFolder.path} found` : `${taskFolder.path} does not exist yet; tco add creates it`);
   if (taskFolder.exists) {
     try {
-      const broken = await notesWithDateTimes(vault, taskFolder.path);
-      const shown = broken.slice(0, 5).join(', ') + (broken.length > 5 ? ', ...' : '');
+      const scan = await scanTaskNotes(vault, taskFolder.path);
+      const broken = scan.dateTimes;
       check('frontmatter-dates', broken.length === 0, broken.length === 0
         ? `No note has ${DATE_KEYS.join('/')} as a date-time`
-        : `${broken.length} note(s) have ${DATE_KEYS.join('/')} as a date-time (YYYY-MM-DDT... or with a time), not YYYY-MM-DD: ${shown}`);
+        : `${broken.length} note(s) have ${DATE_KEYS.join('/')} as a date-time (YYYY-MM-DDT... or with a time), not YYYY-MM-DD: ${firstPaths(broken)}`);
+      checkAiNotes(scan.ai, check);
     } catch (err) {
-      check('frontmatter-dates', false, `Cannot list the notes in ${taskFolder.path}: ${errorMessage(err)}`);
+      const message = `Cannot list the notes in ${taskFolder.path}: ${errorMessage(err)}`;
+      for (const id of ['frontmatter-dates', 'ai-tasks', 'ai-prompt-markers', 'ai-host'] as const) check(id, false, message);
     }
   }
   const unwritable: string[] = [];
@@ -264,6 +272,8 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
       check('inbox', false, errorMessage(err));
     }
   }
+
+  await checkAiSettingAndLogs(vault, pathService, check);
 
   return report;
 }

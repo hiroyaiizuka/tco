@@ -4,6 +4,7 @@ const GROUP = 'TaskChute';
 const SUBDIR_TASK = 'Task';
 const SUBDIR_LOG = 'Log';
 const SUBDIR_RECIPE = 'Recipes';
+const SUBDIR_AI_LOGS = 'AI/Logs';
 
 /**
  * PathService - Resolves paths based on plugin settings.
@@ -39,6 +40,11 @@ export class PathService {
   /** Get TaskChute/Recipes folder path (the plugin's getRecipeFolderPath) */
   getRecipeFolderPath(): string {
     return this.join(this.resolveBase(), GROUP, SUBDIR_RECIPE);
+  }
+
+  /** TaskChute/AI/Logs, where the plugin writes a note per AI run in YYYY-MM folders (the plugin's getAiLogsPath) */
+  getAiLogsPath(): string {
+    return this.join(this.resolveBase(), GROUP, SUBDIR_AI_LOGS);
   }
 
   /** Get TaskChute/Log folder path */
