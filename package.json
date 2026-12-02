@@ -18,12 +18,7 @@
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
     "hooks:install": "git config core.hooksPath .githooks"
   },
-  "keywords": [
-    "taskchute",
-    "obsidian",
-    "cli",
-    "productivity"
-  ],
+  "keywords": ["taskchute", "obsidian", "cli", "productivity"],
   "license": "MIT",
   "dependencies": {
     "commander": "^12.1.0",

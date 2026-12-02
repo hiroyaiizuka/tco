@@ -65,6 +65,29 @@ describe('DayStateService', () => {
     });
   });
 
+  describe('touchMonth', () => {
+    it('touches, and does not replace, a month file the plugin created after tco looked for it', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const path = join(logDir, '2026-12-state.json');
+        const savedByPlugin = { days: { '2026-12-01': { comments: [{ id: 'p', at: 1, text: 'from the plugin', updatedAt: 1 }] } }, metadata: { version: '1.0', lastUpdated: 'x' } };
+        const vaultService = new VaultService(workDir);
+        // The plugin saves the month right after tco found no file there.
+        jest.spyOn(vaultService, 'fileExists').mockImplementationOnce(() => false);
+        await writeFile(path, JSON.stringify(savedByPlugin));
+        const now = new Date('2026-12-02T00:00:00.000Z');
+
+        expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', now)).toBe(true);
+
+        expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ ...savedByPlugin, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe('isDeleted', () => {
     it('should detect deleted entries', () => {
       const entry: DeletedInstance = { deletedAt: 1000, restoredAt: undefined };

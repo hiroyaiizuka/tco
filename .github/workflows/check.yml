@@ -56,7 +56,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ~/.cache/obsidian-plugin-e2e
-          key: obsidian-plugin-e2e-${{ hashFiles('e2e-plugin/obsidian/paths.ts') }}
+          key: obsidian-plugin-e2e-${{ runner.os }}-${{ hashFiles('e2e-plugin/obsidian/paths.ts', 'e2e-plugin/obsidian/libs.ts') }}
       # global-setup が tco を build し、Obsidian とプラグインを取ってくる（キャッシュにあれば使う）
       - run: xvfb-run -a npm run test:plugin-e2e
       - if: failure()

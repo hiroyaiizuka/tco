@@ -109,16 +109,19 @@ export class DayStateService {
    *
    * A month with no file yet gets the plugin's empty month: the plugin reloads
    * on the file's create as on its modify, and with no file at all the board
-   * never learns of tco's write. A file it cannot parse is left alone. Returns
-   * whether it wrote.
+   * never learns of tco's write. The create never replaces a file the plugin
+   * wrote in the meantime; that one is touched instead. A file it cannot parse
+   * is left alone. Returns whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
     if (!this.vault.fileExists(path)) {
-      const empty: MonthlyDayStateFile = { days: {}, metadata: { version: DAY_STATE_VERSION, lastUpdated: now.toISOString() } };
-      await this.vault.writeFile(path, JSON.stringify(empty, null, 2));
-      this.cache.delete(monthKey);
-      return true;
+      const empty = this.normalizeMonthlyState({});
+      empty.metadata.lastUpdated = now.toISOString();
+      if (await this.vault.createFile(path, JSON.stringify(empty, null, 2))) {
+        this.cache.delete(monthKey);
+        return true;
+      }
     }
     let parsed: unknown;
     try {

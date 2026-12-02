@@ -134,6 +134,40 @@ describe('VaultService', () => {
     });
   });
 
+  describe('createFile', () => {
+    let tempRoot: string;
+    let vaultRoot: string;
+    let vault: VaultService;
+
+    beforeEach(async () => {
+      tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-create-'));
+      vaultRoot = join(tempRoot, 'vault');
+      await mkdir(join(vaultRoot, 'TaskChute', 'Log'), { recursive: true });
+      vault = new VaultService(vaultRoot);
+    });
+
+    afterEach(async () => {
+      await rm(tempRoot, { recursive: true, force: true });
+    });
+
+    it('creates a missing file whole and leaves no temp file', async () => {
+      expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+
+      expect(await readFile(join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json'), 'utf-8')).toBe('{"days":{}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+
+    it('leaves a file that is already there untouched (another writer got there first)', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+      await writeFile(target, '{"days":{"2026-12-01":{"comments":[1]}}}', 'utf-8');
+
+      expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(false);
+
+      expect(await readFile(target, 'utf-8')).toBe('{"days":{"2026-12-01":{"comments":[1]}}}');
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+    });
+  });
+
   describe('writeFile', () => {
     let tempRoot: string;
     let vaultRoot: string;

@@ -1,4 +1,4 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink, link } from 'node:fs/promises';
 import { constants, existsSync, realpathSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
@@ -58,6 +58,31 @@ export class VaultService {
    * Write file content atomically: write a sibling temp file, then rename it
    * over the target, so a concurrent reader (Obsidian) never sees half a file.
    */
+  /**
+   * Create a file that is not there yet, whole or not at all: the content goes
+   * to a temp file that is then hard-linked to the target, which fails if
+   * anything already sits there. Returns false, touching nothing, when another
+   * writer created the file first.
+   */
+  async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
+    const absPath = this.resolve(vaultRelativePath);
+    await this.ensureDir(absPath);
+    const tmpPath = join(
+      dirname(absPath),
+      `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`,
+    );
+    try {
+      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      await link(tmpPath, absPath);
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw err;
+    } finally {
+      await unlink(tmpPath).catch(() => undefined);
+    }
+  }
+
   async writeFile(vaultRelativePath: string, content: string): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     await this.ensureDir(absPath);

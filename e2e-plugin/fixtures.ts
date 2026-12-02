@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { test as base, expect } from '@playwright/test';
+import { type TestInfo, test as base, expect } from '@playwright/test';
 import { type RunResult, assertBuilt, runTco } from '../e2e/tco';
 import { type ObsidianLanguage, type ObsidianSession, launchObsidian } from './obsidian/launch';
 
@@ -37,6 +37,20 @@ function tempDir(prefix: string): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
+/**
+ * A test reads "today" once and expects tco and the plugin to keep using it.
+ * One that would run across midnight (local time is TZ=Asia/Tokyo, 15:00 UTC)
+ * waits for the new day instead of failing for the date change.
+ */
+async function waitPastMidnight(testInfo: TestInfo): Promise<void> {
+  const now = new Date();
+  const nextMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+  const wait = nextMidnight - now.getTime() + 1_000;
+  if (wait > testInfo.timeout) return;
+  testInfo.setTimeout(testInfo.timeout + wait);
+  await new Promise(resolve => setTimeout(resolve, wait));
+}
+
 function removeDir(dir: string): void {
   // Helpers killed with the process group may still be writing caches here.
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
@@ -60,6 +74,7 @@ export const test = base.extend<Fixtures>({
     const pluginDir = process.env.PLUGIN_E2E_PLUGIN_DIR;
     if (!obsidianExecutable || !pluginDir) throw new Error('global-setup did not locate Obsidian and the plugin');
 
+    await waitPastMidnight(testInfo);
     const workDir = tempDir('tco-plugin-e2e-run-');
     try {
       const session = await launchObsidian({
@@ -76,7 +91,8 @@ export const test = base.extend<Fixtures>({
         // Every test also asserts the plugin logged no errors while it ran.
         expect(session.errors, 'console errors / uncaught exceptions in Obsidian').toEqual([]);
       } finally {
-        if (testInfo.status !== testInfo.expectedStatus) {
+        // The errors check above fails the test while its status still reads "passed".
+        if (testInfo.status !== testInfo.expectedStatus || session.errors.length > 0) {
           await testInfo.attach('screenshot', {
             body: await session.page.screenshot().catch(() => Buffer.alloc(0)),
             contentType: 'image/png',

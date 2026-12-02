@@ -146,14 +146,6 @@ async function findVaultWindow(browser: Browser, vaultDir: string): Promise<Page
 }
 
 /**
- * Starts Obsidian on a fresh config dir and vault with the built plugin
- * installed and trusted, in the requested language.
- *
- * Playwright's _electron.launch() cannot be used: Obsidian's Electron build
- * disables Node's --inspect, so the suite connects over the Chrome DevTools
- * protocol instead.
- */
-/**
  * Fonts installed for the user only (Linux: ~/.local/share/fonts, ~/.fonts)
  * are found through the home folder, so a home of Obsidian's own loses them
  * and Japanese text turns into boxes. Link them in.
@@ -169,6 +161,14 @@ function linkUserFonts(home: string): void {
   }
 }
 
+/**
+ * Starts Obsidian on a fresh config dir and a copy of tco's sample vault, with
+ * the plugin release installed and trusted, in the requested language.
+ *
+ * Playwright's _electron.launch() cannot be used: Obsidian's Electron build
+ * disables Node's --inspect, so the suite connects over the Chrome DevTools
+ * protocol instead.
+ */
 export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSession> {
   const port = await freePort();
   // Resolve symlinks first, so /tmp vs /private/tmp cannot hide the real home.
@@ -194,6 +194,12 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   });
   const onExit = () => killGroup(child);
   process.once('exit', onExit);
+  // A missing or non-executable binary is reported as an 'error' event; with no
+  // listener it would crash the worker instead of failing this launch.
+  let spawnError: Error | undefined;
+  child.once('error', error => {
+    spawnError = error;
+  });
 
   let browser: Browser | undefined;
   const close = async () => {
@@ -250,6 +256,6 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
     return { page, vaultDir, errors, consoleLines, close };
   } catch (error) {
     await close();
-    throw error;
+    throw spawnError ? new Error(`Could not start ${options.obsidianExecutable}: ${spawnError.message}`) : error;
   }
 }
