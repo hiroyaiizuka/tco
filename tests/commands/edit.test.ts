@@ -6,13 +6,14 @@ import type { ServiceContainer } from '../../src/cli';
 import type { EditResult, NoteFields } from '../../src/services/TaskEditService';
 
 const TASK_ID = 'tc-task-edit-001';
-const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, bodyLength: 14, bodyHead: ['# Old'] };
+const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, bodyLength: 14, bodyHead: ['# Old'], promptLength: 0 };
 
 function services(result?: Partial<EditResult>) {
   const edit = jest.fn().mockResolvedValue({
-    taskId: TASK_ID, filePath: 'TaskChute/Task/old.md', changed: [], before: FIELDS, after: FIELDS, ...result,
+    taskId: TASK_ID, filePath: 'TaskChute/Task/old.md', changed: [], before: FIELDS, after: FIELDS, ai: null, ...result,
   });
-  return { container: { taskEditService: { edit } } as unknown as ServiceContainer, edit };
+  const loadTasksForDate = jest.fn().mockResolvedValue([]);
+  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate } } as unknown as ServiceContainer, edit };
 }
 
 describe('editCommand', () => {
@@ -84,6 +85,66 @@ describe('editCommand', () => {
     expect(edit).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [{ ai: true, given: new Set(['ai', 'no-ai']) }, '--ai and --no-ai cannot be used together.'],
+    [{ ai: false, host: 'codex', prompt: 'p' }, '--no-ai cannot be used with --host, --prompt.'],
+    [{ ai: false, args: '', cwd: '', promptFile: '-' }, '--no-ai cannot be used with --args, --cwd, --prompt-file.'],
+    [{ prompt: 'a', promptFile: '-' }, '--prompt and --prompt-file cannot be used together.'],
+    [{ bodyFile: '-', promptFile: '-' }, '--body-file - and --prompt-file - cannot both read stdin.'],
+    [{ host: 'gpt' }, 'Invalid --host "gpt". Use one of: claude, codex, cursor.'],
+    [{ cwd: 'a\u0007b' }, '--cwd must not contain control characters.'],
+    [{ cwd: '  ' }, '--cwd is blank; use --cwd \'\' to remove the folder.'],
+    [{ args: ' \t' }, '--args is blank; use --args \'\' to remove the arguments.'],
+    [{ args: '--model\0x' }, '--args must not contain null bytes.'],
+    [{ prompt: 'a\0b' }, 'The prompt must not contain null bytes.'],
+    [{ promptFile: '-' }, '--prompt-file got no text on stdin; use --prompt \'\' to clear the prompt.'],
+  ])('refuses the AI options %j and reads nothing', async (options, message) => {
+    const edit = await run(options);
+
+    expect(jsonError()).toBe(message);
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it('refuses a wrong AI option before --body-file - reads stdin', async () => {
+    const readStdin = jest.fn(async () => 'body\n');
+    const { container, edit } = services();
+    await editCommand(container, TASK_ID, { json: true, bodyFile: '-', ai: false, cwd: 'x' }, readStdin);
+
+    expect(jsonError()).toBe('--no-ai cannot be used with --cwd.');
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it('passes the AI options: --args as argv tokens, a trimmed --cwd, \'\' as a removal, --ai and --no-ai', async () => {
+    expect(await run({ ai: true, host: 'codex', args: '--model "o 3" \'\'', cwd: ' ./sub ', prompt: '# P' })).toHaveBeenCalledWith(TASK_ID, {
+      ai: { kind: 'set', toAi: true, host: 'codex', args: ['--model', 'o 3', ''], cwd: './sub', prompt: '# P' },
+    });
+    expect(await run({ args: '', cwd: '', prompt: '' })).toHaveBeenCalledWith(TASK_ID, {
+      ai: { kind: 'set', toAi: false, args: null, cwd: null, prompt: '' },
+    });
+    expect(await run({ ai: false, title: 'T' })).toHaveBeenCalledWith(TASK_ID, { title: 'T', ai: { kind: 'to-human' } });
+    expect(await run({ ai: true })).toHaveBeenCalledWith(TASK_ID, { ai: { kind: 'set', toAi: true } });
+  });
+
+  it('refuses a --prompt-file holding only a line break or spaces, which would clear the prompt', async () => {
+    const file = join(dir, 'blank.md');
+    writeFileSync(file, ' \n');
+
+    expect(await run({ promptFile: '-' }, true, '\n')).not.toHaveBeenCalled();
+    expect(jsonError()).toBe('--prompt-file got no text on stdin; use --prompt \'\' to clear the prompt.');
+    log.mockClear();
+    expect(await run({ promptFile: file })).not.toHaveBeenCalled();
+    expect(jsonError()).toBe(`--prompt-file "${file}" has no text; use --prompt '' to clear the prompt.`);
+  });
+
+  it('reads --prompt-file from a file and from stdin, without the line break that ends it', async () => {
+    const file = join(dir, 'prompt.md');
+    writeFileSync(file, '\uFEFF# Goal\r\nstep\r\n');
+
+    expect(await run({ promptFile: file })).toHaveBeenCalledWith(TASK_ID, { ai: { kind: 'set', toAi: false, prompt: '# Goal\r\nstep' } });
+    expect(await run({ promptFile: '-' }, true, 'piped\n\n')).toHaveBeenCalledWith(TASK_ID, { ai: { kind: 'set', toAi: false, prompt: 'piped\n' } });
+  });
+
   it('refuses a malformed taskId', async () => {
     const { container, edit } = services();
     await editCommand(container, 'bad-id', { json: true, title: 'x' });
@@ -131,7 +192,7 @@ describe('editCommand', () => {
     await editCommand(container, TASK_ID, { json: true, title: 'New' });
 
     const out = JSON.parse(log.mock.calls[0][0] as string) as Record<string, unknown>;
-    expect(Object.keys(out)).toEqual(['success', 'action', 'taskId', 'filePath', 'changed', 'before', 'after']);
+    expect(Object.keys(out)).toEqual(['success', 'action', 'taskId', 'filePath', 'changed', 'before', 'after', 'ai']);
     expect(out).toMatchObject({ success: true, action: 'edit', changed: ['title'], before: FIELDS, after });
     expect(exit).not.toHaveBeenCalled();
   });
@@ -147,5 +208,32 @@ describe('editCommand', () => {
       '  開始時刻: removed',
       '  body: 14 chars → 340 chars',
     ].join('\n'));
+  });
+
+  it('prints the AI keys\' values after the edit, the prompt\'s lengths, and the switch of type', async () => {
+    const ai = { host: 'codex' as const, args: ['-v'], cwd: null, recipe: null, promptLength: 12 };
+    const toAi = services({ changed: ['ai_task', 'ai_task_host', 'ai_task_args', 'body'], after: { ...FIELDS, promptLength: 12 }, ai });
+    await editCommand(toAi.container, TASK_ID, { json: false, ai: true });
+    const toHuman = services({ changed: ['ai_task', 'ai_task_host'] });
+    await editCommand(toHuman.container, TASK_ID, { json: false, ai: false });
+
+    expect(log.mock.calls.map(call => call[0] as string)).toEqual([
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  ai_task: true',
+        '  ai_task_host: codex',
+        '  ai_task_args: ["-v"]',
+        '  body: 14 chars → 14 chars',
+        '  prompt: 0 chars → 12 chars',
+        '  AI task (codex): tco does not start it. Run it with ▶ in TaskChute in Obsidian (turn on AI tasks in the Pro settings), ' +
+        'or the plugin runs it at 09:00 while Obsidian is open.',
+      ].join('\n'),
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  ai_task: removed',
+        '  ai_task_host: removed',
+        '  Now a human task; the body, its Prompt section included, stays.',
+      ].join('\n'),
+    ]);
   });
 });

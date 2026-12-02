@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
-import { isAiTask } from '../utils/aiTask.js';
+import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
-  AI_TASK_HOSTS, aiTaskBody, checkedAiTaskFrontmatter, isAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
+  aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
 } from '../utils/aiTaskNote.js';
 import { resolveDate, isValidTime } from '../utils/date.js';
 import { generateTaskId } from '../utils/id.js';
@@ -172,16 +172,6 @@ export async function addCommand(
 }
 
 /**
- * The one line under a created AI task: tco wrote the data only. The plugin
- * runs it, and only with Pro, which tco does not check.
- */
-function aiTaskNotice(host: string, time: string | undefined): string {
-  const auto = time ? `, or the plugin runs it at ${time} while Obsidian is open` : '';
-  return `  AI task (${host}): tco does not start it. Run it with ▶ in TaskChute in Obsidian ` +
-    `(turn on AI tasks in the Pro settings)${auto}.`;
-}
-
-/**
  * The AI-task part of `tco add`, checked before anything is written: undefined
  * without --ai (then no AI option may be given), else the spec and the prompt.
  */
@@ -198,9 +188,7 @@ async function aiTaskRequest(
     return undefined;
   }
 
-  const host = options.host ?? 'claude';
-  if (!isAiTaskHost(host)) throw new Error(`Invalid --host "${host}". Use one of: ${AI_TASK_HOSTS.join(', ')}.`);
-  const spec: AiTaskSpec = { host, args: tokenizeArgString(options.args ?? '') };
+  const spec: AiTaskSpec = { host: parseAiTaskHost(options.host ?? 'claude'), args: tokenizeArgString(options.args ?? '') };
 
   if (options.cwd !== undefined) {
     const cwd = options.cwd.trim();
@@ -236,6 +224,5 @@ async function promptOf(options: AddOptions, readStdin: () => Promise<string>): 
     }
     prompt = text.replace(/\r?\n$/, '');
   }
-  if (prompt.includes('\0')) throw new Error('The prompt must not contain null bytes.');
-  return prompt;
+  return checkPrompt(prompt);
 }

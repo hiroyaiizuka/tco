@@ -304,7 +304,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     ]);
     expect(shown.body).toMatchObject({
       success: true, taskId, name: 'e2e show', filePath: 'TaskChute/Task/e2e show.md', estimatedMinutes: 25,
-      isRoutine: false, isAiTask: false, routine: null, targetDate: today, date: today, shownOnDate: true,
+      isRoutine: false, isAiTask: false, ai: null, routine: null, targetDate: today, date: today, shownOnDate: true,
     });
     expect(shown.body.instances).toEqual([expect.objectContaining({ taskId, state: 'idle' })]);
     expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);
@@ -668,5 +668,45 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       success: false, error: 'e2e schedule ai already has a run today; the plugin starts a scheduled AI task once a day.',
     } });
     expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
+  });
+
+  it('add → edit --ai --prompt → show --json に ai → edit --prompt-file - → 反映 → edit --no-ai → show の ai が null、本文は残る', () => {
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e edit ai', '--date', DATE).body.taskId;
+    const notePath = sandbox.path('TaskChute', 'Task', 'e2e edit ai.md');
+    const start = '<!-- taskchute-ai-prompt:start -->';
+    const end = '<!-- taskchute-ai-prompt:end -->';
+
+    const toAi = sandbox.json<Record<string, unknown>>('edit', taskId, '--ai', '--host', 'codex', '--args', '--model "o 3"', '--prompt', '# Goal\nfirst');
+    expect(toAi.status).toBe(0);
+    expect(toAi.body).toMatchObject({ success: true, changed: ['ai_task', 'ai_task_host', 'ai_task_args', 'body'] });
+    const ai = { host: 'codex', args: ['--model', 'o 3'], cwd: null, recipe: null, promptLength: '# Goal\nfirst'.length };
+    expect(toAi.body.ai).toEqual(ai);
+    expect(sandbox.json('show', taskId, '--date', DATE).body).toMatchObject({
+      isAiTask: true, ai: { host: 'codex', args: ['--model', 'o 3'], cwd: null, recipe: null, prompt: '# Goal\nfirst', promptMarkers: true },
+    });
+    expect(readFileSync(notePath, 'utf8')).toContain(
+      `ai_task: true\nai_task_host: codex\nai_task_args:\n  - "--model"\n  - "o 3"\n---\n\n# e2e edit ai\n\n## Prompt\n\n${start}\n\\# Goal\nfirst\n${end}\n`);
+
+    const fromStdin = runTco(sandbox, ['edit', taskId, '--prompt-file', '-', '--json'], 'second\r\nline\n');
+    expect(fromStdin.status).toBe(0);
+    expect(JSON.parse(fromStdin.stdout)).toMatchObject({ changed: ['body'], ai: { ...ai, promptLength: 'second\nline'.length } });
+    expect(readFileSync(notePath, 'utf8')).toContain(`${start}\nsecond\nline\n${end}`);
+    expect(sandbox.json('show', taskId, '--date', DATE).body).toMatchObject({ ai: { prompt: 'second\nline' } });
+
+    const body = readFileSync(notePath, 'utf8').split('\n---\n')[1];
+    const toHuman = sandbox.json<Record<string, unknown>>('edit', taskId, '--no-ai');
+    expect(toHuman).toMatchObject({ status: 0, body: { changed: ['ai_task', 'ai_task_host', 'ai_task_args'], ai: null } });
+    expect(sandbox.json('show', taskId, '--date', DATE).body).toMatchObject({ isAiTask: false, ai: null });
+    expect(readFileSync(notePath, 'utf8').split('\n---\n')[1]).toBe(body);
+    expect(readFileSync(notePath, 'utf8')).not.toContain('ai_task');
+
+    const refused = sandbox.json('edit', taskId, '--prompt', 'x');
+    expect(refused).toEqual({ status: 1, body: { success: false, error: 'The note is not an AI task (ai_task: true); add --ai to make it one.' } });
+
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const dueId = sandbox.json<{ taskId: string }>('add', 'e2e edit ai due', '--date', today, '--time', '00:00').body.taskId;
+    const due = sandbox.json<{ warning?: string }>('edit', dueId, '--ai');
+    expect(due.status).toBe(0);
+    expect(due.body.warning).toMatch(/^This task has scheduled_time 00:00 earlier than now; .*within 60 seconds\./);
   });
 });

@@ -60,13 +60,21 @@ export function readAiTaskLink(frontmatter: Record<string, unknown>): AiTaskLink
   return { enabled, taskTitle: taskTitle.trim(), matchType };
 }
 
-const PROMPT_HEADING_LINE = /^##[ \t]+prompt[ \t]*#*[ \t]*$/i;
+export const PROMPT_HEADING_LINE = /^##[ \t]+prompt[ \t]*#*[ \t]*$/i;
 const STOP_HEADING_LINE = /^ {0,3}#{1,2}[ \t]+\S/;
 const ESCAPED_HASH_LINE = /^ {0,3}\\+#/;
 
 /** The inverse of escapePromptLine: one backslash off a hash-leading line. */
 function unescapePromptLine(line: string): string {
   return ESCAPED_HASH_LINE.test(line) ? line.replace(/^( {0,3})\\/, '$1') : line;
+}
+
+/** [first, end) of the lines under the first `## Prompt` heading, up to the next H1/H2, as the plugin's reader finds them. */
+export function promptSectionSpan(lines: readonly string[]): [number, number] | undefined {
+  const heading = lines.findIndex(line => PROMPT_HEADING_LINE.test(line));
+  if (heading < 0) return undefined;
+  const stop = lines.findIndex((line, index) => index > heading && STOP_HEADING_LINE.test(line));
+  return [heading + 1, stop < 0 ? lines.length : stop];
 }
 
 /**
@@ -76,10 +84,9 @@ function unescapePromptLine(line: string): string {
  */
 export function extractPrompt(content: string): { prompt: string | null; markers: boolean } {
   const lines = content.split(/\r?\n/);
-  const heading = lines.findIndex(line => PROMPT_HEADING_LINE.test(line));
-  if (heading < 0) return { prompt: null, markers: false };
-  const stop = lines.findIndex((line, index) => index > heading && STOP_HEADING_LINE.test(line));
-  const section = lines.slice(heading + 1, stop < 0 ? lines.length : stop);
+  const span = promptSectionSpan(lines);
+  if (!span) return { prompt: null, markers: false };
+  const section = lines.slice(...span);
 
   const start = section.indexOf(PROMPT_START_MARKER);
   const end = section.lastIndexOf(PROMPT_END_MARKER);
