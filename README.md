@@ -873,7 +873,7 @@ tco ai logs --json
 tco ai logs --date yesterday
 tco ai logs --month 2026-11
 
-# 1 つのタスクの実行だけ、5 件まで
+# 1 つのタスクの今月の実行だけ、5 件まで（前の月は --month で）
 tco ai logs --task tc-task-abc12345 --limit 5
 ```
 

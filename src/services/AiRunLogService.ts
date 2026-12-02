@@ -61,6 +61,11 @@ function logFileName(taskName: string): RegExp {
   return new RegExp(`^\\d{8}-\\d{6}-${name}(?:-\\d+)?\\.md$`, 'u');
 }
 
+/** A log note's file name, in NFC as the plugin named it. */
+function logFileNameOf(logPath: string): string {
+  return logPath.slice(logPath.lastIndexOf('/') + 1).normalize('NFC');
+}
+
 /** A string value, or null when it is not one or is empty. */
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
@@ -132,7 +137,7 @@ export class AiRunLogService {
     const runs: AiRunLogEntry[] = [];
     const skipped: string[] = [];
     for (const logPath of await monthLogFiles(this.vault, this.logsPath, month)) {
-      if (named && !named.test(logPath.slice(logPath.lastIndexOf('/') + 1).normalize('NFC'))) continue;
+      if (named && !named.test(logFileNameOf(logPath))) continue;
       const found = await this.readRun(logPath);
       if (!found) {
         skipped.push(logPath);
@@ -178,9 +183,8 @@ export class AiRunLogService {
       const filePath = entry.taskPath === null
         ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
         : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
-      const logName = entry.run.logPath.slice(entry.run.logPath.lastIndexOf('/') + 1).normalize('NFC');
       // A log not named after the note is not its run in --task (monthRuns), so it has no taskId either.
-      return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logName) ? null : taskIdAt(filePath);
+      return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logFileNameOf(entry.run.logPath)) ? null : taskIdAt(filePath);
     }));
   }
 

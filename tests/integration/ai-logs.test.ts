@@ -416,5 +416,9 @@ describe('tco ai logs (reads only)', () => {
     ].join('\n'));
     expect((await box.text(services => aiLogsCommand(services, { json: false, date: '2026-02-26' }, NOW))).stdout)
       .toBe('No AI runs on 2026-02-26.');
+    expect((await box.text(services => aiLogsCommand(services, { json: false, task: OTHER, month: '2026-01' }, NOW))).stdout)
+      .toBe('No AI runs of ai-digest in 2026-01.');
+    expect((await box.text(services => aiLogsCommand(services, { json: false, task: AI }, NOW))).stdout)
+      .toMatch(/^AI runs of ai-digest in 2026-02 \(2, newest first\):/);
   });
 });

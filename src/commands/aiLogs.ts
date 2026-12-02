@@ -82,7 +82,8 @@ export async function aiLogsCommand(
         success: true, month, ...(date === undefined ? {} : { date }), runs: shown, count: shown.length, total,
       }, true));
     } else {
-      console.log(formatTable(date ?? month, date !== undefined, shown, total));
+      const where = `${found ? `of ${taskNoteName(found.filePath)} ` : ''}${date === undefined ? `in ${month}` : `on ${date}`}`;
+      console.log(formatTable(where, shown, total));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -128,8 +129,7 @@ function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
  * Each column as wide as its widest cell. The task name goes last, unpadded:
  * a wide (Japanese) name would push the columns after it out of line.
  */
-function formatTable(period: string, isDay: boolean, rows: AiRunRow[], total: AiRunTotal): string {
-  const where = isDay ? `on ${period}` : `in ${period}`;
+function formatTable(where: string, rows: AiRunRow[], total: AiRunTotal): string {
   if (total.runs === 0) return `No AI runs ${where}.`;
   const shown = rows.length < total.runs ? `${rows.length} of ${total.runs}` : String(total.runs);
   const cells = rows.map(row => [
