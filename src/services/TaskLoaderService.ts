@@ -38,6 +38,11 @@ export class TaskLoaderService {
 
   /** Load all task instances for a given date (YYYY-MM-DD) */
   async loadTasksForDate(dateKey: string, now: Date = new Date()): Promise<TaskInstance[]> {
+    return (await this.loadDay(dateKey, now)).instances;
+  }
+
+  /** The day's instances, and every task note they were built from. */
+  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[] }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
@@ -66,13 +71,12 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return instances;
+    return { instances, tasks };
   }
 
-  /** One task note as `tco list` reads it, and its body. */
-  async loadTask(filePath: string): Promise<{ task: TaskData; body: string }> {
-    const { data, content } = await this.frontmatterService.parseFrontmatter(filePath);
-    return { task: this.buildTaskData(filePath, data), body: noteBody(content) };
+  /** A note's body (see noteBody). */
+  async loadBody(filePath: string): Promise<string> {
+    return noteBody((await this.frontmatterService.parseFrontmatter(filePath)).content);
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */

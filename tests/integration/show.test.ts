@@ -147,6 +147,57 @@ describe('tco show', () => {
     })]);
   });
 
+  it('prints unquoted YAML dates as written, not as instants', async () => {
+    await box.write('TaskChute/Task/dated.md', [
+      '---', 'taskId: tc-task-dated', 'target_date: 2026-02-26', 'due: [2026-03-01]', 'at: 2026-02-26T10:00:00Z', '---', '',
+    ].join('\n'));
+
+    const { body } = await show('tc-task-dated');
+
+    expect(body.frontmatter).toEqual({
+      taskId: 'tc-task-dated', target_date: DAY, due: ['2026-03-01'], at: '2026-02-26T10:00:00.000Z',
+    });
+    expect(body).toMatchObject({ targetDate: DAY, shownOnDate: true });
+  });
+
+  it('leaves out the rows of a copied note that kept the taskId', async () => {
+    await box.write('TaskChute/Task/zz-copy.md', `---\ntaskId: ${DAILY}\ntarget_date: "2026-03-01"\n---\n`);
+
+    const original = await show(DAILY, '2026-03-01');
+
+    expect(original.body).toMatchObject({ filePath: 'TaskChute/Task/daily-task.md', instances: [], shownOnDate: false });
+    expect((await box.list('2026-03-01')).filter(row => row.taskId === DAILY)).toHaveLength(1);
+  });
+
+  it('keeps a logged run of this taskId whose note was renamed', async () => {
+    await box.writeJson(`TaskChute/Log/2026-02-tasks.json`, { taskExecutions: { [DAY]: [{
+      taskTitle: 'old name', taskPath: 'TaskChute/Task/old name.md', taskId: DAILY, instanceId: 'inst-old',
+      startTime: '07:00:00', stopTime: '07:20:00', durationSec: 1200,
+    }] } });
+
+    const { body } = await show(DAILY);
+
+    expect(body.instances.map(row => [row.name, row.state])).toEqual([['daily-task', 'idle'], ['old name', 'done']]);
+  });
+
+  it('says when a rule never comes up', async () => {
+    await box.write('TaskChute/Task/odd.md', [
+      '---', 'taskId: tc-task-odd', 'isRoutine: true', 'routine_type: daily', 'routine_interval: 2', '---', '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/noday.md', [
+      '---', 'taskId: tc-task-noday', 'isRoutine: true', 'routine_type: weekly', '---', '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/everymonth.md', [
+      '---', 'taskId: tc-task-everymonth', 'isRoutine: true', 'routine_type: monthly', 'routine_interval: 3',
+      'routine_week: 1', '---', '',
+    ].join('\n'));
+
+    expect(await box.showText('tc-task-odd', at(DAY, '10:00:00'))).toContain('routine    Every 2 days (never due: needs a start date)');
+    expect(await box.showText('tc-task-noday', at(DAY, '10:00:00'))).toContain('routine    Every week (never due: no weekday)');
+    expect(await box.showText('tc-task-everymonth', at(DAY, '10:00:00')))
+      .toContain('routine    Every month (interval 3 needs a start date) on the 1st (never due: no weekday)');
+  });
+
   it('fails with exit 1 for a taskId no note has, and for a malformed one', async () => {
     const missing = await show('tc-task-nope');
     const malformed = await show('../etc');
@@ -166,7 +217,7 @@ describe('tco show', () => {
 
     it('ends in exactly one newline', () => {
       expect(noteBody('a\n\n\n')).toBe('a\n');
-      expect(noteBody('a\r\n\r\n')).toBe('a\n');
+      expect(noteBody('a\r\nb\r\n\r\n')).toBe('a\nb\n');
       expect(noteBody('a')).toBe('a\n');
       expect(noteBody('\n\n')).toBe('');
       expect(noteBody('')).toBe('');

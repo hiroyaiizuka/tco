@@ -1,6 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
+import { frontmatterAsWritten } from '../services/FrontmatterService.js';
+import { isValidTaskId } from '../utils/security.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
@@ -19,13 +21,21 @@ export async function showCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
+    if (!isValidTaskId(taskId)) {
+      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
+    }
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const found = await services.taskMutationService.findTaskByTaskId(taskId);
-    if (!found) throw new Error(`Task not found: ${taskId}`);
+    const { instances: day, tasks } = await services.taskLoaderService.loadDay(dateKey, now);
+    // The first note with this taskId, as TaskMutationService.findTaskByTaskId picks it.
+    const task = tasks.find(candidate => candidate.taskId === taskId);
+    if (!task) throw new Error(`Task not found: ${taskId}`);
 
-    const { task, body } = await services.taskLoaderService.loadTask(found.filePath);
-    const instances = (await services.taskLoaderService.loadTasksForDate(dateKey, now))
-      .filter(i => i.task.filePath === task.filePath || i.task.taskId === taskId);
+    // This note's rows, plus logged runs of this taskId whose note is gone or renamed.
+    // A copy of the note that kept the taskId has rows of its own and is left out.
+    const notePaths = new Set(tasks.map(candidate => candidate.filePath));
+    const instances = day.filter(i =>
+      i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
+    const body = await services.taskLoaderService.loadBody(task.filePath);
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -35,7 +45,7 @@ export async function showCommand(
         taskId,
         name: task.name,
         filePath: task.filePath,
-        frontmatter: task.frontmatter,
+        frontmatter: frontmatterAsWritten(task.frontmatter),
         body,
         scheduledTime: task.scheduledTime ?? null,
         estimatedMinutes: task.estimatedMinutes ?? null,

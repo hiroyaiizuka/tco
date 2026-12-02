@@ -110,6 +110,33 @@ export class RoutineService {
     }
   }
 
+  // --- What a rule runs on: the non-empty set, else the single value ---
+
+  /** Weekdays (0=Sun) a weekly rule runs on. */
+  static weeklyWeekdays(rule: RoutineRule): number[] {
+    return this.pick(rule.weekdaySet, rule.weekday);
+  }
+
+  /** Weeks of the month (1-5, 'last') a monthly rule runs in. */
+  static monthlyWeeks(rule: RoutineRule): Array<number | 'last'> {
+    return this.pick(rule.weekSet, rule.week);
+  }
+
+  /** Weekdays (0=Sun) a monthly rule runs on. */
+  static monthlyWeekdays(rule: RoutineRule): number[] {
+    return this.pick(rule.monthWeekdaySet, rule.monthWeekday);
+  }
+
+  /** Days of the month (1-31, 'last') a monthly_date rule runs on. */
+  static monthDays(rule: RoutineRule): RoutineMonthday[] {
+    return this.pick(rule.monthDaySet, rule.monthDay);
+  }
+
+  private static pick<T>(set: T[] | undefined, single: T | undefined): T[] {
+    if (Array.isArray(set) && set.length > 0) return set;
+    return single === undefined ? [] : [single];
+  }
+
   // --- Internal calculators ---
 
   private static isDailyDue(date: Date, rule: RoutineRule): boolean {
@@ -128,22 +155,12 @@ export class RoutineService {
     const wdiff = Math.floor((currentWeekStart.getTime() - anchor.getTime()) / (7 * 24 * 60 * 60 * 1000));
     if (wdiff < 0 || wdiff % interval !== 0) return false;
 
-    const { weekdaySet } = rule;
-    if (weekdaySet && Array.isArray(weekdaySet) && weekdaySet.length > 0) {
-      return weekdaySet.includes(date.getDay());
-    }
-    const { weekday } = rule;
-    if (weekday === undefined) return false;
-    return date.getDay() === weekday;
+    return this.weeklyWeekdays(rule).includes(date.getDay());
   }
 
   private static isMonthlyDue(date: Date, rule: RoutineRule): boolean {
-    const weekCandidates = (rule.weekSet && rule.weekSet.length > 0)
-      ? rule.weekSet
-      : rule.week !== undefined ? [rule.week] : [];
-    const weekdayCandidates = (rule.monthWeekdaySet && rule.monthWeekdaySet.length > 0)
-      ? rule.monthWeekdaySet
-      : rule.monthWeekday !== undefined ? [rule.monthWeekday] : [];
+    const weekCandidates = this.monthlyWeeks(rule);
+    const weekdayCandidates = this.monthlyWeekdays(rule);
     if (weekCandidates.length === 0 || weekdayCandidates.length === 0) return false;
     const interval = Math.max(1, rule.interval || 1);
 
@@ -164,9 +181,7 @@ export class RoutineService {
   }
 
   private static isMonthlyDateDue(date: Date, rule: RoutineRule): boolean {
-    const monthDayCandidates = (rule.monthDaySet && rule.monthDaySet.length > 0)
-      ? rule.monthDaySet
-      : rule.monthDay !== undefined ? [rule.monthDay] : [];
+    const monthDayCandidates = this.monthDays(rule);
     if (monthDayCandidates.length === 0) return false;
     const interval = Math.max(1, rule.interval || 1);
 

@@ -95,10 +95,28 @@ function normalizeSexagesimal(data: Record<string, unknown>): Record<string, unk
   return data;
 }
 
-/** A note's text after the frontmatter, ending in exactly one newline ("" when there is none). */
+/** A note's text after the frontmatter, with LF line ends and exactly one final newline ("" when there is none). */
 export function noteBody(content: string): string {
-  const trimmed = content.replace(/(\r?\n)+$/, '');
+  const trimmed = content.replace(/\r\n/g, '\n').replace(/\n+$/, '');
   return trimmed === '' ? '' : `${trimmed}\n`;
+}
+
+/**
+ * Parsed frontmatter as it was written, for JSON: js-yaml reads an unquoted
+ * `2026-02-26` as a Date, which would print as "2026-02-26T00:00:00.000Z".
+ * A date-only value goes back to YYYY-MM-DD; a date with a time to its ISO instant.
+ */
+export function frontmatterAsWritten(value: unknown): unknown {
+  if (value instanceof Date) {
+    if (!Number.isFinite(value.getTime())) return null;
+    const iso = value.toISOString();
+    return iso.endsWith('T00:00:00.000Z') ? iso.slice(0, 10) : iso;
+  }
+  if (Array.isArray(value)) return value.map(frontmatterAsWritten);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, frontmatterAsWritten(item)]));
+  }
+  return value;
 }
 
 /**
