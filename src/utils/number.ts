@@ -11,6 +11,12 @@ export function parseStrictInteger(value: string): number {
 export const isFiniteNumber = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
+/** A stored level as the plugin's stars show it (convertToFiveScale): older logs used 0-10. */
+export function toFiveScale(value: number): number {
+  if (value <= 0) return 0;
+  return value > 5 ? Math.min(5, Math.ceil(value / 2)) : value;
+}
+
 /** A focus or energy level as the plugin's star picker stores it: an integer from 0 to 5. */
 export function parseLevel(value: string, option: string): number {
   const level = parseStrictInteger(value);

@@ -312,13 +312,12 @@ describe('tco comment / review', () => {
       expect(run.body).toMatchObject({ success: true, instanceId: 'untagged', energyLevel: 1 });
     });
 
-    it('skips an execution deleted on the board and one without an instanceId', async () => {
+    it('skips an execution deleted on the board', async () => {
       const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
       await box.writeJson(SNAPSHOT, {
         taskExecutions: { [DAY]: [
           { ...base, instanceId: 'kept', startTime: '09:00:00', stopTime: '09:30:00' },
           { ...base, instanceId: 'deleted', startTime: '13:00:00', stopTime: '13:30:00' },
-          { ...base, startTime: '18:00:00', stopTime: '18:30:00' },
         ] },
         dailySummary: {},
         meta: {},
@@ -346,7 +345,7 @@ describe('tco comment / review', () => {
       await box.review(DAILY, at(DAY, '10:00:00'), { comment: 'new' });
 
       const [line] = await inboxLines();
-      expect(line.recordedAt).toBe('2026-02-26T23:59:00.001Z');
+      expect(line.recordedAt).toBe('2026-02-26T23:59:01.000Z');
       expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ executionComment: 'new' });
     });
 
@@ -361,6 +360,84 @@ describe('tco comment / review', () => {
       });
 
       expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ focusLevel: 4, energyLevel: 0 });
+      const run = await box.review(DAILY, at(DAY, '10:00:00'), { comment: 'x' });
+      expect(run.body).toMatchObject({ focusLevel: 4, energyLevel: 0 });
+    });
+
+    it('stays past a stored recordedAt written without milliseconds', async () => {
+      const now = at(DAY, '10:00:00');
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [{
+          taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, instanceId: INSTANCE,
+          startTime: '09:00:00', stopTime: '09:30:00', recordedAt: now.toISOString().replace('.000Z', 'Z'),
+        }] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      await box.review(DAILY, now, { comment: 'same second' });
+
+      expect((await box.list(DAY)).find(task => task.instanceId === INSTANCE)).toMatchObject({ executionComment: 'same second' });
+    });
+
+    it('fails rather than review an older run when the last one has no instanceId', async () => {
+      const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [
+          { ...base, instanceId: 'morning', startTime: '09:00:00', stopTime: '09:30:00' },
+          { ...base, startTime: '15:00:00', stopTime: '15:30:00' },
+        ] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      const run = await box.review(DAILY, at(DAY, '16:00:00'), { comment: 'x' });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body.error).toBe(`The execution of ${DAILY} on ${DAY} has no instanceId; leave its comment in Obsidian.`);
+    });
+
+    it('does not take a legacy run for the tco run whose id it is given', async () => {
+      const base = { taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, slotKey: '8:00-12:00' };
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [
+          { ...base, instanceId: INSTANCE, startTime: '09:00:00', stopTime: '09:30:00' },
+          { ...base, startTime: '15:00:00', stopTime: '15:30:00' },
+        ] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      const run = await box.review(DAILY, at(DAY, '16:00:00'), { comment: 'x' });
+
+      expect(run.exitCode).toBe(1);
+      expect(String(run.body.error)).toContain('has no instanceId');
+    });
+
+    it('treats an empty --instance as a run to find, not as the default', async () => {
+      await box.start(DAILY, at(DAY, '09:00:00'));
+      await box.stop(DAILY, at(DAY, '09:30:00'));
+
+      const run = await box.review(DAILY, at(DAY, '10:00:00'), { focus: '2', instance: '' });
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body.error).toBe(`No finished execution  of ${DAILY} on ${DAY}.`);
+    });
+
+    it('refuses when the stored recordedAt cannot be passed', async () => {
+      await box.writeJson(SNAPSHOT, {
+        taskExecutions: { [DAY]: [{
+          taskTitle: 'daily-task', taskPath: DAILY_PATH, taskId: DAILY, instanceId: INSTANCE,
+          startTime: '09:00:00', stopTime: '09:30:00', recordedAt: 'zzz',
+        }] },
+        dailySummary: {},
+        meta: {},
+      });
+
+      const run = await box.review(DAILY, at(DAY, '10:00:00'), { comment: 'x' });
+
+      expect(run.exitCode).toBe(1);
+      expect(String(run.body.error)).toContain('sorts after now');
     });
 
     it('counts a run past midnight as stopping after the day\'s other runs', async () => {

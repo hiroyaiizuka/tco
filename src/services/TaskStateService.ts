@@ -3,7 +3,7 @@ import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
-import { isFiniteNumber } from '../utils/number.js';
+import { isFiniteNumber, toFiveScale } from '../utils/number.js';
 import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
 
 /**
@@ -28,12 +28,6 @@ function resolveDurationSec(entry: TaskLogEntry): number | undefined {
   const stop = timeToSeconds(entry.stopTime);
   if (start === undefined || stop === undefined) return undefined;
   return Math.floor(calculateCrossDayDuration(new Date(start * 1000), new Date(stop * 1000)) / 1000);
-}
-
-/** A stored level as the plugin's stars show it (convertToFiveScale): older logs used 0-10. */
-function toFiveScale(value: number): number {
-  if (value <= 0) return 0;
-  return value > 5 ? Math.min(5, Math.ceil(value / 2)) : value;
 }
 
 /** The comment and levels left on an execution, as the plugin's log view reads them. */
@@ -194,7 +188,6 @@ export function restoreRunningInstances(
       running.stopTime = undefined;
       running.durationSec = undefined;
       running.executionComment = undefined;
-
       running.focusLevel = undefined;
       running.energyLevel = undefined;
       if (record.instanceId) running.instanceId = record.instanceId;

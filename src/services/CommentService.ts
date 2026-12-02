@@ -1,4 +1,4 @@
-import type { DayComment, ExecutionReview, TaskLogEntry } from '../types/index.js';
+import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
@@ -8,6 +8,7 @@ import type { TaskMutationService } from './TaskMutationService.js';
 import { createDayComment } from '../utils/dayComments.js';
 import { timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
+import { isFiniteNumber, toFiveScale } from '../utils/number.js';
 import { hasReview } from '../utils/review.js';
 
 export interface CommentResult {
@@ -99,9 +100,7 @@ export class CommentService {
     }
     payload.isCompleted = true;
 
-    // The newer recordedAt wins; keep ours ahead of the stored one even if this clock is behind.
-    const storedAt = Date.parse(target.recordedAt ?? '');
-    const recordedAt = Number.isFinite(storedAt) && storedAt >= now.getTime() ? new Date(storedAt + 1) : now;
+    const recordedAt = recordedAfter(target.recordedAt, now);
     const deviceId = await this.configService.getOrCreateDeviceId();
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
@@ -110,9 +109,9 @@ export class CommentService {
       taskId,
       instanceId: text(payload.instanceId)!,
       date: dateKey,
-      executionComment: payload.executionComment ?? null,
-      focusLevel: payload.focusLevel ?? null,
-      energyLevel: payload.energyLevel ?? null,
+      executionComment: typeof payload.executionComment === 'string' ? payload.executionComment : null,
+      focusLevel: isFiniteNumber(payload.focusLevel) ? toFiveScale(payload.focusLevel) : null,
+      energyLevel: isFiniteNumber(payload.energyLevel) ? toFiveScale(payload.energyLevel) : null,
     };
   }
 
@@ -134,21 +133,21 @@ export class CommentService {
     const rows = (await this.taskLoaderService.loadTasksForDate(dateKey, now))
       .filter(inst => inst.state === 'done' && inst.task.taskId === taskId);
     const entries = await this.executionLogService.loadExecutionsForDate(dateKey);
-    // A row whose entry has no instanceId cannot be matched; the plugin's merge would skip it too.
-    const executions = rows
-      .map(row => entries.find(entry => text(entry.instanceId) === row.instanceId))
-      .filter((entry): entry is TaskLogEntry => entry !== undefined);
-    const target = instanceId
-      ? executions.find(entry => text(entry.instanceId) === instanceId.trim())
-      : executions.reduce<TaskLogEntry | undefined>(
-          (latest, entry) => (!latest || stopMoment(entry) >= stopMoment(latest) ? entry : latest),
+    const row = instanceId !== undefined
+      ? rows.find(candidate => candidate.instanceId === instanceId.trim())
+      : rows.reduce<TaskInstance | undefined>(
+          (latest, candidate) => (!latest || stopMoment(candidate) >= stopMoment(latest) ? candidate : latest),
           undefined,
         );
-    if (target) return target;
-    if (instanceId) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
-    if (rows.length > 0) {
-      throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
+    if (row) {
+      // Same id and same times: a legacy entry without an instanceId gets the id a tco run has.
+      const entry = entries.find(candidate => text(candidate.instanceId) === row.instanceId &&
+        text(candidate.startTime) === row.startTime && text(candidate.stopTime) === row.stopTime);
+      // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
+      if (!entry) throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
+      return entry;
     }
+    if (instanceId !== undefined) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     throw new Error(task
       ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`
@@ -160,16 +159,31 @@ export class CommentService {
  * When an execution of the day stopped, in seconds from that day's midnight: a
  * run that went past midnight stops the next day (stopTime earlier than startTime).
  */
-function stopMoment(entry: TaskLogEntry): number {
-  const start = timeToSeconds(text(entry.startTime));
-  const stop = timeToSeconds(text(entry.stopTime));
+function stopMoment(row: TaskInstance): number {
+  const start = timeToSeconds(row.startTime);
+  const stop = timeToSeconds(row.stopTime);
   if (stop === undefined) return -1;
   return start !== undefined && stop < start ? stop + 24 * 60 * 60 : stop;
 }
 
+/**
+ * The line's recordedAt. The plugin and tco keep the entry whose recordedAt
+ * sorts last as a string, so stay past the stored one even when this clock is
+ * behind it (the next whole second also sorts past a stored value without milliseconds).
+ */
+function recordedAfter(stored: string | undefined, now: Date): Date {
+  if (!stored || now.toISOString() > stored) return now;
+  const parsed = Date.parse(stored);
+  const next = new Date(Math.floor(parsed / 1000) * 1000 + 1000);
+  if (!Number.isFinite(parsed) || next.toISOString() <= stored) {
+    throw new Error(`The execution's recordedAt "${stored}" sorts after now; the review would not take effect. Leave it in Obsidian.`);
+  }
+  return next;
+}
+
 /** The plugin trims a comment and drops a blank one. */
 function requireText(input: string): string {
-  const body = input.trim();
+  const body = text(input);
   if (!body) throw new Error('The comment is empty.');
   return body;
 }

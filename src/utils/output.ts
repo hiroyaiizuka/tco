@@ -34,7 +34,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
       slot,
       formatState(inst),
       taskId.length > 20 ? taskId.slice(0, 17) + '...' : taskId,
-    ]).trimEnd() + (count > 0 ? `  💬${count}` : ''));
+    ]) + (count > 0 ? `💬${count}` : ''));
   });
 
   return lines.join('\n') + dayLine;
