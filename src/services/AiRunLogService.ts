@@ -17,6 +17,24 @@ export interface AiRunSummary {
   error: string | null;
 }
 
+/** A run read for `tco ai logs`: its summary, and what its log says of the task, host and recipe. */
+export interface AiRunLogEntry {
+  run: AiRunSummary;
+  /** started_at as epoch milliseconds. */
+  at: number;
+  taskPath: string | null;
+  taskName: string | null;
+  host: string | null;
+  recipePath: string | null;
+}
+
+/** A task note as `tco ai logs` matches runs to it. */
+export interface AiLogTaskNote {
+  filePath: string;
+  name: string;
+  taskId: string | null;
+}
+
 export interface AiLogsInventory {
   path: string;
   exists: boolean;
@@ -112,6 +130,47 @@ export class AiRunLogService {
     return null;
   }
 
+  /**
+   * Every run log in one YYYY-MM folder, in file name order. A note whose
+   * frontmatter does not parse or has no `started_at` date is in `skipped`.
+   */
+  async monthRuns(month: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
+    const runs: AiRunLogEntry[] = [];
+    const skipped: string[] = [];
+    for (const logPath of (await this.vault.listMarkdownFiles(`${this.logsPath}/${month}`)).sort()) {
+      const found = await this.readRun(logPath);
+      if (!found) {
+        skipped.push(logPath);
+        continue;
+      }
+      const { task_path: taskPath, task_name: taskName, host, recipe_path: recipePath } = found.frontmatter;
+      runs.push({
+        run: found.run,
+        at: found.at,
+        taskPath: text(taskPath) || null,
+        taskName: text(taskName),
+        host: text(host),
+        recipePath: text(recipePath),
+      });
+    }
+    return { runs, skipped };
+  }
+
+  /** The task notes in the task folder, in the order TaskMutationService.findTaskByTaskId reads them; a note that does not parse is left out. */
+  async taskNotes(): Promise<AiLogTaskNote[]> {
+    const notes: AiLogTaskNote[] = [];
+    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
+      try {
+        const { data } = await this.frontmatter.parseFrontmatter(filePath);
+        const name = filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
+        notes.push({ filePath, name, taskId: text(data.taskId) });
+      } catch {
+        continue;
+      }
+    }
+    return notes;
+  }
+
   /** Compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC whatever the disk holds. */
   private isRunOf(frontmatter: Record<string, unknown>, task: { filePath: string; name: string }): boolean {
     const { task_path: taskPath, task_name: taskName } = frontmatter;
@@ -142,4 +201,24 @@ export class AiRunLogService {
     };
     return { run, at, frontmatter };
   }
+}
+
+/**
+ * Which runs belong to this note in `tco ai logs --task`: a run whose
+ * `task_path` is the note's path; or, when the log has no `task_path` or its
+ * `task_path` names no note in the task folder now (the note was moved), whose
+ * `task_name` is the note's name and no other note's. Compared in NFC, as in latestRun.
+ */
+export function runsOfNote(note: AiLogTaskNote, notes: AiLogTaskNote[]): (entry: AiRunLogEntry) => boolean {
+  const nfc = (value: string): string => value.normalize('NFC');
+  const notePath = nfc(note.filePath);
+  const noteName = nfc(note.name);
+  const paths = new Set(notes.map(candidate => nfc(candidate.filePath)));
+  const nameIsThisNotesOnly = notes.filter(candidate => nfc(candidate.name) === noteName).length === 1;
+  return entry => {
+    const taskPath = entry.taskPath === null ? null : nfc(entry.taskPath);
+    if (taskPath === notePath) return true;
+    if (taskPath !== null && paths.has(taskPath)) return false;
+    return nameIsThisNotesOnly && entry.taskName !== null && nfc(entry.taskName) === noteName;
+  };
 }

@@ -31,6 +31,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - AI タスクの `tco show --json` に `ai: { host, args, cwd, recipe, prompt, promptMarkers, linked }`（プラグインの `readAiTaskConfig`・`extractPromptSection`・`readObsidianTaskLinkConfig` と同じ読み方）と `lastAiRun`（`TaskChute/AI/Logs` の実行ログのうち、このノートの最新 1 件。無ければ `null`）。人間タスクは両方 `null`。`tco list --ai` は AI タスクだけ、`--human` はそれ以外だけ（プラグインのボード表示 ai / human と同じ）、両方は exit 1。AI の行に `aiHost`。`tco doctor` の checks に `ai-setting` `ai-logs` `ai-tasks` `ai-prompt-markers` `ai-host`。どれも何も書かない。
 - `tco ai schedule <taskId> --at <HH:mm> --json` が、AI タスクのノートの `scheduled_time` を `--at`（省けば今の時刻、秒は切り捨て）に、ルーチンでなければ `target_date` を今日にする。ほかの行は文字どおり残し、日次状態・`running-task.json`・inbox・AI のログには書かない。続く `tco show --json` の `scheduledTime` と `targetDate` が新しい値。同じ時刻で 2 回目は `changed: false` で何も書かない。ルーチンは `--at` が必須で、書いた時は `warning` が付く。人間タスク・`obsidian_sync` で連動しているノート・今日に running か done の行があるタスク・今日が due でないルーチン・`--at` の無いルーチン・今日の一覧から消したタスクは exit 1 で何も書かない。
 - `tco add` → `tco edit --ai --prompt <text>` → `tco edit --json` の `ai` が `{ host, args, cwd, recipe, promptLength }`、`tco show --json` の `ai` の host・args・prompt が渡したとおり → `tco edit --prompt-file -` でプロンプトが変わる → `tco edit --no-ai` → `show` の `ai` が `null` で本文（Prompt 節）は残る。プラグインの `readAiTaskConfig`・`extractPromptSection` で読み戻すと、edit で渡した host・args・cwd・プロンプトのとおり。人間タスクに `--host` などを `--ai` 無しで付ける、`--ai` と `--no-ai` を両方、`--no-ai` と AI のオプションを両方、マーカーが壊れたノートの `--prompt`、計測中のタスクの型を変える、はどれも exit 1 で何も書かない。
+- `TaskChute/AI/Logs/YYYY-MM/` に実行ログを置いた後の `tco ai logs --json` が、その月（既定は今月、`--month YYYY-MM`、`--date` ならその日の月）のログを `started_at` の新しい順に `runs`（`logPath`・`taskPath`・`taskName`・`taskId`・`host`・`status`・`mode`・`startedAt`・`endedAt`・`durationSec`・`exitCode`・`costUsd`・`numTurns`・`error`・`recipePath`）で返し、`count`（返した件数）と `total`（絞った全件の `runs`・`succeeded`・`failed`・`stopped`・`interrupted`・`costUsd`・`durationSec`）を付ける。`--date` はその日（現地時刻）に始まった物だけ、`--task <taskId>` はそのノートの物だけ、`--limit`（既定 50）で件数を切る。frontmatter が壊れたログは飛ばして stderr に 1 行、フォルダが無ければ `runs: []`、どちらも exit 0。`--date` と `--month` を両方は exit 1。何も書かない（AI のログにも Vault にも `~/.tcorc` にも）。
 
 ## 今のコマンド
 
@@ -54,6 +55,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco reset <taskId>` | その日の実行を取り消して未実行（idle）に戻す（`--date` `--instance`）。実行中は `running-task.json` から外し、終えた実行は自分の inbox に delete を 1 行足す |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`）。日次状態の削除・非表示の記録に `restoredAt` を立てる。完全削除は戻さない |
 | `tco ai schedule <taskId>` | AI タスクを今日の `--at <HH:mm>`（省けば今）に予約し、プラグインの自動実行に走らせる。書くのはノートの `scheduled_time` と（ルーチンでなければ）`target_date` だけ。tco は起動しない（下の「AI タスク」） |
+| `tco ai logs` | プラグインが書いた AI の実行ログを新しい順に一覧し、合計（件数・status 別・コスト・時間）を出す（`--task` `--date` / `--month` `--limit`）。読むだけ（下の「AI タスク」） |
 | `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す。読むだけ |
 
 全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
@@ -94,6 +96,15 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 
 **予約する（`tco ai schedule`）**：tco は起動しない。起動はプラグインの自動実行。`tco ai schedule <taskId> [--at <HH:mm>]` は、ノートの `scheduled_time`（と、ルーチンでなければ `target_date` を今日）を行単位で書くだけで、自動実行がそれを拾う（プラグインは frontmatter を metadataCache で読み、60 秒ごとと、フォーカス・表示の復帰の時に候補を探し直す）。日付のオプションは無く、明日の予約は作らない。非ルーチンは `target_date` を今日にするので、別の日（未来も）に置いたタスクは今日へ移る。ルーチンは `scheduled_time` を 1 つしか持たない（プラグインの候補探しも frontmatter しか見ない）ので、書き換えた時刻は以後の実行日すべてに効く。だからルーチンには `--at` を必須にし（無ければ exit 1 で何も書かない。「今」の分が毎日の時刻になるのを防ぐ）、書いた時は `--json` の `warning` と人向けの `Warning:` で知らせる。ルーチンを今日だけ動かす道は、プラグインの入口（LEV-459）が入るまで無い。走る条件はプラグインが持つ：Obsidian が開いている、Pro が有効、1 日 1 回（台帳は Obsidian の localStorage にあり tco は読めない。その日に一度走った・「済み」になったタスクは、reset して予約し直してもその日はもう走らない）、`obsidian_sync` で連動しているノートは不可（連動先の人間タスクが始まった時に走るので、自動実行の候補から外れる）。拒否するのは、自動実行がその日に起動しない場合だけ：人間タスク、連動、今日に running か done の行がある（自動実行は「済み」にして起動しない）、今日が due でないルーチン（無効のルーチンも）、`--at` の無いルーチン、今日の一覧から消した・隠した（自動実行は「済み」にする。一時削除なら `tco restore` で戻してから）。非ルーチンの `target_date` を書き換えても、元の日に日次状態の記録は要らない（`TaskMutationService.moveToDate` も非ルーチンには元の日の tombstone を置かない。一覧に出る日は `target_date` で決まる）。**注意**：Evergreens のメンテナー bot の見回り（× → ■）の直前の時刻に予約しない。走り出したばかりの終わっていないタブを、終わったと見誤って閉じる恐れがある。
 
+**実行ログを見る（`tco ai logs`）**：読むだけで、何も書かない（deviceId も作らない）。プラグインは 1 回の実行ごとに `TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md` を書く（月と時刻は `started_at` の現地時刻。`AiTaskLogWriter`）。tco は 1 つの月のフォルダの `*.md` を、`tco show` の `lastAiRun` と同じ読み方（`AiRunLogService`）で読む。frontmatter が読めない・`started_at` が日時でないログは飛ばし、パスを stderr に 1 行で出す（exit 0）。本文（イベントと転記）は読まない。
+
+- 月は `--month`、`--date` ならその日の月、どちらも無ければ今月。`--date` は `started_at` の現地の日付がその日の物だけ。両方は exit 1。
+- `--task <taskId>` は、そのノート（`findTaskByTaskId` と同じく最初の 1 つ）の実行だけ：`task_path` がノートの今のパスの物。ログに `task_path` が無いか、`task_path` のノートが今は無い（移した）時は、`task_name` がノートの名前と同じで、その名前のノートが 1 つだけの時に限り、その物。照合は NFC。`tco show` の `lastAiRun` は前からの読み方（`task_path` があればそれだけ）のまま。
+- 並びは `started_at` の新しい順（同じならログのパスの逆順）。`--limit`（既定 50、1 以上の整数）は返す件数だけを切り、`total` は絞った全件の合計。
+- 各行の `taskId` は、`task_path` のノートが今あればその `taskId`、無ければ `null`。`mode` はプラグインが `terminal` の時だけ書くので、無ければ `headless`。`durationSec` は `ended_at` − `started_at`（秒、四捨五入）、片方でも無ければ `null`。値の無いキーは `null`。
+- `total.costUsd` と `total.durationSec` は、値のある行だけの合計（無い行を 0 と数えない）。1 件も無ければ `null`。`succeeded`・`failed`・`stopped`・`interrupted` は status ごとの件数（`starting`・`running`・`stopping` は `runs` にだけ数える）。
+- 保持日数（`aiTaskLogRetentionDays`、既定 30）を過ぎたログはプラグインがゴミ箱へ送るので、古い月は空になりうる。
+
 AI を動かすのは Obsidian の ▶ か `tco ai schedule` の予約（上）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
 
 ## 次に来る予定
@@ -119,6 +130,7 @@ AI を動かすのは Obsidian の ▶ か `tco ai schedule` の予約（上）�
 - `tco list` の並びを state 優先（done → running → idle）までプラグインに合わせる。
 - `hiddenRoutines` の `_base` id への対応。
 - `TaskExecutionService`（389 行）の分割。
+- AI タスクのまま `tco edit --time` で時刻を今より前に動かした時も自動実行が起きうるが、warning の条件の外（#16 の後回し）。
 
 ## やらないこと
 

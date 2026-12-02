@@ -15,6 +15,7 @@ import { deleteCommand } from '../../src/commands/delete';
 import { logCommand } from '../../src/commands/log';
 import { duplicateCommand } from '../../src/commands/duplicate';
 import { aiScheduleCommand } from '../../src/commands/aiSchedule';
+import { aiLogsCommand, type AiLogsOptions } from '../../src/commands/aiLogs';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -105,6 +106,10 @@ export class ExecutionSandbox {
 
   aiSchedule(taskId: string, now: Date, at?: string): Promise<CommandRun> {
     return this.capture(services => aiScheduleCommand(services, taskId, { json: true, at }, now));
+  }
+
+  aiLogs(now: Date, options: Omit<AiLogsOptions, 'json'> = {}): Promise<CommandRun> {
+    return this.capture(services => aiLogsCommand(services, { json: true, ...options }, now));
   }
 
   dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {
