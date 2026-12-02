@@ -89,5 +89,9 @@ describe('setTopLevelKeys', () => {
     expect(edit(raw, [['target_date', '2026-03-01']])).toBe(raw.replace('target_date: 2026-02-26\n', 'target_date: \'2026-03-01\'\n'));
     expect(edit(raw, [['target_date', undefined]])).toBe(raw.replace('target_date: 2026-02-26\n', ''));
     expect(edit('---\nnotes: |\n  text\n  # also text\nx: 1\n---\n', [['notes', undefined]])).toBe('---\nx: 1\n---\n');
+    expect(edit('---\nnotes:\n  - |\n    text\n    # also text\nx: 1\n---\n', [['notes', undefined]])).toBe('---\nx: 1\n---\n');
+    expect(edit('---\nnote: "a\n  # b"\nx: 1\n---\n', [['note', 'c']])).toBe('---\nnote: c\nx: 1\n---\n');
+    const commented = '---\ntarget_date: 2026-02-26 # see: |\n  # keep me\nx: 1\n---\n';
+    expect(edit(commented, [['target_date', '2026-03-01']])).toBe(commented.replace('target_date: 2026-02-26 # see: |\n', 'target_date: \'2026-03-01\'\n'));
   });
 });

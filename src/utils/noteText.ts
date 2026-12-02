@@ -75,23 +75,30 @@ function continues(line: string): boolean {
   return text.trim() === '' || /^[ \t]/.test(text) || /^-(?:[ \t]|$)/.test(text);
 }
 
-// `key: |` or `key: >-` and the like: the indented lines below are the value's text, `# ...` included.
-const BLOCK_SCALAR_RE = /:[ \t]*[|>][-+0-9]*[ \t]*(?:#.*)?$/;
+/**
+ * A value that starts on the key's line as a plain scalar (`key: 2026-02-26`):
+ * an indented `# ...` line below it can only be a comment. After a block or
+ * quoted scalar, a sequence or a flow collection it may be the value's own text.
+ */
+function startsPlainScalar(line: string): boolean {
+  const value = withoutEol(line).slice(withoutEol(line).match(KEY_RE)?.[0].length ?? 0).trim();
+  return /^[^\s"'|>[{&!*#]/.test(value);
+}
 
 /**
  * Where a top-level key's entry sits in `lines`: [start, end), trailing blank
- * lines and indented comments left out (outside a block scalar they are not
- * part of the value, so rewriting the entry keeps them).
+ * lines left out, and after a plain scalar trailing comments too (they are not
+ * the value's, so rewriting the entry keeps them).
  */
 function entrySpan(lines: string[], key: string): [number, number] | undefined {
   const start = lines.findIndex(line => keyOf(line) === key);
   if (start === -1) return undefined;
   let end = start + 1;
   while (end < lines.length && continues(lines[end])) end++;
-  const commentsAreText = BLOCK_SCALAR_RE.test(withoutEol(lines[start]));
+  const plain = startsPlainScalar(lines[start]);
   const outside = (line: string): boolean => {
     const text = withoutEol(line).trim();
-    return text === '' || (!commentsAreText && text.startsWith('#'));
+    return text === '' || (plain && text.startsWith('#'));
   };
   while (end > start + 1 && outside(lines[end - 1])) end--;
   return [start, end];
