@@ -157,7 +157,7 @@ export function loadFrontmatter(lines: string[]): Record<string, unknown> {
   return loaded as Record<string, unknown>;
 }
 
-export const NOT_WRITTEN = 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.';
+const NOT_WRITTEN = 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.';
 
 /**
  * setTopLevelKeys for the keys whose value differs from `before` (a key already

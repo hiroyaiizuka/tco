@@ -141,10 +141,13 @@ export class TaskExecutionService {
       try {
         await this.runningTaskService.add(record);
       } catch (err) {
-        const undoError = await undoMove().then(() => undefined, (e: unknown) => e);
-        if (undoError === undefined) throw err;
         const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-        throw new Error(`${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
+        try {
+          await undoMove();
+        } catch (undoError) {
+          throw new Error(`${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
+        }
+        throw err;
       }
     } else {
       await this.runningTaskService.add(record);
