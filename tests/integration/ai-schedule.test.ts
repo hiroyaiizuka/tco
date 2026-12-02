@@ -117,6 +117,9 @@ describe('tco ai schedule', () => {
       await box.aiSchedule(AI, at(DAY, '09:30:00'), '10:15');
 
       expect(await box.readText(AI_PATH)).toBe(aiNote(routine.map(line => (line.startsWith('scheduled_time') ? 'scheduled_time: \'10:15\'' : line))));
+      const human = await box.text(services => aiScheduleCommand(services, AI, { json: false, at: '10:20' }, at(DAY, '09:30:00')));
+      expect(human.stdout).toBe(`Scheduled Inbox digest for today (${DAY}) at 10:20.\n` +
+        `It is a routine: the new time holds on every day it is due, not only today.\n${NOTE}`);
     });
 
     it('writes nothing to the day state, the running timers or the logs', async () => {
@@ -193,7 +196,8 @@ describe('tco ai schedule', () => {
       await box.write(AI_PATH, aiNote([`target_date: ${DAY}`]));
       await box.delete(AI, DAY);
 
-      await refused(AI, `Inbox digest was removed from today's list; bring it back with \`tco restore ${AI}\` first.`);
+      await refused(AI, 'Inbox digest was deleted or hidden from today\'s list, so the plugin counts it as run today. ' +
+      `\`tco restore ${AI}\` brings back one deleted for the day (not a permanent deletion).`);
     });
 
     it.each(['25:00', '10:60', '1015', 'now', ''])('--at %j', async time => {

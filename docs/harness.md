@@ -67,7 +67,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `persistence.spec.ts` | tco だけ・画面だけ・画面 → tco の 3 本と各コメントの後、ビューを開き直して畳んでも、行は全部 done、`comments` と実行ログの entry が全部残り、`tco list` も同じに読む |
 | `ai-task.spec.ts` | プラグインの形の AI ノート（`ai_task: true`）が盤面に行として出て idle、`tco list` で `isAiTask: true`。`tco start`（`--timer-only` なし）は exit 1 で、`running-task.json` は空のまま、行も idle のまま。🤖 の行飾りと AI の実行は Pro ライセンスが要るので見ない（CI に無い） |
 | `add-ai.spec.ts` | `tco add --ai --host codex --args --cwd --prompt`（`#` 行入り）のノートを、Obsidian の metadataCache が `ai_task: true`・args の配列・cwd と読み、見出しは `# 名前` と `## Prompt` の 2 つだけ（プロンプトの `#` 行が節を切らない）。盤面に行として出て idle、`tco list` で `isAiTask: true`。何も起動しない（`running-task.json` は空） |
-| `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が `8:00-12:00` の時間帯に出る。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ `16:00-0:00` に出て idle、`tco list` も同じ。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
+| `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が盤面に出て、ビューが読んだ行の frontmatter の `scheduled_time` が `09:00`。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ idle で出て、ビューが読んだ行（`runDueAmbientAiTasks` が読む物）も `23:59`。`tco list` も同じ。行の時間帯は見ない（プラグインは時刻を過ぎた idle の行を今の時間帯へ寄せる）。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
 
 ### CI だけで回す
 

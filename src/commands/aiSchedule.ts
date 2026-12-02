@@ -1,5 +1,4 @@
 import type { ServiceContainer } from '../cli.js';
-import { isValidTime } from '../utils/date.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
@@ -21,10 +20,9 @@ export async function aiScheduleCommand(
     if (!isValidTaskId(taskId)) {
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
-    let time: string | undefined;
-    if (options.at !== undefined) {
-      time = isValidTime(options.at) ? normalizeReminderTime(options.at) : undefined;
-      if (!time) throw new Error(`Invalid time format: "${options.at}". Use HH:mm (0-23 hours, 0-59 minutes).`);
+    const time = options.at === undefined ? undefined : normalizeReminderTime(options.at);
+    if (options.at !== undefined && !time) {
+      throw new Error(`Invalid time format: "${options.at}". Use HH:mm (0-23 hours, 0-59 minutes).`);
     }
     const result = await services.aiScheduleService.schedule(taskId, time, now);
 
@@ -42,7 +40,8 @@ export async function aiScheduleCommand(
       const line = result.changed
         ? `Scheduled ${result.title} for today (${result.date}) at ${result.scheduledTime}.`
         : `${result.title} is already scheduled for today (${result.date}) at ${result.scheduledTime}.`;
-      console.log(`${line}\n${AI_SCHEDULE_NOTE}`);
+      const routine = result.routine ? '\nIt is a routine: the new time holds on every day it is due, not only today.' : '';
+      console.log(`${line}${routine}\n${AI_SCHEDULE_NOTE}`);
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

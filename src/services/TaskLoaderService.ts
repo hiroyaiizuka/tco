@@ -20,6 +20,23 @@ import { displayTitle } from '../utils/taskTitle.js';
  * evaluating routines, applying DayState, and marking what is done
  * (execution log) and running (running-task.json), in the plugin's order.
  */
+/**
+ * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
+ * in a loaded day: the note's own, plus logged runs of this taskId whose note is gone or renamed.
+ * A copy of the note that kept the taskId has rows of its own and is left out. null without a note.
+ */
+export function taskWithRows(
+  day: { instances: TaskInstance[]; tasks: TaskData[] },
+  taskId: string,
+): { task: TaskData; rows: TaskInstance[] } | null {
+  const task = day.tasks.find(candidate => candidate.taskId === taskId);
+  if (!task) return null;
+  const notePaths = new Set(day.tasks.map(candidate => candidate.filePath));
+  const rows = day.instances.filter(i =>
+    i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
+  return { task, rows };
+}
+
 export class TaskLoaderService {
   private sectionConfig: SectionConfigService;
   private useOrderBasedSort: boolean;

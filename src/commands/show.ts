@@ -1,6 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
+import { taskWithRows } from '../services/TaskLoaderService.js';
 import { isValidTaskId } from '../utils/security.js';
 import { formatDate, formatTimeHMS, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
@@ -28,16 +29,9 @@ export async function showCommand(
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const { instances: day, tasks } = await services.taskLoaderService.loadDay(dateKey, now);
-    // The first note with this taskId, as TaskMutationService.findTaskByTaskId picks it.
-    const task = tasks.find(candidate => candidate.taskId === taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
-
-    // This note's rows, plus logged runs of this taskId whose note is gone or renamed.
-    // A copy of the note that kept the taskId has rows of its own and is left out.
-    const notePaths = new Set(tasks.map(candidate => candidate.filePath));
-    const instances = day.filter(i =>
-      i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
+    const found = taskWithRows(await services.taskLoaderService.loadDay(dateKey, now), taskId);
+    if (!found) throw new Error(`Task not found: ${taskId}`);
+    const { task, rows: instances } = found;
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);

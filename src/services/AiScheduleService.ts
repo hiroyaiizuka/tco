@@ -1,6 +1,6 @@
 import type { VaultService } from './VaultService.js';
-import type { TaskLoaderService } from './TaskLoaderService.js';
-import { formatDate } from '../utils/date.js';
+import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
+import { formatDate, formatTimeHMS } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink } from '../utils/aiTaskRead.js';
@@ -15,10 +15,8 @@ export interface AiScheduleResult {
   scheduledTime: string;
   /** The note was rewritten; false when it already held this time (and day). */
   changed: boolean;
-}
-
-function hhmm(now: Date): string {
-  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  /** A routine keeps one scheduled_time for every day it is due, so the new time holds on those days too. */
+  routine: boolean;
 }
 
 /**
@@ -37,20 +35,18 @@ export class AiScheduleService {
   /** `time` is a valid HH:mm; without it, the current minute. */
   async schedule(taskId: string, time: string | undefined, now: Date = new Date()): Promise<AiScheduleResult> {
     const date = formatDate(now);
-    const scheduledTime = time ?? hhmm(now);
-    const { instances, tasks, dayState } = await this.taskLoaderService.loadDay(date, now);
-    // The first note with this taskId, and its rows today, as `tco show` reads them.
-    const task = tasks.find(candidate => candidate.taskId === taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
+    const day = await this.taskLoaderService.loadDay(date, now);
+    // The note and its rows today, as `tco show` reads them.
+    const found = taskWithRows(day, taskId);
+    if (!found) throw new Error(`Task not found: ${taskId}`);
+    const { task, rows } = found;
     const title = displayTitle(task);
 
     if (!isAiTask(task.frontmatter)) throw new Error(`${title} is not an AI task.`);
     if (readAiTaskLink(task.frontmatter)?.enabled) {
       throw new Error(`${title} is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.`);
     }
-    const notePaths = new Set(tasks.map(candidate => candidate.filePath));
-    const rows = instances.filter(i =>
-      i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
     if (rows.some(row => row.state !== 'idle')) {
       throw new Error(`${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
     }
@@ -60,8 +56,9 @@ export class AiScheduleService {
       throw new Error(`${title} is a routine that is not due today.`);
     }
     // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed).
-    if (this.taskLoaderService.isTakenOffOn(task, date, dayState)) {
-      throw new Error(`${title} was removed from today's list; bring it back with \`tco restore ${taskId}\` first.`);
+    if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState)) {
+      throw new Error(`${title} was deleted or hidden from today's list, so the plugin counts it as run today. ` +
+        `\`tco restore ${taskId}\` brings back one deleted for the day (not a permanent deletion).`);
     }
 
     const updates: Array<[string, unknown]> = [['scheduled_time', scheduledTime]];
@@ -70,6 +67,6 @@ export class AiScheduleService {
     const next = setFrontmatterKeys(raw, updates);
     if (next !== raw) await this.vault.writeFile(task.filePath, next);
 
-    return { taskId, title, filePath: task.filePath, date, scheduledTime, changed: next !== raw };
+    return { taskId, title, filePath: task.filePath, date, scheduledTime, changed: next !== raw, routine };
   }
 }
