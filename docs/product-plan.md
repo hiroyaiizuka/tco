@@ -29,6 +29,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco add "<名前>" --ai --host codex --args '--model "o 3"' --prompt-file <file>` が、プラグインの「タスクを追加」の AI モードと同じ形のノートを作る（AI の部分はプラグインの `createTaskFile` の出力とバイト単位で同じ）。プラグインの `readAiTaskConfig`・`extractPromptSection` で読み戻すと host・args・cwd・プロンプトが入力どおり。`--json` に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }`。続く `tco list --json` の行が `isAiTask: true`、`tco start` は exit 1。`--ai` 無しで AI のオプションを付けると exit 1 で何も書かない。
 - `ai_task: true`（厳密に boolean）のノートに `tco start` を打つと、何も書かずに exit 1 で `reason: "ai-task"`・`isAiTask: true` を返す。`--timer-only` を付ければいつもどおり計測が始まり、`timerOnly: true` と `warning` が付く。`tco stop` はいつもどおり止め、`warning` を付ける。`tco list --json` の各行と `tco show --json` に `isAiTask`。`"true"`（文字列）や `1` は人間タスクで、出力は変わらない。
 - AI タスクの `tco show --json` に `ai: { host, args, cwd, recipe, prompt, promptMarkers, linked }`（プラグインの `readAiTaskConfig`・`extractPromptSection`・`readObsidianTaskLinkConfig` と同じ読み方）と `lastAiRun`（`TaskChute/AI/Logs` の実行ログのうち、このノートの最新 1 件。無ければ `null`）。人間タスクは両方 `null`。`tco list --ai` は AI タスクだけ、`--human` はそれ以外だけ（プラグインのボード表示 ai / human と同じ）、両方は exit 1。AI の行に `aiHost`。`tco doctor` の checks に `ai-setting` `ai-logs` `ai-tasks` `ai-prompt-markers` `ai-host`。どれも何も書かない。
+- `tco add` → `tco edit --ai --prompt <text>` → `tco edit --json` の `ai` が `{ host, args, cwd, recipe, promptLength }`、`tco show --json` の `ai` の host・args・prompt が渡したとおり → `tco edit --prompt-file -` でプロンプトが変わる → `tco edit --no-ai` → `show` の `ai` が `null` で本文（Prompt 節）は残る。プラグインの `readAiTaskConfig`・`extractPromptSection` で読み戻すと、edit で渡した host・args・cwd・プロンプトのとおり。人間タスクに `--host` などを `--ai` 無しで付ける、`--ai` と `--no-ai` を両方、`--no-ai` と AI のオプションを両方、マーカーが壊れたノートの `--prompt`、計測中のタスクの型を変える、はどれも exit 1 で何も書かない。
 
 ## 今のコマンド
 
@@ -39,7 +40,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・ルーチン規則・その日の状態とコメント、AI タスクなら AI の設定と最新の実行）を出す（`--date`）。読むだけ |
 | `tco log [date]` | その日の実行記録と日次サマリーを出す。`--month <YYYY-MM>` なら各日のサマリーと月の合計。読むだけ |
 | `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--remind`）。`--ai` で AI タスク（`--host` `--prompt` `--prompt-file` `--args` `--cwd` `--recipe`。下の「AI タスク」） |
-| `tco edit <taskId>` | タスクの表示名・予定時刻・見積・プロジェクト・本文を直す（`--title` `--time`/`--no-time` `--estimate`/`--no-estimate` `--project`/`--no-project` `--body`/`--body-file`）。表示名は frontmatter の title。ファイル名は変わらない（改名は後回し） |
+| `tco edit <taskId>` | タスクの表示名・予定時刻・見積・プロジェクト・本文を直す（`--title` `--time`/`--no-time` `--estimate`/`--no-estimate` `--project`/`--no-project` `--body`/`--body-file`）。表示名は frontmatter の title。ファイル名は変わらない（改名は後回し）。AI タスクの設定も直す（`--ai`/`--no-ai` `--host` `--args` `--cwd` `--prompt`/`--prompt-file`。下の「AI タスク」） |
 | `tco move <taskId>` | 別の日・別の時間帯へ動かす（`--date` `--slot` `--from`） |
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
 | `tco routinize <taskId>` | タスクをルーチンにする |
@@ -77,6 +78,16 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco doctor` の AI の check：`ai-setting`（`data.json` の `aiTaskEnabled` が on / off / 未設定、`data.json` が読めなければ unknown。情報）、`ai-logs`（`TaskChute/AI/Logs` の有無、月のフォルダ数とノート数）、`ai-tasks`（AI タスクの数、`obsidian_sync` で連動している数、連動していなくて予定時刻がある数＝プラグインの自動実行が拾いうる数）、`ai-prompt-markers`（開始マーカーの後に終了マーカーが無い、または開始マーカーの前にしか終了マーカーが無い AI ノートの数。プラグインの `AiTaskEditService` がプロンプトの書き換えを拒む形。0 でなければ ok: false）、`ai-host`（`ai_task_host` が無いか知らない値の AI ノートの数。プラグインは claude で動かす。情報）。`ai-tasks`・`ai-prompt-markers`・`ai-host` は `frontmatter-dates` と同じく、タスクのフォルダがあって読める時だけ出る。
 - 既知の制限：プロンプト中の setext 見出し（下線形式）は Obsidian の見出しキャッシュで Prompt 節を終わらせる（プラグインと同じ制限）。
 - 既知の差：`show` の `prompt` は見出しキャッシュを使わない正規表現の経路なので、手で書いたノートの `## Prompt` の中のコードフェンスに逃がしていない `#` 行があると、tco はそこで節を切るが、プラグインの ▶（見出しキャッシュの経路）は切らない。1〜3 スペース下げた `  ## Prompt` も、見出しキャッシュは見出しと読むが tco は読まない（`prompt: null`）。逆に、プロンプトの中の setext 見出し（上の制限）で見出しキャッシュが節を切っても、tco は切らない。本文の前の方のコードフェンスの中に `## Prompt` の行があると、tco はそちらを節とみなす（見出しキャッシュは飛ばす）。どれも、tco の `prompt` と ▶ で走るプロンプトが食い違いうる場合で、tco add とプラグインのモーダルが書く普通のノートでは起きない。tco add とプラグインのモーダルが書くノートは `#` 行を逃がすので、この差は出ない。
+
+**直す（`tco edit`）**：プラグインの「AI タスクの設定を編集」と「タスクの種類を変更」（`AiTaskEditService`）と同じ規則で、AI のキーの行とマーカーの間だけを書き換える。ほかの行はバイト単位でそのまま（`utils/noteText.ts` の `editKeys`）。
+
+- `--host` / `--args` / `--cwd`：そのキーの行だけを、`tco add --ai` と同じ書き方（args は 1 行ずつ JSON 引用、cwd は JSON 引用）で書き換える。無いキーは frontmatter の最後に足す。`--args ''` と `--cwd ''` はキーを外す。人間タスクには exit 1（`--ai` と一緒なら可）。
+- `--prompt` / `--prompt-file`：プラグインの `updatePrompt` と同じ。マーカーがあればその間だけを置き換える。マーカーが無く `## Prompt` 見出しだけの手書きのノートは、見出しのすぐ下にマーカーで囲んだ新しいプロンプトを入れ、前からの文はその下に残す（プラグインの読み戻しはマーカーの間を優先する）。見出しも無ければ本文の最後に Prompt 節を足す。マーカーが片方だけ・終わりが先なら exit 1 で何も書かない（`AiTaskPromptMarkersError`）。終了マーカーが 2 つ以上あるノートも exit 1（編集は最初の、読みは最後の終了マーカーまでを使うので、置き換えても古い文が読まれる。`--body` で直してもらう）。マーカーが `## Prompt` 節（見出しから次の H1/H2 まで）の外にあれば exit 1（プラグインの読みが見ない所を置き換えると、空のプロンプトでは見出しごと消えうる）。書いた後にプラグインの `extractPromptSection` で読み戻し、渡したプロンプトにならなければ（マーカーが Prompt 節の外にある時など）書かずに exit 1。プロンプトにマーカーと同じ行があっても exit 1（プラグインの編集は最初の終了マーカーまで、読みは最後の終了マーカーまでを使うので、次の編集で古い文が残る。`tco add --ai` はプラグインの追加と同じくそのまま書く）。`#` で始まる行のエスケープと、空白だけのプロンプトはマーカーだけ、は `tco add --ai` と同じ。
+- `--ai`：人間タスクに `ai_task: true` と `ai_task_host`（`--host`、無ければ `claude`）を足す。本文に Prompt 見出しもマーカーも無ければ、本文の最後に `## Prompt`・空行・開始マーカー・（`--prompt` の中身）・終了マーカーを足す。プラグインの「種類を変更」は `save` → `updatePrompt` で同じく末尾に足す（違いは、tco は終了マーカーの後に改行を 1 つ付けることだけ。プラグインは付けない）。`tco add` で作った本文（`# 名前` だけ）なら H1 の直後と同じ位置で、`tco add --ai` の本文とバイト単位で同じになる。前に AI だった頃の Prompt 節が残っていれば本文は触らない。すでに AI タスクなら何もしない。
+- `--no-ai`：`ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync` の行だけを外す（`convertToHuman` の `AI_ONLY_KEYS`）。本文（Prompt 節も）・`scheduled_time`・ルーチン・`recipe` は残す。すでに人間タスクなら何もしない。
+- 計測中のタスクの種類は変えない（`--ai` で人間→AI、`--no-ai` で AI→人間。exit 1）。プラグインの「種類を変更」も実行中は断る（計測と AI の run が一緒に動くため）。プロンプトや host を直すだけなら計測中でも書く（プラグインの「AI タスクの設定を編集」も実行中を断らない）。
+- プラグインは人間→AI の変更の時、その日の自動実行を飛ばす印を自分の中に付ける（`skipAmbientRunToday`）。tco はプラグインの中の状態に触れないので、`--ai` の後、予定時刻を過ぎていればその日のうちにプラグインが自動実行することがある。
+- `--json` は edit のいつもの形に `ai: { host, args, cwd, recipe, promptLength } | null`（直した後。人間タスクなら `null`）を足し、`before` / `after` に `promptLength`、`changed` に AI のキー名を足す（プロンプトや Prompt 節を書いた時は本文が変わるので、いつもどおり `body`）。`ai` の host・args・cwd・recipe とプロンプトは `utils/aiTaskRead.ts` の `readAiTaskView`（show と同じ読み方）から作る。
 
 AI を動かすのは Obsidian の ▶ か、今後入る `tco ai schedule <taskId>`（まだ無い。データを置いてプラグインに走らせる形）。`duplicate`・`reset`・`comment`・`review` は AI タスクでも変えない（`comment` は前から、プラグインと同じく AI タスクを拒否する）。
 

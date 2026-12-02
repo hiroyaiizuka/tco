@@ -373,7 +373,7 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 
 ### `tco edit` - タスクを直す
 
-作ったタスクの表示名・予定時刻・見積・プロジェクト・本文を直します。表示名は frontmatter の `title`。ファイル名は変わりません（改名は後回し）。
+作ったタスクの表示名・予定時刻・見積・プロジェクト・本文と、AI タスクの設定を直します。表示名は frontmatter の `title`。ファイル名は変わりません（改名は後回し）。
 
 ```bash
 # 表示名・時刻・見積・プロジェクトを直す
@@ -410,8 +410,30 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 }
 ```
 
-- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`）と、本文が変わったら `body`。
-- `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
+- `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。
+
+**AI タスクの設定を直す：** プラグインの「AI タスクの設定を編集」「タスクの種類を変更」と同じ規則で、AI のキーの行とプロンプトのマーカーの間だけを書き換えます。tco は書くだけで、AI は起動しません。
+
+```bash
+# 人間タスクを AI タスクにする（ai_task: true と ai_task_host。本文に Prompt 節が無ければ最後に足す）
+tco edit tc-task-abc12345 --ai --host codex --prompt "受信箱を要約して"
+
+# AI タスクの設定を直す（AI タスクでなければ exit 1）
+tco edit tc-task-abc12345 --args '--model "o 3"' --cwd repo
+cat prompt.md | tco edit tc-task-abc12345 --prompt-file -
+tco edit tc-task-abc12345 --args '' --cwd ''   # 外す
+
+# 人間タスクに戻す（本文の Prompt 節・予定時刻・ルーチン・レシピは残る）
+tco edit tc-task-abc12345 --no-ai
+```
+
+- `--host <claude|codex|cursor>`・`--args <text>`（シェル風の 1 本。`''` で外す。空白だけは exit 1）・`--cwd <path>`（`''` で外す。空白だけは exit 1）・`--prompt <text>`（`''` で空にする）・`--prompt-file <path|->`（ファイルの最後の改行 1 つは含めない。空のファイルは exit 1）は、そのキーの行かマーカーの間だけを書き換えます。人間タスクには `--ai` と一緒の時だけ使えます。
+- `--prompt` は、マーカーが無く `## Prompt` 見出しだけのノートなら見出しのすぐ下にマーカー付きで入れ、前からの文はその下に残します（プラグインと同じ）。マーカーが片方だけ・順が逆、終了マーカーが 2 つ以上ある（`--body` で Prompt 節を書き直してください）、マーカーが `## Prompt` 節の外にあってプラグインが読めない、プロンプトにマーカーと同じ行がある、はどれも exit 1 で何も書きません。`--prompt-file` の中身が空白と改行だけでも exit 1（空にするのは `--prompt ''`）。
+- `--ai` はすでに AI タスクなら何もしません。`--no-ai` は `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync` だけを外し、すでに人間タスクなら何もしません。
+- `--ai` と `--no-ai` の両方、`--no-ai` と AI のオプションの両方は exit 1。計測中のタスクの種類を変える（`--ai` / `--no-ai`）のも exit 1（プラグインも実行中は種類を変えません）。
+- プラグインは人間→AI の変更の時、その日の自動実行を飛ばします。tco の `--ai` はその印を付けられないので、予定時刻を過ぎていればその日のうちに自動実行されることがあります。
 
 ---
 
