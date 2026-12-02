@@ -103,7 +103,7 @@ export class TaskMutationService {
             const hiddenAt = entry.hiddenAt ?? 0;
             const restoredAt = entry.restoredAt ?? 0;
             if (hiddenAt === 0 || hiddenAt >= restoredAt) {
-              entry.restoredAt = timestamp;
+              entry.restoredAt = DayStateService.restoredAtFor(hiddenAt, entry.restoredAt, timestamp);
             }
           }
         });

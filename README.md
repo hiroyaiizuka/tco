@@ -612,7 +612,7 @@ tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-0
 }
 ```
 
-`instanceId` と `was` は戻した中の実行中だった方（無ければ終えた方）、`resetInstances` は戻した全部（未実行なら `[]`）。
+`instanceId` と `was` は戻した中の実行中だった方（無ければ終えた方）、`resetInstances` は戻した全部（未実行なら `[]`）。未実行のとき `instanceId` はその日の行の instanceId で、その日の一覧に出ないタスク（その日が対象でないルーチンなど）では `null`。
 
 ---
 

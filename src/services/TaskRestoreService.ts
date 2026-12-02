@@ -1,6 +1,7 @@
 import type { DeletedInstance } from '../types/index.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { DayStateService } from './DayStateService.js';
+import { generateInstanceId } from '../utils/id.js';
 
 export interface RestoreResult {
   taskId: string;
@@ -30,7 +31,11 @@ export class TaskRestoreService {
   async restore(taskId: string, dateKey: string, now: Date): Promise<RestoreResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const day = await this.dayStateService.loadDay(dateKey);
-    const isOwn = (entry: DeletedInstance) => entry.taskId ? entry.taskId === taskId : !!task && entry.path === task.filePath;
+    // By taskId; an entry without one by the task's instance that day or by its note (plugin: isSameDeletedEntry).
+    const ownInstanceId = generateInstanceId(taskId, dateKey);
+    const isOwn = (entry: DeletedInstance) => entry.taskId
+      ? entry.taskId === taskId
+      : entry.instanceId === ownInstanceId || (!!task && entry.path === task.filePath);
     // A deletion from an older plugin, with no time at all, still counts (plugin: DayStateStoreService.isDeleted › isLegacyDeletionEntry).
     const inForce = (entry: DeletedInstance) => DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));

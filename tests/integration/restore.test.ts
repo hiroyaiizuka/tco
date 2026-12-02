@@ -170,6 +170,18 @@ describe('tco restore', () => {
     expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
   });
 
+  it('matches a tombstone without a taskId by the task\'s instance that day, even after the note was renamed', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ instanceId: `${DAILY}::${DAY}`, path: 'TaskChute/Task/old name.md', deletionType: 'temporary', deletedAt: 5 });
+    await box.writeJson(STATE, state);
+    expect(await listed(DAILY)).toBe(false);
+
+    const run = await box.restore(DAILY, at(DAY, '12:00:00'));
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect(await listed(DAILY)).toBe(true);
+  });
+
   it('keeps every other entry and every field tco does not know, changing only restoredAt and lastUpdated', async () => {
     const state = await box.readJson<StateFile>(STATE);
     state.pluginMonthKey = { keep: true };

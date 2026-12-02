@@ -50,7 +50,8 @@ export class TaskResetService {
     private readonly dayStateService: DayStateService,
   ) {}
 
-  async reset(taskId: string, dateKey: string, now: Date, instanceId?: string): Promise<ResetResult> {
+  async reset(taskId: string, dateKey: string, now: Date, rawInstanceId?: string): Promise<ResetResult> {
+    const instanceId = rawInstanceId?.trim();
     const { instances, tasks, executions } = await this.taskLoaderService.loadDay(dateKey, now);
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const taskPath = tasks.find(task => task.taskId === taskId)?.filePath;
@@ -60,7 +61,7 @@ export class TaskResetService {
       if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
       // An instance named on this day is answered for this day.
       if (instanceId === undefined) await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
-      const idle = instanceId !== undefined ? rows.find(row => row.instanceId === instanceId.trim()) : rows[0];
+      const idle = instanceId !== undefined ? rows.find(row => row.instanceId === instanceId) : rows[0];
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
@@ -99,7 +100,7 @@ export class TaskResetService {
     instanceId: string | undefined,
   ): Promise<TaskInstance[]> {
     if (instanceId !== undefined) {
-      const wanted = instanceId.trim();
+      const wanted = instanceId;
       const named = rows.filter(candidate => candidate.instanceId === wanted);
       if (named.length > 1) {
         // A legacy execution without an instanceId gets the same `taskId::date` as a tco run; tco cannot tell which one is meant.
