@@ -156,17 +156,16 @@ export class AiRunLogService {
     return { runs, skipped };
   }
 
-  /** The task notes in the task folder, in the order TaskMutationService.findTaskByTaskId reads them; a note that does not parse is left out. */
+  /**
+   * Every note in the task folder, in the order TaskMutationService.findTaskByTaskId reads them.
+   * A note whose frontmatter does not parse is there with taskId null: it still holds its path and name.
+   */
   async taskNotes(): Promise<AiLogTaskNote[]> {
     const notes: AiLogTaskNote[] = [];
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      try {
-        const { data } = await this.frontmatter.parseFrontmatter(filePath);
-        const name = filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
-        notes.push({ filePath, name, taskId: text(data.taskId) });
-      } catch {
-        continue;
-      }
+      const name = filePath.slice(filePath.lastIndexOf('/') + 1).replace(/\.md$/, '');
+      const taskId = await this.frontmatter.parseFrontmatter(filePath).then(({ data }) => text(data.taskId), () => null);
+      notes.push({ filePath, name, taskId });
     }
     return notes;
   }
@@ -204,21 +203,22 @@ export class AiRunLogService {
 }
 
 /**
- * Which runs belong to this note in `tco ai logs --task`: a run whose
- * `task_path` is the note's path; or, when the log has no `task_path` or its
- * `task_path` names no note in the task folder now (the note was moved), whose
- * `task_name` is the note's name and no other note's. Compared in NFC, as in latestRun.
+ * The note each run belongs to in `tco ai logs`: the note at its `task_path`;
+ * or, when the log has no `task_path` or no note is at it now (the note was
+ * moved), the one note whose name is its `task_name`. null when there is none,
+ * or when two notes have that name. Compared in NFC, as in latestRun.
  */
-export function runsOfNote(note: AiLogTaskNote, notes: AiLogTaskNote[]): (entry: AiRunLogEntry) => boolean {
+export function runOwners(notes: AiLogTaskNote[]): (entry: AiRunLogEntry) => AiLogTaskNote | null {
   const nfc = (value: string): string => value.normalize('NFC');
-  const notePath = nfc(note.filePath);
-  const noteName = nfc(note.name);
-  const paths = new Set(notes.map(candidate => nfc(candidate.filePath)));
-  const nameIsThisNotesOnly = notes.filter(candidate => nfc(candidate.name) === noteName).length === 1;
+  const byPath = new Map(notes.map(note => [nfc(note.filePath), note]));
+  const byName = new Map<string, AiLogTaskNote | null>();
+  for (const note of notes) {
+    const name = nfc(note.name);
+    byName.set(name, byName.has(name) ? null : note);
+  }
   return entry => {
-    const taskPath = entry.taskPath === null ? null : nfc(entry.taskPath);
-    if (taskPath === notePath) return true;
-    if (taskPath !== null && paths.has(taskPath)) return false;
-    return nameIsThisNotesOnly && entry.taskName !== null && nfc(entry.taskName) === noteName;
+    const atPath = entry.taskPath === null ? undefined : byPath.get(nfc(entry.taskPath));
+    if (atPath) return atPath;
+    return entry.taskName === null ? null : byName.get(nfc(entry.taskName)) ?? null;
   };
 }

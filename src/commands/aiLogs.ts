@@ -1,9 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
-import { runsOfNote, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { runOwners, type AiRunLogEntry } from '../services/AiRunLogService.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { padRow, plural, truncate } from '../utils/table.js';
+import { padRow, plural } from '../utils/table.js';
 import { isValidMonthKey, isValidTaskId } from '../utils/security.js';
 
 export interface AiLogsOptions {
@@ -64,7 +64,7 @@ export async function aiLogsCommand(
       throw new Error(`Invalid taskId format: "${options.task}". Expected "tc-task-<id>".`);
     }
     const limit = parseLimit(options.limit);
-    const date = options.date === undefined ? undefined : resolveDate(options.date);
+    const date = options.date === undefined ? undefined : resolveDate(options.date, now);
     const month = options.month ?? (date ?? formatDate(now)).slice(0, 7);
 
     const notes = await services.aiRunLogService.taskNotes();
@@ -75,13 +75,13 @@ export async function aiLogsCommand(
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
     }
-    const isOfTask = task === undefined ? () => true : runsOfNote(task, notes);
-    const taskIds = new Map(notes.map(note => [note.filePath.normalize('NFC'), note.taskId]));
+    const ownerOf = runOwners(notes);
     const rows = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
-      .filter(isOfTask)
-      .sort((a, b) => b.at - a.at || b.run.logPath.localeCompare(a.run.logPath))
-      .map(entry => runRow(entry, taskIds.get(entry.taskPath?.normalize('NFC') ?? '') ?? null));
+      .map(entry => ({ entry, owner: ownerOf(entry) }))
+      .filter(({ owner }) => task === undefined || owner === task)
+      .sort((a, b) => b.entry.at - a.entry.at || b.entry.run.logPath.localeCompare(a.entry.run.logPath))
+      .map(({ entry, owner }) => runRow(entry, owner?.taskId ?? null));
     const shown = rows.slice(0, limit);
     const total = totalOf(rows);
 
@@ -110,7 +110,7 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-/** A run as `--json` lists it; `taskId` is that of the note at the log's `task_path`, when there is one. */
+/** A run as `--json` lists it; `taskId` is that of the note it belongs to (runOwners), when there is one. */
 function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
   const { run } = entry;
   const endedAt = run.endedAt === null ? NaN : Date.parse(run.endedAt);
@@ -153,7 +153,8 @@ function sumOf(values: Array<number | null>): number | null {
   return Number(known.reduce((sum, value) => sum + value, 0).toFixed(6));
 }
 
-const WIDTHS = [16, 11, 6, 30, 4];
+/** The task name goes last, unpadded: a wide (Japanese) name would push the columns after it out of line. */
+const WIDTHS = [16, 11, 6, 3, 7];
 
 function formatTable(period: string, isDay: boolean, rows: AiRunRow[], total: AiRunTotal): string {
   const where = isDay ? `on ${period}` : `in ${period}`;
@@ -162,15 +163,15 @@ function formatTable(period: string, isDay: boolean, rows: AiRunRow[], total: Ai
   return [
     `AI runs ${where} (${shown}, newest first):`,
     '',
-    padRow(['Started', 'Status', 'Host', 'Task', 'Min', 'Cost'], WIDTHS),
-    padRow(['-------', '------', '----', '----', '---', '----'], WIDTHS),
+    padRow(['Started', 'Status', 'Host', 'Min', 'Cost', 'Task'], WIDTHS),
+    padRow(['-------', '------', '----', '---', '----', '----'], WIDTHS),
     ...rows.map(row => padRow([
       localTime(row.startedAt),
       row.status ?? '-',
       row.host ?? '-',
-      truncate(row.taskName ?? row.taskPath ?? '(unknown)', 30),
       row.durationSec === null ? '-' : String(Math.floor(row.durationSec / 60)),
       dollars(row.costUsd),
+      row.taskName ?? row.taskPath ?? '(unknown)',
     ], WIDTHS)),
     '',
     `Total: ${plural(total.runs, 'run')} (${total.succeeded} succeeded, ${total.failed} failed, ${total.stopped} stopped, ` +

@@ -30,19 +30,19 @@ export function today(): string {
 
 /**
  * Resolve user-friendly date input to YYYY-MM-DD.
- * Accepts: "today", "tomorrow", "yesterday", or YYYY-MM-DD
+ * Accepts: "today", "tomorrow", "yesterday" (from `now`), or YYYY-MM-DD
  */
-export function resolveDate(input?: string): string {
-  if (!input || input === 'today') return today();
+export function resolveDate(input?: string, now: Date = new Date()): string {
+  if (!input || input === 'today') return formatDate(now);
 
   if (input === 'tomorrow') {
-    const d = new Date();
+    const d = new Date(now);
     d.setDate(d.getDate() + 1);
     return formatDate(d);
   }
 
   if (input === 'yesterday') {
-    const d = new Date();
+    const d = new Date(now);
     d.setDate(d.getDate() - 1);
     return formatDate(d);
   }

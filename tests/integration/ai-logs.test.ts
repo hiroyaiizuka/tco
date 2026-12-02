@@ -177,9 +177,34 @@ describe('tco ai logs (reads only)', () => {
 
     const weekly = await logs({ task: WEEKLY });
     expect(paths(weekly)).toEqual([`${LOGS}/2026-02/20260223-090000-weekly.md`]);
-    // The moved note's run names a path no note has now, so it has no taskId.
-    expect(weekly.runs.map(row => row.taskId)).toEqual([null]);
+    expect(weekly.runs.map(row => row.taskId)).toEqual([WEEKLY]);
     expect(weekly.total.runs).toBe(1);
+    // Listed without --task, each run has the taskId of the note --task would put it under.
+    expect((await logs()).runs.map(row => [row.logPath, row.taskId])).toEqual(expect.arrayContaining([
+      [`${LOGS}/2026-02/20260223-090000-weekly.md`, WEEKLY],
+      [`${LOGS}/2026-02/20260223-100000-weekly.md`, null],
+      [`${LOGS}/2026-02/20260224-090000-ai-digest.md`, null],
+    ]));
+  });
+
+  it('does not take a note whose frontmatter is broken for a moved one: its path still names it', async () => {
+    await box.write('TaskChute/Task/broken/weekly.md', '---\ntaskId: [tc-task-x\n---\n');
+    await box.write('TaskChute/Task/weekly.md', taskNote(WEEKLY));
+    await box.write(`${LOGS}/2026-02/20260223-090000-weekly.md`, runLog({
+      taskPath: 'TaskChute/Task/broken/weekly.md', taskName: 'weekly', status: 'succeeded', startedAt: at('2026-02-23', '09:00:00'),
+    }));
+
+    expect((await logs({ task: WEEKLY })).count).toBe(0);
+    expect((await logs()).runs.map(row => row.taskId)).toEqual([null]);
+  });
+
+  it('reads --date today and yesterday from the clock it was given', async () => {
+    await box.write(`${LOGS}/2026-02/20260225-090000-ai-digest.md`, runLog({
+      taskPath: AI_PATH, taskName: 'ai-digest', status: 'succeeded', startedAt: at('2026-02-25', '09:00:00'),
+    }));
+
+    expect(await logs({ date: 'yesterday' })).toMatchObject({ date: '2026-02-25', count: 1 });
+    expect(await logs({ date: 'today' })).toMatchObject({ date: '2026-02-26', count: 0 });
   });
 
   it('returns at most --limit runs (50 by default) and totals every run that matched', async () => {
@@ -289,11 +314,11 @@ describe('tco ai logs (reads only)', () => {
     expect(stdout).toBe([
       'AI runs in 2026-02 (3 of 4, newest first):',
       '',
-      'Started           Status       Host    Task                            Min   Cost',
-      '-------           ------       ----    ----                            ---   ----',
-      '2026-02-25 08:00  succeeded    claude  ai-digest                       1     $0.2',
-      '2026-02-22 12:00  stopped      claude  ai-digest                       -     -',
-      '2026-02-21 07:00  interrupted  claude  gone                            10    -',
+      'Started           Status       Host    Min  Cost     Task',
+      '-------           ------       ----    ---  ----     ----',
+      '2026-02-25 08:00  succeeded    claude  1    $0.2     ai-digest',
+      '2026-02-22 12:00  stopped      claude  -    -        ai-digest',
+      '2026-02-21 07:00  interrupted  claude  10   -        gone',
       '',
       'Total: 4 runs (1 succeeded, 1 failed, 1 stopped, 1 interrupted), 16m, $0.3',
     ].join('\n'));
