@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
   });
@@ -244,5 +244,52 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const missing = sandbox.json<{ success: boolean; error: string }>('show', 'tc-task-missing');
     expect(missing).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-missing' } });
+  });
+
+  it('add → start → stop --comment → log --json に 1 件とコメントと summary → log --month に今日、log は何も書かない', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const month = today.slice(0, 7);
+    type Logged = { success: boolean; date: string; executions: Array<Record<string, unknown>>; summary: Record<string, unknown>; summarySource: string };
+    type Monthly = { success: boolean; month: string; days: Array<{ date: string; summary: Record<string, unknown>; executionCount: number }>; total: Record<string, unknown> };
+
+    const empty = sandbox.json<Logged>('log');
+    expect(empty).toEqual({ status: 0, body: {
+      success: true, date: today, executions: [],
+      summary: { totalMinutes: 0, totalTasks: null, completedTasks: 0, procrastinatedTasks: 0, completionRate: 0 }, summarySource: 'computed',
+    } });
+    expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);
+
+    const taskId = sandbox.json<{ taskId: string }>('add', 'e2e log', '--date', today).body.taskId;
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    const stopped = sandbox.json<{ startTime: string; stopTime: string; durationSec: number }>('stop', taskId, '--comment', 'ログに出る').body;
+    const minutes = Math.floor(stopped.durationSec / 60);
+
+    const logged = sandbox.json<Logged>('log', today);
+    expect(logged.status).toBe(0);
+    expect(logged.body.executions).toEqual([{
+      instanceId: expect.any(String) as string, taskId, taskTitle: 'e2e log', taskPath: 'TaskChute/Task/e2e log.md',
+      slotKey: expect.any(String) as string, startTime: stopped.startTime, stopTime: stopped.stopTime,
+      durationSec: stopped.durationSec, actualMinutes: minutes, isCompleted: true,
+      executionComment: 'ログに出る', focusLevel: null, energyLevel: null,
+    }]);
+    expect(logged.body.summary).toEqual({ totalMinutes: minutes, totalTasks: null, completedTasks: 1, procrastinatedTasks: 0, completionRate: 1 });
+    expect(logged.body.summarySource).toBe('computed');
+
+    const human = sandbox.run('log');
+    expect(human.status).toBe(0);
+    expect(human.stdout).toContain('e2e log');
+    expect(human.stdout).toContain('ログに出る');
+    expect(human.stdout).toContain(`Summary: ${minutes}m, 1 completed (computed)`);
+
+    const before = readdirSync(sandbox.path('TaskChute', 'Log'), { recursive: true }).sort();
+    const monthly = sandbox.json<Monthly>('log', '--month', month);
+    expect(monthly.status).toBe(0);
+    expect(monthly.body.days).toEqual([{ date: today, summary: logged.body.summary, executionCount: 1 }]);
+    expect(monthly.body.total).toEqual({ totalMinutes: minutes, executionCount: 1, completedTasks: 1 });
+    expect(readdirSync(sandbox.path('TaskChute', 'Log'), { recursive: true }).sort()).toEqual(before);
+    expect(existsSync(sandbox.path('TaskChute', 'Log', `${month}-tasks.json`))).toBe(false);
+
+    const both = sandbox.json<{ success: boolean; error: string }>('log', today, '--month', month);
+    expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.' } });
   });
 });
