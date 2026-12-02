@@ -25,6 +25,7 @@ export function taskRow(i: TaskInstance, comments: DayComment[]) {
     executionComment: i.executionComment ?? null,
     focusLevel: i.focusLevel ?? null,
     energyLevel: i.energyLevel ?? null,
+    isDuplicate: i.isDuplicate === true,
   };
 }
 

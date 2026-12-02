@@ -128,6 +128,11 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => ['write vault/TaskChute/Task/Ping.md'],
     },
     {
+      command: 'duplicate',
+      prepare: async () => ['duplicate', await add('Twin', '--time', '10:00')],
+      writes: () => [`write ${LOG}/${month()}-state.json`],
+    },
+    {
       command: 'start',
       prepare: async () => ['start', await add('Runner')],
       writes: () => [`write ${LOG}/running-task.json`, `create ${LOG}/${month()}-state.json`],
