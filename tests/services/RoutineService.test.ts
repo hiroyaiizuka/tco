@@ -249,4 +249,45 @@ describe('RoutineService', () => {
       expect(RoutineService.isDue('2026-03-13', rule)).toBe(false);
     });
   });
+
+  describe('matchesNoDay', () => {
+    const days = Array.from({ length: 400 }, (_, i) => {
+      const d = new Date(2026, 0, 1 + i);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    });
+    const rule = (fm: Record<string, unknown>): RoutineRule => RoutineService.parseFrontmatter({ isRoutine: true, ...fm })!;
+
+    it.each([
+      [{ routine_type: 'daily', routine_interval: 2 }, 'an interval needs a start date'],
+      [{ routine_type: 'weekly' }, 'no weekday'],
+      [{ routine_type: 'monthly', routine_week: 1 }, 'no weekday'],
+      [{ routine_type: 'monthly', routine_weekday: 1 }, 'no week (1-5 or last)'],
+      [{ routine_type: 'monthly', routine_week: 6, routine_weekday: 1 }, 'no week (1-5 or last)'],
+      [{ routine_type: 'monthly' }, 'no week (1-5 or last), no weekday'],
+      [{ routine_type: 'monthly_date' }, 'no day of the month'],
+      [{ routine_type: 'daily', routine_start: '2026-05-01', routine_end: '2026-04-01' }, 'it ends before it starts'],
+    ])('names why %j is never due, and isDue agrees', (fm, reason) => {
+      expect(RoutineService.matchesNoDay(rule(fm))).toBe(reason);
+      expect(days.filter(day => RoutineService.isDue(day, rule(fm)))).toEqual([]);
+    });
+
+    it.each([
+      { routine_type: 'daily' },
+      { routine_type: 'daily', routine_interval: 2, routine_start: '2026-01-01' },
+      { routine_type: 'weekly', routine_weekday: 3, routine_interval: 2 },
+      { routine_type: 'monthly', routine_week: 'last', routine_weekday: 5 },
+      { routine_type: 'monthly_date', routine_monthday: 31 },
+    ])('is undefined for %j, which isDue matches', fm => {
+      expect(RoutineService.matchesNoDay(rule(fm))).toBeUndefined();
+      expect(days.some(day => RoutineService.isDue(day, rule(fm)))).toBe(true);
+    });
+
+    it('drops the interval of a monthly rule without a start date, as isDue does', () => {
+      const noStart = rule({ routine_type: 'monthly_date', routine_monthday: 1, routine_interval: 3 });
+
+      expect(RoutineService.effectiveInterval(noStart)).toBe(1);
+      expect(days.filter(day => RoutineService.isDue(day, noStart))).toHaveLength(14);
+      expect(RoutineService.effectiveInterval({ ...noStart, start: '2026-01-01' })).toBe(3);
+    });
+  });
 });

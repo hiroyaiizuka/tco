@@ -38,6 +38,11 @@ export class TaskLoaderService {
 
   /** Load all task instances for a given date (YYYY-MM-DD) */
   async loadTasksForDate(dateKey: string, now: Date = new Date()): Promise<TaskInstance[]> {
+    return (await this.loadDay(dateKey, now)).instances;
+  }
+
+  /** The day's instances, and every task note in the folder (due that day or not). */
+  async loadDay(dateKey: string, now: Date = new Date()): Promise<{ instances: TaskInstance[]; tasks: TaskData[] }> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
@@ -66,7 +71,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return instances;
+    return { instances, tasks };
   }
 
   /** Parse every task note once; a note that cannot be parsed is skipped. */

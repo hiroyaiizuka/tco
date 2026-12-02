@@ -1,5 +1,32 @@
 import type { DayComment, TaskInstance } from '../types/index.js';
-import { dayComments, instanceComments } from './dayComments.js';
+import { commentView, dayComments, instanceComments } from './dayComments.js';
+
+/** One row of `tco list --json`; `tco show --json` lists its instances in the same shape. */
+export function taskRow(i: TaskInstance, comments: DayComment[]) {
+  return {
+    taskId: i.task.taskId,
+    name: i.task.name,
+    scheduledTime: i.task.scheduledTime,
+    slotKey: i.slotKey,
+    instanceId: i.instanceId,
+    isRoutine: i.task.isRoutine,
+    routineType: i.task.routineType,
+    estimatedMinutes: i.task.estimatedMinutes,
+    project: i.task.project,
+    reminderTime: i.task.reminderTime,
+    filePath: i.task.filePath,
+    date: i.date,
+    state: i.state,
+    startTime: i.startTime ?? null,
+    stopTime: i.stopTime ?? null,
+    actualMinutes: i.durationSec === undefined ? null : Math.floor(i.durationSec / 60),
+    durationSec: i.durationSec ?? null,
+    comments: instanceComments(comments, i.instanceId).map(commentView),
+    executionComment: i.executionComment ?? null,
+    focusLevel: i.focusLevel ?? null,
+    energyLevel: i.energyLevel ?? null,
+  };
+}
 
 /**
  * Format task instances as a human-readable table. Comments show as counts
@@ -41,7 +68,7 @@ export function formatTaskTable(instances: TaskInstance[], dateKey: string, comm
 }
 
 /** "idle", "running 09:05", or "done 09:05-09:35 (30m)". */
-function formatState(inst: TaskInstance): string {
+export function formatState(inst: TaskInstance): string {
   const hhmm = (time?: string): string => time?.slice(0, 5) ?? '--:--';
   if (inst.state === 'running') return `running ${hhmm(inst.startTime)}`;
   if (inst.state === 'done') {

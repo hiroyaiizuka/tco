@@ -1,5 +1,7 @@
 import matter from 'gray-matter';
+import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
+import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -26,6 +28,19 @@ export class FrontmatterService {
     const result = matter(raw);
     const data = normalizeSexagesimal(cloneData(result.data));
     return { data, content: result.content };
+  }
+
+  /**
+   * A note as written, for showing it: an unquoted date or HH:mm in the
+   * frontmatter stays the string in the file (see asWrittenSchema).
+   */
+  async readNote(vaultRelativePath: string): Promise<{ frontmatter: Record<string, unknown>; body: string }> {
+    const result = matter(await this.vault.readFile(vaultRelativePath), {
+      engines: { yaml: text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object },
+    });
+    const loaded: unknown = result.data;
+    const frontmatter = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};
+    return { frontmatter, body: noteBody(result.content) };
   }
 
   /** Update frontmatter fields and write back to file */
@@ -93,6 +108,12 @@ function normalizeSexagesimal(data: Record<string, unknown>): Record<string, unk
     }
   }
   return data;
+}
+
+/** A note's text after the frontmatter, with LF line ends and exactly one final newline ("" when there is none). */
+export function noteBody(content: string): string {
+  const trimmed = content.replace(/\r\n/g, '\n').replace(/\n+$/, '');
+  return trimmed === '' ? '' : `${trimmed}\n`;
 }
 
 /**
