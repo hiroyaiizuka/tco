@@ -83,6 +83,7 @@ describe('tco doctor', () => {
         { id: 'plugin-installed', ok: true, message: 'TaskChute plugin 3.0.9 at .obsidian/plugins/taskchute-plus' },
         { id: 'plugin-settings', ok: true, message: '.obsidian/plugins/taskchute-plus/data.json parses' },
         { id: 'task-folder', ok: true, message: 'TaskChute/Task found' },
+        { id: 'frontmatter-dates', ok: true, message: 'No note has target_date/routine_start/routine_end as a date-time' },
         { id: 'log-writable', ok: true, message: `${LOG} is writable` },
         { id: 'running-task-json', ok: true, message: `${LOG}/running-task.json not present (no timer running)` },
         { id: 'state-json', ok: true, message: `${LOG}/2026-02-state.json parses` },
@@ -259,6 +260,25 @@ describe('tco doctor', () => {
     expect((body.checks as Check[]).find(c => c.id === 'inbox')).toEqual({
       id: 'inbox', ok: false, message: expect.stringContaining('Path traversal detected'),
     });
+  });
+
+  it('counts the notes whose target_date, routine_start or routine_end is a date-time, reading only', async () => {
+    await sandbox.write('TaskChute/Task/dumped.md', '---\ntaskId: tc-task-dumped\ntarget_date: 2026-02-10T00:00:00.000Z\n---\n');
+    await sandbox.write('TaskChute/Task/quoted.md', '---\ntaskId: tc-task-quoted\nroutine_start: \'2026-02-01T09:00:00\'\n---\n');
+    await sandbox.write('TaskChute/Task/fine.md', '---\ntaskId: tc-task-fine\ntarget_date: 2026-02-10\n---\n');
+    await sandbox.write('TaskChute/Task/broken.md', '---\ntarget_date: [\n---\n');
+    const before = await sandbox.files();
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect((body.checks as Check[]).find(c => c.id === 'frontmatter-dates')).toEqual({
+      id: 'frontmatter-dates',
+      ok: false,
+      message: '2 note(s) have target_date/routine_start/routine_end as a date-time (YYYY-MM-DDT...), not YYYY-MM-DD: ' +
+        'TaskChute/Task/dumped.md, TaskChute/Task/quoted.md',
+    });
+    expect(await sandbox.files()).toEqual(before);
   });
 
   it('flags a deviceId of the wrong form', async () => {

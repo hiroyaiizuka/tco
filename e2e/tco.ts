@@ -30,10 +30,11 @@ export function assertBuilt(): void {
  * point into it (without HOME, ~/.tcorc's vaultPath would be read), and no other
  * runner variable is passed on.
  */
-export function runTco(target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}): RunResult {
+export function runTco(target: TcoTarget, args: string[], input?: string, extraEnv: Record<string, string> = {}): RunResult {
   const result = spawnSync(process.execPath, [CLI, ...args, '--vault', target.vault], {
     cwd: target.home,
     encoding: 'utf8',
+    input,
     env: {
       PATH: process.env.PATH ?? '',
       HOME: target.home,
@@ -74,7 +75,7 @@ export class Sandbox {
 
   /** Run with extra environment variables (TCO_READONLY and the like) on top of the sandbox's. */
   runWithEnv(env: Record<string, string>, ...args: string[]): RunResult {
-    return runTco(this, args, env);
+    return runTco(this, args, undefined, env);
   }
 
   json<T = Record<string, unknown>>(...args: string[]): { status: number | null; body: T } {

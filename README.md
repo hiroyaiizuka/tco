@@ -8,7 +8,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
-- タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・移動・削除
+- タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
 - 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
@@ -86,7 +86,7 @@ tco init /path/to/your/obsidian-vault
 
 ### 書かずに試す：`--dry-run` と `TCO_READONLY=1`
 
-書くコマンド（`init` `add` `move` `delete` `routinize` `remind` `duplicate` `start` `stop` `comment` `review` `reset` `restore`）は、`--dry-run` を付けると Vault にも `~/.tcorc` にも何も書かず（フォルダも作らず）、いつもの成功の出力に `dryRun: true` と `plannedWrites` を足して exit 0 で返します。`plannedWrites` は書く予定の順の `{ op, path, bytes? }` で、`op` は `write`（丸ごと書く）・`append`（追記）・`create`（無い時だけ作る）・`trash`（`.trash/` へ移す）・`rename`、`path` は絶対パスです。deviceId がまだ無ければ作らず、inbox のパスには `<new deviceId>` と出ます。人向けの出力は各行の頭に `[dry-run]` が付き、最後に書く予定のファイルの一覧が出ます。書けないファイル・フォルダ（読み取り専用など）への書きは、本番と同じく `EACCES` で失敗します（`TCO_READONLY=1` は書けるかを見ずに拒否します）。
+書くコマンド（`init` `add` `move` `delete` `routinize` `remind` `edit` `duplicate` `start` `stop` `comment` `review` `reset` `restore`）は、`--dry-run` を付けると Vault にも `~/.tcorc` にも何も書かず（フォルダも作らず）、いつもの成功の出力に `dryRun: true` と `plannedWrites` を足して exit 0 で返します。`plannedWrites` は書く予定の順の `{ op, path, bytes? }` で、`op` は `write`（丸ごと書く）・`append`（追記）・`create`（無い時だけ作る）・`trash`（`.trash/` へ移す）・`rename`、`path` は絶対パスです。deviceId がまだ無ければ作らず、inbox のパスには `<new deviceId>` と出ます。人向けの出力は各行の頭に `[dry-run]` が付き、最後に書く予定のファイルの一覧が出ます。書けないファイル・フォルダ（読み取り専用など）への書きは、本番と同じく `EACCES` で失敗します（`TCO_READONLY=1` は書けるかを見ずに拒否します）。
 
 ```bash
 tco add "新しいタスク" --time 10:00 --dry-run --json
@@ -347,6 +347,50 @@ tco add "資料準備" --json
   "action": "add"
 }
 ```
+
+---
+
+### `tco edit` - タスクを直す
+
+作ったタスクの表示名・予定時刻・見積・プロジェクト・本文を直します。表示名は frontmatter の `title`。ファイル名は変わりません（改名は後回し）。
+
+```bash
+# 表示名・時刻・見積・プロジェクトを直す
+tco edit tc-task-abc12345 --title "企画書（第2版）" --time 10:30 --estimate 45 --project "ProjectA"
+
+# 消す（--no-time / --no-estimate / --no-project）
+tco edit tc-task-abc12345 --no-time
+
+# 本文を丸ごと置き換える（frontmatter はそのまま）
+tco edit tc-task-abc12345 --body "# 手順"
+tco edit tc-task-abc12345 --body-file notes.md
+cat notes.md | tco edit tc-task-abc12345 --body-file -
+```
+
+- 書き換えるのは指定したキーの行（その行の末尾のコメントも）だけで、ほかのキー・順序・書き方（引用符の有無など）と本文はそのまま残します。
+- `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
+- `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。すでにそのプロジェクト（`[[名前]]` も含む）なら書き換えません。
+- `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
+- 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
+- 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
+- 値が今と同じなら書かず、`changed` は空。実行中・終えた実行とルーチンの規則には触りません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "edit",
+  "taskId": "tc-task-abc12345",
+  "filePath": "TaskChute/Task/企画書を書く.md",
+  "changed": ["title", "scheduled_time", "body"],
+  "before": { "title": null, "scheduledTime": "09:00", "estimatedMinutes": 30, "project": null, "bodyLength": 12, "bodyHead": ["# 企画書を書く"] },
+  "after": { "title": "企画書（第2版）", "scheduledTime": "10:30", "estimatedMinutes": 30, "project": null, "bodyLength": 40, "bodyHead": ["# 手順", "1. 目次", "2. 本文"] }
+}
+```
+
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`）と、本文が変わったら `body`。
+- `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 
 ---
 
@@ -681,7 +725,7 @@ tco doctor --json
 | `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
 | `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
 | `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
-| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly` |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly` |
 | `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
 
 人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。

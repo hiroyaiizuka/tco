@@ -20,7 +20,8 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - `tco delete` の後の `tco restore <taskId>` で、`tco list` にそのタスクが戻る（ルーチンも）。2 回目は exit 0 で `restored` が 0。`--permanent` で消したタスクは exit 1。
 - `tco log [date] --json` が、その日の実行記録（`executions`、開始時刻順）と日次サマリー（`summary`。プラグインが書いた物があれば `summarySource: "snapshot"`、無ければプラグインと同じ式で計算して `"computed"`）を返す。`stop --comment` の後は 1 件とコメントが出る。`tco log --month YYYY-MM --json` は各日の `summary` と `executionCount`、月の `total` を返す。記録の無い日は `executions: []` と 0 で exit 0、壊れた実行ログはファイル名を出して exit 1。Vault にも `~/.tcorc` にも何も書かない。
 - `tco duplicate <taskId> --json` の後の `tco list --json` に、元の行のすぐ後ろに `isDuplicate: true` の行が 1 つ増える（`--time` ならその時刻、`--slot` ならその時間帯）。その複製は `tco start` / `stop` / `comment` の `--instance <instanceId>` で動かせ、running-task.json の記録と実行ログの instanceId は複製の物になる。`--instance` を付けなければ元（複製でない方）を選ぶ。その日に出ていないタスクは exit 1。
-- `tco doctor --json` が、使う Vault の絶対パスとその出どころ（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、プラグインの版とフォルダ、deviceId と inbox、今月のログファイル、`checks` を返す。Vault が無い・Obsidian の Vault でない・プラグインのフォルダが Vault の外を指す時だけ exit 1。何も書かない（deviceId も作らない）。
+- `tco edit <taskId> --title --time --estimate --project --json` の後の `tco show --json` で `frontmatter.title`・`scheduledTime`・`estimatedMinutes`・`project` が新しい値になり、ほかの frontmatter のキーと順序はそのまま。`--body` / `--body-file`（`-` で stdin）の後は `body` だけが変わる。`--no-time` の後は `scheduledTime` が `null`。同じ項目の書く／消すを両方、または何も指定しないと exit 1。出力の `before` / `after` に `bodyLength`・`bodyHead`。
+- `tco doctor --json` が、使う Vault の絶対パスとその出どころ（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、プラグインの版とフォルダ、deviceId と inbox、今月のログファイル、`checks`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数を含む）を返す。Vault が無い・Obsidian の Vault でない・プラグインのフォルダが Vault の外を指す時だけ exit 1。何も書かない（deviceId も作らない）。
 - 書くコマンドに `--dry-run` を付けると、Vault にも `~/.tcorc` にも何も書かず、成功の出力に `dryRun: true` と `plannedWrites`（`{ op, path, bytes? }`）が足されて exit 0。続く `tco list` に変化が無い。
 - `TCO_READONLY=1` では、書くコマンドが `{ success: false, error: "TCO_READONLY is set; refusing to write", plannedWrites }` で exit 1（書く物が無ければいつもどおり）。`--dry-run` と両方なら `--dry-run` の出力。読むだけのコマンドはどちらでもいつもどおり。
 - tco が書いた Vault を TaskChute プラグインが開いても、壊れずに同じ内容で表示される（保存形式の正本はプラグインのコード）。
@@ -35,6 +36,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・ルーチン規則・その日の状態とコメント）を出す（`--date`）。読むだけ |
 | `tco log [date]` | その日の実行記録と日次サマリーを出す。`--month <YYYY-MM>` なら各日のサマリーと月の合計。読むだけ |
 | `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--remind`） |
+| `tco edit <taskId>` | タスクの表示名・予定時刻・見積・プロジェクト・本文を直す（`--title` `--time`/`--no-time` `--estimate`/`--no-estimate` `--project`/`--no-project` `--body`/`--body-file`）。表示名は frontmatter の title。ファイル名は変わらない（改名は後回し） |
 | `tco move <taskId>` | 別の日・別の時間帯へ動かす（`--date` `--slot` `--from`） |
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
 | `tco routinize <taskId>` | タスクをルーチンにする |
@@ -68,6 +70,13 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | --- | --- | --- |
 | 0.1.0 | 上の 7 コマンド | `npm run check` と `npm run test:e2e` が PASS |
 | 0.2.0 | start / stop / comment | 同上。実行ログの形式をプラグインのコードと突き合わせる |
+
+## 後回し
+
+- `tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
+- `tco list` の並びを state 優先（done → running → idle）までプラグインに合わせる。
+- `hiddenRoutines` の `_base` id への対応。
+- `TaskExecutionService`（339 行）の分割。
 
 ## やらないこと
 

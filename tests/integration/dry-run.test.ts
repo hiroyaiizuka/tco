@@ -134,6 +134,11 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => [`write ${LOG}/${month()}-state.json`],
     },
     {
+      command: 'edit',
+      prepare: async () => ['edit', await add('Renamed'), '--title', 'New title', '--estimate', '30'],
+      writes: () => ['write vault/TaskChute/Task/Renamed.md'],
+    },
+    {
       command: 'start',
       prepare: async () => ['start', await add('Runner')],
       writes: () => [`write ${LOG}/running-task.json`, `create ${LOG}/${month()}-state.json`],
@@ -251,6 +256,22 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(sandbox.exists('TaskChute/Task/stray.md')).toBe(false);
     expect(jest.mocked(console.log)).toHaveBeenCalledTimes(1);
     write.mockRestore();
+  });
+
+  it('edit --dry-run returns before and after as for real, and the note stays as it was', async () => {
+    const taskId = await add('Before', '--time', '09:00');
+    const note = fs.readFileSync(sandbox.path('TaskChute/Task/Before.md'), 'utf-8');
+
+    const run = await tco(['edit', taskId, '--time', '10:30', '--dry-run']);
+
+    expect(run.body).toEqual(expect.objectContaining({
+      success: true,
+      action: 'edit',
+      before: expect.objectContaining({ scheduledTime: '09:00' }),
+      after: expect.objectContaining({ scheduledTime: '10:30' }),
+      dryRun: true,
+    }));
+    expect(fs.readFileSync(sandbox.path('TaskChute/Task/Before.md'), 'utf-8')).toBe(note);
   });
 
   it('a write command run for real still writes and its output has no dryRun or plannedWrites', async () => {
