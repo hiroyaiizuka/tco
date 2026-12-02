@@ -1,7 +1,7 @@
 import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
-import { recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
+import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -142,13 +142,11 @@ export class CommentService {
           undefined,
         );
     if (row) {
-      // Same id and same times: a legacy entry without an instanceId gets the id a tco run has.
-      const entry = entries.find(candidate => text(candidate.instanceId) === row.instanceId &&
-        text(candidate.startTime) === row.startTime && text(candidate.stopTime) === row.stopTime);
+      const { entry, sharingId } = entryOfRow(entries, row);
       // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
       if (!entry) throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
       // The plugin merges an upsert into the first entry with its instanceId; with two, that may be the other run.
-      if (entries.filter(candidate => text(candidate.instanceId) === row.instanceId).length > 1) {
+      if (sharingId > 1) {
         throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; leave its comment in Obsidian.`);
       }
       return entry;

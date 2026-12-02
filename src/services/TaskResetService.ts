@@ -4,7 +4,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import { recordedAfter } from './ExecutionLogService.js';
+import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
 import { isInstanceVisible } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
@@ -78,13 +78,7 @@ export class TaskResetService {
       }
     }
     const timers = plans.flatMap(plan => plan.timers);
-    if (timers.length > 0) {
-      await this.runningTaskService.remove(candidate => timers.some(timer =>
-        candidate.date === timer.date &&
-        candidate.startTime === timer.startTime &&
-        candidate.taskPath === timer.taskPath &&
-        candidate.instanceId === timer.instanceId));
-    }
+    if (timers.length > 0) await this.runningTaskService.removeRecords(timers);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
     const resetInstances = targets.map(row => ({ instanceId: row.instanceId, was: row.state as ResetState }));
@@ -156,18 +150,18 @@ function planReset(taskId: string, dateKey: string, row: TaskInstance, execution
     throw new Error(`Cannot find the timer of ${taskId} on ${dateKey} in running-task.json; reset it in Obsidian.`);
   }
 
-  // A done row is its own execution only when the times agree too: a legacy entry without an instanceId gets the id a tco run has.
-  const logged = executions.filter(entry => text(entry.instanceId) === row.instanceId &&
-    (row.state !== 'done' || (text(entry.startTime) === row.startTime && text(entry.stopTime) === row.stopTime)));
-  if (row.state === 'done' && logged.length === 0) {
+  const { entry, sharingId } = entryOfRow(executions, row);
+  if (row.state === 'done' && !entry) {
     // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
     throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);
   }
-  if (logged.length > 1) {
-    // One delete line removes the first entry with its instanceId; the other would stay.
+  if (sharingId > 1) {
+    // One delete line removes the first entry with its instanceId, which may be the other one.
     throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
   }
-  const deleteAt = logged.length === 1 ? recordedAfter(text(logged[0].recordedAt), now) : undefined;
+  // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer).
+  const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId);
+  const deleteAt = logged ? recordedAfter(text(logged.recordedAt), now) : undefined;
   return { row, timers, deleteAt };
 }
 

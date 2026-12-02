@@ -347,6 +347,20 @@ describe('tco reset', () => {
     expect(box.exists(INBOX)).toBe(false);
   });
 
+  it('a second entry with the row\'s instanceId but other times is still a shared id: refused, nothing written', async () => {
+    // The 11:00 entry has no taskId and another title, so it is not a row of this task; a delete for inst-a might reach it first.
+    await box.writeJson(SNAPSHOT, snapshot([
+      execution({ taskId: undefined, taskTitle: 'renamed', taskPath: 'TaskChute/Task/renamed.md', startTime: '11:00:00', stopTime: '12:00:00' }),
+      execution(),
+    ]));
+
+    const run = await box.reset(DAILY, at(DAY, '13:00:00'), { instance: 'inst-a' });
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toContain('share the instanceId inst-a');
+    expect(box.exists(INBOX)).toBe(false);
+  });
+
   it('only resets the date given: a run on another day stays', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     await box.stop(DAILY, at(DAY, '09:30:00'));

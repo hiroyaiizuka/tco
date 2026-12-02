@@ -52,7 +52,8 @@ export class TaskRestoreService {
       const name = trashed.path?.split('/').pop() ?? `${taskId}.md`;
       throw new Error(`Task ${taskId} was deleted permanently on ${dateKey}; its note "${name}" went to the trash (.trash/ in the vault, perhaps with a number added, or the system trash). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
     }
-    if (!task && day.deletedInstances.every(entry => !isOwn(entry))) throw new Error(`Task not found: ${taskId}`);
+    // Without its note nothing would come back on the board, whatever the tombstones say.
+    if (!task) throw new Error(`Task not found: ${taskId}`);
 
     const restored = { deletedInstances: 0, hiddenRoutines: 0 };
     // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.

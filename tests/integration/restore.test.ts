@@ -210,6 +210,19 @@ describe('tco restore', () => {
     expect(await listed(DAILY)).toBe(true);
   });
 
+  it('a temporary deletion of a task whose note is gone is not reported as restored', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ taskId: 'tc-task-gone', path: 'TaskChute/Task/gone.md', deletionType: 'temporary', deletedAt: 5 });
+    await box.writeJson(STATE, state);
+    const before = await box.readText(STATE);
+
+    const run = await box.restore('tc-task-gone', at(DAY, '12:00:00'));
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-gone' });
+    expect(await box.readText(STATE)).toBe(before);
+  });
+
   it('an unknown task is exit 1', async () => {
     const run = await box.restore('tc-task-nope', at(DAY, '12:00:00'));
 

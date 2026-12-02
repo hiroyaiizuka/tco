@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { ExecutionLogDeltaRecord, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import { computeExecutionInstanceKey } from '../utils/logKeys.js';
+import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { isValidDeviceId } from './ConfigService.js';
 
@@ -72,6 +72,22 @@ export function mergeExecutions(
 export function unfoldedRecords(records: unknown[], cursor: number): ExecutionLogDeltaRecord[] {
   const start = cursor > 0 && cursor <= records.length ? cursor : 0;
   return records.slice(start).filter(isObject) as unknown as ExecutionLogDeltaRecord[];
+}
+
+/**
+ * The log entry a done row of `tco list` was built from: the same instanceId
+ * and the same times (a legacy entry without an instanceId is listed under the
+ * id a tco run has, so the id alone may name the wrong one). `sharingId` counts
+ * every entry with that instanceId: a line addressed by instanceId (an upsert
+ * or a delete) reaches only the first of them.
+ */
+export function entryOfRow(
+  entries: TaskLogEntry[],
+  row: { instanceId: string; startTime?: string; stopTime?: string },
+): { entry: TaskLogEntry | undefined; sharingId: number } {
+  const sameId = entries.filter(entry => text(entry.instanceId) === row.instanceId);
+  const entry = sameId.find(candidate => text(candidate.startTime) === row.startTime && text(candidate.stopTime) === row.stopTime);
+  return { entry, sharingId: sameId.length };
 }
 
 /**
