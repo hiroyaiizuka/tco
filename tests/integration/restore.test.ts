@@ -1,5 +1,5 @@
 import { rename } from 'node:fs/promises';
-import { restoredAtFor } from '../../src/services/TaskRestoreService';
+import { DayStateService } from '../../src/services/DayStateService';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 
 const DAILY = 'tc-task-daily-001';
@@ -104,6 +104,29 @@ describe('tco restore', () => {
     expect((await box.readJson<StateFile>(STATE)).days[DAY].deletedInstances[0].restoredAt).toBe(now.getTime());
   });
 
+  it('a temporary deletion from an older plugin with no time at all is restored', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    state.days[DAY].deletedInstances.push({ taskId: DAILY, path: DAILY_PATH, instanceId: `${DAILY}::${DAY}`, deletionType: 'temporary' });
+    await box.writeJson(STATE, state);
+
+    const run = await box.restore(DAILY, at(DAY, '12:00:00'));
+
+    expect(run.body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect((await box.readJson<StateFile>(STATE)).days[DAY].deletedInstances[0].restoredAt).toBe(at(DAY, '12:00:00').getTime());
+  });
+
+  it('tco move onto a day stamps a deletion the same way (past a `timestamp` ahead of this clock), so the task shows there', async () => {
+    const state = await box.readJson<StateFile>(STATE);
+    const ahead = Date.now() + 60 * 60 * 1000;
+    state.days['2026-02-27'] = { ...state.days[DAY], deletedInstances: [{ taskId: DAILY, path: DAILY_PATH, deletionType: 'temporary', timestamp: ahead }], hiddenRoutines: [], orders: {} };
+    await box.writeJson(STATE, state);
+
+    await (await box.services()).taskMutationService.moveToDate(DAILY, DAY, '2026-02-27');
+
+    expect((await box.readJson<StateFile>(STATE)).days['2026-02-27'].deletedInstances[0].restoredAt).toBe(ahead + 1);
+    expect((await box.list('2026-02-27')).some(row => row.taskId === DAILY)).toBe(true);
+  });
+
   it('a tombstone from an older plugin, with only `timestamp`, counts as a deletion and is restored past it', async () => {
     const state = await box.readJson<StateFile>(STATE);
     const timestamp = at(DAY, '23:00:00').getTime();
@@ -119,10 +142,10 @@ describe('tco restore', () => {
   });
 
   it('restoredAt is past now, the previous restore, and the deletion (deletedAt + 1)', () => {
-    expect(restoredAtFor(10, undefined, 100)).toBe(100);
-    expect(restoredAtFor(500, undefined, 100)).toBe(501);
-    expect(restoredAtFor(500, 400, 100)).toBe(501);
-    expect(restoredAtFor(undefined, undefined, 100)).toBe(100);
+    expect(DayStateService.restoredAtFor(10, undefined, 100)).toBe(100);
+    expect(DayStateService.restoredAtFor(500, undefined, 100)).toBe(501);
+    expect(DayStateService.restoredAtFor(500, 400, 100)).toBe(501);
+    expect(DayStateService.restoredAtFor(undefined, undefined, 100)).toBe(100);
   });
 
   it('a deletion stamped after this clock still comes back (deletedAt + 1)', async () => {

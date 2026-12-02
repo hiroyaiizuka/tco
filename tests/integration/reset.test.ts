@@ -361,6 +361,33 @@ describe('tco reset', () => {
     expect(box.exists(INBOX)).toBe(false);
   });
 
+  it('a routine moved off the day (hidden, not deleted) is refused without sending to tco restore', async () => {
+    const state = await box.readJson<{ days: Record<string, { hiddenRoutines: unknown[] }> }>(STATE);
+    state.days[DAY].hiddenRoutines.push({ path: 'TaskChute/Task/routine-task.md', instanceId: null, hiddenAt: 5 });
+    await box.writeJson(STATE, state);
+
+    const run = await box.reset('tc-task-routine-001', at(DAY, '10:00:00'));
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toContain(`is hidden on ${DAY}`);
+    expect(run.body.error).not.toContain('tco restore');
+  });
+
+  it('an unknown task with --instance is "Task not found", not "no such instance"', async () => {
+    const run = await box.reset('tc-task-nope', at(DAY, '10:00:00'), { instance: 'x' });
+
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope' });
+  });
+
+  it('a running-task.json it cannot read is reported, not taken as idle', async () => {
+    await box.write(RUNNING, '{ not json');
+
+    const run = await box.reset(DAILY, at(DAY, '10:00:00'));
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body.error).toContain('Failed to parse');
+  });
+
   it('only resets the date given: a run on another day stays', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     await box.stop(DAILY, at(DAY, '09:30:00'));

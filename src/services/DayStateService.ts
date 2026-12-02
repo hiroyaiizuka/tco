@@ -154,6 +154,16 @@ export class DayStateService {
     return entry.deletedAt ?? entry.timestamp ?? 0;
   }
 
+  /**
+   * The restoredAt the plugin stamps on a tombstone it brings back: past now,
+   * past the previous restore, and past the deletion (or hide), so it stops
+   * counting (deletedAt >= restoredAt) and the newer stamp wins when devices merge.
+   */
+  static restoredAtFor(takenOffAt: number | undefined, prevRestoredAt: number | undefined, nowMs: number): number {
+    const base = takenOffAt ?? 0;
+    return Math.max(prevRestoredAt ?? 0, nowMs, base > 0 ? base + 1 : nowMs);
+  }
+
   /** An entry from an older plugin with no time at all (plugin: isLegacyDeletionEntry); a permanent one still hides its note. */
   static isLegacyDeletion(entry: DeletedInstance): boolean {
     return !(entry.restoredAt && entry.restoredAt > 0) && !(DayStateService.deletedAtOf(entry) > 0);

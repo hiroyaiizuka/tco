@@ -87,10 +87,10 @@ export class TaskMutationService {
           const matchesPermanentPath = entry.deletionType === 'permanent' && entry.path === filePath;
           if (!matchesTaskId && !matchesInstance && !matchesPermanentPath) continue;
 
-          const deletedAt = entry.deletedAt ?? 0;
+          const deletedAt = DayStateService.deletedAtOf(entry);
           const restoredAt = entry.restoredAt ?? 0;
           if (deletedAt === 0 || deletedAt >= restoredAt) {
-            entry.restoredAt = timestamp;
+            entry.restoredAt = DayStateService.restoredAtFor(deletedAt, entry.restoredAt, timestamp);
           }
         }
       });

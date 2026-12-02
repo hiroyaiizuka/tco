@@ -1,6 +1,6 @@
 import type { RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
-import type { DayStateService } from './DayStateService.js';
+import { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
@@ -107,6 +107,7 @@ export class TaskResetService {
       }
       const [row] = named;
       if (row) return row.state === 'idle' ? [] : [row];
+      if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
       await this.assertOnTheDay(taskId, dateKey, taskPath, wanted);
       throw new Error(`No instance ${wanted} of ${taskId} on ${dateKey}. ${describeCandidates(rows)}`);
     }
@@ -122,14 +123,18 @@ export class TaskResetService {
 
   private async assertOnTheDay(taskId: string, dateKey: string, taskPath: string | undefined, instanceId: string): Promise<void> {
     const day = await this.dayStateService.loadDay(dateKey);
+    if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId)) {
+      throw new Error(`Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
+    }
     if (!isInstanceVisible(instanceId, taskPath ?? '', taskId, day)) {
-      throw new Error(`Task ${taskId} is deleted or hidden on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
+      // tco restore leaves a hide alone: a routine moved to another day, or one instance hidden in Obsidian.
+      throw new Error(`Task ${taskId} is hidden on ${dateKey} (moved to another day, or hidden in Obsidian); nothing there to reset.`);
     }
   }
 
   /** A timer started before midnight runs on the day it started; idle here is not "nothing to undo". */
   private async assertNotRunningElsewhere(taskId: string, dateKey: string, taskPath: string | undefined): Promise<void> {
-    const records = await this.runningTaskService.listAll().catch(() => []);
+    const records = await this.runningTaskService.listAll();
     const dates = [...new Set(records
       .filter(record => record.date !== dateKey && (record.taskId === taskId || (!record.taskId && !!taskPath && record.taskPath === taskPath)))
       .map(record => record.date))];
@@ -146,10 +151,6 @@ export class TaskResetService {
  */
 function planReset(taskId: string, dateKey: string, row: TaskInstance, executions: TaskLogEntry[], now: Date): ResetPlan {
   const timers = row.state === 'running' ? row.timers ?? [] : [];
-  if (row.state === 'running' && timers.length === 0) {
-    throw new Error(`Cannot find the timer of ${taskId} on ${dateKey} in running-task.json; reset it in Obsidian.`);
-  }
-
   const { entry, sharingId } = entryOfRow(executions, row);
   if (row.state === 'done' && !entry) {
     // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
