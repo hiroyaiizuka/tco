@@ -20,8 +20,15 @@ export function formatCliFatalError(error: unknown, json: boolean): string {
 export function missingSubcommandMessage(program: Command, argv: readonly string[]): string {
   let command = program;
   const path = [program.name()];
-  for (const token of argv.slice(2)) {
-    const sub = command.commands.find(candidate => candidate.name() === token);
+  const tokens = argv.slice(2);
+  for (let i = 0; i < tokens.length; i++) {
+    // An option that takes a value (`--vault ai`) takes the next token with it.
+    const option = command.options.find(candidate => candidate.long === tokens[i] || candidate.short === tokens[i]);
+    if (option && (option.required || option.optional)) {
+      i++;
+      continue;
+    }
+    const sub = command.commands.find(candidate => candidate.name() === tokens[i]);
     if (!sub) continue;
     command = sub;
     path.push(sub.name());

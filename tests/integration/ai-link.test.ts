@@ -1,4 +1,5 @@
-import { runCli } from '../../src/cli';
+import { createProgram, runCli } from '../../src/cli';
+import { missingSubcommandMessage } from '../../src/utils/cli-error';
 import { aiUnlinkCommand } from '../../src/commands/aiUnlink';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
@@ -130,6 +131,13 @@ describe('tco ai link / ai unlink', () => {
       expect(timed.body.warning).toBe('ai-review has scheduled_time 07:00. The plugin leaves linked notes out of its automatic run, ' +
         'so it no longer starts at that time, only when the human task starts.');
 
+      // A time the automatic run would not use is no run to lose.
+      await box.write(AI_PATH, aiNote(['scheduled_time: "25:99"']));
+      expect((await tco('ai', 'link', AI, '--to', 'daily-task')).body).not.toHaveProperty('warning');
+      expect((await tco('ai', 'link', AI, '--to', 'Nothing', '--match', 'contains')).body.warning).toBe('Replaced the earlier link to ' +
+        '"daily-task" (exact). No human task matches "Nothing" (contains): no task in the task folder has a name containing it yet. ' +
+        'The plugin starts this task when such a task starts.');
+
       await box.write(AI_PATH, aiNote().replace('isRoutine: true\n', ''));
       const once = await tco('ai', 'link', AI, '--to', 'daily-task');
       expect(once.body.warning).toBe('ai-review is not a routine. The plugin starts only an enabled AI routine from a linked human task, ' +
@@ -250,5 +258,8 @@ describe('tco ai link / ai unlink', () => {
     expect(await tco('ai')).toEqual({
       exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, link, unlink.' },
     });
+    // A vault folder named `ai` is the --vault value, not the group.
+    const program = createProgram();
+    expect(missingSubcommandMessage(program, ['node', 'tco', '--vault', 'ai', '--json'])).toMatch(/^Missing subcommand for "tco"\. Use one of: init, /);
   });
 });

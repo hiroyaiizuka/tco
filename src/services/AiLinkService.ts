@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
+import { normalizeReminderTime } from './FrontmatterService.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink, type AiTaskLink } from '../utils/aiTaskRead.js';
 import { text } from '../utils/logKeys.js';
@@ -38,6 +39,8 @@ interface TaskNote {
   title: string;
   /** The plugin's isTaskFile: it lists the note as a task. */
   isTask: boolean;
+  /** The note's text, kept only for the note a command writes. */
+  raw?: string;
 }
 
 const SYNC_KEY = 'obsidian_sync';
@@ -93,7 +96,8 @@ function runWarning(note: TaskNote): string | undefined {
     return `${note.title} ${why}. The plugin starts only an enabled AI routine from a linked human task, ` +
       'and leaves linked notes out of its automatic run, so this task now runs only with ▶ in Obsidian.';
   }
-  const time = text(note.frontmatter.scheduled_time) ?? text(note.frontmatter['開始時刻']);
+  // The time the automatic run would use (AiTaskAmbientCandidateFinder: scheduled_time || 開始時刻, a valid HH:mm).
+  const time = normalizeReminderTime(text(note.frontmatter.scheduled_time) ?? note.frontmatter['開始時刻']);
   if (time !== undefined) {
     return `${note.title} has scheduled_time ${time}. The plugin leaves linked notes out of its automatic run, ` +
       'so it no longer starts at that time, only when the human task starts.';
@@ -103,9 +107,9 @@ function runWarning(note: TaskNote): string | undefined {
 
 function matchWarning(note: TaskNote, link: AiTaskLink, matches: HumanTaskMatch[]): string | undefined {
   if (matches.length === 0) {
-    const how = link.matchType === 'exact' ? 'named' : 'whose name contains';
+    const what = link.matchType === 'exact' ? 'is named it' : 'has a name containing it';
     const then = notStartableByLink(note) ? '' : ' The plugin starts this task when such a task starts.';
-    return `No human task matches "${link.taskTitle}" (${link.matchType}): no task in the task folder is ${how} it yet.${then}`;
+    return `No human task matches "${link.taskTitle}" (${link.matchType}): no task in the task folder ${what} yet.${then}`;
   }
   if (matches.length > 1) {
     return `${matches.length} human tasks match "${link.taskTitle}" (${link.matchType}). Starting any of them starts this task; ` +
@@ -143,7 +147,7 @@ export class AiLinkService {
 
   /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. */
   async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType): Promise<AiLinkResult> {
-    const notes = await this.taskNotes();
+    const notes = await this.taskNotes(taskId);
     const note = this.aiNote(notes, taskId);
     const others = notes.filter(other => other !== note);
     const requested: AiTaskLink = { enabled: true, taskTitle, matchType };
@@ -166,7 +170,7 @@ export class AiLinkService {
    * `previous` is the link the plugin read from it before, if any.
    */
   async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null }> {
-    const note = this.aiNote(await this.taskNotes(), taskId);
+    const note = this.aiNote(await this.taskNotes(taskId, true), taskId);
     const { changed } = await this.write(note, undefined);
     return { title: note.title, changed, previous: readAiTaskLink(note.frontmatter) };
   }
@@ -184,7 +188,7 @@ export class AiLinkService {
    * read back as the plugin reads it (readAiTaskLink), so one the plugin would not take is never written.
    */
   private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
-    const raw = await this.vault.readFile(note.filePath);
+    const raw = note.raw!;
     const parts = splitNote(raw);
     const { lines, after } = editKeys(parts.lines, loadFrontmatter(parts.lines), [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
@@ -196,12 +200,23 @@ export class AiLinkService {
     return { changed: next !== raw, linked };
   }
 
-  /** Every note in the task folder, in folder order; one that cannot be read is skipped. */
-  private async taskNotes(): Promise<TaskNote[]> {
+  /**
+   * The notes in the task folder, in folder order (one that cannot be read is skipped), each read
+   * once: the first with `taskId` keeps its text for the write. `untilFound` stops at that note.
+   */
+  private async taskNotes(taskId: string, untilFound = false): Promise<TaskNote[]> {
     const notes: TaskNote[] = [];
+    let found = false;
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
       const raw = await this.vault.readFile(filePath).catch(() => null);
-      if (raw !== null) notes.push(readNote(filePath, raw));
+      if (raw === null) continue;
+      const note = readNote(filePath, raw);
+      notes.push(note);
+      if (!found && note.frontmatter.taskId === taskId) {
+        found = true;
+        note.raw = raw;
+        if (untilFound) break;
+      }
     }
     return notes;
   }
