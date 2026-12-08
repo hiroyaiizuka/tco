@@ -22,7 +22,7 @@ describe('TaskLoaderService', () => {
     const vault = new VaultService(FIXTURE_VAULT);
     const settingsService = new SettingsService(vault);
     await settingsService.loadSettings();
-    const pathService = new PathService(settingsService.getSettings());
+    const pathService = new PathService(settingsService.getSettings(), vault);
     const frontmatterService = new FrontmatterService(vault);
     const dayStateService = new DayStateService(vault, pathService);
     taskLoader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -96,7 +96,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -132,7 +132,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -193,7 +193,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -313,7 +313,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -352,7 +352,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -386,7 +386,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -421,7 +421,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
@@ -486,7 +486,7 @@ describe('TaskLoaderService', () => {
         const vault = new VaultService(tempVault);
         const settingsService = new SettingsService(vault);
         await settingsService.loadSettings();
-        const pathService = new PathService(settingsService.getSettings());
+        const pathService = new PathService(settingsService.getSettings(), vault);
         const frontmatterService = new FrontmatterService(vault);
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);

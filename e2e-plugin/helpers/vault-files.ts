@@ -1,9 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// Reading what tco and the plugin left in the vault's TaskChute/Log.
+// Reading what tco and the plugin left in the vault's TaskChute/Logs (or TaskChute/Log).
 
-const logDir = (vault: string) => path.join(vault, 'TaskChute', 'Log');
+const logDir = (vault: string) => {
+  const plural = path.join(vault, 'TaskChute', 'Logs');
+  const singular = path.join(vault, 'TaskChute', 'Log');
+  return fs.existsSync(plural) ? plural : singular;
+};
 
 function readJson<T>(file: string): T | undefined {
   if (!fs.existsSync(file)) return undefined;

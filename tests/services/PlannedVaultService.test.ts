@@ -19,6 +19,8 @@ const NON_WRITING = new Set([
   'getAvailableTrashPath',
   // Lists only the AI run log folders, which no tco command writes into.
   'listFolders',
+  // Only checks whether a TaskChute folder exists and has entries, before writes happen.
+  'getFolderState',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
 ]);

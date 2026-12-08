@@ -15,7 +15,7 @@ describe('DayStateService', () => {
 
   beforeEach(() => {
     vault = new VaultService(FIXTURE_VAULT);
-    pathService = new PathService({ useOrderBasedSort: true, slotKeys: {} });
+    pathService = new PathService({ useOrderBasedSort: true, slotKeys: {} }, vault);
     dayStateService = new DayStateService(vault, pathService);
   });
 
@@ -179,7 +179,7 @@ describe('DayStateService', () => {
         await writeFile(monthPath, malicious, 'utf-8');
 
         const ppVault = new VaultService(vaultRoot);
-        const ppPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} });
+        const ppPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} }, ppVault);
         const ppService = new DayStateService(ppVault, ppPathService);
 
         const state = await ppService.loadDay('2026-02-26');
@@ -213,7 +213,7 @@ describe('DayStateService', () => {
         await writeFile(monthPath, malicious, 'utf-8');
 
         const ppVault = new VaultService(vaultRoot);
-        const ppPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} });
+        const ppPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} }, ppVault);
         const ppService = new DayStateService(ppVault, ppPathService);
 
         const state = await ppService.loadDay('2026-02-26');
@@ -239,9 +239,10 @@ describe('DayStateService', () => {
         }`;
         await writeFile(monthPath, raw, 'utf-8');
 
+        const ppVault = new VaultService(vaultRoot);
         const ppService = new DayStateService(
-          new VaultService(vaultRoot),
-          new PathService({ useOrderBasedSort: true, slotKeys: {} }),
+          ppVault,
+          new PathService({ useOrderBasedSort: true, slotKeys: {} }, ppVault),
         );
         await ppService.updateDay('2026-02-26', () => undefined);
 
@@ -265,7 +266,7 @@ describe('DayStateService', () => {
         await mkdir(join(vaultRoot, 'TaskChute', 'Log'), { recursive: true });
 
         const monthVault = new VaultService(vaultRoot);
-        const monthPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} });
+        const monthPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} }, monthVault);
         const monthService = new DayStateService(monthVault, monthPathService);
 
         await expect(monthService.loadDay('2026-99-26')).rejects.toThrow('Invalid month key format');
@@ -292,7 +293,7 @@ describe('DayStateService', () => {
         await writeFile(monthPath, corrupted, 'utf-8');
 
         const corruptVault = new VaultService(vaultRoot);
-        const corruptPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} });
+        const corruptPathService = new PathService({ useOrderBasedSort: true, slotKeys: {} }, corruptVault);
         const corruptService = new DayStateService(corruptVault, corruptPathService);
 
         await expect(corruptService.loadDay('2026-02-26')).rejects.toThrow('Failed to parse day state file');

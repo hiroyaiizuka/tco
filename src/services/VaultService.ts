@@ -1,8 +1,9 @@
 import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink, link, open } from 'node:fs/promises';
-import { constants, existsSync, realpathSync } from 'node:fs';
+import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
+import type { FolderState } from './folderNames.js';
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -142,6 +143,27 @@ export class VaultService {
   /** Check if file exists */
   fileExists(vaultRelativePath: string): boolean {
     return existsSync(this.resolve(vaultRelativePath));
+  }
+
+  /**
+   * Whether a folder exists inside the vault and holds at least one non-hidden
+   * entry (matching Obsidian's TFolder.children, which skips dotfiles like .DS_Store).
+   */
+  getFolderState(vaultRelativeDir: string): FolderState {
+    const absDir = this.resolve(vaultRelativeDir);
+    let info;
+    try {
+      info = statSync(absDir);
+    } catch {
+      return { exists: false, filled: false };
+    }
+    if (!info.isDirectory()) return { exists: false, filled: false };
+    try {
+      const entries = readdirSync(absDir);
+      return { exists: true, filled: entries.some(name => !name.startsWith('.')) };
+    } catch {
+      return { exists: true, filled: false };
+    }
   }
 
   /** Whether writeFile could write this file, at the target of a symlink as writeFile does (utils/writable.ts). Writes nothing. */
