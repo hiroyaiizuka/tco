@@ -13,6 +13,8 @@ export const GOAL_LINK_KEY = 'goal';
 export const GOAL_TREE_ORDER_KEY = 'goal_order';
 export const PARENT_TASK_KEY = 'parent_task';
 
+export const GOAL_FEATURE_OFF_MESSAGE = 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).';
+
 export const DEFAULT_GOAL_TITLE_PREFIX = 'Goal - ';
 export const DEFAULT_PROJECT_TITLE_PREFIX = 'Project - ';
 

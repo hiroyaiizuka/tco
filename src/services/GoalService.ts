@@ -4,24 +4,23 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import { SETTINGS_PATH, type SettingsService } from './SettingsService.js';
 import { resolveLink } from '../utils/wikilink.js';
 import { taskNoteName } from '../utils/taskTitle.js';
+import { matchNotes } from '../utils/noteMatch.js';
 import {
   DEFAULT_GOAL_TITLE_PREFIX,
+  DEFAULT_PROJECT_TITLE_PREFIX,
+  GOAL_FEATURE_OFF_MESSAGE,
   compareGoals,
   goalName,
   isGoalFeatureEnabled,
   isGoalPath,
-  isProjectInstructionsFrontmatter,
-  pickEffectiveGoal,
   reachesNode,
   readGoalFields,
-  readLinkedGoalPath,
-  resolveTaskProjectPath,
   type EffectiveGoalSource,
   type GoalFields,
   type GoalStatus,
 } from './goalConfig.js';
-
-export { readLinkedGoalPath, resolveTaskProjectPath };
+import { readGoalLinks, resolveEffectiveGoalPath, type GoalLinks } from './goalLinks.js';
+import { buildGoalShow, type GoalShowResult } from './goalShow.js';
 
 export interface GoalRef {
   path: string;
@@ -93,6 +92,20 @@ interface RawGoalEntry {
   path: string;
   name: string;
   fields: GoalFields;
+}
+
+/** A goal query that names no goal or more than one; `candidates` lists the goals it matched. */
+export class GoalLookupError extends Error {
+  constructor(message: string, readonly candidates: GoalRef[] = []) {
+    super(message);
+    this.name = 'GoalLookupError';
+  }
+}
+
+/** Once a goal is found, goals are on and `goalsFolder` is set. */
+function goalsFolderOf(loaded: GoalNotesResult): string {
+  if (!loaded.goalsFolder) throw new Error('goalsFolder is not set');
+  return loaded.goalsFolder;
 }
 
 /**
@@ -267,39 +280,14 @@ export class GoalService {
     }
 
     const { goalsFolder, goals, warnings, vaultFiles } = loaded;
-    const projectCounts = new Map<string, number>(goals.map(g => [g.path, 0]));
-    const taskCounts = new Map<string, number>(goals.map(g => [g.path, 0]));
-    const projectFrontmatterCache = new Map<string, Record<string, unknown> | null>();
-
-    const readProjectFrontmatter = async (projectPath: string): Promise<Record<string, unknown> | null> => {
-      if (projectFrontmatterCache.has(projectPath)) {
-        return projectFrontmatterCache.get(projectPath) ?? null;
-      }
-      const fm = await this.readFrontmatter(projectPath);
-      projectFrontmatterCache.set(projectPath, fm);
-      return fm;
-    };
-
-    // Count projects whose `goal` points to a goal in goalsFolder (excluding project-instructions notes).
-    const projectFolder = this.pathService.getProjectFolderPath();
-    for (const projectPath of await this.vault.listMarkdownFiles(projectFolder)) {
-      const fm = await readProjectFrontmatter(projectPath);
-      if (!fm || isProjectInstructionsFrontmatter(fm)) continue;
-      const goalPath = readLinkedGoalPath(projectPath, fm, goalsFolder, vaultFiles);
-      if (goalPath && projectCounts.has(goalPath)) {
-        projectCounts.set(goalPath, (projectCounts.get(goalPath) ?? 0) + 1);
-      }
+    const links = await this.readLinks(goalsFolder, vaultFiles);
+    const projectCounts = new Map<string, number>();
+    for (const project of links.projects) {
+      projectCounts.set(project.goalPath, (projectCounts.get(project.goalPath) ?? 0) + 1);
     }
-
-    // Count tasks by their effective goal (task's own `goal`, else its project's `goal`).
-    const taskFolder = this.pathService.getTaskFolderPath();
-    for (const taskPath of await this.vault.listMarkdownFiles(taskFolder)) {
-      const fm = await this.readFrontmatter(taskPath);
-      if (!fm) continue;
-      const resolved = await this.resolveTaskGoalFromContext(taskPath, fm, goalsFolder, vaultFiles, readProjectFrontmatter);
-      if (resolved && taskCounts.has(resolved.goalPath)) {
-        taskCounts.set(resolved.goalPath, (taskCounts.get(resolved.goalPath) ?? 0) + 1);
-      }
+    const taskCounts = new Map<string, number>();
+    for (const task of links.tasks) {
+      taskCounts.set(task.goalPath, (taskCounts.get(task.goalPath) ?? 0) + 1);
     }
 
     const items: GoalListItem[] = goals.map(goal => ({
@@ -356,9 +344,47 @@ export class GoalService {
   }
 
   /**
+   * The one goal `query` names: its vault path (with or without `.md`), its note
+   * name, or its display name (without `goalTitlePrefix`). Throws
+   * GoalLookupError when goals are off, when nothing matches, or when two or
+   * more goals match (listing them as `candidates`).
+   */
+  async find(query: string, preloaded?: GoalNotesResult): Promise<GoalNote> {
+    const loaded = preloaded ?? await this.loadGoalNotes();
+    if (loaded.goalFeature === 'off') throw new GoalLookupError(GOAL_FEATURE_OFF_MESSAGE);
+
+    const matches = matchNotes(loaded.goals, query);
+    if (matches.length === 1) return matches[0];
+    if (matches.length === 0) {
+      const folderProblem = loaded.warnings.find(w => w.code === 'goals-folder-unset' || w.code === 'goals-folder-missing');
+      throw new GoalLookupError(`Goal not found: "${query}"${folderProblem ? ` (${folderProblem.message})` : ''}`);
+    }
+    throw new GoalLookupError(
+      `"${query}" matches ${matches.length} goals; pass one of their paths: ${matches.map(g => g.path).join(', ')}`,
+      matches.map(({ path, name }) => ({ path, name })),
+    );
+  }
+
+  /**
+   * One goal (see `find`) with its note's text, purpose and success line, its
+   * ancestors (top-level first), child goals, linked projects, and the tasks
+   * whose effective goal it is.
+   */
+  async showGoal(query: string): Promise<GoalShowResult> {
+    const loaded = await this.loadGoalNotes();
+    const goal = await this.find(query, loaded);
+    return buildGoalShow({
+      goal,
+      goals: loaded.goals,
+      warnings: loaded.warnings,
+      links: await this.readLinks(goalsFolderOf(loaded), loaded.vaultFiles),
+      raw: await this.vault.readFile(goal.path),
+    });
+  }
+
+  /**
    * Resolves a task's effective goal (own `goal` if it resolves to a goal note in
-   * `goalsFolder`, otherwise inherited from its project's `goal`). Reusable by
-   * LEV-465 (`tco show`/`tco list`) and LEV-467 (`tco goal show`).
+   * `goalsFolder`, otherwise inherited from its project's `goal`).
    */
   async resolveTaskGoal(
     taskPath: string,
@@ -370,7 +396,7 @@ export class GoalService {
       return null;
     }
 
-    const resolved = await this.resolveTaskGoalFromContext(
+    const resolved = await resolveEffectiveGoalPath(
       taskPath,
       frontmatter,
       loaded.goalsFolder,
@@ -388,20 +414,16 @@ export class GoalService {
     };
   }
 
-  private async resolveTaskGoalFromContext(
-    taskPath: string,
-    frontmatter: Record<string, unknown> | null | undefined,
-    goalsFolder: string,
-    vaultFiles: readonly string[],
-    readProjectFrontmatter: (projectPath: string) => Promise<Record<string, unknown> | null>,
-  ): Promise<{ goalPath: string; source: EffectiveGoalSource; projectPath: string | null } | null> {
-    const own = readLinkedGoalPath(taskPath, frontmatter, goalsFolder, vaultFiles);
-    const projectPath = resolveTaskProjectPath(taskPath, frontmatter, vaultFiles);
-    const inherited = projectPath
-      ? readLinkedGoalPath(projectPath, await readProjectFrontmatter(projectPath), goalsFolder, vaultFiles)
-      : null;
-    const effective = pickEffectiveGoal(own, inherited);
-    return effective ? { goalPath: effective.goal, source: effective.source, projectPath } : null;
+  private async readLinks(goalsFolder: string, vaultFiles: readonly string[]): Promise<GoalLinks> {
+    const prefix = this.settingsService.getSettings().projectTitlePrefix;
+    return readGoalLinks({
+      goalsFolder,
+      vaultFiles,
+      projectFiles: await this.vault.listMarkdownFiles(this.pathService.getProjectFolderPath()),
+      taskFiles: await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath()),
+      projectTitlePrefix: typeof prefix === 'string' ? prefix : DEFAULT_PROJECT_TITLE_PREFIX,
+      readFrontmatter: filePath => this.readFrontmatter(filePath),
+    });
   }
 
   private async readFrontmatter(
