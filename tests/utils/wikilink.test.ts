@@ -1,0 +1,92 @@
+import { readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
+
+describe('wikilink', () => {
+  describe('readWikilinkPath', () => {
+    it('extracts linkpath from wikilinks, aliases, headings, and bare paths', () => {
+      expect(readWikilinkPath('[[Goal - Parent]]')).toBe('Goal - Parent');
+      expect(readWikilinkPath('[[Goals/Goal - Parent|Parent Alias]]')).toBe('Goals/Goal - Parent');
+      expect(readWikilinkPath('[[Goals/Goal - Parent#Purpose]]')).toBe('Goals/Goal - Parent');
+      expect(readWikilinkPath('[[Goals/Goal - Parent#Purpose|My Goal]]')).toBe('Goals/Goal - Parent');
+      expect(readWikilinkPath('  [[ Goal - Parent ]]  ')).toBe('Goal - Parent');
+      expect(readWikilinkPath('Goals/Goal - Parent.md')).toBe('Goals/Goal - Parent.md');
+    });
+
+    it('returns null for empty, blank, or non-string values', () => {
+      expect(readWikilinkPath('')).toBeNull();
+      expect(readWikilinkPath('   ')).toBeNull();
+      expect(readWikilinkPath('[[]]')).toBeNull();
+      expect(readWikilinkPath('[[   ]]')).toBeNull();
+      expect(readWikilinkPath('[[#heading-only]]')).toBeNull();
+      expect(readWikilinkPath('[[|alias-only]]')).toBeNull();
+      expect(readWikilinkPath(null)).toBeNull();
+      expect(readWikilinkPath(undefined)).toBeNull();
+      expect(readWikilinkPath(123)).toBeNull();
+      expect(readWikilinkPath(['[[Goal - Parent]]'])).toBeNull();
+      expect(readWikilinkPath({ path: 'Goal - Parent' })).toBeNull();
+    });
+  });
+
+  describe('resolveLink', () => {
+    const vaultFiles = [
+      'Top.md',
+      'Goals/Goal - Alpha.md',
+      'Goals/Goal - Beta.md',
+      'Goals/Sub/Goal - Gamma.md',
+      'Goals/Sub/Goal - Dup.md',
+      'Goals/Other/Goal - Dup.md',
+      'Archive/Deep/Goal - Dup.md',
+      'Goals/Goal - v1.0.md',
+      'Goals/plan.pdf',
+      'Projects/Project - One.md',
+      'Goals/ゴール.md',
+    ];
+
+    it('resolves exact vault-relative paths with or without .md', () => {
+      expect(resolveLink('Goals/Goal - Alpha', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Goal - Alpha.md');
+      expect(resolveLink('Goals/Goal - Alpha.md', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Goal - Alpha.md');
+      expect(resolveLink('Top', 'Goals/Goal - Alpha.md', vaultFiles)).toBe('Top.md');
+      expect(resolveLink('Goals/plan.pdf', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/plan.pdf');
+    });
+
+    it('resolves basenames with dots (like v1.0) to .md', () => {
+      expect(resolveLink('Goal - v1.0', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Goal - v1.0.md');
+      expect(resolveLink('Goals/Goal - v1.0', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Goal - v1.0.md');
+    });
+
+    it('resolves bare basenames and partial path suffixes', () => {
+      expect(resolveLink('Goal - Alpha', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Goal - Alpha.md');
+      expect(resolveLink('Sub/Goal - Gamma', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Goals/Sub/Goal - Gamma.md');
+      expect(resolveLink('Project - One', 'TaskChute/Tasks/t1.md', vaultFiles)).toBe('Projects/Project - One.md');
+    });
+
+    it('prefers same-folder match before global suffix match', () => {
+      expect(resolveLink('Goal - Dup', 'Goals/Sub/Goal - Gamma.md', vaultFiles)).toBe('Goals/Sub/Goal - Dup.md');
+      expect(resolveLink('Goal - Dup', 'Goals/Other/Note.md', vaultFiles)).toBe('Goals/Other/Goal - Dup.md');
+    });
+
+    it('resolves explicit ./ and ../ relative links strictly relative to sourcePath', () => {
+      expect(resolveLink('./Goal - Gamma', 'Goals/Sub/Goal - Dup.md', vaultFiles)).toBe('Goals/Sub/Goal - Gamma.md');
+      expect(resolveLink('../Goal - Alpha', 'Goals/Sub/Goal - Gamma.md', vaultFiles)).toBe('Goals/Goal - Alpha.md');
+      // Escaping vault root or missing relative target does not fall back globally
+      expect(resolveLink('../../../../Top', 'Goals/Sub/Goal - Gamma.md', vaultFiles)).toBeNull();
+      expect(resolveLink('./Goal - Alpha', 'Goals/Sub/Goal - Gamma.md', vaultFiles)).toBeNull();
+    });
+
+    it('matches case-insensitively while preferring exact case', () => {
+      const files = ['Goals/goal - case.md', 'Goals/Goal - Case.md'];
+      expect(resolveLink('Goal - Case', 'Tasks/t.md', files)).toBe('Goals/Goal - Case.md');
+      expect(resolveLink('GOAL - ALPHA', 'Tasks/t.md', vaultFiles)).toBe('Goals/Goal - Alpha.md');
+    });
+
+    it('normalizes NFC/NFD Unicode when matching Japanese filenames', () => {
+      const nfdVault = ['Goals/' + 'ゴール'.normalize('NFD') + '.md'];
+      expect(resolveLink('ゴール'.normalize('NFC'), 'Tasks/t.md', nfdVault)).toBe(nfdVault[0]);
+    });
+
+    it('returns null when link is empty or does not match any file', () => {
+      expect(resolveLink('', 'Tasks/t.md', vaultFiles)).toBeNull();
+      expect(resolveLink('Goal - Missing', 'Tasks/t.md', vaultFiles)).toBeNull();
+      expect(resolveLink('Goal - Alpha', 'Tasks/t.md', [])).toBeNull();
+    });
+  });
+});

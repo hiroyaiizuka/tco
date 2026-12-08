@@ -47,6 +47,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › add --ai → list → show → start | `add --ai --host codex --args --cwd --prompt-file -`（stdin、CRLF・`#` 行）で `isAiTask: true` と `ai`、ノートに AI のキーとマーカー（`#` 行は `\#`）。`list --json` の行が idle・`isAiTask: true`、`show --json` の frontmatter に `ai_task: true` と args の配列、本文にマーカー。`start` は exit 1 で `running-task.json` を作らない。人向けの add に「tco does not start it」。`--ai` 無しの `--prompt --recipe` は exit 1 でノートが増えない |
 | › add --ai → ai schedule → start --timer-only | 前日の `add --ai` を `ai schedule --at 23:59` で `changed: true`・今日、`show --json` の `scheduledTime` と `targetDate` が新しい値。2 回目は `changed: false` でノートが変わらない。人向けの出力と `ai schedule --help` に「tco does not start it」の 1 文。`start --timer-only` の後の `ai schedule` は exit 1（「already has a run today」）でノートが変わらない |
 | `e2e/folder-names.test.ts` | 複数形だけの Vault・フォルダが無い Vault・両方ある Vault（`folderNames` 記憶あり／空フォールバック）での `add` / `list` / `start` / `stop` / `doctor` / `--dry-run`（`plannedWrites`）がプラグインと同じ決め方で動き、`data.json` を書き換えない |
+| `e2e/goals.test.ts` | `goalFeatureEnabled` オフ・`goalsFolder` 未設定・親子階層と `compareGoals` 並び順・プロジェクト数（`project-instructions` 除外）・効くゴールによるタスク数・壊れた親／自己参照／循環の `warnings`・`tco doctor` の `goals` check・読み取り専用（`TCO_READONLY=1`） |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -70,6 +71,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `add-ai.spec.ts` | `tco add --ai --host codex --args --cwd --prompt`（`#` 行入り）のノートを、Obsidian の metadataCache が `ai_task: true`・args の配列・cwd と読み、見出しは `# 名前` と `## Prompt` の 2 つだけ（プロンプトの `#` 行が節を切らない）。盤面に行として出て idle、`tco list` で `isAiTask: true`。何も起動しない（`running-task.json` は空） |
 | `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が盤面に出て、ビューが読んだ行の frontmatter の `scheduled_time` が `09:00`。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ idle で出て、ビューが読んだ行（`runDueAmbientAiTasks` が読む物）も `23:59`。`tco list` も同じ。行の時間帯は見ない（プラグインは時刻を過ぎた idle の行を今の時間帯へ寄せる）。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
 | `plural-folders.spec.ts` | 新しい Vault（空、複数形 `TaskChute/Tasks`・`TaskChute/Logs`）で、`tco add` したタスクが画面に出て、`tco start`・`tco stop` が running → done になり実行ログへ畳まれ、単数形フォルダを作らない |
+| `goals.spec.ts` | プラグインの「Create goal」モーダルで作ったゴールとプロジェクト・タスクを `GoalTreeView` で開き、`tco goal list` / `tco goal tree` / `tco doctor` が木の形・並び順（`compareGoals`）・期限・件数までプラグインと一致することを確かめる |
 
 ### CI だけで回す
 

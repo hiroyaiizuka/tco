@@ -181,6 +181,13 @@ export class VaultService {
   async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
     if (!existsSync(absDir)) return [];
+    let info;
+    try {
+      info = statSync(absDir);
+    } catch {
+      return [];
+    }
+    if (!info.isDirectory()) return [];
     const baseRelativeDir = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
     const result: string[] = [];
 
@@ -188,8 +195,9 @@ export class VaultService {
       const entries = await readdir(currentAbsDir, { withFileTypes: true });
 
       for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
         const childAbsPath = join(currentAbsDir, entry.name);
-        const childRelativePath = `${currentRelativeDir}/${entry.name}`;
+        const childRelativePath = currentRelativeDir ? `${currentRelativeDir}/${entry.name}` : entry.name;
 
         if (entry.isDirectory()) {
           if (recursive) await walk(childAbsPath, childRelativePath);

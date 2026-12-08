@@ -37,7 +37,10 @@ export interface TaskChuteSettings {
   locationMode?: LocationMode;
   specifiedFolder?: string;
   projectsFolder?: string | null;
+  projectTitlePrefix?: string;
+  goalFeatureEnabled?: boolean;
   goalsFolder?: string | null;
+  goalTitlePrefix?: string;
   folderNames?: FolderNameChoices;
   useOrderBasedSort: boolean;
   slotKeys: Record<string, string>;

@@ -1,6 +1,7 @@
 import type { TaskChuteSettings } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import { FOLDER_NAME_PAIRS, type FolderKind, type FolderNameChoices } from './folderNames.js';
+import { DEFAULT_GOAL_TITLE_PREFIX, DEFAULT_PROJECT_TITLE_PREFIX } from './goalConfig.js';
 import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/security.js';
 
 /** The TaskChute plugin's folder in the vault. */
@@ -8,13 +9,18 @@ export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
 export const SETTINGS_PATH = `${PLUGIN_DIR}/data.json`;
 
 const DEFAULT_SETTINGS: TaskChuteSettings = {
+  projectTitlePrefix: DEFAULT_PROJECT_TITLE_PREFIX,
+  goalFeatureEnabled: false,
+  goalTitlePrefix: DEFAULT_GOAL_TITLE_PREFIX,
   useOrderBasedSort: true,
   slotKeys: {},
 };
 
 const ALLOWED_SETTINGS_KEYS = new Set([
   'locationMode', 'specifiedFolder',
-  'projectsFolder', 'goalsFolder', 'folderNames',
+  'projectsFolder', 'projectTitlePrefix',
+  'goalFeatureEnabled', 'goalsFolder', 'goalTitlePrefix',
+  'folderNames',
   'useOrderBasedSort', 'slotKeys', 'customSections', 'defaultReminderMinutes',
 ]);
 
@@ -36,11 +42,23 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
     result.projectsFolder = null;
   }
 
+  if (typeof raw.projectTitlePrefix === 'string') {
+    result.projectTitlePrefix = raw.projectTitlePrefix;
+  }
+
+  if (typeof raw.goalFeatureEnabled === 'boolean') {
+    result.goalFeatureEnabled = raw.goalFeatureEnabled;
+  }
+
   if (typeof raw.goalsFolder === 'string') {
     const trimmed = raw.goalsFolder.trim();
     if (trimmed.length > 0) result.goalsFolder = trimmed;
   } else if (raw.goalsFolder === null) {
     result.goalsFolder = null;
+  }
+
+  if (typeof raw.goalTitlePrefix === 'string') {
+    result.goalTitlePrefix = raw.goalTitlePrefix;
   }
 
   if (raw.folderNames && typeof raw.folderNames === 'object' && !Array.isArray(raw.folderNames)) {

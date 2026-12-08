@@ -169,4 +169,32 @@ describe('SettingsService', () => {
     expect(settings.projectsFolder).toBeNull();
     expect(settings.goalsFolder).toBeNull();
   });
+
+  it('should load goalFeatureEnabled, goalTitlePrefix, and projectTitlePrefix with plugin defaults', async () => {
+    const defaultService = new SettingsService(createMockVault(null) as never);
+    const defaults = await defaultService.loadSettings();
+    expect(defaults.goalFeatureEnabled).toBe(false);
+    expect(defaults.goalTitlePrefix).toBe('Goal - ');
+    expect(defaults.projectTitlePrefix).toBe('Project - ');
+
+    const customService = new SettingsService(createMockVault(JSON.stringify({
+      goalFeatureEnabled: true,
+      goalTitlePrefix: '',
+      projectTitlePrefix: 'Proj: ',
+    })) as never);
+    const custom = await customService.loadSettings();
+    expect(custom.goalFeatureEnabled).toBe(true);
+    expect(custom.goalTitlePrefix).toBe('');
+    expect(custom.projectTitlePrefix).toBe('Proj: ');
+
+    const invalidService = new SettingsService(createMockVault(JSON.stringify({
+      goalFeatureEnabled: 'yes',
+      goalTitlePrefix: 42,
+      projectTitlePrefix: null,
+    })) as never);
+    const invalid = await invalidService.loadSettings();
+    expect(invalid.goalFeatureEnabled).toBe(false);
+    expect(invalid.goalTitlePrefix).toBe('Goal - ');
+    expect(invalid.projectTitlePrefix).toBe('Project - ');
+  });
 });

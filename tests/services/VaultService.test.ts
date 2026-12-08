@@ -149,6 +149,26 @@ describe('VaultService', () => {
         await rm(tempRoot, { recursive: true, force: true });
       }
     });
+
+    it('lists markdown files from vault root without leading slash and skips dot directories', async () => {
+      const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-root-'));
+      const vaultRoot = join(tempRoot, 'vault');
+
+      try {
+        await mkdir(join(vaultRoot, '.obsidian'), { recursive: true });
+        await mkdir(join(vaultRoot, '.trash'), { recursive: true });
+        await mkdir(join(vaultRoot, 'Goals', 'Sub'), { recursive: true });
+        await writeFile(join(vaultRoot, '.obsidian', 'hidden.md'), '# hidden', 'utf-8');
+        await writeFile(join(vaultRoot, '.trash', 'deleted.md'), '# deleted', 'utf-8');
+        await writeFile(join(vaultRoot, 'Top.md'), '# top', 'utf-8');
+        await writeFile(join(vaultRoot, 'Goals', 'Sub', 'Goal - A.md'), '# goal', 'utf-8');
+
+        const files = (await new VaultService(vaultRoot).listMarkdownFiles('')).sort();
+        expect(files).toEqual(['Goals/Sub/Goal - A.md', 'Top.md']);
+      } finally {
+        await rm(tempRoot, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('createFile', () => {
