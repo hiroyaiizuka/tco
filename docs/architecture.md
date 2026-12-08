@@ -26,9 +26,10 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える）
 │   ├─ AiScheduleService    ai schedule（AI タスクの scheduled_time と target_date を行単位で書く。起動はしない）
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
+│   ├─ GoalService          goal list / goal tree（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）
 │   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）
+└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -45,6 +46,7 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 | 実行ログ（スナップショット） | `TaskChute/Logs/YYYY-MM-tasks.json`（旧 Vault は `Log`） | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
 | 実行ログ（差分） | `TaskChute/Logs/inbox/<deviceId>/YYYY-MM.jsonl`（旧 Vault は `Log`） | 1 行 1 件の delta。tco の `stop` は自分の deviceId の inbox に追記だけする。プラグインが畳んでスナップショットに入れる | `src/features/log/services/ExecutionLogDeltaWriter.ts`、`LogReconciler.ts` |
 | AI の実行ログ | `TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md` | 実行 1 回に 1 ノート。frontmatter に `task_path`・`task_name`・`host`・`status`・`mode`（terminal の時だけ）・`started_at`・`ended_at`・`exit_code`・`cost_usd`・`num_turns`・`error`。プラグインだけが書く。tco は読むだけ（show の `lastAiRun`、doctor の `ai-logs`） | `src/features/ai-task/services/AiTaskLogWriter.ts`、`src/services/PathService.ts` の `getAiLogsPath` |
+| ゴールノート | `goalsFolder`（設定が無ければなし）配下（サブフォルダ含む） | frontmatter に `parent_goal`・`status`・`due`・`order`。プロジェクト・タスク側は `goal`（タスクは未設定または無効ならプロジェクトの `goal` を受け継ぐ） | `src/features/goal/GoalConfig.ts`、`GoalRepository.ts`、`EffectiveGoal.ts`、`GoalTreeData.ts`、`GoalTreeModel.ts` |
 | 設定 | `.obsidian/plugins/taskchute-plus/data.json` | フォルダの場所・時間帯の区切り・リマインダーの既定 | `src/settings/` |
 | ルーチン | タスクノートの frontmatter | 毎日・毎週・毎月の規則 | `src/features/routine/`、`src/types/routine.ts` |
 
@@ -62,6 +64,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-09 `tco goal list` / `tco goal tree` と共通部品（`src/utils/wikilink.ts`・`src/services/GoalService.ts`・`src/services/goalConfig.ts`）を追加（LEV-464）。frontmatter は `FrontmatterService.noteFromText`（`gray-matter` + `asWrittenSchema`）で読み、`due: 2026-02-31` のような存在しない日付が YAML 1.1 の `Date` で `2026-03-03` に化けるのを防ぎつつ、`readDue` は明示 `!!timestamp` 等の `Date` も受け付ける。`wikilink.ts` の `resolveLink` は Vault 内の `.md` 一覧（`VaultService.listMarkdownFiles('')`、ドット始まりの `.obsidian`・`.trash` 等を除外）に対して Obsidian の `getFirstLinkpathDest` と同様に解決する（明示の相対 `./`/`../` → Vault ルート一致 → 同一フォルダ相対 → 最短・最近傍の末尾一致、NFC 正規化・大文字小文字無視で完全一致優先）。親ゴールの循環（`A → B → A`）はプラグインの `GoalTreeModel.ts` と同じ `reachesNode` で検出し、輪のゴールは `parent: null` として根に置き `warnings` に `parent-cycle` を出す（輪にぶら下がる非循環の子は親の下に残る）。プロジェクト数は `taskchute_kind: project-instructions` を除き、タスク数は `resolveTaskGoal`（タスク自身の `goal` が `goalsFolder` 内の `.md` に解ければそれ、無ければプロジェクトの `goal`）で数える。`tco doctor` の `goals` check は `doctorGoalCheck.ts` に切り出した。崩れる条件：プラグインが `compareGoals`・`EffectiveGoal`・`GoalTreeModel` の規則や `taskchute_kind: project-instructions` の識別を変える。
 
 - 2026-12-09 フォルダ名の単数・複数（`Task`/`Tasks`・`Log`/`Logs`・`Review`/`Reviews`・`Project`/`Projects`・`Goal`/`Goals`）をプラグインの `decideFolderName`（LEV-458、`src/services/folderNames.ts`）と同じ決め方で決める（LEV-493）。`data.json` の `folderNames`・`projectsFolder`・`goalsFolder` を `SettingsService` で読み、`PathService` が `VaultService.getFolderState`（Obsidian の `TFolder.children` に合わせ `.DS_Store` などのドット始まりを除いて中身を判定）を通して種類ごとに 1 回だけ決め、キャッシュして同じコマンド内の読み書きで同じ答えを使う。tco は `folderNames` を `data.json` に書かない（プラグインの保存と競合するため）。プロジェクトのフォルダは `projectsFolder` 優先・無ければ `project` の決め方、ゴールのフォルダは `goalsFolder` のみ（無ければ `null`）。崩れる条件：プラグインが `decideFolderName` や `projectsFolder`/`goalsFolder` の解決規則を変える。
 

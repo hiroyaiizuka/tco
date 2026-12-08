@@ -33,7 +33,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const result = sandbox.run('--help');
 
     expect(result.status).toBe(0);
-    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'duplicate', 'edit', 'doctor', 'ai']) {
+    for (const command of ['init', 'list', 'add', 'move', 'delete', 'routinize', 'remind', 'start', 'stop', 'comment', 'review', 'show', 'log', 'reset', 'restore', 'duplicate', 'edit', 'doctor', 'ai', 'goal']) {
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
     expect(result.stdout).toContain('--dry-run');

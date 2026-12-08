@@ -48,8 +48,12 @@ export class PlannedVaultService extends VaultService {
     const keptAbs = new Set(resolved.map(({ absPath }) => absPath));
     for (const [absPath, content] of this.overlay) {
       const rel = relative(absDir, absPath);
-      const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && (options.recursive !== false || !rel.includes(sep));
-      if (content !== null && inside && absPath.endsWith('.md') && !keptAbs.has(absPath)) kept.push(`${base}/${rel.split(sep).join('/')}`);
+      const hidden = rel.split(sep).some(part => part.startsWith('.'));
+      const inside = rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && !hidden && (options.recursive !== false || !rel.includes(sep));
+      if (content !== null && inside && absPath.endsWith('.md') && !keptAbs.has(absPath)) {
+        const relPosix = rel.split(sep).join('/');
+        kept.push(base ? `${base}/${relPosix}` : relPosix);
+      }
     }
     return kept;
   }

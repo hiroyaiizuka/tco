@@ -10,6 +10,7 @@ import { DayStateService } from './DayStateService.js';
 import { ExecutionLogService } from './ExecutionLogService.js';
 import { DATE_KEYS, errorMessage, fileStatus, firstPaths, jsonObjectProblem, pluginVersion, scanTaskNotes, type FileStatus } from './doctorProbes.js';
 import { checkAiNotes, checkAiSettingAndLogs } from './doctorAiChecks.js';
+import { checkGoals } from './doctorGoalCheck.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
 import { isReadonlyEnv } from '../utils/writeGuard.js';
 
@@ -34,6 +35,7 @@ export const DOCTOR_CHECKS = [
   'ai-tasks',
   'ai-prompt-markers',
   'ai-host',
+  'goals',
 ] as const;
 
 export type DoctorCheckId = typeof DOCTOR_CHECKS[number];
@@ -155,11 +157,12 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     check('paths-inside-vault', false, `${errorMessage(err)}; every tco command refuses this vault`);
     return report;
   };
+  const settingsService = new SettingsService(vault);
   let settings: Awaited<ReturnType<SettingsService['loadSettings']>>;
   let installed: boolean;
   let settingsFileExists: boolean;
   try {
-    settings = await new SettingsService(vault).loadSettings();
+    settings = await settingsService.loadSettings();
     installed = vault.fileExists(PLUGIN_DIR);
     settingsFileExists = vault.fileExists(SETTINGS_PATH);
   } catch (err) {
@@ -274,6 +277,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   }
 
   await checkAiSettingAndLogs(vault, pathService, check);
+  await checkGoals(vault, pathService, settingsService, check);
 
   return report;
 }

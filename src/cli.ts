@@ -21,6 +21,7 @@ import { TaskEditService } from './services/TaskEditService.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
+import { GoalService } from './services/GoalService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -46,6 +47,8 @@ import { aiLogsCommand } from './commands/aiLogs.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
+import { goalListCommand } from './commands/goalList.js';
+import { goalTreeCommand } from './commands/goalTree.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
@@ -70,6 +73,7 @@ export interface ServiceContainer {
   aiRunLogService: AiRunLogService;
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
+  goalService: GoalService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -129,6 +133,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
+    goalService: new GoalService(vault, pathService, frontmatterService, settingsService),
   };
 }
 
@@ -527,6 +532,31 @@ export function createProgram(): Command {
     .action(async (taskId: string) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiUnlinkCommand(services, taskId, { json });
+      });
+    });
+
+  // tco goal <subcommand>: Goals (reads only in LEV-464)
+  const goal = program
+    .command('goal')
+    .description('Goals: read the goal list and hierarchy (reads only)');
+
+  // tco goal list
+  goal
+    .command('list')
+    .description('List all goals with their parent, status, due date, order, and linked project/task counts (reads only)')
+    .action(async () => {
+      await withServices(program, async (services, { json }) => {
+        await goalListCommand(services, { json });
+      });
+    });
+
+  // tco goal tree
+  goal
+    .command('tree')
+    .description('Show goals as a parent-child tree ordered by the plugin\'s compareGoals (reads only)')
+    .action(async () => {
+      await withServices(program, async (services, { json }) => {
+        await goalTreeCommand(services, { json });
       });
     });
 

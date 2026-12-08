@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
-- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）
+- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
@@ -778,7 +778,7 @@ tco doctor --json
 | `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
 | `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
 | `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
-| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）。`frontmatter-dates` と `ai-tasks` `ai-prompt-markers` `ai-host` はタスクのフォルダがある時だけ（読めなければ `frontmatter-dates` だけが NG）。AI の check はライセンスを見ず、AI も起動しません |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）、ゴール機能の `goals`（`goalFeatureEnabled` の on/off、`goalsFolder` の有無、ゴール数、親が見つからない・不正・循環の数）。`frontmatter-dates` と `ai-tasks` `ai-prompt-markers` `ai-host` はタスクのフォルダがある時だけ（読めなければ `frontmatter-dates` だけが NG）。AI の check はライセンスを見ず、AI も起動しません |
 | `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
 
 人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。
@@ -962,6 +962,66 @@ tco ai logs --task tc-task-abc12345 --limit 5
 ```
 
 `--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
+
+---
+
+### `tco goal list` / `tco goal tree` - ゴールの一覧と親子ツリーを読む
+
+Obsidian を開かずに、TaskChute プラグインのゴール一覧と親子ツリーを読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# ゴールの一覧（表形式 / JSON）
+tco goal list
+tco goal list --json
+
+# 親子の木（字下げの木 / JSON）
+tco goal tree
+tco goal tree --json
+```
+
+- `goalsFolder` 配下（サブフォルダ含む）のゴールノートを、プラグインの `compareGoals` と同じ順（`order` がある方が先・昇順、無いものは表示名の `localeCompare(..., 'ja')`）で返します。
+- 表示名 `name` はノート名から `goalTitlePrefix`（既定 `"Goal - "`）を外したものです（外して空になるなら元のノート名）。
+- `projectCount` はプロジェクトのノートの `goal` がこのゴールを指す数（`taskchute_kind: project-instructions` は除く）、`taskCount` は**効くゴール**（タスク自身の `goal` が `goalsFolder` 内の `.md` に解けるならそれ、無ければタスクのプロジェクトの `goal` を受け継ぐ）がこのゴールのタスク数です。
+- ゴール機能（`goalFeatureEnabled`）がオフなら空の一覧と `goalFeature: "off"` で exit 0。オンでも `goalsFolder` が未設定または未作成なら空の一覧と `warnings` で exit 0。
+- `parent_goal` が見つからない・`goalsFolder` の外を指す・自分を指す・循環している場合は、プラグインと同じく木の根（`parent: null`）に置き、`warnings` に出します。
+
+**JSON出力例（`tco goal tree --json`）：**
+
+```json
+{
+  "success": true,
+  "goalFeature": "on",
+  "goalsFolder": "TaskChute/Goals",
+  "goals": [
+    {
+      "path": "TaskChute/Goals/Goal - 事業成長.md",
+      "name": "事業成長",
+      "parent": null,
+      "status": "in-progress",
+      "due": "2026-12-31",
+      "order": 1,
+      "projectCount": 1,
+      "taskCount": 3,
+      "children": [
+        {
+          "path": "TaskChute/Goals/Goal - 新機能公開.md",
+          "name": "新機能公開",
+          "parent": { "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" },
+          "status": "todo",
+          "due": null,
+          "order": 1,
+          "projectCount": 0,
+          "taskCount": 2,
+          "children": []
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
+```
+
+`tco goal list --json` は `children` 無しのフラットな `goals` 配列を返します。
 
 ---
 

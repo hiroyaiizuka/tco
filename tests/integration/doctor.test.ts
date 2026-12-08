@@ -109,6 +109,7 @@ describe('tco doctor', () => {
         },
         { id: 'ai-prompt-markers', ok: true, message: 'No AI task note has incomplete prompt markers' },
         { id: 'ai-host', ok: true, message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor)' },
+        { id: 'goals', ok: true, message: 'goalFeatureEnabled is off; goalsFolder is not set' },
       ],
       tco: { version: '0.1.0', node: process.version, readonly: false },
     });
@@ -413,5 +414,50 @@ describe('tco doctor', () => {
     expect(rows[0]).toMatch(/^NG\s+plugin-installed\s+TaskChute plugin not found/);
     expect(rows.slice(1).every(row => row.startsWith('ok'))).toBe(true);
     expect(text).toContain(`Vault:   ${sandbox.vault} (from --vault)`);
+  });
+
+  it('reports goals check across off, unset folder, missing folder, healthy goals, and broken parents', async () => {
+    // 1. Feature on, goalsFolder unset -> NG
+    await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+      goalFeatureEnabled: true,
+      goalsFolder: null,
+    });
+    let res = await doctor();
+    expect((res.body.checks as Check[]).find(c => c.id === 'goals')).toEqual({
+      id: 'goals',
+      ok: false,
+      message: 'goalFeatureEnabled is on, but goalsFolder is not set in .obsidian/plugins/taskchute-plus/data.json',
+    });
+
+    // 2. Feature on, goalsFolder set but does not exist yet -> ok
+    await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+      goalFeatureEnabled: true,
+      goalsFolder: 'TaskChute/Goals',
+    });
+    res = await doctor();
+    expect((res.body.checks as Check[]).find(c => c.id === 'goals')).toEqual({
+      id: 'goals',
+      ok: true,
+      message: 'goalFeatureEnabled is on; TaskChute/Goals does not exist yet (0 goal(s), 0 missing/invalid parent(s))',
+    });
+
+    // 3. Feature on, valid goals -> ok with count
+    await sandbox.write('TaskChute/Goals/Goal - Top.md', '---\nstatus: in-progress\n---\n');
+    await sandbox.write('TaskChute/Goals/Goal - Child.md', '---\nparent_goal: "[[Goal - Top]]"\n---\n');
+    res = await doctor();
+    expect((res.body.checks as Check[]).find(c => c.id === 'goals')).toEqual({
+      id: 'goals',
+      ok: true,
+      message: 'goalFeatureEnabled is on; TaskChute/Goals found: 2 goal(s), 0 missing/invalid parent(s)',
+    });
+
+    // 4. Missing parent -> NG with broken parent count and path
+    await sandbox.write('TaskChute/Goals/Goal - Orphan.md', '---\nparent_goal: "[[No Such Goal]]"\n---\n');
+    res = await doctor();
+    expect((res.body.checks as Check[]).find(c => c.id === 'goals')).toEqual({
+      id: 'goals',
+      ok: false,
+      message: 'goalFeatureEnabled is on; TaskChute/Goals found: 3 goal(s), 1 missing/invalid parent(s): TaskChute/Goals/Goal - Orphan.md',
+    });
   });
 });
