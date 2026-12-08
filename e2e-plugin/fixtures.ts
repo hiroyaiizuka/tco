@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { type TestInfo, test as base, expect } from '@playwright/test';
 import { type RunResult, assertBuilt, runTco } from '../e2e/tco';
-import { type ObsidianLanguage, type ObsidianSession, launchObsidian } from './obsidian/launch';
+import { type ObsidianLanguage, type ObsidianSession, type VaultSeed, launchObsidian } from './obsidian/launch';
 
 export { expect };
 
@@ -19,6 +19,8 @@ export interface Tco {
 interface Fixtures {
   /** Obsidian's UI language for the test; override with test.use(). */
   language: ObsidianLanguage;
+  /** Which vault to open: 'fixture' (older singular folders) or 'fresh' (empty new vault); override with test.use(). */
+  vaultSeed: VaultSeed;
   /**
    * A fresh, empty home folder of Obsidian's own. There is no way to hand it
    * the real one: Obsidian recreates ~/.obsidian-cli.sock in its home on start
@@ -58,6 +60,7 @@ function removeDir(dir: string): void {
 
 export const test = base.extend<Fixtures>({
   language: ['en', { option: true }],
+  vaultSeed: ['fixture', { option: true }],
 
   // eslint-disable-next-line no-empty-pattern -- Playwright reads a fixture's dependencies from this pattern and requires one.
   home: async ({}, use) => {
@@ -69,7 +72,7 @@ export const test = base.extend<Fixtures>({
     }
   },
 
-  obsidian: async ({ language, home }, use, testInfo) => {
+  obsidian: async ({ language, vaultSeed, home }, use, testInfo) => {
     const obsidianExecutable = process.env.PLUGIN_E2E_OBSIDIAN;
     const pluginDir = process.env.PLUGIN_E2E_PLUGIN_DIR;
     if (!obsidianExecutable || !pluginDir) throw new Error('global-setup did not locate Obsidian and the plugin');
@@ -80,6 +83,7 @@ export const test = base.extend<Fixtures>({
       const session = await launchObsidian({
         workDir,
         language,
+        vaultSeed,
         obsidianExecutable,
         ldLibraryPath: process.env.PLUGIN_E2E_LD_LIBRARY_PATH ?? '',
         pluginDir,
@@ -102,8 +106,10 @@ export const test = base.extend<Fixtures>({
             contentType: 'text/plain',
           });
           // The files tco and the plugin wrote, for reading the failure afterwards.
-          const logDir = path.join(session.vaultDir, 'TaskChute', 'Log');
-          if (fs.existsSync(logDir)) fs.cpSync(logDir, testInfo.outputPath('vault-log'), { recursive: true });
+          for (const name of ['Log', 'Logs']) {
+            const logDir = path.join(session.vaultDir, 'TaskChute', name);
+            if (fs.existsSync(logDir)) fs.cpSync(logDir, testInfo.outputPath(`vault-${name.toLowerCase()}`), { recursive: true });
+          }
         }
         await session.close();
       }

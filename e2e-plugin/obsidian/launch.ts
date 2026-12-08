@@ -8,11 +8,14 @@ import { planLaunch } from './launch-plan';
 import { FIXTURE_VAULT, PLUGIN_FILES, PLUGIN_ID } from './paths';
 
 export type ObsidianLanguage = 'en' | 'ja';
+export type VaultSeed = 'fixture' | 'fresh';
 
 export interface LaunchOptions {
   /** Throwaway directory that receives the config dir and the vault. */
   workDir: string;
   language: ObsidianLanguage;
+  /** 'fixture' copies tests/fixtures/vault (older singular folders); 'fresh' starts an empty new vault (plural folders). */
+  vaultSeed?: VaultSeed;
   obsidianExecutable: string;
   ldLibraryPath: string;
   /** Folder with the plugin's main.js, manifest.json and styles.css. */
@@ -56,12 +59,20 @@ function freePort(): Promise<number> {
 
 const configDirOf = (workDir: string) => path.join(workDir, 'config');
 
-function prepareDirectories(workDir: string, pluginSourceDir: string): { configDir: string; vaultDir: string } {
+function prepareDirectories(
+  workDir: string,
+  pluginSourceDir: string,
+  vaultSeed: VaultSeed = 'fixture',
+): { configDir: string; vaultDir: string } {
   const configDir = configDirOf(workDir);
   const vaultDir = path.join(workDir, 'vault');
   fs.rmSync(workDir, { recursive: true, force: true });
   fs.mkdirSync(configDir, { recursive: true });
-  fs.cpSync(FIXTURE_VAULT, vaultDir, { recursive: true });
+  if (vaultSeed === 'fresh') {
+    fs.mkdirSync(vaultDir, { recursive: true });
+  } else {
+    fs.cpSync(FIXTURE_VAULT, vaultDir, { recursive: true });
+  }
 
   const pluginDir = path.join(vaultDir, '.obsidian', 'plugins', PLUGIN_ID);
   fs.mkdirSync(pluginDir, { recursive: true });
@@ -187,7 +198,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
     },
     { realHome: real(os.homedir()), platform: process.platform, env: process.env },
   );
-  const { vaultDir } = prepareDirectories(options.workDir, options.pluginDir);
+  const { vaultDir } = prepareDirectories(options.workDir, options.pluginDir, options.vaultSeed);
   linkUserFonts(options.home);
 
   const child = spawn(options.obsidianExecutable, plan.args, {

@@ -165,24 +165,25 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   } catch (err) {
     return outsideVault(err);
   }
-  const pathService = new PathService(settings);
+  const pathService = new PathService(settings, vault);
   const month = getMonthKeyFromDate(options.now);
   const runningTaskService = new RunningTaskService(vault, pathService);
   const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
 
-  const plugin: NonNullable<DoctorReport['plugin']> = {
-    installed,
-    version: await pluginVersion(vault),
-    locationMode: settings.locationMode ?? 'vaultRoot',
-    specifiedFolder: settings.specifiedFolder ?? null,
-    taskFolder: { path: pathService.getTaskFolderPath(), exists: false },
-    logDataPath: { path: pathService.getLogDataPath(), exists: false },
-  };
-  report.plugin = plugin;
+  let plugin: NonNullable<DoctorReport['plugin']>;
   let log: NonNullable<DoctorReport['log']>;
   try {
-    plugin.taskFolder = fileStatus(vault, plugin.taskFolder.path);
-    plugin.logDataPath = fileStatus(vault, plugin.logDataPath.path);
+    const taskFolderPath = pathService.getTaskFolderPath();
+    const logDataPath = pathService.getLogDataPath();
+    plugin = {
+      installed,
+      version: await pluginVersion(vault),
+      locationMode: settings.locationMode ?? 'vaultRoot',
+      specifiedFolder: settings.specifiedFolder ?? null,
+      taskFolder: fileStatus(vault, taskFolderPath),
+      logDataPath: fileStatus(vault, logDataPath),
+    };
+    report.plugin = plugin;
     log = {
       month,
       stateJson: fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month)),

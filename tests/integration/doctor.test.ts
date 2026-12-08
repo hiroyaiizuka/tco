@@ -203,11 +203,7 @@ describe('tco doctor', () => {
     expect(body.success).toBe(false);
     expect(body.error).toContain('Path traversal detected');
     expect(checks(body)['paths-inside-vault']).toBe(false);
-    expect(body.plugin).toEqual(expect.objectContaining({
-      locationMode: 'specifiedFolder',
-      specifiedFolder: '../outside',
-      taskFolder: { path: '../outside/TaskChute/Task', exists: false },
-    }));
+    expect(body.plugin).toBeNull();
     expect(body.log).toBeNull();
   });
 
@@ -307,14 +303,52 @@ describe('tco doctor', () => {
       'It may hold your deviceId: fix it rather than running tco init, or pass --vault.');
   });
 
-  it('says a task folder not made yet is fine: tco add makes it', async () => {
+  it('says a task folder not made yet is fine: tco add makes it (plural when absent)', async () => {
     await rm(sandbox.path('TaskChute/Task'), { recursive: true });
 
     const { body } = await doctor();
 
+    expect((body.plugin as Record<string, unknown>).taskFolder).toEqual({ path: 'TaskChute/Tasks', exists: false });
     expect((body.checks as Check[]).find(c => c.id === 'task-folder')).toEqual({
-      id: 'task-folder', ok: true, message: 'TaskChute/Task does not exist yet; tco add creates it',
+      id: 'task-folder', ok: true, message: 'TaskChute/Tasks does not exist yet; tco add creates it',
     });
+  });
+
+  it('reports plural taskFolder and logDataPath on a plural vault without writing folderNames to data.json', async () => {
+    await rm(sandbox.path('TaskChute'), { recursive: true });
+    await sandbox.write('TaskChute/Tasks/new-task.md', '---\ntaskId: tc-task-1\ntarget_date: 2026-02-10\n---\n');
+    await sandbox.writeJson('TaskChute/Logs/2026-02-state.json', { days: {}, metadata: { version: '1.0', lastUpdated: 'x' } });
+    const before = await sandbox.files();
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(body.plugin).toEqual(expect.objectContaining({
+      taskFolder: { path: 'TaskChute/Tasks', exists: true },
+      logDataPath: { path: 'TaskChute/Logs', exists: true },
+    }));
+    expect(body.log).toEqual(expect.objectContaining({
+      stateJson: { path: 'TaskChute/Logs/2026-02-state.json', exists: true },
+      tasksJson: { path: 'TaskChute/Logs/2026-02-tasks.json', exists: false },
+      runningTaskJson: { path: 'TaskChute/Logs/running-task.json', exists: false },
+    }));
+    expect(await sandbox.files()).toEqual(before);
+  });
+
+  it('respects remembered folderNames in data.json when both folders have files', async () => {
+    await sandbox.write('TaskChute/Tasks/new-task.md', '---\ntaskId: tc-task-new\ntarget_date: 2026-02-10\n---\n');
+    await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+      locationMode: 'vaultRoot',
+      folderNames: { task: 'Task', log: 'Log' },
+    });
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect(body.plugin).toEqual(expect.objectContaining({
+      taskFolder: { path: 'TaskChute/Task', exists: true },
+      logDataPath: { path: 'TaskChute/Log', exists: true },
+    }));
   });
 
   it('flags a deviceId of the wrong form', async () => {

@@ -114,4 +114,59 @@ describe('SettingsService', () => {
     expect(settings.useOrderBasedSort).toBe(true);
     expect(settings.slotKeys).toEqual({});
   });
+
+  it('should load projectsFolder, goalsFolder, and folderNames while filtering unknown or dangerous keys', async () => {
+    const vault = createMockVault(JSON.stringify({
+      projectsFolder: '  Projects/Active  ',
+      goalsFolder: '  Goals/2026  ',
+      folderNames: {
+        task: 'Task',
+        log: 'Logs',
+        review: 'Reviews',
+        project: 'Projects',
+        goal: 'Goals',
+        unknown: 'Other',
+        __proto__: 'evil',
+        constructor: 'evil',
+      },
+    }));
+    const service = new SettingsService(vault as never);
+    const settings = await service.loadSettings();
+
+    expect(settings.projectsFolder).toBe('Projects/Active');
+    expect(settings.goalsFolder).toBe('Goals/2026');
+    expect(settings.folderNames).toEqual({
+      task: 'Task',
+      log: 'Logs',
+      review: 'Reviews',
+      project: 'Projects',
+      goal: 'Goals',
+    });
+  });
+
+  it('should ignore empty strings and invalid types for projectsFolder, goalsFolder, and folderNames', async () => {
+    const vault = createMockVault(JSON.stringify({
+      projectsFolder: '   ',
+      goalsFolder: 42,
+      folderNames: { task: 123, log: null },
+    }));
+    const service = new SettingsService(vault as never);
+    const settings = await service.loadSettings();
+
+    expect(settings.projectsFolder).toBeUndefined();
+    expect(settings.goalsFolder).toBeUndefined();
+    expect(settings.folderNames).toBeUndefined();
+  });
+
+  it('should accept explicit null for projectsFolder and goalsFolder', async () => {
+    const vault = createMockVault(JSON.stringify({
+      projectsFolder: null,
+      goalsFolder: null,
+    }));
+    const service = new SettingsService(vault as never);
+    const settings = await service.loadSettings();
+
+    expect(settings.projectsFolder).toBeNull();
+    expect(settings.goalsFolder).toBeNull();
+  });
 });

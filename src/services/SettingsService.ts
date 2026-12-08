@@ -1,5 +1,6 @@
 import type { TaskChuteSettings } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
+import { FOLDER_NAME_PAIRS, type FolderKind, type FolderNameChoices } from './folderNames.js';
 import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/security.js';
 
 /** The TaskChute plugin's folder in the vault. */
@@ -13,6 +14,7 @@ const DEFAULT_SETTINGS: TaskChuteSettings = {
 
 const ALLOWED_SETTINGS_KEYS = new Set([
   'locationMode', 'specifiedFolder',
+  'projectsFolder', 'goalsFolder', 'folderNames',
   'useOrderBasedSort', 'slotKeys', 'customSections', 'defaultReminderMinutes',
 ]);
 
@@ -25,6 +27,32 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
 
   if (typeof raw.specifiedFolder === 'string' && raw.specifiedFolder.length > 0) {
     result.specifiedFolder = raw.specifiedFolder;
+  }
+
+  if (typeof raw.projectsFolder === 'string') {
+    const trimmed = raw.projectsFolder.trim();
+    if (trimmed.length > 0) result.projectsFolder = trimmed;
+  } else if (raw.projectsFolder === null) {
+    result.projectsFolder = null;
+  }
+
+  if (typeof raw.goalsFolder === 'string') {
+    const trimmed = raw.goalsFolder.trim();
+    if (trimmed.length > 0) result.goalsFolder = trimmed;
+  } else if (raw.goalsFolder === null) {
+    result.goalsFolder = null;
+  }
+
+  if (raw.folderNames && typeof raw.folderNames === 'object' && !Array.isArray(raw.folderNames)) {
+    const safeFolderNames: FolderNameChoices = {};
+    for (const [k, v] of Object.entries(raw.folderNames as Record<string, unknown>)) {
+      if (isSafeKey(k) && Object.prototype.hasOwnProperty.call(FOLDER_NAME_PAIRS, k) && typeof v === 'string') {
+        safeFolderNames[k as FolderKind] = v;
+      }
+    }
+    if (Object.keys(safeFolderNames).length > 0) {
+      result.folderNames = safeFolderNames;
+    }
   }
 
   if (typeof raw.useOrderBasedSort === 'boolean') {

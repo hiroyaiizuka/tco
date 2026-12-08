@@ -314,4 +314,51 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['occupied.json']);
     });
   });
+
+  describe('getFolderState', () => {
+    let tempRoot: string;
+    let vaultRoot: string;
+    let vault: VaultService;
+
+    beforeEach(async () => {
+      tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-folder-state-'));
+      vaultRoot = join(tempRoot, 'vault');
+      await mkdir(join(vaultRoot, 'TaskChute'), { recursive: true });
+      vault = new VaultService(vaultRoot);
+    });
+
+    afterEach(async () => {
+      await rm(tempRoot, { recursive: true, force: true });
+    });
+
+    it('reports absent, empty, dotfile-only, filled with file, filled with subfolder, and non-directory file', async () => {
+      expect(vault.getFolderState('TaskChute/Tasks')).toEqual({ exists: false, filled: false });
+
+      await mkdir(join(vaultRoot, 'TaskChute', 'Empty'));
+      expect(vault.getFolderState('TaskChute/Empty')).toEqual({ exists: true, filled: false });
+
+      await mkdir(join(vaultRoot, 'TaskChute', 'DotOnly'));
+      await writeFile(join(vaultRoot, 'TaskChute', 'DotOnly', '.DS_Store'), 'x', 'utf-8');
+      expect(vault.getFolderState('TaskChute/DotOnly')).toEqual({ exists: true, filled: false });
+
+      await mkdir(join(vaultRoot, 'TaskChute', 'WithFile'));
+      await writeFile(join(vaultRoot, 'TaskChute', 'WithFile', 'task.md'), '# t', 'utf-8');
+      expect(vault.getFolderState('TaskChute/WithFile')).toEqual({ exists: true, filled: true });
+
+      await mkdir(join(vaultRoot, 'TaskChute', 'WithSub', 'inbox'), { recursive: true });
+      expect(vault.getFolderState('TaskChute/WithSub')).toEqual({ exists: true, filled: true });
+
+      await writeFile(join(vaultRoot, 'TaskChute', 'RegularFile'), 'not a dir', 'utf-8');
+      expect(vault.getFolderState('TaskChute/RegularFile')).toEqual({ exists: false, filled: false });
+    });
+
+    it('rejects paths escaping the vault or symlinks pointing outside', async () => {
+      const outside = join(tempRoot, 'outside');
+      await mkdir(outside, { recursive: true });
+      await symlink(outside, join(vaultRoot, 'TaskChute', 'Escape'));
+
+      expect(() => vault.getFolderState('../outside')).toThrow('Path traversal detected');
+      expect(() => vault.getFolderState('TaskChute/Escape')).toThrow('Path traversal detected');
+    });
+  });
 });

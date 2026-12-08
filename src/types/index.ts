@@ -7,6 +7,8 @@
 // Base Types
 // ============================================================================
 
+import type { FolderNameChoices } from '../services/folderNames.js';
+
 export type DateString = string; // YYYY-MM-DD
 export type TimeString = string; // HH:mm
 export type RoutineType = 'daily' | 'weekly' | 'monthly' | 'monthly_date';
@@ -35,6 +37,8 @@ export interface TaskChuteSettings {
   locationMode?: LocationMode;
   specifiedFolder?: string;
   projectsFolder?: string | null;
+  goalsFolder?: string | null;
+  folderNames?: FolderNameChoices;
   useOrderBasedSort: boolean;
   slotKeys: Record<string, string>;
   customSections?: SectionBoundary[];

@@ -46,6 +46,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › add --ai → show の ai → list --ai → lastAiRun → doctor | `add --ai --host cursor` の後、`show --json` の `ai` が host・args・cwd・prompt（`#` 行は戻る）・`promptMarkers: true`。`TaskChute/AI/Logs/<月>/` に手で置いた実行ログが `lastAiRun` に出る。`list --ai` にそのタスクだけ（`aiHost`）、`--human` に出ない、両方は exit 1。`doctor` の `ai-logs` が 1 月・1 ノート、ほかの AI の check も ok。どのコマンドも Vault と HOME のファイルを変えない |
 | › add --ai → list → show → start | `add --ai --host codex --args --cwd --prompt-file -`（stdin、CRLF・`#` 行）で `isAiTask: true` と `ai`、ノートに AI のキーとマーカー（`#` 行は `\#`）。`list --json` の行が idle・`isAiTask: true`、`show --json` の frontmatter に `ai_task: true` と args の配列、本文にマーカー。`start` は exit 1 で `running-task.json` を作らない。人向けの add に「tco does not start it」。`--ai` 無しの `--prompt --recipe` は exit 1 でノートが増えない |
 | › add --ai → ai schedule → start --timer-only | 前日の `add --ai` を `ai schedule --at 23:59` で `changed: true`・今日、`show --json` の `scheduledTime` と `targetDate` が新しい値。2 回目は `changed: false` でノートが変わらない。人向けの出力と `ai schedule --help` に「tco does not start it」の 1 文。`start --timer-only` の後の `ai schedule` は exit 1（「already has a run today」）でノートが変わらない |
+| `e2e/folder-names.test.ts` | 複数形だけの Vault・フォルダが無い Vault・両方ある Vault（`folderNames` 記憶あり／空フォールバック）での `add` / `list` / `start` / `stop` / `doctor` / `--dry-run`（`plannedWrites`）がプラグインと同じ決め方で動き、`data.json` を書き換えない |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -68,10 +69,11 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `ai-task.spec.ts` | プラグインの形の AI ノート（`ai_task: true`）が盤面に行として出て idle、`tco list` で `isAiTask: true`。`tco start`（`--timer-only` なし）は exit 1 で、`running-task.json` は空のまま、行も idle のまま。🤖 の行飾りと AI の実行は Pro ライセンスが要るので見ない（CI に無い） |
 | `add-ai.spec.ts` | `tco add --ai --host codex --args --cwd --prompt`（`#` 行入り）のノートを、Obsidian の metadataCache が `ai_task: true`・args の配列・cwd と読み、見出しは `# 名前` と `## Prompt` の 2 つだけ（プロンプトの `#` 行が節を切らない）。盤面に行として出て idle、`tco list` で `isAiTask: true`。何も起動しない（`running-task.json` は空） |
 | `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が盤面に出て、ビューが読んだ行の frontmatter の `scheduled_time` が `09:00`。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ idle で出て、ビューが読んだ行（`runDueAmbientAiTasks` が読む物）も `23:59`。`tco list` も同じ。行の時間帯は見ない（プラグインは時刻を過ぎた idle の行を今の時間帯へ寄せる）。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
+| `plural-folders.spec.ts` | 新しい Vault（空、複数形 `TaskChute/Tasks`・`TaskChute/Logs`）で、`tco add` したタスクが画面に出て、`tco start`・`tco stop` が running → done になり実行ログへ畳まれ、単数形フォルダを作らない |
 
 ### CI だけで回す
 
-手元（Mac）では回さない。`npm run test:plugin-e2e` は macOS と Windows では、`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` が無ければ何も作らずに止まる（`launch-plan.ts` の `assertLocalRunAllowed`）。この変数を手元で付けない。確かめは push して CI の `plugin-e2e` の結果で見る。失敗したら、スクリーンショット・console・Vault の `TaskChute/Log` が artifact `plugin-e2e-results` に上がる。
+手元（Mac）では回さない。`npm run test:plugin-e2e` は macOS と Windows では、`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` が無ければ何も作らずに止まる（`launch-plan.ts` の `assertLocalRunAllowed`）。この変数を手元で付けない。確かめは push して CI の `plugin-e2e` の結果で見る。失敗したら、スクリーンショット・console・Vault の `TaskChute/Log`（または `TaskChute/Logs`）が artifact `plugin-e2e-results` に上がる。
 
 - なぜ：2026-11-29、プラグインの実機 E2E が起動した Obsidian が本物の HOME を使い、起動のたびに `~/.obsidian-cli.sock` を作り直し、終わるときに消していた。オーナーの Obsidian の CLI が切れ、それを使う bot が止まった。テストの Obsidian のウィンドウもオーナーの画面に出た。なので起動する Obsidian は必ず専用の一時 HOME と専用の `--user-data-dir` を持ち（本物の HOME を渡す選択肢は無い）、手元では起動しない。
 - 起動する Obsidian に渡す環境変数は、`launch-plan.ts` の許可した物だけ（`HOME`・`XDG_*`・`APPDATA` は一時 HOME の下を指す）。
@@ -79,7 +81,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 ### 固定版の上げ方
 
 - Obsidian：`e2e-plugin/obsidian/paths.ts` の `OBSIDIAN_VERSION` と `OBSIDIAN_APPIMAGE_SHA256` を一緒に変える（値は `gh release view v<版> -R obsidianmd/obsidian-releases --json assets` の `digest`）。AppImage がある版だけ（Android だけのタグがある）。
-- TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。今はオーナーが Evergreens で使っている `3.0.9-beta.7`（Pre-release）。
+- TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。現在は `3.1.1`。
 - どちらも、CI のキャッシュの鍵は `paths.ts`・`libs.ts` のハッシュと OS なので、上げれば取り直す。
 
 ## 守ること

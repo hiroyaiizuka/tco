@@ -1,17 +1,29 @@
 import type { TaskChuteSettings } from '../types/index.js';
+import { FOLDER_NAME_PAIRS, decideFolderName, type FolderKind, type FolderState } from './folderNames.js';
 
 const GROUP = 'TaskChute';
-const SUBDIR_TASK = 'Task';
-const SUBDIR_LOG = 'Log';
 const SUBDIR_RECIPE = 'Recipes';
 const SUBDIR_AI_LOGS = 'AI/Logs';
 
+export interface FolderStateReader {
+  getFolderState(vaultRelativeDir: string): FolderState;
+}
+
 /**
- * PathService - Resolves paths based on plugin settings.
+ * PathService - Resolves paths based on plugin settings and existing vault folders.
  * Uses forward-slash separated vault-relative paths.
+ *
+ * Follows the plugin's decideFolderName rules (LEV-458) without writing
+ * `folderNames` to data.json, and caches each folder kind once per instance
+ * so reads and writes within one command always agree.
  */
 export class PathService {
-  constructor(private readonly settings: TaskChuteSettings) {}
+  private readonly decided = new Map<FolderKind, string>();
+
+  constructor(
+    private readonly settings: TaskChuteSettings,
+    private readonly vault: FolderStateReader,
+  ) {}
 
   private resolveBase(): string {
     const mode = this.settings.locationMode ?? 'vaultRoot';
@@ -31,10 +43,63 @@ export class PathService {
     return path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
   }
 
-  /** Get TaskChute/Task folder path */
+  private groupPath(): string {
+    return this.join(this.resolveBase(), GROUP);
+  }
+
+  /** <base>/TaskChute/<Task|Tasks, …>, whichever this vault uses. Decided once per kind. */
+  getGroupFolderPath(kind: FolderKind): string {
+    const cached = this.decided.get(kind);
+    if (cached !== undefined) return cached;
+
+    const group = this.groupPath();
+    const { singular, plural } = FOLDER_NAME_PAIRS[kind];
+    const remembered = this.settings.folderNames?.[kind];
+    const decision = decideFolderName({
+      singular,
+      plural,
+      remembered,
+      stateOf: name => this.vault.getFolderState(this.join(group, name)),
+    });
+    const resolved = this.join(group, decision.name);
+    this.decided.set(kind, resolved);
+    return resolved;
+  }
+
+  /** Get <base>/TaskChute/Tasks (or Task in older vaults) folder path */
   getTaskFolderPath(): string {
-    const base = this.resolveBase();
-    return this.join(base, GROUP, SUBDIR_TASK);
+    return this.getGroupFolderPath('task');
+  }
+
+  /** Get <base>/TaskChute/Logs (or Log in older vaults) folder path */
+  getLogDataPath(): string {
+    return this.getGroupFolderPath('log');
+  }
+
+  /** Get <base>/TaskChute/Reviews (or Review in older vaults) folder path */
+  getReviewDataPath(): string {
+    return this.getGroupFolderPath('review');
+  }
+
+  /** The folder chosen in settings.projectsFolder, or <base>/TaskChute/Projects (or Project in older vaults). */
+  getProjectFolderPath(): string {
+    return this.getChosenProjectFolderPath() ?? this.getGroupFolderPath('project');
+  }
+
+  /** Only the project folder chosen in settings; null while unset. */
+  getChosenProjectFolderPath(): string | null {
+    const raw = (this.settings.projectsFolder || '').trim();
+    if (!raw) return null;
+    const normalized = this.normalizePath(raw);
+    return normalized || null;
+  }
+
+  /** Only settings.goalsFolder; null while unset (no fallback to TaskChute/Goals). */
+  getGoalFolderPath(): string | null {
+    const raw = (this.settings.goalsFolder || '').trim();
+    if (!raw) return null;
+    const normalized = this.normalizePath(raw);
+    return normalized || null;
   }
 
   /** Get TaskChute/Recipes folder path (the plugin's getRecipeFolderPath) */
@@ -45,11 +110,5 @@ export class PathService {
   /** TaskChute/AI/Logs, where the plugin writes a note per AI run in YYYY-MM folders (the plugin's getAiLogsPath) */
   getAiLogsPath(): string {
     return this.join(this.resolveBase(), GROUP, SUBDIR_AI_LOGS);
-  }
-
-  /** Get TaskChute/Log folder path */
-  getLogDataPath(): string {
-    const base = this.resolveBase();
-    return this.join(base, GROUP, SUBDIR_LOG);
   }
 }

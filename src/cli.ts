@@ -78,7 +78,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const vault = plan ? new PlannedVaultService(vaultPath, plan) : new VaultService(vaultPath);
   const settingsService = new SettingsService(vault);
   await settingsService.loadSettings();
-  const pathService = new PathService(settingsService.getSettings());
+  const pathService = new PathService(settingsService.getSettings(), vault);
   const frontmatterService = new FrontmatterService(vault);
   const dayStateService = new DayStateService(vault, pathService);
   const runningTaskService = new RunningTaskService(vault, pathService);

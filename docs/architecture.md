@@ -12,7 +12,7 @@ src/
 │   ├─ PlannedVaultService  --dry-run / TCO_READONLY の Vault。書きを WritePlan に記録するだけで、後の読みは記録した中身を見る
 │   ├─ DoctorService        tco doctor の診断（読むだけ）
 │   ├─ SettingsService      プラグインの設定 .obsidian/plugins/taskchute-plus/data.json を読む
-│   ├─ PathService          設定からタスク・ログ・レシピのフォルダを決める
+│   ├─ PathService          設定と Vault 内のフォルダからタスク・ログ・レビュー・プロジェクト・ゴール・レシピのフォルダを決める（`folderNames.ts`）
 │   ├─ FrontmatterService   タスクノートの frontmatter
 │   ├─ DayStateService      月ごとの日次状態 JSON
 │   ├─ TaskLoaderService / RoutineService / SectionConfigService   その日の一覧を組む
@@ -39,16 +39,16 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 
 | 物 | 置き場（既定） | 中身 | プラグイン側の参照先 |
 | --- | --- | --- | --- |
-| タスクノート | `TaskChute/Task/<名前>.md` | frontmatter に `taskId`・`target_date`・`scheduled_time`・`estimatedMinutes`・`reminder_time`・`isRoutine`・`routine_*`・`project` | `src/features/core/services/TaskLoaderService.ts`、`src/types/TaskFields.ts` |
-| 日次状態 | `TaskChute/Log/YYYY-MM-state.json` | `days[日付]` に `orders`・`slotOverrides`・`deletedInstances`・`hiddenRoutines`・`duplicatedInstances`、`comments`（`{ id, at, text, instanceId?, updatedAt, deletedAt? }`。instanceId 付きが実行中コメント、無しが今日のコメント） | `src/services/DayStatePersistenceService.ts`、`src/services/dayState/` |
-| 実行中のタイマー | `TaskChute/Log/running-task.json` | `RunningTaskRecord` の配列。`start` が足し、`stop` が外す | `src/features/core/services/RunningTasksService.ts` |
-| 実行ログ（スナップショット） | `TaskChute/Log/YYYY-MM-tasks.json` | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
-| 実行ログ（差分） | `TaskChute/Log/inbox/<deviceId>/YYYY-MM.jsonl` | 1 行 1 件の delta。tco の `stop` は自分の deviceId の inbox に追記だけする。プラグインが畳んでスナップショットに入れる | `src/features/log/services/ExecutionLogDeltaWriter.ts`、`LogReconciler.ts` |
+| タスクノート | `TaskChute/Tasks/<名前>.md`（旧 Vault は `Task`） | frontmatter に `taskId`・`target_date`・`scheduled_time`・`estimatedMinutes`・`reminder_time`・`isRoutine`・`routine_*`・`project` | `src/features/core/services/TaskLoaderService.ts`、`src/types/TaskFields.ts` |
+| 日次状態 | `TaskChute/Logs/YYYY-MM-state.json`（旧 Vault は `Log`） | `days[日付]` に `orders`・`slotOverrides`・`deletedInstances`・`hiddenRoutines`・`duplicatedInstances`、`comments`（`{ id, at, text, instanceId?, updatedAt, deletedAt? }`。instanceId 付きが実行中コメント、無しが今日のコメント） | `src/services/DayStatePersistenceService.ts`、`src/services/dayState/` |
+| 実行中のタイマー | `TaskChute/Logs/running-task.json`（旧 Vault は `Log`） | `RunningTaskRecord` の配列。`start` が足し、`stop` が外す | `src/features/core/services/RunningTasksService.ts` |
+| 実行ログ（スナップショット） | `TaskChute/Logs/YYYY-MM-tasks.json`（旧 Vault は `Log`） | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
+| 実行ログ（差分） | `TaskChute/Logs/inbox/<deviceId>/YYYY-MM.jsonl`（旧 Vault は `Log`） | 1 行 1 件の delta。tco の `stop` は自分の deviceId の inbox に追記だけする。プラグインが畳んでスナップショットに入れる | `src/features/log/services/ExecutionLogDeltaWriter.ts`、`LogReconciler.ts` |
 | AI の実行ログ | `TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md` | 実行 1 回に 1 ノート。frontmatter に `task_path`・`task_name`・`host`・`status`・`mode`（terminal の時だけ）・`started_at`・`ended_at`・`exit_code`・`cost_usd`・`num_turns`・`error`。プラグインだけが書く。tco は読むだけ（show の `lastAiRun`、doctor の `ai-logs`） | `src/features/ai-task/services/AiTaskLogWriter.ts`、`src/services/PathService.ts` の `getAiLogsPath` |
 | 設定 | `.obsidian/plugins/taskchute-plus/data.json` | フォルダの場所・時間帯の区切り・リマインダーの既定 | `src/settings/` |
 | ルーチン | タスクノートの frontmatter | 毎日・毎週・毎月の規則 | `src/features/routine/`、`src/types/routine.ts` |
 
-フォルダの場所は設定（`locationMode`・`specifiedFolder`）で変わる。決めるのは `PathService`。
+フォルダの場所は設定（`locationMode`・`specifiedFolder`・`folderNames`・`projectsFolder`・`goalsFolder`）と Vault 内の実フォルダの有無・中身で決まる。決めるのは `PathService` と `folderNames.ts`（プラグインの `src/services/folderNames.ts` の写し）。
 
 AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-plan.md` の「AI タスク」）：
 
@@ -62,6 +62,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-09 フォルダ名の単数・複数（`Task`/`Tasks`・`Log`/`Logs`・`Review`/`Reviews`・`Project`/`Projects`・`Goal`/`Goals`）をプラグインの `decideFolderName`（LEV-458、`src/services/folderNames.ts`）と同じ決め方で決める（LEV-493）。`data.json` の `folderNames`・`projectsFolder`・`goalsFolder` を `SettingsService` で読み、`PathService` が `VaultService.getFolderState`（Obsidian の `TFolder.children` に合わせ `.DS_Store` などのドット始まりを除いて中身を判定）を通して種類ごとに 1 回だけ決め、キャッシュして同じコマンド内の読み書きで同じ答えを使う。tco は `folderNames` を `data.json` に書かない（プラグインの保存と競合するため）。プロジェクトのフォルダは `projectsFolder` 優先・無ければ `project` の決め方、ゴールのフォルダは `goalsFolder` のみ（無ければ `null`）。崩れる条件：プラグインが `decideFolderName` や `projectsFolder`/`goalsFolder` の解決規則を変える。
 
 - 2026-12-02 `tco add --ai` は、AI の部分（frontmatter の `ai_task`〜`recipe` と本文）をプラグインの `createTaskFile` と同じ文字列で書く（`utils/aiTaskNote.ts`。`FrontmatterService.createFile` の `verbatimLines` で、tco add のいつものキーの後ろに足す）。いつものキーは今までどおり js-yaml の書き方（`target_date: '…'`）のままにし、AI の部分だけプラグインの書き方（`"…"` の JSON 文字列）にする。理由：既存の `tco add` の出力を変えないことと、プラグインが読み戻す AI の部分をプラグインと 1 バイトも違えないことの両方を守るため。確かめはプラグインのコードの写し（`tests/integration/plugin-ai-task.ts`）との比較で、tco のコードとは比べない。`--prompt-file` はファイルの最後の改行 1 つを落とす（ファイルの行末であってプロンプトの一部ではないため。CRLF も同じ）。`--cwd` は前後の空白を落とすだけで、パスは解決しない（プラグインが相対パスを Vault から読む。tco は Vault の外を見ない）。`--prompt-file` の読みは `--body-file` と同じ物（`utils/textInput.ts`）。書く前に AI の行を YAML として読み戻し、spec どおりでなければ書かない（`checkedAiTaskFrontmatter`）。`--recipe` の有無はレシピのフォルダの一覧（大文字小文字・ファイルかまで合わせる。macOS の `existsSync` は大文字小文字を区別しない）で見る。ファイル名は stdin を読み終えてから決める。プラグインと同じ限界：プロンプトの `#` で始まる行は節を切らないよう逃がすが、setext の見出し（文の行の直後の `---`・`===`）など `#` で始まらない見出しは逃がさないので、Obsidian の見出しキャッシュではそこで `## Prompt` の節が切れる（プラグインのモーダルで入れても同じ。直すならプラグイン側）。崩れる条件：プラグインが `createTaskFile` の AI の書き方を変える。その時は写しを更新し、バイト一致のテストで差分を見る。
 - 2026-12-02 AI タスク（`ai_task: true`）への `tco start` は、開始する行（`startRow`）か既に動いているタイマーのノート（`alreadyRunning`）で判定し、書く前に拒否する（`AiTaskStartRefused`、`--timer-only` で通す）。taskId で最初に見つかるノートでは判定しない（ノートの複製が同じ taskId を持つため）。`stop` は止めた後で `StopResult.isAiTask` を見てコマンドが `warning` を足す。タイマーのノートが改名・削除されていたら taskId で引き直して判定する（引けなければ人間タスク扱い）。理由：拒否は書く前でないと「何も書かない」を守れず、警告は出力の話なのでコマンドに置く。オプション名 `--timer-only` と `--json` の `reason`・`isAiTask`・`timerOnly`・`warning` は開発マスターの決定。崩れる条件：プラグインが計測だけの AI 行を idle に戻さなくなったら、拒否は要らなくなる。
