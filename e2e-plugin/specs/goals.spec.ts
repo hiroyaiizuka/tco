@@ -6,6 +6,7 @@ import { PLUGIN_ID } from '../obsidian/paths';
 // must be read by `tco goal list` and `tco goal tree` with the exact same tree shape,
 // sibling ordering (compareGoals), display names, due dates, project counts, and
 // effective task counts as the plugin's GoalTreeView.
+// LEV-465: `tco goal show` must list the same child goals, projects, and tasks as that view.
 
 test.use({ vaultSeed: 'fresh' });
 
@@ -76,7 +77,7 @@ function simplifyTcoTree(nodes: readonly TcoGoalTreeItem[]): SimpleGoalNode[] {
   }));
 }
 
-test('goals created by the plugin match tco goal list / tree in structure, order, and counts', async ({ obsidian, tco }) => {
+test('goals created by the plugin match tco goal list / tree / show in structure, order, counts, and links', async ({ obsidian, tco }) => {
   const { page } = obsidian;
 
   // Enable the goal feature and configure goalsFolder in the running plugin.
@@ -218,4 +219,87 @@ test('goals created by the plugin match tco goal list / tree in structure, order
     ok: true,
     message: 'goalFeatureEnabled is on; TaskChute/Goals found: 4 goal(s), 0 missing/invalid parent(s)',
   });
+
+  // LEV-465: `tco goal show` lists the same child goals, projects, and tasks as the plugin's tree node,
+  // and reads purpose / success line under the headings of the plugin's own goal note template.
+  await page.evaluate(async p => {
+    const app = window.app as unknown as {
+      vault: {
+        getAbstractFileByPath(path: string): unknown;
+        read(file: unknown): Promise<string>;
+        modify(file: unknown, data: string): Promise<void>;
+      };
+    };
+    const file = app.vault.getAbstractFileByPath(p);
+    const answers = ['Ship the beta', '100 sign-ups'];
+    const lines = (await app.vault.read(file)).split('\n');
+    const filled = lines.flatMap(line => (/^## /.test(line) && answers.length > 0 ? [line, answers.shift() ?? ''] : [line]));
+    await app.vault.modify(file, filled.join('\n'));
+  }, betaPath);
+
+  const readPluginNode = (goalPath: string) => page.evaluate(p => {
+    interface PluginTaskNode {
+      path: string;
+      name: string;
+      taskId?: string | null;
+      goalSource: string | null;
+      projectPath?: string | null;
+      subtasks: PluginTaskNode[];
+    }
+    interface PluginGoalNode {
+      goal: { path: string };
+      children: PluginGoalNode[];
+      projects: Array<{ path: string; name: string; status: string; tasks: PluginTaskNode[] }>;
+      tasks: PluginTaskNode[];
+    }
+    const leaf = window.app.workspace.getLeavesOfType('taskchute-goal-tree')[0] as
+      | { view?: { tree?: PluginGoalNode[] } } |
+      undefined;
+    const find = (nodes: readonly PluginGoalNode[]): PluginGoalNode | undefined =>
+      nodes.map(n => (n.goal.path === p ? n : find(n.children))).find(Boolean);
+    const node = find(leaf?.view?.tree ?? []);
+    const flatten = (tasks: readonly PluginTaskNode[]): PluginTaskNode[] => tasks.flatMap(t => [t, ...flatten(t.subtasks)]);
+    return {
+      children: node?.children.map(c => c.goal.path) ?? [],
+      projects: node?.projects.map(({ path, name, status }) => ({ path, name, status })) ?? [],
+      tasks: [...flatten(node?.tasks ?? []), ...(node?.projects ?? []).flatMap(project => flatten(project.tasks))]
+        .map(t => ({ taskId: t.taskId ?? null, path: t.path, name: t.name, source: t.goalSource, projectPath: t.projectPath ?? null }))
+        .sort((a, b) => a.path.localeCompare(b.path)),
+    };
+  }, goalPath);
+
+  interface TcoGoalShow {
+    goal: { path: string; parent: { path: string; name: string } | null };
+    purpose: string;
+    successLine: string;
+    ancestors: Array<{ path: string; name: string }>;
+    children: Array<{ path: string }>;
+    projects: Array<{ path: string; name: string; status: string }>;
+    tasks: Array<{ taskId: string | null; path: string; name: string; source: string; projectPath: string | null }>;
+    warnings: unknown[];
+  }
+  const sortedTasks = (show: TcoGoalShow) => [...show.tasks].sort((a, b) => a.path.localeCompare(b.path));
+
+  await expect.poll(() => tco.json<TcoGoalShow>('goal', 'show', 'Beta Goal').purpose).toBe('Ship the beta');
+  const betaShow = tco.json<TcoGoalShow>('goal', 'show', 'Beta Goal');
+  const betaNode = await readPluginNode(betaPath);
+  expect(betaShow.successLine).toBe('100 sign-ups');
+  expect(betaShow.ancestors).toEqual([]);
+  expect(betaShow.warnings).toEqual([]);
+  expect(betaShow.children.map(c => c.path)).toEqual(betaNode.children);
+  expect(betaShow.projects).toEqual(betaNode.projects);
+  expect(sortedTasks(betaShow)).toEqual(betaNode.tasks);
+  expect(betaShow.tasks).toEqual([{
+    taskId: 'tc-task-e2e-goal-1',
+    path: 'TaskChute/Tasks/Inherited Task.md',
+    name: 'Inherited Task',
+    source: 'project',
+    projectPath: 'TaskChute/Projects/Project - Launch.md',
+  }]);
+
+  const childShow = tco.json<TcoGoalShow>('goal', 'show', child2Path);
+  expect(childShow.ancestors).toEqual([{ path: betaPath, name: 'Beta Goal' }]);
+  expect(childShow.goal.parent).toEqual({ path: betaPath, name: 'Beta Goal' });
+  expect(sortedTasks(childShow)).toEqual((await readPluginNode(child2Path)).tasks);
+  expect(childShow.tasks.map(t => [t.taskId, t.source])).toEqual([['tc-task-e2e-goal-2', 'task']]);
 });
