@@ -18,6 +18,29 @@ export function parseDate(dateStr: string): Date | null {
   return new Date(parseInt(ys, 10), parseInt(ms, 10) - 1, parseInt(ds, 10));
 }
 
+/**
+ * A frontmatter date such as `target_date` as YYYY-MM-DD: a string only when it
+ * is a real date, or the Date gray-matter made of an unquoted one.
+ */
+export function frontmatterDate(value: unknown): string | undefined {
+  if (typeof value === 'string') {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (!match) return undefined;
+    const y = parseInt(match[1], 10);
+    const m = parseInt(match[2], 10);
+    const d = parseInt(match[3], 10);
+    const parsed = new Date(y, m - 1, d);
+    return parsed.getFullYear() === y && parsed.getMonth() + 1 === m && parsed.getDate() === d ? value : undefined;
+  }
+  if (value instanceof Date && Number.isFinite(value.getTime())) {
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(value.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return undefined;
+}
+
 /** Get YYYY-MM month key from a date string */
 export function getMonthKey(dateStr: string): string {
   return dateStr.slice(0, 7);

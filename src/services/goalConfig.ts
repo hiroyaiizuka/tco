@@ -132,11 +132,15 @@ export function normalizeGoalTitlePrefix(prefix: string | null | undefined): str
 
 /** The display name of a goal note: its file basename without the configured prefix. */
 export function goalName(basename: string, prefix: string = DEFAULT_GOAL_TITLE_PREFIX): string {
-  const normalizedBasename = basename.normalize('NFC');
+  return goalNameAsListed(basename.normalize('NFC'), prefix);
+}
+
+/** The plugin's goalName: the file name as Obsidian lists it (not made NFC), without the prefix. */
+export function goalNameAsListed(basename: string, prefix: string = DEFAULT_GOAL_TITLE_PREFIX): string {
   const normalizedPrefix = normalizeGoalTitlePrefix(prefix);
-  return normalizedPrefix && normalizedBasename.startsWith(normalizedPrefix)
-    ? normalizedBasename.slice(normalizedPrefix.length).trimStart() || normalizedBasename
-    : normalizedBasename;
+  return normalizedPrefix && basename.startsWith(normalizedPrefix)
+    ? basename.slice(normalizedPrefix.length).trimStart() || basename
+    : basename;
 }
 
 /** The pure effective-goal rule: task's own goal beats inherited project goal. */

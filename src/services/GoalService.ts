@@ -55,6 +55,9 @@ export type GoalWarningCode =
   'parent-cycle' |
   'project-goal-not-inherited';
 
+/** Why no goal is found at all, whichever goal is asked for. */
+export const GOAL_SETUP_WARNINGS: ReadonlySet<GoalWarningCode> = new Set(['goals-folder-unset', 'goals-folder-missing']);
+
 export interface GoalWarning {
   code: GoalWarningCode;
   path: string;
@@ -67,6 +70,11 @@ export interface GoalNotesResult {
   goals: GoalNote[];
   warnings: GoalWarning[];
   vaultFiles: readonly string[];
+  /**
+   * Each goal's parent as its `parent_goal` resolves, before loops are cut
+   * (the plugin's GoalRepository.read(...).parent); null for a top-level goal.
+   */
+  linkedParents: ReadonlyMap<string, string | null>;
 }
 
 export interface GoalListResult {
@@ -135,7 +143,7 @@ export class GoalService {
   async loadGoalNotes(): Promise<GoalNotesResult> {
     const goalsFolder = this.getGoalsFolder();
     if (!this.isEnabled()) {
-      return { goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles: [] };
+      return { goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles: [], linkedParents: new Map() };
     }
     if (!goalsFolder) {
       return {
@@ -148,6 +156,7 @@ export class GoalService {
           message: `goalFeatureEnabled is on, but goalsFolder is not set in ${SETTINGS_PATH}`,
         }],
         vaultFiles: [],
+        linkedParents: new Map(),
       };
     }
 
@@ -162,6 +171,7 @@ export class GoalService {
           message: `Goals folder "${goalsFolder}" does not exist`,
         }],
         vaultFiles: [],
+        linkedParents: new Map(),
       };
     }
 
@@ -257,7 +267,7 @@ export class GoalService {
     });
 
     goals.sort(compareGoals);
-    return { goalFeature: 'on', goalsFolder, goals, warnings, vaultFiles };
+    return { goalFeature: 'on', goalsFolder, goals, warnings, vaultFiles, linkedParents: resolvedParentOf };
   }
 
   /**

@@ -3,11 +3,11 @@ import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { SettingsService } from './SettingsService.js';
 import {
+  GOAL_SETUP_WARNINGS,
   type GoalNotesResult,
   type GoalRef,
   type GoalService,
   type GoalWarning,
-  type GoalWarningCode,
 } from './GoalService.js';
 import {
   DEFAULT_PROJECT_TITLE_PREFIX,
@@ -15,6 +15,7 @@ import {
   inVaultSpelling,
   isProjectInstructionsFrontmatter,
   readLinkedGoalPath,
+  resolveTaskProjectPath,
 } from './goalConfig.js';
 import { ancestorsOf } from './goalShow.js';
 import { findProject } from './projectLookup.js';
@@ -80,7 +81,7 @@ export interface ProjectDetail {
 }
 
 /** One project note as read, before its tasks are counted. */
-interface LoadedProject extends Omit<ProjectSummary, 'hasInstructions' | 'taskCount'> {
+export interface LoadedProject extends Omit<ProjectSummary, 'hasInstructions' | 'taskCount'> {
   instructions: ProjectInstructions | null;
   frontmatter: Record<string, unknown>;
   body: string;
@@ -100,8 +101,6 @@ interface ProjectSet extends VaultIndex {
   /** Why the projects folder or every goal is missing, whichever project is asked for. */
   setupWarnings: Array<ProjectWarning | GoalWarning>;
 }
-
-const GOAL_SETUP_WARNINGS: ReadonlySet<GoalWarningCode> = new Set(['goals-folder-unset', 'goals-folder-missing']);
 
 function byName(left: { name: string; path: string }, right: { name: string; path: string }): number {
   return left.name.localeCompare(right.name, 'ja') || left.path.localeCompare(right.path, 'en');
@@ -156,6 +155,23 @@ export class ProjectService {
     };
   }
 
+  /**
+   * The project note a task belongs to, `project_path` else `project`, as the
+   * plugin's resolveTaskProjectFile finds it, wherever the note is. Null when
+   * the task has none, the note is gone, or it is an instructions note.
+   */
+  async projectOfTask(taskPath: string, frontmatter: Record<string, unknown>, goals: GoalNotesResult): Promise<LoadedProject | null> {
+    const index = await this.vaultIndex(goals);
+    const path = resolveTaskProjectPath(taskPath, frontmatter, index.vaultFiles);
+    return path ? this.loadProject(path, index) : null;
+  }
+
+  private async vaultIndex(goals: GoalNotesResult): Promise<VaultIndex> {
+    // loadGoalNotes lists the vault only while goals are on and their folder exists.
+    const vaultFiles = goals.vaultFiles.length > 0 ? goals.vaultFiles : (await this.vault.listMarkdownFiles('')).sort();
+    return { goals, vaultFiles, noteNames: countNoteNames(vaultFiles) };
+  }
+
   private async loadProjects(): Promise<ProjectSet> {
     const projectsFolder = this.pathService.getProjectFolderPath();
     const goals = await this.goalService.loadGoalNotes();
@@ -165,12 +181,10 @@ export class ProjectService {
         : [{ code: 'projects-folder-missing' as const, path: projectsFolder, message: `Projects folder "${projectsFolder}" does not exist` }]),
       ...goals.warnings.filter(warning => GOAL_SETUP_WARNINGS.has(warning.code)),
     ];
-    // loadGoalNotes lists the vault only while goals are on and their folder exists.
-    const vaultFiles = goals.vaultFiles.length > 0 ? goals.vaultFiles : (await this.vault.listMarkdownFiles('')).sort();
-    const index: VaultIndex = { goals, vaultFiles, noteNames: countNoteNames(vaultFiles) };
+    const index = await this.vaultIndex(goals);
 
     const projects: LoadedProject[] = [];
-    for (const path of inVaultSpelling(await this.vault.listMarkdownFiles(projectsFolder), vaultFiles)) {
+    for (const path of inVaultSpelling(await this.vault.listMarkdownFiles(projectsFolder), index.vaultFiles)) {
       const project = await this.loadProject(path, index);
       if (project) projects.push(project);
     }

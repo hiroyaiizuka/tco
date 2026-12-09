@@ -26,8 +26,10 @@ export function readProjectInstructionsLink(frontmatter: Record<string, unknown>
  * frontmatter block, trimmed (ProjectInstructionsStore.read).
  */
 export function instructionsText(content: string): string {
-  const block = content.match(FRONTMATTER_BLOCK)?.[0] ?? '';
-  return content.slice(block.length).trim();
+  // Obsidian decodes a note without its byte order mark, so the plugin never sees one.
+  const text = content.replace(/^\uFEFF/, '');
+  const block = text.match(FRONTMATTER_BLOCK)?.[0] ?? '';
+  return text.slice(block.length).trim();
 }
 
 /**

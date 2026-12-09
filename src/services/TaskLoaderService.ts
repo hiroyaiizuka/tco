@@ -11,7 +11,7 @@ import type { RunningTaskService } from './RunningTaskService.js';
 import { buildDoneInstances, restoreDuplicatedInstances, restoreRunningInstances } from './TaskStateService.js';
 import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
-import { formatDate, timeToSeconds } from '../utils/date.js';
+import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 
 /**
@@ -115,10 +115,10 @@ export class TaskLoaderService {
   isDueOn(taskData: TaskData, dateKey: string, now: Date = new Date()): boolean {
     const data = taskData.frontmatter;
     const isRoutine = taskData.isRoutine === true;
-    const targetDate = this.normalizeDateValue(data.target_date);
+    const targetDate = frontmatterDate(data.target_date);
 
     if (isRoutine && taskData.routineEnabled !== false) {
-      const routineStart = this.normalizeDateValue(data.routine_start);
+      const routineStart = frontmatterDate(data.routine_start);
       const movedTargetDate = targetDate && targetDate !== routineStart ? targetDate : undefined;
       return RoutineService.isDue(dateKey, RoutineService.parseFrontmatter(data), movedTargetDate);
     }
@@ -168,7 +168,7 @@ export class TaskLoaderService {
       name,
       taskId: typeof data.taskId === 'string' ? data.taskId : undefined,
       scheduledTime,
-      targetDate: this.normalizeDateValue(data.target_date),
+      targetDate: frontmatterDate(data.target_date),
       estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : undefined,
       project: typeof data.project === 'string' ? data.project : undefined,
       projectPath: typeof data.projectPath === 'string' ? data.projectPath : undefined,
@@ -188,37 +188,6 @@ export class TaskLoaderService {
       return data['開始時刻'];
     }
     return undefined;
-  }
-
-  private normalizeDateValue(value: unknown): string | undefined {
-    if (typeof value === 'string') {
-      return this.normalizeDateString(value);
-    }
-    if (value instanceof Date && Number.isFinite(value.getTime())) {
-      const y = value.getUTCFullYear();
-      const m = String(value.getUTCMonth() + 1).padStart(2, '0');
-      const d = String(value.getUTCDate()).padStart(2, '0');
-      return `${y}-${m}-${d}`;
-    }
-    return undefined;
-  }
-
-  private normalizeDateString(value: string): string | undefined {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (!match) return undefined;
-
-    const y = parseInt(match[1], 10);
-    const m = parseInt(match[2], 10);
-    const d = parseInt(match[3], 10);
-    const parsed = new Date(y, m - 1, d);
-    if (
-      parsed.getFullYear() !== y ||
-      parsed.getMonth() + 1 !== m ||
-      parsed.getDate() !== d
-    ) {
-      return undefined;
-    }
-    return value;
   }
 
   private isHiddenInDayState(filePath: string, dayState: DayState): boolean {

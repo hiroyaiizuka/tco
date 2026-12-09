@@ -12,7 +12,7 @@ const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinut
 const BETA: GoalNote = { path: 'Goals/Goal - Beta.md', name: 'Beta', parent: null, status: 'todo', due: null, order: null };
 const TWIN = (folder: string): GoalNote => ({ ...BETA, path: `Goals/${folder}/Goal - T.md`, name: 'T' });
 const GOALS: GoalNotesResult = {
-  goalFeature: 'on', goalsFolder: 'Goals', goals: [BETA, TWIN('A'), TWIN('B')], warnings: [], vaultFiles: [],
+  goalFeature: 'on', goalsFolder: 'Goals', goals: [BETA, TWIN('A'), TWIN('B')], warnings: [], vaultFiles: [], linkedParents: new Map(),
 };
 
 function services(result?: Partial<EditResult>, goalsOn = true) {
