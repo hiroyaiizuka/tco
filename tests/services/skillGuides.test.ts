@@ -95,19 +95,24 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   return { spec, problems };
 }
 
+function allSpecs(spec: CommandSpec): CommandSpec[] {
+  return [spec, ...[...spec.subcommands.values()].flatMap(allSpecs)];
+}
+
 /**
- * The problems of one line's runs, and of the options it names alone beside
- * them (`tco add <name>` … `--goal`): each must belong to one of those commands.
+ * The problems of one line's runs, and of the options it names alone: beside
+ * a run (`tco add <name>` … `--goal`) each must belong to one of the line's
+ * commands, and on a line with no run, to some command.
  */
 function problemsInLine(pieces: string[]): string[] {
   const runs = pieces.flatMap(invocationsIn).map(walk);
-  if (runs.length === 0) return [];
+  const specs = runs.length > 0 ? runs.map(run => run.spec) : allSpecs(PROGRAM);
   const flags = pieces.filter(piece => /^--?[a-z]/i.test(piece))
     .flatMap(piece => piece.split(/\s+/).filter(word => word.startsWith('-')).map(word => word.split('=')[0]));
-  const commands = runs.map(run => run.spec.path).join(', ');
+  const commands = runs.length > 0 ? runs.map(run => run.spec.path).join(', ') : 'any command';
   return [
     ...runs.flatMap(run => run.problems),
-    ...flags.filter(flag => !runs.some(run => run.spec.options.has(flag))).map(flag => `${commands}: no option ${flag}`),
+    ...flags.filter(flag => !specs.some(spec => spec.options.has(flag))).map(flag => `${commands}: no option ${flag}`),
   ];
 }
 
@@ -168,10 +173,10 @@ describe('the guide check', () => {
     expect(problemsInGuide('```sh\nHOME="$tmp/home" TCO_VAULT_PATH=\'/v x\' tco add "y" --colour\n```')).toEqual(['tco add: no option --colour']);
   });
 
-  it('checks an option named alone against the commands on the same line', () => {
+  it('checks an option named alone against the commands on the same line, or any command', () => {
     expect(problemsInGuide('| `tco add <name>` | 足す（`--goal` `--remind`、`--colour`） |')).toEqual(['tco add: no option --colour']);
     expect(problemsInGuide('`--focus` は `tco review <taskId>` でも直せる。`--month <YYYY-MM>` は `tco log`')).toEqual([]);
-    expect(problemsInGuide('`--dry-run` と `--colour` を付ける')).toEqual([]);
+    expect(problemsInGuide('`--dry-run` と `--energy` と `--colour` を付ける')).toEqual(['any command: no option --colour']);
   });
 
   it('accepts global options, placeholders, values, pipes and environment variables', () => {

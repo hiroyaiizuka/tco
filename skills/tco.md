@@ -14,7 +14,7 @@ tco doctor --json
 
 - `vault.path` が使う Vault、`vault.source` がその出どころです。`--vault`（その場の指定）・`TCO_VAULT_PATH`（環境変数）・`~/.tcorc`（`tco init` で保存した物）の順に優先します。
 - 本人が使うつもりの Vault か、`vault.path` を本人に見せて確かめます。違う Vault なら、その先は打ちません。
-- `success: false` で `error` が `Vault path not configured` なら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
+- `success: false` で `error` が `Vault path not configured` で始まるなら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
 - `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。
 
 ## 2. 出力の読み方
@@ -61,8 +61,13 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco reset <taskId>` | その日の実行の記録を取り消して、未実行に戻す |
 | `tco restore <taskId>` | その日の一時削除を戻す |
 | `tco move <taskId> --date <日付>` | 別の日・別の時間帯（`--slot`）へ動かす |
-| `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。`--title` `--time` `--goal` なども今の値を上書きする |
+| `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし、`--no-time` `--no-estimate` `--no-project` `--no-goal` は消し、`--no-ai` は AI の設定を外す |
+| `tco routinize <taskId>` | ルーチンの設定を書き換える |
+| `tco remind <taskId> --clear` | リマインダーを外す |
 | `tco ai link <aiTaskId> --to <名前>` | 既にある連動（`obsidian_sync`）を置き換える |
+| `tco ai unlink <aiTaskId>` | 連動を外す |
+
+表に無いコマンドでも、今ある値を消す・置き換える時は同じに扱います。
 
 打つ前に、同じコマンドに `--dry-run --json` を付けて打ち、`plannedWrites` を本人に見せます。OK をもらってから、`--dry-run` を外して打ちます。
 
