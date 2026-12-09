@@ -14,10 +14,11 @@ describe('wikilink', () => {
       expect(fileToLinktext(goal, [goal, 'Archive/Goal - Dup (2).md'])).toBe('Goal - Dup');
     });
 
-    it('counts NFC and NFD spellings of a name as the same name and writes NFC', () => {
+    it('counts NFC and NFD spellings of a name as the same name and spells the link as the file is named', () => {
       const goal = 'Goals/ゴール.md'.normalize('NFD');
-      expect(fileToLinktext(goal, [goal])).toBe('ゴール'.normalize('NFC'));
-      expect(fileToLinktext(goal, [goal, 'Other/ゴール.md'.normalize('NFC')])).toBe('Goals/ゴール'.normalize('NFC'));
+      expect(fileToLinktext(goal, [goal])).toBe('ゴール'.normalize('NFD'));
+      expect(fileToLinktext(goal, [goal, 'Other/ゴール.md'.normalize('NFC')])).toBe('Goals/ゴール'.normalize('NFD'));
+      expect(fileToLinktext(goal, ['Goals/ゴール.md'.normalize('NFC')])).toBe('ゴール'.normalize('NFD'));
     });
   });
 

@@ -150,27 +150,34 @@ export function resolveLink(
   return matched[0].original;
 }
 
-/** A vault path as a link spells it: NFC, without `.md`. */
+/** A vault path as a link spells it: as the file is named, without `.md`. */
 function linkpathOf(path: string): string {
-  return normalizeVaultPath(path).normalize('NFC').replace(/\.md$/i, '');
+  return normalizeVaultPath(path).replace(/\.md$/i, '');
 }
 
 function nameOf(linkpath: string): string {
   return linkpath.slice(linkpath.lastIndexOf('/') + 1);
 }
 
+/** Two spellings of one note path, or of one note name, compare equal: NFC, letter case aside. */
+function compareKey(text: string): string {
+  return text.normalize('NFC').toLowerCase();
+}
+
 /**
  * The link text Obsidian's `metadataCache.fileToLinktext(file, sourcePath, true)`
  * gives a markdown note with the default "shortest" link format: the note name
  * alone when no other markdown note in `vaultFiles` has that name (letter case
- * aside), else its vault path; `.md` left off either way.
+ * and Unicode normalization aside), else its vault path; spelled as the file is
+ * named, with `.md` left off either way.
  */
 export function fileToLinktext(path: string, vaultFiles: readonly string[]): string {
   const linkpath = linkpathOf(path);
-  const name = nameOf(linkpath);
+  const self = compareKey(linkpath);
+  const name = compareKey(nameOf(linkpath));
   const shared = vaultFiles.some(file => {
     const other = linkpathOf(file);
-    return other !== linkpath && nameOf(other).toLowerCase() === name.toLowerCase();
+    return compareKey(other) !== self && compareKey(nameOf(other)) === name;
   });
-  return shared ? linkpath : name;
+  return shared ? linkpath : nameOf(linkpath);
 }
