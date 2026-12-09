@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
@@ -80,16 +80,18 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect((await tree(ROOMS)).filter(entry => before.includes(entry))).toEqual(before);
   });
 
-  it('puts the rooms under the TaskChute folder of the base folder the plugin is set to', async () => {
-    await box.writeJson(SETTINGS, { locationMode: 'specifiedFolder', specifiedFolder: 'Work' });
+  it('puts the rooms under the TaskChute folder of the base folder the plugin is set to, spelled as the plugin reads it', async () => {
+    await box.writeJson(SETTINGS, { locationMode: 'specifiedFolder', specifiedFolder: 'My\u00A0Work' });
 
     const added = await tco('project', 'add', 'Launch');
 
     expect(added.body).toMatchObject({
-      project: { path: 'Work/TaskChute/Projects/Project - Launch.md' },
-      room: { path: 'Work/TaskChute/AI/Projects/Project - Launch' },
+      project: { path: 'My Work/TaskChute/Projects/Project - Launch.md' },
+      room: { path: 'My Work/TaskChute/AI/Projects/Project - Launch' },
     });
-    expect(box.exists('Work/TaskChute/AI/Projects/Project - Launch/AGENTS.md')).toBe(true);
+    expect(await box.readText('My Work/TaskChute/Projects/Project - Launch.md'))
+      .toContain('ai_instructions: "[[My Work/TaskChute/AI/Projects/Project - Launch/AGENTS]]"\n');
+    expect(box.exists('My Work/TaskChute/AI/Projects/Project - Launch/AGENTS.md')).toBe(true);
   });
 
   it('refuses when a file is where a folder of the room has to be, and leaves the vault as it was', async () => {
@@ -99,7 +101,20 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     const refused = await tco('project', 'add', 'Launch');
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.body).toEqual({ success: false, error: `ENOTDIR: not a directory, mkdir '${box.path('TaskChute/AI')}'` });
+    expect(refused.body).toEqual({
+      success: false,
+      error: `ENOTDIR: not a directory, mkdir '${box.path('TaskChute/AI')}' Nothing this run made is left.`,
+    });
+    expect(await tree()).toEqual(before);
+  });
+
+  it('removes the folders it made above one it could not make', async () => {
+    const before = await tree();
+
+    const failed = await tco('project', 'add', 'x'.repeat(300));
+
+    expect(failed.exitCode).toBe(1);
+    expect(failed.body.error).toEqual(expect.stringContaining(' Nothing this run made is left.'));
     expect(await tree()).toEqual(before);
   });
 
@@ -113,8 +128,28 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     const failed = await tco('project', 'add', 'Launch');
 
     expect(failed.exitCode).toBe(1);
-    expect(failed.body.error).toBe(`${PROJECTS}/Project - Launch.md appeared while the project was being made; nothing was written. Run the command again.`);
+    expect(failed.body.error).toBe(`${PROJECTS}/Project - Launch.md appeared while the project was being made; run the command again. Nothing this run made is left.`);
     expect(await tree()).toEqual(before);
+  });
+
+  it('leaves a folder another writer made while it ran when it undoes', async () => {
+    // Seen missing when checked, there by the time tco makes them.
+    const prototype = VaultService.prototype as unknown as { missingFolders(this: VaultService, dir: string): string[] };
+    const missingFolders = prototype.missingFolders;
+    jest.spyOn(prototype, 'missingFolders').mockImplementation(function (this: VaultService, dir: string) {
+      const found = missingFolders.call(this, dir);
+      return dir === `${ROOMS}/Project - Launch` ? ['TaskChute/AI', ROOMS, ...found] : found;
+    });
+    await mkdir(box.path(ROOMS), { recursive: true });
+    const createFile = VaultService.prototype.createFile;
+    jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path, content) {
+      return path.endsWith('Project - Launch.md') ? false : createFile.call(this, path, content);
+    });
+
+    const failed = await tco('project', 'add', 'Launch');
+
+    expect(failed.body.error).toBe(`${PROJECTS}/Project - Launch.md appeared while the project was being made; run the command again. Nothing this run made is left.`);
+    expect(await tree('TaskChute/AI')).toEqual(['TaskChute/AI/Projects/']);
   });
 
   it('names what it could not remove after a failure', async () => {
@@ -128,8 +163,9 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     const failed = await tco('project', 'add', 'Launch');
 
     const room = `${ROOMS}/Project - Launch`;
-    expect(failed.body.error).toBe(`${room}/MEMORY.md appeared while the project was being made; nothing was written. Run the command again. ` +
-      `What it had made could not all be removed; remove these by hand: ${room}/CLAUDE.md, ${room}/AGENTS.md, ${room}, ${ROOMS}, TaskChute/AI`);
+    expect(failed.body.error).toBe(`${room}/MEMORY.md appeared while the project was being made; run the command again. ` +
+      'What this run made could not all be removed; remove these by hand before running it again: ' +
+      `${room}/CLAUDE.md, ${room}/AGENTS.md, ${room}, ${ROOMS}, TaskChute/AI`);
     expect((await stat(join(box.vault, room, 'AGENTS.md'))).isFile()).toBe(true);
   });
 });

@@ -134,14 +134,15 @@ export class PlannedVaultService extends VaultService {
   override async ensureDir(_absoluteOrRelativePath: string): Promise<void> {}
 
   /** A folder not there yet is planned (`mkdir`), its parents with it, as the real one makes them. */
-  override async ensureVaultDir(vaultRelativeDir: string): Promise<string[]> {
+  override async ensureVaultDir(vaultRelativeDir: string, made: string[] = []): Promise<string[]> {
     const missing = this.missingFolders(vaultRelativeDir);
-    if (missing.length === 0) return [];
+    if (missing.length === 0) return made;
     const absPath = this.resolve(vaultRelativeDir);
     if (this.plan.checkAccess && !(await canWriteIn(absPath))) throw permissionDenied(absPath);
     this.plan.record('mkdir', absPath);
     this.plannedFolders.add(absPath);
-    return missing;
+    made.push(...missing);
+    return made;
   }
 
   override async removeMadeFile(vaultRelativePath: string): Promise<void> {

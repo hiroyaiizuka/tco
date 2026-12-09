@@ -255,7 +255,7 @@ test('tco project add makes the note and the AI room the plugin makes; the plugi
     // The project's Edit dialog shows the same text in its AI instructions field.
     const dialog = await openProjectEditDialog(page, plain.project.path);
     expect(await dialog.locator('.project-instructions-input').inputValue()).toBe(INSTRUCTIONS);
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByRole('button', { name: 'キャンセル', exact: true }).click();
     await expect(dialog).toBeHidden();
   } finally {
     fs.rmSync(claudeDir, { recursive: true, force: true });

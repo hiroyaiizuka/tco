@@ -252,11 +252,22 @@ export class VaultService {
     return missing;
   }
 
-  /** Ensure a vault-relative directory exists. Returns the folders it made, top first. */
-  async ensureVaultDir(vaultRelativeDir: string): Promise<string[]> {
-    const missing = this.missingFolders(vaultRelativeDir);
-    if (missing.length > 0) await mkdir(this.resolve(vaultRelativeDir), { recursive: true });
-    return missing;
+  /**
+   * Ensure a vault-relative directory exists, making one folder at a time.
+   * Each folder this call makes is added to `made` (top first) as soon as it
+   * is made, so a caller undoing a failed command has them even when a deeper
+   * one fails; one another writer made meanwhile is not. Returns `made`.
+   */
+  async ensureVaultDir(vaultRelativeDir: string, made: string[] = []): Promise<string[]> {
+    for (const folder of this.missingFolders(vaultRelativeDir)) {
+      try {
+        await mkdir(this.resolve(folder));
+        made.push(folder);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || !this.getFolderState(folder).exists) throw err;
+      }
+    }
+    return made;
   }
 
   /** Removes a file this run made (to undo a command that failed partway); never anything else. */

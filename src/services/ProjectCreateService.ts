@@ -162,30 +162,29 @@ export class ProjectCreateService {
    * a step fails, removes what the earlier steps made and rethrows.
    */
   async write(plan: ProjectNotePlan): Promise<void> {
-    const made: Array<{ path: string; folder: boolean }> = [];
-    const folders = async (dir: string): Promise<void> => {
-      for (const path of await this.vault.ensureVaultDir(dir)) made.push({ path, folder: true });
-    };
+    const files: string[] = [];
+    const folders: string[] = [];
     const create = async (path: string, content: string): Promise<void> => {
       if (!(await this.vault.createFile(path, content))) {
-        throw new Error(`${path} appeared while the project was being made; nothing was written. Run the command again.`);
+        throw new Error(`${path} appeared while the project was being made; run the command again.`);
       }
-      made.push({ path, folder: false });
+      files.push(path);
     };
     try {
-      await folders(plan.folder);
-      await folders(plan.room.path);
+      await this.vault.ensureVaultDir(plan.folder, folders);
+      await this.vault.ensureVaultDir(plan.room.path, folders);
       for (const [path, content] of roomFiles(plan.room)) await create(path, content);
-      await folders(plan.room.sources);
+      await this.vault.ensureVaultDir(plan.room.sources, folders);
       await create(plan.path, plan.content);
     } catch (err) {
+      if (files.length === 0 && folders.length === 0) throw err;
       const left: string[] = [];
-      for (const { path, folder } of made.reverse()) {
-        await (folder ? this.vault.removeMadeFolder(path) : this.vault.removeMadeFile(path)).catch(() => left.push(path));
-      }
-      if (left.length === 0) throw err;
+      for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
+      for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(`${msg} What it had made could not all be removed; remove these by hand: ${left.join(', ')}`);
+      throw new Error(left.length === 0
+        ? `${msg} Nothing this run made is left.`
+        : `${msg} What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
     }
   }
 

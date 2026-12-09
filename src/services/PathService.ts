@@ -31,7 +31,8 @@ export class PathService {
     const mode = this.settings.locationMode ?? 'vaultRoot';
     if (mode === 'specifiedFolder') {
       const specified = (this.settings.specifiedFolder || '').trim();
-      if (specified) return this.normalizePath(specified);
+      // As the plugin reads it, through Obsidian's normalizePath (no-break spaces, NFC).
+      if (specified) return this.normalizePath(obsidianNormalizePath(specified));
     }
     return '';
   }
