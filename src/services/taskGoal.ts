@@ -94,7 +94,7 @@ export async function newTaskGoal(
   return { lines: goalValue(choice, taskPath).lines, warnings: warningsFor(choice, inherited) };
 }
 
-/** A warning when the task's own goal takes the place of a different goal its project gives it. */
+/** A warning when the task's own goal overrides a different goal its project gives it. */
 export async function projectGoalWarnings(
   goals: GoalService,
   choice: TaskGoalChoice,
@@ -122,7 +122,7 @@ function warningsFor(choice: GoalChosen, inherited: InheritedGoal | null): GoalW
   return [{
     code: 'project-goal-not-inherited',
     path: inherited.projectPath,
-    message: `This task's own goal "${choice.goal.name}" takes the place of the goal "${inherited.goal.name}" ` +
-      `of its project ${inherited.projectPath}; the task no longer inherits that goal.`,
+    message: `This task's own goal "${choice.goal.name}" overrides the goal "${inherited.goal.name}" ` +
+      `of its project ${inherited.projectPath}, so the task does not inherit that goal.`,
   }];
 }

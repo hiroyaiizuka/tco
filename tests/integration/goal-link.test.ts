@@ -99,6 +99,12 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(hash.exitCode).toBe(1);
     expect(hash.body.error).toMatch(/^A link to TaskChute\/Goals\/Goal - C#\.md would not lead back to it/);
 
+    expect(await tco('add', 'x', '--goal', ' ')).toEqual({ exitCode: 1, body: { success: false, error: '--goal must not be empty.' } });
+    expect(await tco('add', 'x', '--goal', 'a'.repeat(256))).toEqual({
+      exitCode: 1,
+      body: { success: false, error: '--goal is too long (256 chars). Maximum is 255 characters.' },
+    });
+
     expect(await taskNotes()).toEqual(notes);
   });
 
@@ -160,7 +166,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     const warning = {
       code: 'project-goal-not-inherited',
       path: LAUNCH,
-      message: `This task's own goal "Alpha" takes the place of the goal "Beta" of its project ${LAUNCH}; the task no longer inherits that goal.`,
+      message: `This task's own goal "Alpha" overrides the goal "Beta" of its project ${LAUNCH}, so the task does not inherit that goal.`,
     };
     expect(added.body).toMatchObject({ goal: { path: ALPHA, name: 'Alpha' }, warnings: [warning] });
     expect(await box.readText(added.path)).toContain('\nproject: Project - Launch\ngoal: "[[Goal - Alpha]]"\n---\n');
@@ -200,7 +206,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(await printed('Carried', '--project', 'Project - Launch', '--goal', 'Beta')).toEqual([`  Goal: Beta (${BETA}, through its project)`]);
     expect(await printed('Overrides', '--project', 'Project - Launch', '--goal', 'Alpha')).toEqual([
       `  Goal: Alpha (${ALPHA})`,
-      `Warning: This task's own goal "Alpha" takes the place of the goal "Beta" of its project ${LAUNCH}; the task no longer inherits that goal.`,
+      `Warning: This task's own goal "Alpha" overrides the goal "Beta" of its project ${LAUNCH}, so the task does not inherit that goal.`,
     ]);
   });
 

@@ -8,7 +8,7 @@ import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTask
 import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
+import { checkText, isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 const BODY_FILE = { option: '--body-file', noun: 'body' };
@@ -224,15 +224,6 @@ async function promptOf(options: EditOptions, readStdin: () => Promise<string>):
     throw new Error(`--prompt-file ${source}; use --prompt '' to clear the prompt.`);
   }
   return checkPrompt(text.replace(/\r?\n$/, ''));
-}
-
-function checkText(option: string, value: string): string {
-  if (value.trim() === '') throw new Error(`${option} must not be empty.`);
-  if (!isSafeString(value)) throw new Error(`${option} must not contain control characters.`);
-  if (value.length > MAX_TASK_NAME_LENGTH) {
-    throw new Error(`${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
-  }
-  return value;
 }
 
 const SHOWN: Record<string, keyof NoteFields> = {

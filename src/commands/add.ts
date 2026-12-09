@@ -10,7 +10,7 @@ import { resolveDate, isValidTime } from '../utils/date.js';
 import { generateTaskId } from '../utils/id.js';
 import { formatOutput } from '../utils/output.js';
 import { resolveRecipeReference } from '../utils/recipeReference.js';
-import { isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
+import { checkText, isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 export interface AddOptions {
@@ -131,11 +131,8 @@ export async function addCommand(
 
   let goal: TaskGoalChoice | undefined;
   if (options.goal !== undefined) {
-    if (options.goal.trim() === '' || !isSafeString(options.goal)) {
-      return fail('--goal must name a goal (its vault path, note name or display name).');
-    }
     try {
-      goal = await chooseTaskGoal(services.goalService, options.goal);
+      goal = await chooseTaskGoal(services.goalService, checkText('--goal', options.goal));
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
     }

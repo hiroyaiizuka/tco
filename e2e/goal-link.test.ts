@@ -154,8 +154,8 @@ describe('tco add / edit --goal, --no-goal（LEV-468）', () => {
     expect(overrides.warnings).toEqual([{
       code: 'project-goal-not-inherited',
       path: LAUNCH,
-      message: `This task's own goal "Alpha" takes the place of the goal "講座で見せる" of its project ${LAUNCH}; ` +
-        'the task no longer inherits that goal.',
+      message: `This task's own goal "Alpha" overrides the goal "講座で見せる" of its project ${LAUNCH}, ` +
+        'so the task does not inherit that goal.',
     }]);
     expect(read(overrides.filePath)).toContain('\ngoal: "[[Goal - Alpha]]"\n---\n');
 

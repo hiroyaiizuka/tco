@@ -60,7 +60,7 @@ export interface EditResult {
   ai: EditedAiTask | null;
   /** With --goal / --no-goal: the task's own goal after the edit. */
   goal?: GoalRef | null;
-  /** With --goal: a different goal the task's project gives it, which the task no longer inherits. */
+  /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. */
   warnings?: GoalWarning[];
 }
 

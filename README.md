@@ -365,7 +365,7 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 
 - `<ゴール>` は `tco goal show` と同じ探し方（Vault からのパス・ノート名・表示名。`.md` は省略可）。無ければ exit 1、2 つ以上に合えば exit 1 で `candidates` に候補を出します。ゴール機能（`goalFeatureEnabled`）がオフの Vault も exit 1。どれも何も書きません。
 - リンクの中身は、Vault の中にそのノート名（大文字小文字は問わない）の `.md` が 1 つならノート名だけ、2 つ以上なら Vault からのパス（`.md` なし）です（Obsidian の `fileToLinktext` の「最短」と同じ）。
-- `--project` のプロジェクトのノートに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` を出します（タスク自身のゴールが勝ち、プロジェクトのゴールは受け継がなくなる）。プロジェクトのゴールが `--goal` と同じなら、プラグインの「タスクを追加」と同じく `goal` は書かず、タスクはプロジェクトから受け継ぎます。
+- `--project` のプロジェクトのノートに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` を出します（タスク自身のゴールが勝ち、プロジェクトのゴールは受け継がない。`tco edit --goal` でも、書き換えない 2 回目でも同じ warning が出ます）。プロジェクトのゴールが `--goal` と同じなら、プラグインの「タスクを追加」と同じく `goal` は書かず、タスクはプロジェクトから受け継ぎます。
 - `--json` の出力に `goal: { path, name }` と `warnings` が足されます。
 
 **JSON出力例：**
