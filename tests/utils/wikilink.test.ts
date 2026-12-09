@@ -14,11 +14,15 @@ describe('wikilink', () => {
       expect(fileToLinktext(goal, [goal, 'Archive/Goal - Dup (2).md'])).toBe('Goal - Dup');
     });
 
-    it('counts NFC and NFD spellings of a name as the same name and spells the link as the file is named', () => {
+    it('counts NFC and NFD spellings of a name as the same name and writes NFC', () => {
       const goal = 'Goals/ゴール.md'.normalize('NFD');
-      expect(fileToLinktext(goal, [goal])).toBe('ゴール'.normalize('NFD'));
-      expect(fileToLinktext(goal, [goal, 'Other/ゴール.md'.normalize('NFC')])).toBe('Goals/ゴール'.normalize('NFD'));
-      expect(fileToLinktext(goal, ['Goals/ゴール.md'.normalize('NFC')])).toBe('ゴール'.normalize('NFD'));
+      expect(fileToLinktext(goal, [goal])).toBe('ゴール'.normalize('NFC'));
+      expect(fileToLinktext(goal, [goal, 'Other/ゴール.md'.normalize('NFC')])).toBe('Goals/ゴール'.normalize('NFC'));
+    });
+
+    it('counts a note whose path differs from the goal\'s only in letter case as another note', () => {
+      const goal = 'Goals/Goal - X.md';
+      expect(fileToLinktext(goal, [goal, 'goals/Goal - X.md'])).toBe('Goals/Goal - X');
     });
   });
 

@@ -1,4 +1,4 @@
-import { readdir } from 'node:fs/promises';
+import { readdir, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { addCommand } from '../../src/commands/add';
@@ -123,6 +123,16 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     const readBody = twinWhileReading('Archive/Goal - Alpha.md', 'New body.\n');
     await editCommand(services, taskId, { json: true, goal: 'Alpha', bodyFile: '-' }, readBody);
     expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Alpha]]"\n');
+  });
+
+  it('links a goal in a symlinked goals folder, which the vault-wide walk skips', async () => {
+    await box.write('.store/goals/Goal - Far.md', '---\nstatus: todo\n---\n');
+    await symlink(join(box.vault, '.store/goals'), join(box.vault, 'Linked'));
+    await box.write(SETTINGS, JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'Linked' }));
+
+    const { path, body } = await add('Far', '--goal', 'Far');
+    expect(body.goal).toEqual({ path: 'Linked/Goal - Far.md', name: 'Far' });
+    expect(await box.readText(path)).toContain('\ngoal: "[[Goal - Far]]"\n');
   });
 
   it('finds a goal by a vault path longer than a task name may be', async () => {

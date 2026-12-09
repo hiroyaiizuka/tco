@@ -128,6 +128,31 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
   await waitForIndexed(page, guideTask.filePath);
   await waitForIndexed(page, blogTask.filePath);
 
+  // For the NFD-named goals: the link the plugin would write, which spellings of it Obsidian resolves, and tco's link.
+  const nfd = await page.evaluate(pairs => {
+    const app = window.app as unknown as {
+      vault: { getAbstractFileByPath(p: string): unknown };
+      metadataCache: {
+        fileToLinktext(file: unknown, sourcePath: string, omitMdExtension?: boolean): string;
+        getFirstLinkpathDest(linkpath: string, sourcePath: string): { path: string } | null;
+        getCache(path: string): { frontmatter?: Record<string, unknown> } | null;
+      };
+    };
+    return pairs.map(([taskPath, goalPath]) => {
+      const linktext = app.metadataCache.fileToLinktext(app.vault.getAbstractFileByPath(goalPath), taskPath, true);
+      const resolves = (text: string) => app.metadataCache.getFirstLinkpathDest(text, taskPath)?.path ?? null;
+      return {
+        goal: goalPath,
+        plugin: `[[${linktext}]]`,
+        nfcResolves: resolves(linktext.normalize('NFC')),
+        nfdResolves: resolves(linktext.normalize('NFD')),
+        tco: app.metadataCache.getCache(taskPath)?.frontmatter?.goal,
+      };
+    });
+  }, [[guideTask.filePath, guide], [blogTask.filePath, blog]] as Array<[string, string]>);
+  expect(nfd.map(n => codePoints(String(n.tco))), codePoints(JSON.stringify(nfd)))
+    .toEqual(nfd.map(n => codePoints(n.plugin)));
+
   await openGoalTree(page);
   const expected = {
     [alpha]: [`${overrides.filePath} (task)`, `${own.filePath} (task)`].sort(),

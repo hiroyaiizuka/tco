@@ -156,7 +156,7 @@ export async function addCommand(
     if (goal && options.promptFile === '-') goal = await chooseTaskGoalAgain(services.goalService, goal);
     goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
   } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err));
+    return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
   }
 
   await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [...ai?.lines ?? [], ...goalLines?.lines ?? []]);

@@ -49,13 +49,25 @@ export async function chooseTaskGoal(goals: GoalService, query: string | null): 
  * a while, and the link's spelling depends on the other notes in the vault.
  */
 export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalChoice): Promise<TaskGoalChoice> {
-  return choice.goal ? chooseTaskGoal(goals, choice.goal.path) : choice;
+  if (!choice.goal) return choice;
+  try {
+    return await chooseTaskGoal(goals, choice.goal.path);
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    throw new GoalLookupError(`The goal ${choice.goal.path} changed while stdin was read (${reason}); nothing was written.`,
+      err instanceof GoalLookupError ? err.candidates : []);
+  }
 }
 
-/** The vault's notes once the task's note is among them (a new task is not on disk yet). */
+/**
+ * The vault's notes once the task's note and the goal are among them: a new task
+ * is not on disk yet, and the vault-wide walk skips a symlinked folder that the
+ * goals folder listing follows, as Obsidian does.
+ */
 function filesWith(choice: GoalChosen, taskPath: string): readonly string[] {
   const { vaultFiles } = choice.loaded;
-  return vaultFiles.includes(taskPath) ? vaultFiles : [...vaultFiles, taskPath];
+  const missing = [choice.goal.path, taskPath].filter(path => !vaultFiles.includes(path));
+  return missing.length === 0 ? vaultFiles : [...vaultFiles, ...missing];
 }
 
 function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Record<string, unknown>): string | null {
