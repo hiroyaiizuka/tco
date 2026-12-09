@@ -1,6 +1,26 @@
-import { readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
+import { fileToLinktext, readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
 
 describe('wikilink', () => {
+  describe('fileToLinktext', () => {
+    it('is the note name alone when no other markdown note in the vault has it', () => {
+      const files = ['TaskChute/Goals/Goal - 講座で見せる.md', 'TaskChute/Tasks/x.md', 'Goal - 講座で見せる.pdf'];
+      expect(fileToLinktext('TaskChute/Goals/Goal - 講座で見せる.md', files)).toBe('Goal - 講座で見せる');
+    });
+
+    it('is the vault path without .md when another note has the same name, in any letter case', () => {
+      const goal = 'TaskChute/Goals/Goal - Dup.md';
+      expect(fileToLinktext(goal, [goal, 'Archive/Goal - Dup.md'])).toBe('TaskChute/Goals/Goal - Dup');
+      expect(fileToLinktext(goal, [goal, 'Archive/goal - dup.md'])).toBe('TaskChute/Goals/Goal - Dup');
+      expect(fileToLinktext(goal, [goal, 'Archive/Goal - Dup (2).md'])).toBe('Goal - Dup');
+    });
+
+    it('counts NFC and NFD spellings of a name as the same name and writes NFC', () => {
+      const goal = 'Goals/ゴール.md'.normalize('NFD');
+      expect(fileToLinktext(goal, [goal])).toBe('ゴール'.normalize('NFC'));
+      expect(fileToLinktext(goal, [goal, 'Other/ゴール.md'.normalize('NFC')])).toBe('Goals/ゴール'.normalize('NFC'));
+    });
+  });
+
   describe('readWikilinkPath', () => {
     it('extracts linkpath from wikilinks, aliases, headings, and bare paths', () => {
       expect(readWikilinkPath('[[Goal - Parent]]')).toBe('Goal - Parent');

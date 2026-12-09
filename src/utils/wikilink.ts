@@ -149,3 +149,28 @@ export function resolveLink(
 
   return matched[0].original;
 }
+
+/** A vault path as a link spells it: NFC, without `.md`. */
+function linkpathOf(path: string): string {
+  return normalizeVaultPath(path).normalize('NFC').replace(/\.md$/i, '');
+}
+
+function nameOf(linkpath: string): string {
+  return linkpath.slice(linkpath.lastIndexOf('/') + 1);
+}
+
+/**
+ * The link text Obsidian's `metadataCache.fileToLinktext(file, sourcePath, true)`
+ * gives a markdown note with the default "shortest" link format: the note name
+ * alone when no other markdown note in `vaultFiles` has that name (letter case
+ * aside), else its vault path; `.md` left off either way.
+ */
+export function fileToLinktext(path: string, vaultFiles: readonly string[]): string {
+  const linkpath = linkpathOf(path);
+  const name = nameOf(linkpath);
+  const shared = vaultFiles.some(file => {
+    const other = linkpathOf(file);
+    return other !== linkpath && nameOf(other).toLowerCase() === name.toLowerCase();
+  });
+  return shared ? linkpath : name;
+}
