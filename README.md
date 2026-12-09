@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
-- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）、プロジェクトの状態・ゴール・AI への指示（`tco project list` / `tco project show`）
+- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）、プロジェクトの状態・ゴール・AI への指示（`tco project list` / `tco project show`）、タスク 1 つが何のためにあるか（ゴールの道筋とプロジェクトの AI への指示。`tco context`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
@@ -1145,6 +1145,46 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
 
 `tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
 
+### `tco context <taskId>` - このタスクは何のため？（ゴールの道筋と AI への指示）
+
+AI タスクを TaskChute で ▶ すると、プラグインは AI への最初の依頼文の頭に「ゴールの道筋」（タスクの効くゴールと、その上のゴール。最大 3 段）と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI（Claude Code・Codex など）にはそれが届かないので、「このタスクは何のため？」と聞かれたら、まずこれを打ちます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# プラグインが依頼文の頭に付けるのと 1 文字ずつ同じ文面（それだけを出す）
+tco context tc-task-xxx --format prompt
+
+# 中身を JSON で
+tco context tc-task-xxx --json
+
+# 人向けの要約
+tco context tc-task-xxx
+```
+
+- `--format prompt` は「ゴールの道筋」と「Project instructions」を `---` の行でつないだ文字列だけを出します（片方しか無ければ片方）。ゴールのノートと指示のノートは、Vault のフォルダからの絶対パスで書きます。文面はプラグイン（3.1.1）の日本語のもので、長い時の縮め方（道筋は 3000 字を超えたら上のゴールから目的・達成ラインを 160 字に縮め、まだ超えれば外す。指示は 4000 字で切る）も同じです。プラグインが自分の実行で足すもの（タスク自身の依頼・レシピの実行契約・終わったら進み具合を書く 1 行）は入りません。どちらも無ければ空の行を 1 つ出し、標準エラーにその旨を 1 行出して exit 0。
+- 効くゴールは、タスク自身の `goal`、無ければプロジェクトの `goal`（`source` が `task` / `project`）。ゴール機能がオフ、またはゴールが無ければ `goal: null`・`goalPath: []` で、指示だけを返します。
+- `goalPath` は効くゴールから親へ最大 3 段を、いちばん上のゴールから順に並べたもの。`purpose`・`successLine` はノートの見出し `目的`／`Purpose` と `達成ライン`／`Success line` の節（縮めない）、`notePath` は Vault からのパスです。`parent_goal` が輪になっていたら、そこで止めます。
+- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` は `tco project show` と同じ読み方の `{ path, body }`、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。
+- `--json` と `--format prompt` は一緒に使えません（exit 1）。`--format` は `prompt` だけ。無い taskId は exit 1。
+
+**JSON出力例（`tco context tc-task-xxx --json`）：**
+
+```json
+{
+  "success": true,
+  "task": { "taskId": "tc-task-xxx", "path": "TaskChute/Tasks/広告文.md", "name": "広告文を書く", "targetDate": "2026-12-09", "isAiTask": true },
+  "project": { "path": "TaskChute/Projects/Project - 配布.md", "name": "配布の準備", "status": "in-progress" },
+  "goal": { "path": "TaskChute/Goals/Goal - 集客する.md", "name": "集客する", "source": "project" },
+  "goalPath": [
+    { "name": "会社を伸ばす", "purpose": "売上を倍にする", "successLine": "年商 2 億", "notePath": "TaskChute/Goals/Goal - 会社を伸ばす.md" },
+    { "name": "講座を出す", "purpose": "受講者に tco を配る", "successLine": "", "notePath": "TaskChute/Goals/Goal - 講座を出す.md" },
+    { "name": "集客する", "purpose": "Fill the seats", "successLine": "100 people by 12/23", "notePath": "TaskChute/Goals/Goal - 集客する.md" }
+  ],
+  "instructions": { "path": "TaskChute/AI/Projects/Project - 配布/AGENTS.md", "body": "日本語で答える。" },
+  "recipe": { "path": "TaskChute/Recipes/告知.md" },
+  "warnings": []
+}
+```
+
 ---
 
 ## AI Agent Integration
@@ -1187,18 +1227,21 @@ tco add "議事録を書く" --time 15:00 --estimate 30 --project "会議" --jso
 # 3. タスクを明日に延期
 tco move tc-task-xxx --date tomorrow --json
 
-# 4. タスクを始めて、終えたら止める
+# 4. このタスクが何のためかを読む（プラグインが AI への依頼文の頭に付ける文面）
+tco context tc-task-www --format prompt
+
+# 5. タスクを始めて、終えたら止める
 tco start tc-task-www --json
 tco comment tc-task-www "ここまでで半分" --json
 tco stop tc-task-www --comment "見積もりより 10 分長かった" --focus 4 --energy 3 --json
 
-# 5. 完了したタスクをルーチン化
+# 6. 完了したタスクをルーチン化
 tco routinize tc-task-yyy --type daily --json
 
-# 6. 不要なタスクを削除
+# 7. 不要なタスクを削除
 tco delete tc-task-zzz --json
 
-# 7. 間違えたら戻す（実行を未実行に、一時削除を元に）
+# 8. 間違えたら戻す（実行を未実行に、一時削除を元に）
 tco reset tc-task-www --json
 tco restore tc-task-zzz --json
 ```

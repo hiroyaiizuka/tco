@@ -49,6 +49,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | `e2e/folder-names.test.ts` | 複数形だけの Vault・フォルダが無い Vault・両方ある Vault（`folderNames` 記憶あり／空フォールバック）での `add` / `list` / `start` / `stop` / `doctor` / `--dry-run`（`plannedWrites`）がプラグインと同じ決め方で動き、`data.json` を書き換えない |
 | `e2e/projects.test.ts` | 既定のフォルダ（`projectsFolder` 無し）に AI の部屋・古い形の指示ノート・指示なし・部屋が消えた・`title` つきのプロジェクトを置き、`project list` の全項目と `--status`、`project show` の全キー（パス・ノート名・表示名・大文字小文字の違う名前で同じ物）、`ancestors` が根から順、`tasks` が `goal_order` 順、古い形の指示の本文、`instructions-not-found` の `warnings`。2 件以上合うと exit 1 と `candidates`、無ければ exit 1。同じノート名がほかにあると `linkValue` がパスになる。フォルダが無ければ空と `projects-folder-missing`。Vault と HOME のファイルは変わらない（`TCO_READONLY=1` でも動く） |
 | `e2e/goals.test.ts` | `goalFeatureEnabled` オフ・`goalsFolder` 未設定・親子階層と `compareGoals` 並び順・プロジェクト数（`project-instructions` 除外）・効くゴールによるタスク数・壊れた親／自己参照／循環の `warnings`・`tco doctor` の `goals` check・読み取り専用（`TCO_READONLY=1`）。`goal show`：直接 1 つと受け継ぎ 2 つのタスク（`goal` が別のゴールのタスクは出ない）・プロジェクト・子・上の道筋・`### 目的` と英語の `## Purpose`・パス／ノート名／表示名での指定・同じ表示名 2 つで exit 1 と `candidates`・無いゴールとオフで exit 1・Vault と HOME を変えない |
+| `e2e/context.test.ts` | 4 段のゴール（会社を伸ばす > 講座を出す > 集客する > 広告）・`title` つきのプロジェクトと AI への指示・3 つのタスク（自身の `goal`、プロジェクトから受け継ぐ `goal`、レシピだけの AI タスク）で、`context --json` の全キーと順（`goalPath` は上から 3 段、`source`）、`--format prompt` の stdout が手で書いた期待の文字列と 1 文字ずつ同じ（ノートは一時 Vault の絶対パス、プロジェクト名はノート名）、受け継ぎのタスクの道筋、どちらも無いタスクで空の行と stderr の 1 行で exit 0、人向けの要約、`--json` と `--format prompt` の両方・`prompt` 以外の `--format`・無い taskId は exit 1。`--dry-run` と `TCO_READONLY=1` でも同じ出力で、Vault と HOME のファイルは変わらない（`.tcorc` を作らない） |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -74,6 +75,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `plural-folders.spec.ts` | 新しい Vault（空、複数形 `TaskChute/Tasks`・`TaskChute/Logs`）で、`tco add` したタスクが画面に出て、`tco start`・`tco stop` が running → done になり実行ログへ畳まれ、単数形フォルダを作らない |
 | `projects.spec.ts` | プラグインのプロジェクトの「Edit」画面（Pro の判定だけ試験の間 true にする）で AI への指示を保存し、プラグインが作った AI の部屋の `AGENTS.md` を `tco project show` が読み、本文が画面を開き直して出る本文（`ProjectInstructionsStore.read`）と一致する。表示名・つながるタスクの名前と並びが画面と同じ、`linkValue` が Obsidian の `fileToLinktext` と同じでタスクから解けるとこのプロジェクト、`tco project list` の全項目 |
 | `goals.spec.ts` | プラグインの「Create goal」モーダルで作ったゴールとプロジェクト・タスクを `GoalTreeView` で開き、`tco goal list` / `tco goal tree` / `tco doctor` が木の形・並び順（`compareGoals`）・期限・件数までプラグインと一致することを確かめる。`tco goal show` の子・プロジェクト・タスク（`source`・`projectPath`・`taskId`）がプラグインの木の同じゴールの節と一致し、プラグインのテンプレートの見出しに書いた目的・達成ラインを読めることを確かめる |
+| `context.spec.ts` | 4 段のゴール（目的が 2000 字のゴールを 2 つ入れて道筋を 3000 字より長くする）と 4000 字より長い AI への指示のプロジェクトにつながる AI タスクで、プラグインの `aiTaskManager.prepareRun(file).prompt`（本物の最初の依頼文。AI の機能と headless の実行を入れ、claude は何もしない stub、Pro の判定だけ試験の間 true にする）が、`tco context --format prompt` の道筋＋プラグインが足す進み具合の 1 行（ja の文面）・指示・タスクの依頼文を `\n\n---\n\n` でつないだ物と 1 文字ずつ同じ。ゴールの無いプロジェクトのタスクでは、依頼文が `tco context --format prompt` の指示＋依頼文と同じ。道筋が下の 3 段だけ（いちばん上のゴールは出ない）、縮めた印（「…」）、続きのノートの案内、プロジェクト名がノート名であることも見る。何も起動しない |
 
 ### CI だけで回す
 
