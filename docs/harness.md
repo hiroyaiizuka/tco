@@ -22,16 +22,19 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 - Windows の結果は CI でしか見られない（手元は Mac）。push して `gh run view <id> --log-failed` で読む。macOS の結果は手元の `npm run check`・`npm run test:e2e` で先に分かる。
 - `.gitattributes` の `* text=auto eol=lf` で、Windows の checkout でも見本 Vault・期待値・手引きは LF のまま。CRLF を試すテストは、CRLF を文字列で組む。
 - OS の絶対パス（`plannedWrites` の `path` など）は OS の区切りで出る。テストで比べる時は `posixRelative`（`tests/integration/execution-sandbox.ts`）で `/` にそろえるか、期待値を `path.join`・`path.resolve` で組む。`/tmp/...` を絶対パスとして決め打ちしない（Windows では `D:\tmp\...` になる）。Vault の中のパス（`TaskChute/Task/…`）は、どの OS でも `/`。
-- Windows の `chmod` は、ファイルの読み取り専用属性を立て外しするだけ。フォルダは書けて一覧も読め、ファイルは読め、ほかのモードは残らない。フォルダの書き込み・一覧を止める、ファイルを読めなくする、モードが残るかを見る、のどれかのテストは `itWithPosixPermissions`（`tests/permissions.ts`）で書き、root と Windows では飛ばす。ファイルを `0o444` にして書き込みの失敗を見るテストは Windows でも回る（エラーは `EACCES` ではなく `EPERM`）。
+- Windows の `chmod` は、ファイルの読み取り専用属性を立て外しするだけ。フォルダは書けて一覧も読め、ファイルは読め、ほかのモードは残らない。フォルダの書き込み・一覧を止める、ファイルを読めなくする、モードが残るかを見る、のどれかのテストは `itWithPosixPermissions`（`tests/permissions.ts`）で書き、root と Windows では飛ばす（Windows で回しても、止めたつもりの道を通らずに緑になるだけ）。ファイルを `0o444` にして書き込みの失敗を見るテストは Windows でも回る。本当の書き込みのエラーは Windows では `EACCES` ではなく `EPERM`、`--dry-run` の判定（`permissionDenied`）は OS に依らず `EACCES`。
 
 Windows で飛ばしているテスト（どれもフォルダの権限・読めないファイル・モードの保持を見る物）：
 
 | テスト | 飛ばす理由 |
 | --- | --- |
 | `tests/integration/doctor.test.ts` › flags a log folder tco cannot write to | フォルダの `0o555` が書き込みを止めない |
-| `tests/integration/doctor.test.ts` › flags a task folder tco cannot write to | 同上（受信箱のファイルを読み取り専用にする半分は、別のテストとして Windows でも回る） |
+| `tests/integration/doctor.test.ts` › flags this device's inbox file and a task folder tco cannot write to | 同上（受信箱のファイルだけを読み取り専用にするテストは、別に Windows でも回る） |
 | `tests/integration/dry-run.test.ts` › --dry-run fails where the real trash or ~/.tcorc write would… | 同上（タスクのフォルダと HOME） |
+| `tests/integration/dry-run.test.ts` › --dry-run appends to an inbox file it may write even in a folder it may not | 同上（受信箱のフォルダ） |
 | `tests/integration/ai-show-list-doctor.test.ts` › still shows the task, with lastAiRun null, when the log folder cannot be listed | フォルダの `0o000` が一覧を止めない |
+| `tests/integration/ai-task.test.ts` › stops a timer whose note is gone even when the task folder cannot be read through | 同上 |
+| `tests/services/VaultService.test.ts` › lists only the files right in the folder with recursive: false, never reading a subfolder | 同上 |
 | `tests/services/TaskContextService.test.ts` › reads a goal note it cannot open… | ファイルの `0o000` が読み取りを止めない |
 | `tests/services/VaultService.test.ts` › writeFile › keeps the mode of the file it replaces | `0o600` のモードが残らない（置き換えて一時ファイルを残さない半分は、別のテストとして Windows でも回る） |
 

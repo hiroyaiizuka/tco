@@ -392,7 +392,7 @@ describe('--dry-run and TCO_READONLY', () => {
     }
   });
 
-  (asRoot ? it.skip : it)('--dry-run appends to an inbox file it may write even in a folder it may not', async () => {
+  itWithPosixPermissions('--dry-run appends to an inbox file it may write even in a folder it may not', async () => {
     const taskId = await add('Appender');
     await live('start', taskId);
     await live('stop', taskId);

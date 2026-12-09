@@ -137,7 +137,7 @@ describe('VaultService', () => {
       }
     });
 
-    it('lists only the files right in the folder with recursive: false, never reading a subfolder', async () => {
+    itWithPosixPermissions('lists only the files right in the folder with recursive: false, never reading a subfolder', async () => {
       const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-list-'));
       const vaultRoot = join(tempRoot, 'vault');
 
