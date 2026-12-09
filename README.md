@@ -13,6 +13,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
+- AI 向けの使い方の手引きを同梱（`tco skills list` / `tco skills get`）。手引きは tco の版と一緒に配られるので、使えるコマンドとずれない
 - ルーチン（繰り返しタスク）への変換
 - リマインダーの設定・解除
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -72,6 +73,37 @@ tco init /path/to/your/obsidian-vault
 | 1 | `--vault` オプション | `tco --vault /path/to/vault list` |
 | 2 | 環境変数 | `export TCO_VAULT_PATH=/path/to/vault` |
 | 3 | 設定ファイル | `~/.tcorc` (`tco init` で保存) |
+
+## Claude Code に使い方を教える
+
+tco には、AI 向けの使い方の手引き（使えるコマンド、出力の読み方、本物の Vault を壊さないための安全弁、ゴールに沿った動き方）が入っています。手引きは tco の版と一緒に配られるので、tco を上げれば手引きも同じ版になります。Claude Code には「使う前に `tco skills get tco` を読む」とだけ教え、本文は tco から読ませます。
+
+推奨は、ユーザーのスキルとして入れる形です（どのプロジェクトでも効きます）。tco を clone したフォルダで：
+
+```bash
+mkdir -p ~/.claude/skills/tco && cp skills/SKILL.md ~/.claude/skills/tco/SKILL.md
+```
+
+`skills/SKILL.md` が手元に無い時（npm で入れた時など）は、`~/.claude/skills/tco/SKILL.md` に次をそのまま書きます。
+
+```markdown
+---
+name: tco
+description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
+---
+
+tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
+
+手引きは tco の版と一緒に配られるので、ここに写さない。
+```
+
+プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
+
+```markdown
+- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
+```
+
+手引きの中身は `tco skills get tco` で、そのまま見られます（下の「`tco skills list` / `tco skills get`」）。
 
 ## Global Options
 
@@ -1203,6 +1235,30 @@ tco context tc-task-xxx
 
 ---
 
+### `tco skills list` / `tco skills get` - AI 向けの使い方の手引き
+
+tco に同梱の手引き（Markdown）を出します。AI（Claude Code・Codex など）が tco を使う前に読む物で、その版の tco で使えるコマンドと正しい使い方・安全弁が書いてあります。手引きはビルドで `dist/tco.js` の中に入るので、tco の版と必ず一致し、実行時にほかのファイルを読みません。Vault を使わないので、`tco init` の前でも、`--vault` が無くても動きます。読むだけで、何も書きません（`--dry-run` と `TCO_READONLY=1` は関係しません）。
+
+```bash
+# 手引きの一覧（名前と 1 行の説明）
+tco skills list
+
+# 全体の使い方と安全弁（Vault の確かめ方・--json の読み方・--dry-run・打たない操作・一日の流れ・コマンド早見表）
+tco skills get tco
+
+# ゴールに沿って動く手順（tco context の読み方・--goal でのつなぎ方・ゴールが無い時）
+tco skills get goals
+
+# JSON で（name・version・description・body）
+tco skills get tco --json
+```
+
+- `tco skills get <名前>` は本文をそのまま標準出力に出します。1 行目は版の目印 `<!-- tco-skill <名前> <tco の版> -->` です。
+- `--json` は、`skills list` が `{ "success": true, "skills": [{ "name", "description" }] }`、`skills get` が `{ "success": true, "name", "version", "description", "body" }` です。`version` は tco の版、`body` は `--json` 無しで出る本文と同じです。
+- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "skills": ["tco", "goals"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。
+
+---
+
 ## AI Agent Integration
 
 `tco` は AIエージェントからの利用を想定して設計されています。
@@ -1234,6 +1290,9 @@ export TCO_VAULT_PATH=/path/to/your/obsidian-vault
 ### ワークフロー例
 
 ```bash
+# 0. この版の tco の使い方と安全弁を読む
+tco skills get tco
+
 # 1. 今日のタスクを確認
 tco list --json
 

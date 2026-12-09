@@ -29,7 +29,8 @@ src/
 │   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
 │   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値。`projectConfig.ts`）
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
-│   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
+│   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
+│   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
 └─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）
 ```
@@ -67,6 +68,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-09 `tco skills list` / `tco skills get`（LEV-469）。AI 向けの手引き `skills/*.md` は、esbuild の `loader: { '.md': 'text' }` で `dist/tco.js` に文字列として入れる（型は `src/types/markdown.d.ts`、jest は `scripts/jest-markdown-transform.mjs` で同じ文字列にする）。理由：手引きが本体と同じ版で配られ、実行時に `fs` で `skills/` を読まないので `dist/tco.js` 1 ファイルで動く。生成した `.ts` を git に入れる案より、最新かを確かめる手順が要らない。版の目印 `<!-- tco-skill <名前> <版> -->` はファイルに書かず、`skills.ts` が `TCO_VERSION` から付ける（版を上げる時に手引きを直さなくてよい）。説明は `# ` 見出しのすぐ下の 1 行から取る。手引きの中の `tco …` は `tests/services/skillGuides.test.ts` が commander のコマンドの定義と突き合わせる。崩れる条件：ビルドを esbuild 以外に変える時は、`.md` を文字列にする仕組みを持ち込む。
 
 - 2026-12-09 `tco add` / `tco edit` の `--goal`・`--no-goal`（LEV-468）。値はプラグインの `setNoteGoal` と同じ `goal: "[[<linktext>]]"`（ダブルクォート。`toYamlQuoted`）で、`edit` は `editKeys` でその行だけ、`add` は `createFile` の `verbatimLines` で最後に書く。linktext は Obsidian の `fileToLinktext(goal, task.path, true)`（新しいリンクの形式が「最短」）をなぞる `utils/wikilink.ts` の `shortestLinktext`（`tco project show` の `linkValue` と同じ 1 つの実装）：Vault の `.md`（ドットで始まるフォルダを除く。新しいタスク自身も数える）にそのノート名が大文字小文字を問わず 1 つなら名前だけ、2 つ以上ならパス。綴りは NFC（NFD の名前のゴールにファイル名どおりの NFD の綴りで書いたリンクは、plugin-e2e で Obsidian のゴールの木に解けなかった）。ゴールのフォルダがシンボリックリンクだと Vault 全体の一覧に載らないので、`loadGoalNotes` の `vaultFiles` にゴールのノートを足す（Obsidian はたどる。goal list / tree / show のリンクの解決も同じ一覧を使う）。書く前に `readLinkedGoalPath` で読み戻し、そのゴールに解けない（名前に `#` など）なら書かない。タスク自身の `goal` がもうそのゴールに解けるなら書かない（冪等。書き方の違いも残す）。add でプロジェクトのゴールが同じなら書かないのは、プラグインの `TaskCreationController.linkGoalAndProject` と同じ。崩れる条件：Obsidian の「新しいリンクの形式」が「相対パス」「絶対パス」の Vault ではプラグインと linktext が違う（同じゴールに解けるので木には出る）。プラグインが linktext の決め方や引用符を変えたら、plugin-e2e の `goal-link.spec.ts` が落ちる。
 
