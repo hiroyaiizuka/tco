@@ -11,9 +11,9 @@ const read = (path: string) => readFileSync(join(ROOT, path), 'utf-8');
 function outsideFences(markdown: string): string[] {
   let fence: string | undefined;
   return markdown.split('\n').map(line => {
-    const marker = line.match(/^\s*(`{3,}|~{3,})/)?.[1];
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})/)?.[1];
     if (fence !== undefined) {
-      if (marker !== undefined && marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
+      if (marker !== undefined && line.trim() === marker && marker[0] === fence[0] && marker.length >= fence.length) fence = undefined;
       return '';
     }
     if (marker !== undefined) fence = marker;
@@ -33,16 +33,23 @@ function slug(heading: string): string {
     .replace(/ /g, '-');
 }
 
+/** Heading ids in order. A taken id gets the next `-<n>` for its base, as github-slugger numbers them. */
 function anchors(markdown: string): Set<string> {
-  const seen = new Map<string, number>();
-  return new Set(outsideFences(markdown).flatMap(line => {
+  const ids = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const line of outsideFences(markdown)) {
     const text = line.match(/^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/)?.[1];
-    if (text === undefined) return [];
+    if (text === undefined) continue;
     const base = slug(text);
-    const count = seen.get(base) ?? 0;
-    seen.set(base, count + 1);
-    return [count === 0 ? base : `${base}-${count}`];
-  }));
+    let id = base;
+    while (ids.has(id)) {
+      const count = (counts.get(base) ?? 0) + 1;
+      counts.set(base, count);
+      id = `${base}-${count}`;
+    }
+    ids.add(id);
+  }
+  return ids;
 }
 
 /** Inline links and images, and the destinations of reference definitions (`[name]: url`). */
@@ -102,6 +109,12 @@ describe('Markdown links in README.md, AGENTS.md, docs/ and skills/', () => {
       '```bash',
       '# 今日のタスクを表示',
       '```',
+      '````markdown',
+      '```bash',
+      '# まだコードブロックの中',
+      '````',
+      '## Setup',
+      '## Setup-1',
       '## Setup',
       '## Setup',
     ].join('\n'))]).toEqual([
@@ -111,6 +124,8 @@ describe('Markdown links in README.md, AGENTS.md, docs/ and skills/', () => {
       '手順-x-ⓐ',
       'setup',
       'setup-1',
+      'setup-2',
+      'setup-3',
     ]);
   });
 });
