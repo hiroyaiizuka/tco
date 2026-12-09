@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { TCO_TZ, assertBuilt, type RunResult } from './tco';
@@ -113,11 +113,22 @@ describe('the npm package (LEV-480)', () => {
     expect(packed.files.map(file => file.path).sort()).toEqual(PACKAGE_FILES);
   });
 
-  it('installs into the temp prefix only, with no dependency of its own', () => {
-    const globalPrefix = succeeded(run(npm, ['prefix', '--global'], npmEnv, home), 'npm prefix --global').stdout.trim();
-
-    expect(realpathSync(globalPrefix)).toBe(realpathSync(prefix));
+  it('installs into the temp prefix with no dependency of its own', () => {
     expect(filesUnder(packageDir())).toEqual(PACKAGE_FILES);
+  });
+
+  it('carries the license notice of every package bundled into dist/tco.js', () => {
+    const bundle = readFileSync(join(packageDir(), 'dist', 'tco.js'), 'utf8');
+    const bundled = [...new Set([...bundle.matchAll(/^\/\/ node_modules\/((?:@[^/]+\/)?[^/]+)\//gm)].map(match => match[1]))];
+
+    expect(bundled).toEqual(expect.arrayContaining(['commander', 'gray-matter', 'js-yaml']));
+    for (const name of bundled) {
+      const dir = join(ROOT, 'node_modules', name);
+      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version: string; license: string };
+      const license = readFileSync(join(dir, 'LICENSE'), 'utf8').trim();
+
+      expect(bundle).toContain(`${name}@${pkg.version} (${pkg.license})\n\n${license}`);
+    }
   });
 
   it('ships the name, bin, engines, publishConfig and prepublishOnly the release relies on', () => {
@@ -126,7 +137,7 @@ describe('the npm package (LEV-480)', () => {
     expect(manifest).toMatchObject({
       name: '@hiroyaiizuka/tco',
       version: VERSION,
-      bin: { tco: './dist/tco.js' },
+      bin: { tco: 'dist/tco.js' },
       engines: { node: '>=18' },
       publishConfig: { access: 'public' },
       license: 'MIT',

@@ -1,4 +1,6 @@
 import * as esbuild from 'esbuild';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const isWatch = process.argv.includes('--watch');
 
@@ -15,15 +17,34 @@ const buildOptions = {
     js: '#!/usr/bin/env node',
   },
   external: [],
-  sourcemap: true,
+  // The npm package ships dist/tco.js alone, so it must not point at a map it does not carry.
+  sourcemap: 'external',
   minify: false,
 };
 
+/**
+ * npm installs nothing beside tco (its dependencies are bundled), so the license notice
+ * of every package bundled into dist/tco.js goes at the end of that file.
+ */
+async function thirdPartyNotices() {
+  const { metafile } = await esbuild.build({ ...buildOptions, write: false, metafile: true, sourcemap: false });
+  const packageDirs = new Set(Object.keys(metafile.inputs).flatMap(input => input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.slice(1) ?? []));
+  const notices = [...packageDirs].sort().map(dir => {
+    const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+    const licenseFile = readdirSync(dir).find(name => /^licen[cs]e/i.test(name));
+    if (!licenseFile) throw new Error(`${pkg.name} is bundled into dist/tco.js but has no license file to carry`);
+    return `${pkg.name}@${pkg.version} (${pkg.license})\n\n${readFileSync(join(dir, licenseFile), 'utf8').trim()}`;
+  });
+  return `/*!\nThird-party software bundled into this file, with its license notices:\n\n${notices.join('\n\n---\n\n')}\n*/`;
+}
+
+const options = { ...buildOptions, footer: { js: await thirdPartyNotices() } };
+
 if (isWatch) {
-  const ctx = await esbuild.context(buildOptions);
+  const ctx = await esbuild.context(options);
   await ctx.watch();
   console.log('Watching for changes...');
 } else {
-  await esbuild.build(buildOptions);
+  await esbuild.build(options);
   console.log('Build complete.');
 }
