@@ -6,7 +6,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 
 ## はじめての人へ：入れ方
 
-自分で tco を打つのは、入れる・初期化する・確かめるの 3 回だけです。あとは Claude Code が tco を呼びます。コマンドは、Mac は「ターミナル」、Windows は「PowerShell」に 1 行ずつ打ちます。
+自分で tco を打つのは、入れる・初期化する・確かめるの 3 回だけです。あとは Claude Code が tco を呼びます。コマンドは、Mac は「ターミナル」、Windows は「コマンドプロンプト」に 1 行ずつ打ちます。
 
 ### 1. Node.js を入れる
 
@@ -25,14 +25,29 @@ tco --version
 
 版（`0.1.0` など）が出れば入っています。新しい版に上げる時も、同じ `npm install -g @hiroyaiizuka/tco` を打ちます。
 
+Mac で `EACCES`（permission denied）と出て止まった時は、Node.js の入れ物のフォルダに書けていません。次の 3 行を打ってターミナルを開き直し、もう一度 `npm install -g @hiroyaiizuka/tco` を打ちます（npm の入れ先を自分のホームの `~/.npm-global` に変えます）。
+
+```bash
+mkdir -p ~/.npm-global
+npm config set prefix ~/.npm-global
+echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
+```
+
 ### 3. Vault のフォルダを調べる
 
-Obsidian の左下の保管庫の名前から「保管庫を管理」を開き、使う保管庫の「…」→「Finder で表示」（Windows は「システムエクスプローラーで表示」）で、Vault のフォルダが開きます。Mac はそのフォルダをターミナルへドラッグするとパスが入り、Windows はエクスプローラーのアドレス欄からパスをコピーできます。
+Obsidian の左下の保管庫の名前から「保管庫を管理」を開き、使う保管庫の「…」→「Finder で表示」（Windows は「システムエクスプローラーで表示」）で、Vault のフォルダが開きます。
 
 ### 4. 初期化して確かめる
 
+Mac は `tco init ` と打ち（最後に空白を 1 つ）、開いた Vault のフォルダをターミナルへドラッグしてから Enter を押します。パスが入り、空白を含むパスもそのまま通ります。Windows は、エクスプローラーのアドレス欄からコピーしたパスを `"` で囲んで渡します。
+
 ```bash
-tco init "<Vault のフォルダ>"
+tco init "C:\Users\あなた\Documents\MyVault"
+```
+
+続けて、確かめます。
+
+```bash
 tco doctor
 ```
 
@@ -65,7 +80,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 
 ### 6. 気をつけること
 
-- ゴールのコマンド（`tco goal`・`tco project`・`tco context`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。
+- ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
 
 ### 7. TaskChute for Obsidian の使い方
 
@@ -106,7 +121,7 @@ npm run build
 
 ### `npm link` でどこからでも打てるようにする
 
-ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。npm で入れた `@hiroyaiizuka/tco` は link に置き換わり、`npm install -g @hiroyaiizuka/tco` で npm の版に戻ります。パッケージ名が `tco` だった頃（0.1.0 の公開より前）に link した物が残っていると、`npm install -g @hiroyaiizuka/tco` と `npm link` は `EEXIST`（`tco` が既にある）で止まるので、先に `npm rm -g tco` で外します。
+ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。npm で入れた `@hiroyaiizuka/tco` は link に置き換わり、`npm install -g @hiroyaiizuka/tco` で npm の版に戻ります。
 
 ```bash
 npm link
