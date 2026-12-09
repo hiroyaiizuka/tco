@@ -31,26 +31,36 @@ function specOf(command: Command, path: string, inherited: Map<string, boolean>)
 
 const PROGRAM = specOf(createProgram(), 'tco', new Map());
 
-/** Inline code spans, and the lines of fenced code blocks that are not shell comments. */
-function codeIn(markdown: string): string[] {
-  const pieces: string[] = [];
+/** A guide's code, line by line: a line of a fenced block that is not a shell comment, or the code spans of a prose line. */
+function codeLines(markdown: string): string[][] {
+  const lines: string[][] = [];
   let fenced = false;
   for (const line of markdown.split('\n')) {
     if (/^\s*```/.test(line)) {
       fenced = !fenced;
     } else if (fenced) {
-      if (!/^\s*#/.test(line)) pieces.push(line);
+      if (!/^\s*#/.test(line)) lines.push([line]);
     } else {
-      for (const span of line.matchAll(/`([^`]+)`/g)) pieces.push(span[1]);
+      lines.push([...line.matchAll(/`([^`]+)`/g)].map(span => span[1]));
     }
   }
-  return pieces;
+  return lines;
 }
+
+function codeIn(markdown: string): string[] {
+  return codeLines(markdown).flat();
+}
+
+const SHELL_OPERATOR = /^(\|\||&&|[|;])$/;
 
 /** Each `tco …` run in a piece of code (after environment variables, if any), as its words after `tco`. */
 function invocationsIn(code: string): string[][] {
-  return code.split(/\|\||&&|[|;]/).flatMap(segment => {
-    const words = segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+  const segments: string[][] = [[]];
+  for (const token of code.match(/"[^"]*"|'[^']*'|\|\||&&|[|;]|[^\s"'|;]+/g) ?? []) {
+    if (SHELL_OPERATOR.test(token)) segments.push([]);
+    else segments[segments.length - 1].push(token);
+  }
+  return segments.flatMap(words => {
     const start = words.findIndex(word => !/^[A-Z_][A-Z0-9_]*=/.test(word));
     return words[start] === 'tco' ? [words.slice(start + 1)] : [];
   });
@@ -85,8 +95,24 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   return { spec, problems };
 }
 
+/**
+ * The problems of one line's runs, and of the options it names alone beside
+ * them (`tco add <name>` … `--goal`): each must belong to one of those commands.
+ */
+function problemsInLine(pieces: string[]): string[] {
+  const runs = pieces.flatMap(invocationsIn).map(walk);
+  if (runs.length === 0) return [];
+  const flags = pieces.filter(piece => /^--?[a-z]/i.test(piece))
+    .flatMap(piece => piece.split(/\s+/).filter(word => word.startsWith('-')).map(word => word.split('=')[0]));
+  const commands = runs.map(run => run.spec.path).join(', ');
+  return [
+    ...runs.flatMap(run => run.problems),
+    ...flags.filter(flag => !runs.some(run => run.spec.options.has(flag))).map(flag => `${commands}: no option ${flag}`),
+  ];
+}
+
 function problemsInGuide(markdown: string): string[] {
-  return codeIn(markdown).flatMap(invocationsIn).flatMap(words => walk(words).problems);
+  return codeLines(markdown).flatMap(problemsInLine);
 }
 
 /** Every command a person can run: the ones without subcommands, by their full path. */
@@ -133,6 +159,16 @@ describe('the guide check', () => {
   it('finds an option the command does not have, also after a value', () => {
     expect(problemsInGuide('`tco add "x" --goal "目的" --colour red`')).toEqual(['tco add: no option --colour']);
     expect(problemsInGuide('`tco list --date today`')).toEqual(['tco list: no option --date']);
+  });
+
+  it('finds an option after a quoted value that holds a shell operator', () => {
+    expect(problemsInGuide('`tco add "A; B && C | D" --colour red`')).toEqual(['tco add: no option --colour']);
+  });
+
+  it('checks an option named alone against the commands on the same line', () => {
+    expect(problemsInGuide('| `tco add <name>` | 足す（`--goal` `--remind`、`--colour`） |')).toEqual(['tco add: no option --colour']);
+    expect(problemsInGuide('`--focus` は `tco review <taskId>` でも直せる。`--month <YYYY-MM>` は `tco log`')).toEqual([]);
+    expect(problemsInGuide('`--dry-run` と `--colour` を付ける')).toEqual([]);
   });
 
   it('accepts global options, placeholders, values, pipes and environment variables', () => {

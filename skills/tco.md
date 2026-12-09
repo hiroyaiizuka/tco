@@ -41,12 +41,13 @@ tco add "企画書を書く" --time 10:00 --dry-run --json
 TCO_READONLY=1 tco stop <taskId> --json
 ```
 
-- 動きを確かめたいだけなら、一時フォルダに複製した Vault に `--vault` を向けます。本人の Vault では試しません。
+- 動きを確かめたいだけなら、一時フォルダに複製した Vault に `--vault` を向けます。本人の Vault では試しません。tco は `~/.tcorc`（端末の deviceId）にも書くので、`HOME` と `TCO_VAULT_PATH` も一時フォルダに向けます。
 
 ```sh
 tmp=$(mktemp -d)
 cp -R "<本人の Vault>" "$tmp/vault"
-tco --vault "$tmp/vault" add "試し" --json
+mkdir "$tmp/home"
+HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試し" --json
 ```
 
 ## 4. 本人の明示の指示が無いと打たない操作
