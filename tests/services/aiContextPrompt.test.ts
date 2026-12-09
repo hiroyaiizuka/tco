@@ -16,7 +16,7 @@ function entry(name: string, purpose: string, successLine: string, notePath: str
   return { name, purpose, successLine, notePath };
 }
 
-describe('buildGoalPathBlock (plugin buildGoalPathBlock, subject task, no progress request)', () => {
+describe('buildGoalPathBlock (plugin buildGoalPathBlock, subject task)', () => {
   it('writes the goals top-down with purpose, success line and note, leaving out an empty field\'s line', () => {
     const text = buildGoalPathBlock([
       entry('会社を伸ばす', '売上を倍にする', '', '/v/Goals/Goal - 会社を伸ばす.md'),
@@ -81,6 +81,18 @@ describe('buildGoalPathBlock (plugin buildGoalPathBlock, subject task, no progre
 
     expect(text).toBe([HEADING, '', INTRO, '', '## 1. N', '', `目的：${purpose}`, '', 'ノート：/v/n.md'].join('\n'));
     expect(codePoints(text ?? '')).toBe(3000);
+  });
+
+  it('counts the progress request toward the 3000 characters, as the plugin does, and leaves it out of the block', () => {
+    const progress = '終わったら、最後の報告の終わりに、この作業で「N」の達成ラインにどこまで近づいたかを書いてください。';
+    const empty = [HEADING, '', INTRO, '', '## 1. N', '', '目的：', '', 'ノート：/v/n.md', '', progress].join('\n');
+    const fits = 'あ'.repeat(3000 - codePoints(empty));
+    const over = `${fits}あ`;
+    const block = (purpose: string): string => [HEADING, '', INTRO, '', '## 1. N', '', `目的：${purpose}`, '', 'ノート：/v/n.md'].join('\n');
+
+    expect(buildGoalPathBlock([entry('N', fits, '', '/v/n.md')], { askForProgress: true })).toBe(block(fits));
+    expect(buildGoalPathBlock([entry('N', over, '', '/v/n.md')], { askForProgress: true })).toBe(block(`${'あ'.repeat(160)}…`));
+    expect(buildGoalPathBlock([entry('N', over, '', '/v/n.md')], { askForProgress: false })).toBe(block(over));
   });
 
   it('shortens the purpose to 160 characters and … once the goal path is 3001 characters', () => {
@@ -205,16 +217,16 @@ describe('composeContextPrompt (the context part of composeAiTaskInitialPromptWi
   ].join('\n');
 
   it('joins the goal path and the project instructions with a rule', () => {
-    expect(composeContextPrompt({ goalPath: goals, projectInstructions: instructions })).toBe(`${goalText}\n\n---\n\n${instructionsText}`);
+    expect(composeContextPrompt({ goalPath: goals, askForProgress: true, projectInstructions: instructions })).toBe(`${goalText}\n\n---\n\n${instructionsText}`);
   });
 
   it('gives the one block there is', () => {
-    expect(composeContextPrompt({ goalPath: goals, projectInstructions: null })).toBe(goalText);
-    expect(composeContextPrompt({ goalPath: [], projectInstructions: instructions })).toBe(instructionsText);
+    expect(composeContextPrompt({ goalPath: goals, askForProgress: false, projectInstructions: null })).toBe(goalText);
+    expect(composeContextPrompt({ goalPath: [], askForProgress: true, projectInstructions: instructions })).toBe(instructionsText);
   });
 
   it('is empty without goals and instructions', () => {
-    expect(composeContextPrompt({ goalPath: [], projectInstructions: null })).toBe('');
-    expect(composeContextPrompt({ goalPath: [], projectInstructions: { ...instructions, text: '  ' } })).toBe('');
+    expect(composeContextPrompt({ goalPath: [], askForProgress: true, projectInstructions: null })).toBe('');
+    expect(composeContextPrompt({ goalPath: [], askForProgress: true, projectInstructions: { ...instructions, text: '  ' } })).toBe('');
   });
 });

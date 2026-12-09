@@ -58,6 +58,8 @@ describe('projectConfig helpers', () => {
     expect(instructionsText('---\r\nkey: 1\r\n---\r\nCRLF body\r\n')).toBe('CRLF body');
     expect(instructionsText('\n  no frontmatter \n')).toBe('no frontmatter');
     expect(instructionsText('---\nkey: 1\n---\n')).toBe('');
+    // Obsidian decodes a note without its byte order mark, so the plugin strips the frontmatter after one.
+    expect(instructionsText('\uFEFF---\nfoo: bar\n---\n日本語で答える。\n')).toBe('日本語で答える。');
     expect(instructionsText('')).toBe('');
   });
 

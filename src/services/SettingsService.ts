@@ -20,6 +20,7 @@ const ALLOWED_SETTINGS_KEYS = new Set([
   'locationMode', 'specifiedFolder',
   'projectsFolder', 'projectTitlePrefix',
   'goalFeatureEnabled', 'goalsFolder', 'goalTitlePrefix',
+  'recipeFeatureEnabled',
   'folderNames',
   'useOrderBasedSort', 'slotKeys', 'customSections', 'defaultReminderMinutes',
 ]);
@@ -59,6 +60,10 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
 
   if (typeof raw.goalTitlePrefix === 'string') {
     result.goalTitlePrefix = raw.goalTitlePrefix;
+  }
+
+  if (typeof raw.recipeFeatureEnabled === 'boolean') {
+    result.recipeFeatureEnabled = raw.recipeFeatureEnabled;
   }
 
   if (raw.folderNames && typeof raw.folderNames === 'object' && !Array.isArray(raw.folderNames)) {

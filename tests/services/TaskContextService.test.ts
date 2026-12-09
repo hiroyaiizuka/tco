@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
@@ -135,6 +135,44 @@ describe('TaskContextService', () => {
       '',
       '日本語で答える。',
     ].join('\n'))).toBe(true);
+  });
+
+  it('shortens the goal path as the plugin does with its progress request counted, unless the run carries a recipe', async () => {
+    await writeVaultFile('Goals/Long.md', '## 目的\nx\n');
+    await writeVaultFile('TaskChute/Task/plain.md', '---\ntaskId: tc-task-plain\ngoal: "[[Long]]"\n---\n');
+    await writeVaultFile('TaskChute/Task/recipe.md', '---\ntaskId: tc-task-recipe\ngoal: "[[Long]]"\nai_task: true\nrecipe: "[[TaskChute/Recipes/告知]]"\n---\n');
+    const oneCharacter = (await (await service(GOALS_ON)).contextOf('tc-task-plain')).prompt;
+    const purpose = 'あ'.repeat(3000 - (Array.from(oneCharacter).length - 1));
+    await writeVaultFile('Goals/Long.md', `## 目的\n${purpose}\n`);
+    const shortened = `目的：${'あ'.repeat(160)}…\n`;
+
+    const recipesOn = await service({ ...GOALS_ON, recipeFeatureEnabled: true });
+    const whole = (await recipesOn.contextOf('tc-task-recipe')).prompt;
+    expect(Array.from(whole).length).toBe(3000);
+    expect(whole).toContain(`目的：${purpose}\n`);
+    expect((await recipesOn.contextOf('tc-task-plain')).prompt).toContain(shortened);
+    expect((await (await service(GOALS_ON)).contextOf('tc-task-recipe')).prompt).toContain(shortened);
+  });
+
+  it('names a goal in the goal path as Obsidian lists its file, not made NFC, and keeps the NFC name for the goal', async () => {
+    const nfd = 'ブログ'.normalize('NFD');
+    await writeVaultFile(`Goals/Goal - ${nfd}.md`, '## 目的\n読まれる\n');
+    await writeVaultFile('TaskChute/Task/blog.md', '---\ntaskId: tc-task-blog\ngoal: "[[Goal - ブログ]]"\n---\n');
+    const { context, prompt } = await (await service(GOALS_ON)).contextOf('tc-task-blog');
+
+    expect(context.goal?.name).toBe('ブログ');
+    expect(context.goalPath.map(entry => entry.name)).toEqual([nfd]);
+    expect(prompt).toContain(`## 1. ${nfd}\n\n目的：読まれる\n`);
+  });
+
+  it('reads a goal note it cannot open as one without sections, with the warning the goal list gives for it', async () => {
+    await writeVault();
+    await chmod(join(vaultDir, 'Goals/Goal - Mid.md'), 0o000);
+    const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own');
+
+    expect(context.goalPath.map(entry => [entry.name, entry.purpose])).toEqual([['Mid', ''], ['Sub', 'Fill the seats'], ['Leaf', '']]);
+    expect(context.warnings.map(warning => [warning.code, warning.path])).toEqual([['invalid-frontmatter', 'Goals/Goal - Mid.md']]);
+    expect(context.instructions).toEqual({ path: 'TaskChute/AI/Projects/Project - Launch/AGENTS.md', body: '日本語で答える。' });
   });
 
   it('stops the goal path where parent links loop, following the links as written', async () => {

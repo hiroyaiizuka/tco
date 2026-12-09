@@ -36,6 +36,11 @@ const FILES: Array<[string, string]> = [
     'TaskChute/Tasks/単独.md',
     '---\ntaskId: tc-task-e2e-ctx-2\nproject: "[[Project - 単独]]"\nai_task: true\nai_task_host: claude\ntags:\n  - task\n---\n\n## Prompt\n\nREADME を直す。\n',
   ],
+  ['TaskChute/Goals/Goal - 境目.md', '---\nstatus: in-progress\n---\n## 目的\nx\n'],
+  [
+    'TaskChute/Tasks/境目.md',
+    '---\ntaskId: tc-task-e2e-ctx-3\ngoal: "[[Goal - 境目]]"\nai_task: true\nai_task_host: claude\ntags:\n  - task\n---\n\n## Prompt\n\n境目を試す。\n',
+  ],
 ];
 
 interface ObsidianVault {
@@ -43,6 +48,7 @@ interface ObsidianVault {
     getAbstractFileByPath(path: string): unknown;
     createFolder(path: string): Promise<void>;
     create(path: string, data: string): Promise<unknown>;
+    modify(file: unknown, data: string): Promise<void>;
   };
   metadataCache: { getCache(path: string): { frontmatter?: unknown } | null };
 }
@@ -89,6 +95,13 @@ async function enableGoalsAndAiTasks(page: Page, claudePath: string): Promise<vo
     for (const listener of plugin.licenseManager.listeners) listener(active);
   }, [PLUGIN_ID, claudePath] as const);
   await page.waitForFunction(id => !!(window.app.plugins.plugins[id] as { aiTaskManager?: unknown }).aiTaskManager, PLUGIN_ID);
+}
+
+async function rewriteNote(page: Page, file: string, content: string): Promise<void> {
+  await page.evaluate(async ([target, data]) => {
+    const app = window.app as unknown as ObsidianVault;
+    await app.vault.modify(app.vault.getAbstractFileByPath(target), data);
+  }, [file, content] as const);
 }
 
 /** The first prompt the plugin would hand the AI for this task note. */
@@ -138,6 +151,16 @@ test('tco context --format prompt is the head of the prompt the plugin gives an 
     const alone = context('tc-task-e2e-ctx-2');
     expect(alone.startsWith('# Project instructions\n')).toBe(true);
     expect(await pluginPrompt(page, 'TaskChute/Tasks/単独.md')).toBe(`${alone}${SEPARATOR}README を直す。`);
+
+    // A goal path of exactly 3000 characters without the progress request: the plugin counts the
+    // request toward the limit, so it shortens the purpose, and tco shortens it the same way.
+    const withOneCharacter = context('tc-task-e2e-ctx-3');
+    const purpose = 'か'.repeat(3000 - (Array.from(withOneCharacter).length - 1));
+    await rewriteNote(page, 'TaskChute/Goals/Goal - 境目.md', `---\nstatus: in-progress\n---\n## 目的\n${purpose}\n`);
+    const boundary = context('tc-task-e2e-ctx-3');
+    expect(boundary).toContain(`## 1. 境目\n\n目的：${'か'.repeat(160)}…\n`);
+    const boundaryProgress = '終わったら、最後の報告の終わりに、この作業で「境目」の達成ラインにどこまで近づいたかを書いてください。';
+    expect(await pluginPrompt(page, 'TaskChute/Tasks/境目.md')).toBe(`${boundary}\n\n${boundaryProgress}${SEPARATOR}境目を試す。`);
   } finally {
     fs.rmSync(claudeDir, { recursive: true, force: true });
   }

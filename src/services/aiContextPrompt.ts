@@ -9,8 +9,9 @@
  * - src/i18n/locales/ja.ts: goals.pathPrompt
  * - src/i18n/index.ts: applyVariables
  *
- * Left out: the progress request (askForProgress) and the run's own request
- * and execution contract, which the plugin adds when it starts a run.
+ * Left out: the progress request (askForProgress; it still counts toward the
+ * goal path's limit) and the run's own request and execution contract, which
+ * the plugin adds when it starts a run.
  */
 
 /** Longest instructions text passed inline; the rest is left in the note. */
@@ -28,6 +29,7 @@ const PATH_PROMPT = {
   purpose: '目的：{value}',
   successLine: '達成ライン：{value}',
   note: 'ノート：{value}',
+  progress: '終わったら、最後の報告の終わりに、この作業で「{name}」の達成ラインにどこまで近づいたかを書いてください。',
 };
 
 export interface GoalPathEntryForPrompt {
@@ -77,14 +79,21 @@ export function buildProjectInstructionsBlock(instructions: ProjectInstructionsF
  * shortened from the top down, first to a short purpose and success line,
  * then to the name and note alone, so the task's own goal stays whole the
  * longest.
+ *
+ * With `askForProgress`, the plugin ends the block with a progress request
+ * and counts it toward the limit. The block here leaves that line out but
+ * shortens the goals as the plugin does with it in.
  */
-export function buildGoalPathBlock(entries: readonly GoalPathEntryForPrompt[]): string | null {
+export function buildGoalPathBlock(
+  entries: readonly GoalPathEntryForPrompt[],
+  options: { askForProgress?: boolean } = {},
+): string | null {
   if (entries.length === 0) return null;
   const fields = entries.map(entry => ({
     purpose: entry.purpose.trim(),
     successLine: entry.successLine.trim(),
   }));
-  const render = (): string => {
+  const render = (withProgress: boolean): string => {
     const lines = [`# ${PATH_PROMPT.heading}`, '', PATH_PROMPT.introTask];
     entries.forEach((entry, index) => {
       lines.push('', `## ${index + 1}. ${entry.name}`);
@@ -92,18 +101,20 @@ export function buildGoalPathBlock(entries: readonly GoalPathEntryForPrompt[]): 
       if (fields[index].successLine) lines.push('', applyVariables(PATH_PROMPT.successLine, { value: fields[index].successLine }));
       if (entry.notePath) lines.push('', applyVariables(PATH_PROMPT.note, { value: entry.notePath }));
     });
+    if (withProgress) lines.push('', applyVariables(PATH_PROMPT.progress, { name: entries[entries.length - 1].name }));
     return lines.join('\n');
   };
-  let text = render();
+  const withProgress = options.askForProgress === true;
+  let measured = render(withProgress);
   for (const step of ['short', 'none'] as const) {
-    for (let index = 0; index < fields.length && Array.from(text).length > GOAL_PATH_LIMIT; index += 1) {
+    for (let index = 0; index < fields.length && Array.from(measured).length > GOAL_PATH_LIMIT; index += 1) {
       const field = fields[index];
       field.purpose = shorten(field.purpose, step);
       field.successLine = shorten(field.successLine, step);
-      text = render();
+      measured = render(withProgress);
     }
   }
-  return text;
+  return render(false);
 }
 
 function shorten(value: string, step: 'short' | 'none'): string {
@@ -115,10 +126,12 @@ function shorten(value: string, step: 'short' | 'none'): string {
 /** What the plugin puts ahead of the task's own request: the goal path, then the project instructions. '' when neither. */
 export function composeContextPrompt(input: {
   goalPath: readonly GoalPathEntryForPrompt[];
+  /** Whether the plugin asks for progress in the goal path: when the run has no recipe. */
+  askForProgress: boolean;
   projectInstructions: ProjectInstructionsForPrompt | null;
 }): string {
   const blocks = [
-    buildGoalPathBlock(input.goalPath),
+    buildGoalPathBlock(input.goalPath, { askForProgress: input.askForProgress }),
     input.projectInstructions ? buildProjectInstructionsBlock(input.projectInstructions) : null,
   ];
   return blocks.filter((block): block is string => block !== null).join(BLOCK_SEPARATOR);

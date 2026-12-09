@@ -41,6 +41,7 @@ export interface TaskChuteSettings {
   goalFeatureEnabled?: boolean;
   goalsFolder?: string | null;
   goalTitlePrefix?: string;
+  recipeFeatureEnabled?: boolean;
   folderNames?: FolderNameChoices;
   useOrderBasedSort: boolean;
   slotKeys: Record<string, string>;

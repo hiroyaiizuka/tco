@@ -3,7 +3,7 @@ import type { SettingsService } from './SettingsService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { GOAL_SETUP_WARNINGS, type GoalNote, type GoalNotesResult, type GoalService, type GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectInstructions, ProjectService, ProjectWarning } from './ProjectService.js';
-import { DEFAULT_PROJECT_TITLE_PREFIX, type EffectiveGoalSource } from './goalConfig.js';
+import { DEFAULT_PROJECT_TITLE_PREFIX, goalNameAsListed, type EffectiveGoalSource } from './goalConfig.js';
 import { collectGoalChain, goalSections } from './goalSections.js';
 import { composeContextPrompt } from './aiContextPrompt.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -63,6 +63,8 @@ export class TaskContextService {
     const goalPath = resolved ? await this.readGoalPath(resolved.goal, goals) : [];
     const project = await this.projectService.projectOfTask(filePath, frontmatter, goals);
     const recipe = isAiTask(frontmatter) ? readRecipe(frontmatter) : null;
+    // The plugin asks for progress unless the run carries a recipe (RecipeContextProvider.getSnapshot).
+    const askForProgress = !(this.settingsService.getSettings().recipeFeatureEnabled === true && readRecipe(frontmatter) !== null);
     const onPath = new Set(goalPath.map(entry => entry.notePath));
 
     const context: TaskContext = {
@@ -83,10 +85,10 @@ export class TaskContextService {
         ...(project?.warnings ?? []),
       ],
     };
-    return { context, prompt: this.prompt(goalPath, project) };
+    return { context, prompt: this.prompt(goalPath, askForProgress, project) };
   }
 
-  /** `goal` and its parents as their links are written (a loop ends it), top-down. */
+  /** `goal` and its parents as their links are written (a loop ends it), top-down, named as the plugin names them. */
   private async readGoalPath(goal: GoalNote, goals: GoalNotesResult): Promise<GoalPathEntry[]> {
     const byPath = new Map(goals.goals.map(note => [note.path, note]));
     const parentOf = (note: GoalNote): GoalNote | null => {
@@ -94,18 +96,21 @@ export class TaskContextService {
       return parent ? byPath.get(parent) ?? null : null;
     };
     const chain = collectGoalChain(goal, parentOf).reverse();
+    const prefix = this.goalService.getGoalTitlePrefix();
     return Promise.all(chain.map(async note => ({
-      name: note.name,
-      ...goalSections(await this.vault.readFile(note.path)),
+      name: goalNameAsListed(taskNoteName(note.path), prefix),
+      // loadGoalNotes has already warned (invalid-frontmatter) about a note it cannot read.
+      ...goalSections(await this.vault.readFile(note.path).catch(() => '')),
       notePath: note.path,
     })));
   }
 
   /** The plugin names notes to the AI by their absolute path under the vault folder. */
-  private prompt(goalPath: readonly GoalPathEntry[], project: LoadedProject | null): string {
+  private prompt(goalPath: readonly GoalPathEntry[], askForProgress: boolean, project: LoadedProject | null): string {
     const prefix = this.settingsService.getSettings().projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX;
     return composeContextPrompt({
       goalPath: goalPath.map(entry => ({ ...entry, notePath: this.vault.resolve(entry.notePath) })),
+      askForProgress,
       projectInstructions: project?.instructions
         ? {
             projectName: instructionsProjectName(taskNoteName(project.path), prefix),
