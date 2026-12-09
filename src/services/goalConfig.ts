@@ -146,10 +146,23 @@ export function pickEffectiveGoal<T>(taskGoal: T | null, projectGoal: T | null):
   return null;
 }
 
-/** Whether `filePath` is a markdown note inside `goalsFolder`. */
+/**
+ * A folder listing in the spelling of `vaultFiles`, sorted. A folder listing
+ * starts with the folder as set while links resolve to the spelling on disk,
+ * and the two differ for an NFD folder on macOS. A file `vaultFiles` lacks
+ * (under a symlinked folder, which the vault-wide walk skips) keeps its spelling.
+ */
+export function inVaultSpelling(folderFiles: readonly string[], vaultFiles: readonly string[]): string[] {
+  return folderFiles.map(file => findVaultFile(file, vaultFiles) ?? file).sort();
+}
+
+/**
+ * Whether `filePath` is a markdown note inside `goalsFolder`. Unicode forms
+ * compare alike, so a folder set in NFC matches its NFD name on a macOS disk.
+ */
 export function isGoalPath(filePath: string, goalsFolder: string): boolean {
-  const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const normFolder = goalsFolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC');
+  const normFolder = goalsFolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').normalize('NFC');
   if (!normFolder) return false;
   return normFile.endsWith('.md') && normFile.startsWith(`${normFolder}/`);
 }

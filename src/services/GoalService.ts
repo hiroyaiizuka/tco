@@ -9,6 +9,7 @@ import {
   DEFAULT_PROJECT_TITLE_PREFIX,
   compareGoals,
   goalName,
+  inVaultSpelling,
   isGoalFeatureEnabled,
   isGoalPath,
   reachesNode,
@@ -64,7 +65,7 @@ export interface GoalNotesResult {
   goalsFolder: string | null;
   goals: GoalNote[];
   warnings: GoalWarning[];
-  vaultFiles: string[];
+  vaultFiles: readonly string[];
 }
 
 export interface GoalListResult {
@@ -163,8 +164,8 @@ export class GoalService {
       };
     }
 
-    const goalFiles = (await this.vault.listMarkdownFiles(goalsFolder)).sort();
     const vaultFiles = (await this.vault.listMarkdownFiles('')).sort();
+    const goalFiles = inVaultSpelling(await this.vault.listMarkdownFiles(goalsFolder), vaultFiles);
     const prefix = this.getGoalTitlePrefix();
     const warnings: GoalWarning[] = [];
 
