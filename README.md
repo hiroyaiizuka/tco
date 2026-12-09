@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
-- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）
+- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
@@ -1022,6 +1022,67 @@ tco goal tree --json
 ```
 
 `tco goal list --json` は `children` 無しのフラットな `goals` 配列を返します。
+
+### `tco goal show <ゴール>` - ゴール 1 つと、つながるプロジェクト・タスクを読む
+
+1 つのゴールの「何をめざすか（目的・達成ライン）」と「その下で動いている仕事（子のゴール・プロジェクト・タスク）」を 1 回で読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 表示名・ノート名・Vault からのパス（.md は省略可）のどれでも
+tco goal show 新機能公開
+tco goal show "Goal - 新機能公開" --json
+tco goal show "TaskChute/Goals/Goal - 新機能公開.md" --json
+```
+
+- `goal` は `tco goal list` の 1 件から `projectCount`・`taskCount` を除いた形（`path`・`name`・`parent`・`status`・`due`・`order`）です。
+- `body` は frontmatter の後の本文全体です。`purpose` / `successLine` は見出し「目的」/「purpose」と「達成ライン」/「success line」（大文字小文字は問わない）の節で、プラグインの `extractSection` と同じく見出しの深さを問わず、同じか浅い見出しの手前までを読みます（無ければ `""`）。
+- `ancestors` は上のゴールの道筋を、根から直近の親の順に並べます（`goal tree` と同じ親子で辿り、循環で切れた所で止まります）。
+- `children` は直下の子のゴールを `compareGoals` 順に並べます。
+- `projects` は `goal` がこのゴールのプロジェクトです（`taskchute_kind: project-instructions` は除く）。`name` は `title`、無ければノート名から `projectTitlePrefix` を外したもの、`status` は書かれたまま（無ければ `todo`）です。
+- `tasks` は**効くゴール**がこのゴールのタスクです。`source: "task"` はタスク自身の `goal`、`source: "project"` はプロジェクトの `goal` を受け継いだもので、`task` を先に並べます。`taskId` は frontmatter の `taskId` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。`name` は `title`、無ければノート名です。
+- `warnings` は、このゴールと上のゴールについての警告だけを出します。
+- `<ゴール>` は Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名のどれでも指定できます。書いたとおりに一致するゴールが無い時だけ、大文字小文字を区別せずに探し直します（Obsidian のリンクと同じ）。
+- 2 つ以上のゴールに一致したら exit 1 で `candidates` を出します（パスで指定し直してください）。見つからない時、ゴール機能がオフの時も exit 1 です。
+
+**JSON出力例（`tco goal show 新機能公開 --json`）：**
+
+```json
+{
+  "success": true,
+  "goal": {
+    "path": "TaskChute/Goals/Goal - 新機能公開.md",
+    "name": "新機能公開",
+    "parent": { "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" },
+    "status": "in-progress",
+    "due": "2026-12-31",
+    "order": 1
+  },
+  "purpose": "新しい顧客に届ける",
+  "successLine": "月 100 件の申し込み",
+  "body": "## 目的\n新しい顧客に届ける\n\n## 達成ライン\n月 100 件の申し込み\n\n## メモ\n",
+  "ancestors": [{ "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" }],
+  "children": [],
+  "projects": [{ "path": "Projects/Project - Web刷新.md", "name": "Web刷新", "status": "in-progress" }],
+  "tasks": [
+    { "taskId": "tc-task-1", "path": "TaskChute/Task/LP を直す.md", "name": "LP を直す", "source": "task", "projectPath": null },
+    { "taskId": "tc-task-2", "path": "TaskChute/Task/文言.md", "name": "文言を決める", "source": "project", "projectPath": "Projects/Project - Web刷新.md" }
+  ],
+  "warnings": []
+}
+```
+
+2 つ以上一致した時の出力（exit 1）：
+
+```json
+{
+  "success": false,
+  "error": "\"G\" matches 2 goals; pass one of their paths: TaskChute/Goals/Goal - G.md, TaskChute/Goals/Other/Goal - G.md",
+  "candidates": [
+    { "path": "TaskChute/Goals/Goal - G.md", "name": "G" },
+    { "path": "TaskChute/Goals/Other/Goal - G.md", "name": "G" }
+  ]
+}
+```
 
 ---
 

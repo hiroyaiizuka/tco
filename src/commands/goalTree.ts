@@ -1,6 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import type { GoalTreeItem, GoalTreeResult } from '../services/GoalService.js';
 import { formatGoalWarnings } from './goalList.js';
+import { GOAL_FEATURE_OFF_MESSAGE } from '../services/goalConfig.js';
 import { formatOutput } from '../utils/output.js';
 import { plural } from '../utils/table.js';
 
@@ -44,7 +45,7 @@ function countTreeNodes(nodes: readonly GoalTreeItem[]): number {
 
 function formatGoalTree(result: GoalTreeResult): string {
   if (result.goalFeature === 'off') {
-    return 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).';
+    return GOAL_FEATURE_OFF_MESSAGE;
   }
   const warningBlock = formatGoalWarnings(result.warnings);
   if (result.goals.length === 0) {
