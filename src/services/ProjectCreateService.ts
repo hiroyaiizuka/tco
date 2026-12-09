@@ -2,8 +2,10 @@
  * tco project add: a project note made the way the TaskChute plugin's
  * ProjectBoardService.createProject makes one (src/services/projects/ProjectBoardService.ts,
  * 3.1.1, the release plugin-e2e runs), then linked to a goal as its project dialog links
- * one (saveProjectGoal, then setNoteGoal). Everything is decided before the one
- * write, so a refusal leaves the vault as it was.
+ * one (saveProjectGoal, then setNoteGoal), with an AI room made for it as
+ * ProjectInstructionsStore makes one (projectRoom.ts). Everything is decided
+ * before anything is written, so a refusal leaves the vault as it was; a write
+ * that fails partway is undone (what this run made is removed again).
  */
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -14,6 +16,7 @@ import { projectLinkValue } from './projectConfig.js';
 import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } from './taskGoal.js';
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { countNoteNames, findVaultFile } from '../utils/wikilink.js';
+import { projectRoom, roomFiles, withRoomLink, type ProjectRoom } from './projectRoom.js';
 
 /** The plugin's ProjectBoardStatus. */
 export const PROJECT_STATUSES = ['todo', 'in-progress', 'done'] as const;
@@ -46,6 +49,8 @@ export interface ProjectNotePlan {
   /** The template the note was made from, or null. */
   template: string | null;
   goal: GoalRef | null;
+  /** The AI room made with the note, which the note links to with ai_instructions. */
+  room: ProjectRoom;
   warnings: ProjectCreateWarning[];
 }
 
@@ -115,6 +120,8 @@ export class ProjectCreateService {
     const settings = this.settingsService.getSettings();
     const folder = this.pathService.getProjectFolderPath();
     this.vault.resolve(folder);
+    const roomsRoot = this.pathService.getAiProjectsPath();
+    this.vault.resolve(roomsRoot);
     const choice = request.goal === null ? null : await chooseTaskGoal(this.goalService, request.goal);
 
     const path = this.freePath(folder, projectFileBase(request.title, settings.projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX));
@@ -127,6 +134,8 @@ export class ProjectCreateService {
         'which no project list shows, not a project; nothing was written.');
     }
     if (choice?.goal) content = withGoal(content, choice, path);
+    const room = projectRoom(roomsRoot, path.slice(path.lastIndexOf('/') + 1, -'.md'.length), taken => this.vault.fileExists(taken));
+    content = withRoomLink(content, room);
     const withNote = [...files, path];
     if (resolveTaskProjectPath(path, { project: projectLinkValue(path, countNoteNames(withNote)) }, withNote) !== path) {
       warnings.push({
@@ -142,15 +151,41 @@ export class ProjectCreateService {
       content,
       template: template?.path ?? null,
       goal: choice ? goalRef(choice) : null,
+      room,
       warnings,
     };
   }
 
-  /** Makes the projects folder when missing, then the note; never replaces a note already there. */
+  /**
+   * Makes the missing folders, the room and its files, and the note last, so
+   * no note links to a room that is not there. Never replaces anything; when
+   * a step fails, removes what the earlier steps made and rethrows.
+   */
   async write(plan: ProjectNotePlan): Promise<void> {
-    await this.vault.ensureVaultDir(plan.folder);
-    if (!(await this.vault.createFile(plan.path, plan.content))) {
-      throw new Error(`${plan.path} appeared while the project was being made; nothing was written. Run the command again.`);
+    const made: Array<{ path: string; folder: boolean }> = [];
+    const folders = async (dir: string): Promise<void> => {
+      for (const path of await this.vault.ensureVaultDir(dir)) made.push({ path, folder: true });
+    };
+    const create = async (path: string, content: string): Promise<void> => {
+      if (!(await this.vault.createFile(path, content))) {
+        throw new Error(`${path} appeared while the project was being made; nothing was written. Run the command again.`);
+      }
+      made.push({ path, folder: false });
+    };
+    try {
+      await folders(plan.folder);
+      await folders(plan.room.path);
+      for (const [path, content] of roomFiles(plan.room)) await create(path, content);
+      await folders(plan.room.sources);
+      await create(plan.path, plan.content);
+    } catch (err) {
+      const left: string[] = [];
+      for (const { path, folder } of made.reverse()) {
+        await (folder ? this.vault.removeMadeFolder(path) : this.vault.removeMadeFile(path)).catch(() => left.push(path));
+      }
+      if (left.length === 0) throw err;
+      const msg = err instanceof Error ? err.message : String(err);
+      throw new Error(`${msg} What it had made could not all be removed; remove these by hand: ${left.join(', ')}`);
     }
   }
 

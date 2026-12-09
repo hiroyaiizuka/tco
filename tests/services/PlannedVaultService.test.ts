@@ -17,6 +17,7 @@ const NON_WRITING = new Set([
   'canWrite',
   'canAppend',
   'getAvailableTrashPath',
+  'missingFolders',
   // Lists only the AI run log folders, which no tco command writes into.
   'listFolders',
   // Only checks whether a TaskChute folder exists and has entries, before writes happen.
@@ -126,6 +127,30 @@ describe('PlannedVaultService', () => {
     await vault.createFile('TaskChute/New/Deep/Note.md', 'x');
     expect(vault.getFolderState('TaskChute/New/Deep')).toEqual({ exists: true, filled: true });
     expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('New');
+  });
+
+  it('refuses a folder where a file is, on disk or planned, as the real run does', async () => {
+    const real = new VaultService(vaultPath);
+    await real.writeFile('Blocked.md', 'x');
+    await vault.writeFile('Planned/Note.md', 'x');
+
+    for (const dir of ['Blocked.md', 'Blocked.md/Room', 'Planned/Note.md/Room']) {
+      await expect(vault.ensureVaultDir(dir)).rejects.toMatchObject({ code: 'ENOTDIR' });
+      await expect(real.ensureVaultDir(dir.replace('Planned/Note.md', 'Blocked.md'))).rejects.toMatchObject({ code: 'ENOTDIR' });
+    }
+    expect(plan.writes.filter(w => w.op === 'mkdir')).toEqual([]);
+  });
+
+  it('answers the folders it plans, and takes back a planned file and folder without touching the disk', async () => {
+    expect(await vault.ensureVaultDir('TaskChute/AI/Projects/Room')).toEqual(['TaskChute/AI', 'TaskChute/AI/Projects', 'TaskChute/AI/Projects/Room']);
+    expect(await vault.ensureVaultDir('TaskChute/AI/Projects/Room')).toEqual([]);
+    await vault.createFile('TaskChute/AI/Projects/Room/AGENTS.md', '');
+    await vault.removeMadeFile('TaskChute/AI/Projects/Room/AGENTS.md');
+    await vault.removeMadeFolder('TaskChute/AI/Projects/Room');
+
+    expect(vault.fileExists('TaskChute/AI/Projects/Room/AGENTS.md')).toBe(false);
+    expect(vault.getFolderState('TaskChute/AI/Projects/Room')).toEqual({ exists: false, filled: false });
+    expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('AI');
   });
 
   it('still refuses a path outside the vault', async () => {

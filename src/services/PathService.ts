@@ -5,6 +5,7 @@ import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 const GROUP = 'TaskChute';
 const SUBDIR_RECIPE = 'Recipes';
 const SUBDIR_AI_LOGS = 'AI/Logs';
+const SUBDIR_AI_PROJECTS = 'AI/Projects';
 
 export interface FolderStateReader {
   getFolderState(vaultRelativeDir: string): FolderState;
@@ -111,5 +112,10 @@ export class PathService {
   /** TaskChute/AI/Logs, where the plugin writes a note per AI run in YYYY-MM folders (the plugin's getAiLogsPath) */
   getAiLogsPath(): string {
     return this.join(this.resolveBase(), GROUP, SUBDIR_AI_LOGS);
+  }
+
+  /** TaskChute/AI/Projects, where each project's AI room is (the plugin's getAiProjectsPath) */
+  getAiProjectsPath(): string {
+    return this.join(this.resolveBase(), GROUP, SUBDIR_AI_PROJECTS);
   }
 }

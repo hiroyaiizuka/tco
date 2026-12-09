@@ -10,6 +10,12 @@ const TODAY = '2026-12-09';
 const SETTINGS = '.obsidian/plugins/taskchute-plus/data.json';
 const PROJECTS = 'TaskChute/Projects';
 const SHIP = 'TaskChute/Goals/Goal - Ship.md';
+const ROOMS = 'TaskChute/AI/Projects';
+
+/** The line createRoom adds to a project note: its link to the room's AGENTS.md. */
+function aiLink(noteName: string): string {
+  return `ai_instructions: "[[${ROOMS}/${noteName}/AGENTS]]"\n`;
+}
 
 describe('tco project add (LEV-471)', () => {
   const box = new ExecutionSandbox();
@@ -37,6 +43,10 @@ describe('tco project add (LEV-471)', () => {
     return box.exists(folder) ? (await readdir(box.path(folder))).sort() : [];
   }
 
+  function nothingMade(): void {
+    expect([box.exists(PROJECTS), box.exists('TaskChute/AI')]).toEqual([false, false]);
+  }
+
   async function settings(value: Record<string, unknown>): Promise<void> {
     await box.writeJson(SETTINGS, { locationMode: 'vaultRoot', ...value });
   }
@@ -52,7 +62,7 @@ describe('tco project add (LEV-471)', () => {
     const added = await tco('project', 'add', 'Launch');
 
     expect(added.exitCode).toBeUndefined();
-    expect(await box.readText(`${PROJECTS}/Project - Launch.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\n---\n`);
+    expect(await box.readText(`${PROJECTS}/Project - Launch.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\n${aiLink('Project - Launch')}---\n`);
     expect(added.body).toEqual({
       success: true,
       action: 'project-add',
@@ -66,6 +76,13 @@ describe('tco project add (LEV-471)', () => {
         linkValue: '[[Project - Launch]]',
       },
       template: null,
+      room: {
+        path: `${ROOMS}/Project - Launch`,
+        agents: `${ROOMS}/Project - Launch/AGENTS.md`,
+        claude: `${ROOMS}/Project - Launch/CLAUDE.md`,
+        memory: `${ROOMS}/Project - Launch/MEMORY.md`,
+        sources: `${ROOMS}/Project - Launch/sources`,
+      },
       warnings: [],
     });
     const listed = await tco('project', 'list');
@@ -90,12 +107,13 @@ describe('tco project add (LEV-471)', () => {
 
   it('writes --status, and refuses one the plugin has not, writing nothing', async () => {
     await tco('project', 'add', 'Doing', '--status', 'in-progress');
-    expect(await box.readText(`${PROJECTS}/Project - Doing.md`)).toBe(`---\nstatus: in-progress\nstart: ${TODAY}\n---\n`);
+    expect(await box.readText(`${PROJECTS}/Project - Doing.md`)).toBe(`---\nstatus: in-progress\nstart: ${TODAY}\n${aiLink('Project - Doing')}---\n`);
 
     const refused = await tco('project', 'add', 'Bad', '--status', 'completed');
     expect(refused.exitCode).toBe(1);
     expect(refused.body).toEqual({ success: false, error: '--status must be one of todo, in-progress, done (got "completed").' });
     expect(await projectNotes()).toEqual(['Project - Doing.md']);
+    expect(await readdir(box.path(ROOMS))).toEqual(['Project - Doing']);
   });
 
   it('refuses an empty name and makes no folder', async () => {
@@ -103,7 +121,7 @@ describe('tco project add (LEV-471)', () => {
 
     expect(refused.exitCode).toBe(1);
     expect(refused.body).toEqual({ success: false, error: 'The project name must not be empty.' });
-    expect(box.exists(PROJECTS)).toBe(false);
+    nothingMade();
   });
 
   it('starts from projectTemplatePath as createProject does: its keys rewritten by processFrontMatter, its body kept', async () => {
@@ -136,6 +154,7 @@ describe('tco project add (LEV-471)', () => {
       '  - plan',
       '  - work',
       `start: ${TODAY}`,
+      aiLink('Project - Templated').trimEnd(),
       '---',
       '# Plan',
       '',
@@ -151,7 +170,7 @@ describe('tco project add (LEV-471)', () => {
     const added = await tco('project', 'add', 'Plain');
 
     expect(added.body).toMatchObject({ template: null, warnings: [expect.objectContaining({ code: 'template-not-found', path: 'Templates/Gone.md' })] });
-    expect(await box.readText(`${PROJECTS}/Project - Plain.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\n---\n`);
+    expect(await box.readText(`${PROJECTS}/Project - Plain.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\n${aiLink('Project - Plain')}---\n`);
   });
 
   it('refuses a template whose frontmatter is not YAML, writing nothing', async () => {
@@ -162,7 +181,7 @@ describe('tco project add (LEV-471)', () => {
 
     expect(refused.exitCode).toBe(1);
     expect(refused.body.success).toBe(false);
-    expect(box.exists(PROJECTS)).toBe(false);
+    nothingMade();
   });
 
   describe('--goal', () => {
@@ -171,7 +190,7 @@ describe('tco project add (LEV-471)', () => {
     it('links the goal one name names, as setNoteGoal writes it after createProject', async () => {
       const added = await tco('project', 'add', 'Launch', '--goal', 'Ship');
 
-      expect(await box.readText(`${PROJECTS}/Project - Launch.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\ngoal: "[[Goal - Ship]]"\n---\n`);
+      expect(await box.readText(`${PROJECTS}/Project - Launch.md`)).toBe(`---\nstatus: todo\nstart: ${TODAY}\ngoal: "[[Goal - Ship]]"\n${aiLink('Project - Launch')}---\n`);
       expect(added.body.project).toMatchObject({ goal: { path: SHIP, name: 'Ship' } });
       const shown = await tco('goal', 'show', 'Ship');
       expect(shown.body.projects).toEqual([expect.objectContaining({ path: `${PROJECTS}/Project - Launch.md` })]);
@@ -184,7 +203,7 @@ describe('tco project add (LEV-471)', () => {
       await tco('project', 'add', 'Launch', '--goal', SHIP);
 
       expect(await box.readText(`${PROJECTS}/Project - Launch.md`))
-        .toBe(`---\nowner: me\nstatus: todo\nstart: ${TODAY}\ngoal: "[[Goal - Ship]]"\n---\nBody\n`);
+        .toBe(`---\nowner: me\nstatus: todo\nstart: ${TODAY}\ngoal: "[[Goal - Ship]]"\n${aiLink('Project - Launch')}---\nBody\n`);
     });
 
     it.each([
@@ -195,7 +214,7 @@ describe('tco project add (LEV-471)', () => {
 
       expect(refused.exitCode).toBe(1);
       expect(refused.body).toEqual({ success: false, error: expect.any(String), ...extra });
-      expect(box.exists(PROJECTS)).toBe(false);
+      nothingMade();
     });
 
     it('links a task by linkValue, by name or by path, and the task takes the project\'s goal unless it has its own', async () => {
@@ -234,7 +253,7 @@ describe('tco project add (LEV-471)', () => {
 
       expect(refused.exitCode).toBe(1);
       expect(refused.body).toEqual({ success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' });
-      expect(box.exists(PROJECTS)).toBe(false);
+      nothingMade();
     });
   });
 
@@ -252,7 +271,9 @@ describe('tco project add (LEV-471)', () => {
     expect(people.stdout).toContain('project-link-unresolvable');
 
     const plain = await box.text(services => projectAddCommand(services, 'Release', { json: false }));
-    expect(plain.stdout).toContain('To link a task to it: tco edit <taskId> --project \'[[Project - Release]]\'');
+    expect(plain.stdout).toContain(`  AI room  ${ROOMS}/Project - Release\n\n` +
+      `AI instructions for its tasks go in ${ROOMS}/Project - Release/AGENTS.md (or the project's Edit dialog in Obsidian).\n` +
+      'To link a task to it: tco edit <taskId> --project \'[[Project - Release]]\'');
   });
 
   it('refuses a template that would make an AI instructions note, which no project list shows, writing nothing', async () => {
@@ -263,7 +284,7 @@ describe('tco project add (LEV-471)', () => {
 
     expect(refused.exitCode).toBe(1);
     expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions') });
-    expect(box.exists(PROJECTS)).toBe(false);
+    nothingMade();
   });
 
   it('says the note was made when reading it back fails, so it is not made twice', async () => {
@@ -304,7 +325,7 @@ describe('tco project add (LEV-471)', () => {
     expect(await projectNotes('TaskChute/Project')).toEqual(['Project - New.md', 'Project - Old.md']);
   });
 
-  it('--dry-run plans the folder and the note, answers as it would, and writes nothing', async () => {
+  it('--dry-run plans the folders, the room and the note, answers as it would, and writes nothing', async () => {
     const before = await box.files();
 
     const planned = await tco('project', 'add', 'Launch', '--dry-run');
@@ -317,15 +338,25 @@ describe('tco project add (LEV-471)', () => {
       warnings: [],
       plannedWrites: [
         { op: 'mkdir', path: box.path(PROJECTS) },
-        { op: 'create', path: box.path(`${PROJECTS}/Project - Launch.md`), bytes: `---\nstatus: todo\nstart: ${TODAY}\n---\n`.length },
+        { op: 'mkdir', path: box.path(`${ROOMS}/Project - Launch`) },
+        { op: 'create', path: box.path(`${ROOMS}/Project - Launch/AGENTS.md`), bytes: 0 },
+        { op: 'create', path: box.path(`${ROOMS}/Project - Launch/CLAUDE.md`), bytes: '@AGENTS.md\n'.length },
+        { op: 'create', path: box.path(`${ROOMS}/Project - Launch/MEMORY.md`), bytes: 0 },
+        { op: 'mkdir', path: box.path(`${ROOMS}/Project - Launch/sources`) },
+        {
+          op: 'create',
+          path: box.path(`${PROJECTS}/Project - Launch.md`),
+          bytes: `---\nstatus: todo\nstart: ${TODAY}\n${aiLink('Project - Launch')}---\n`.length,
+        },
       ],
     });
     expect(await box.files()).toEqual(before);
-    expect(box.exists(PROJECTS)).toBe(false);
+    nothingMade();
   });
 
-  it('TCO_READONLY=1 refuses with the plan, and writes nothing; with the folder there it plans only the note', async () => {
+  it('TCO_READONLY=1 refuses with the plan, and writes nothing; with the folders there it plans no mkdir for them', async () => {
     await box.write(`${PROJECTS}/Project - Other.md`, '---\nstatus: todo\n---\n');
+    await box.write(`${ROOMS}/Project - Other/AGENTS.md`, '');
     const before = await box.files();
     process.env.TCO_READONLY = '1';
 
@@ -335,7 +366,12 @@ describe('tco project add (LEV-471)', () => {
     expect(refused.body).toEqual({
       success: false,
       error: 'TCO_READONLY is set; refusing to write',
-      plannedWrites: [{ op: 'create', path: join(box.vault, PROJECTS, 'Project - Launch.md'), bytes: expect.any(Number) }],
+      plannedWrites: [
+        { op: 'mkdir', path: join(box.vault, ROOMS, 'Project - Launch') },
+        ...['AGENTS.md', 'CLAUDE.md', 'MEMORY.md'].map(file => ({ op: 'create', path: join(box.vault, ROOMS, 'Project - Launch', file), bytes: expect.any(Number) })),
+        { op: 'mkdir', path: join(box.vault, ROOMS, 'Project - Launch', 'sources') },
+        { op: 'create', path: join(box.vault, PROJECTS, 'Project - Launch.md'), bytes: expect.any(Number) },
+      ],
     });
     expect(await box.files()).toEqual(before);
   });

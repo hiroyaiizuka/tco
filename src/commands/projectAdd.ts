@@ -3,6 +3,7 @@ import { GoalLookupError } from '../services/goalLookup.js';
 import type { ProjectSummary } from '../services/ProjectService.js';
 import { isProjectStatus, PROJECT_STATUSES, type ProjectCreateWarning } from '../services/ProjectCreateService.js';
 import type { GoalWarning } from '../services/GoalService.js';
+import type { ProjectRoom } from '../services/projectRoom.js';
 import type { ProjectWarning } from '../services/ProjectService.js';
 import { today } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
@@ -21,6 +22,8 @@ export interface ProjectAddResult {
   /** As tco project list shows it, read from the vault after the note was made. */
   project: ProjectSummary;
   template: string | null;
+  /** The AI room made for it; AGENTS.md is empty until someone writes the project's instructions in it. */
+  room: ProjectRoom;
   warnings: Array<ProjectCreateWarning | ProjectWarning | GoalWarning>;
 }
 
@@ -31,7 +34,8 @@ function shellQuoted(value: string): string {
 
 /**
  * Make a project note as the plugin's project board does, optionally linked to
- * a goal. Writes the note (and the projects folder when missing) and nothing else.
+ * a goal, with its AI room. Writes the note, the room's files and the folders
+ * they need, and nothing else.
  */
 export async function projectAddCommand(
   services: ServiceContainer,
@@ -56,6 +60,7 @@ export async function projectAddCommand(
       action: 'project-add',
       project: { path, name: shownName, status: shownStatus, goal, hasInstructions, taskCount, linkValue },
       template: plan.template,
+      room: plan.room,
       warnings: [...plan.warnings, ...detail.warnings],
     };
     console.log(options.json ? formatOutput(result, true) : formatProjectAdded(result));
@@ -71,7 +76,7 @@ export async function projectAddCommand(
   }
 }
 
-function formatProjectAdded({ project, template, warnings }: ProjectAddResult): string {
+function formatProjectAdded({ project, template, room, warnings }: ProjectAddResult): string {
   const field = (label: string, value: string): string => `  ${label.padEnd(9)}${value}`;
   return [
     `Created project "${project.name}"`,
@@ -80,8 +85,11 @@ function formatProjectAdded({ project, template, warnings }: ProjectAddResult): 
     field('goal', project.goal ? `${project.goal.name} (${project.goal.path})` : '-'),
     field('link', project.linkValue),
     ...(template ? [field('template', template)] : []),
+    field('AI room', room.path),
+    '',
+    `AI instructions for its tasks go in ${room.agents} (or the project's Edit dialog in Obsidian).`,
     ...(warnings.some(warning => warning.code === 'project-link-unresolvable')
       ? []
-      : ['', `To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`]),
+      : [`To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`]),
   ].join('\n') + formatProjectWarnings(warnings);
 }
