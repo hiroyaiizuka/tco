@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { TCO_TZ, assertBuilt, type RunResult } from './tco';
 
 const ROOT = resolve(__dirname, '..');
@@ -9,10 +9,18 @@ const VERSION = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as
 const WINDOWS = process.platform === 'win32';
 const PACKAGE_FILES = ['LICENSE', 'README.md', 'dist/tco.js', 'package.json'];
 
-/** What a run may see of the runner: the command path and what Windows needs to start cmd.exe and node. Nothing of npm's or tco's own. */
+/**
+ * What a run may see of the runner: the command path and what Windows needs to start
+ * cmd.exe and node. Nothing of npm's or tco's own. The node running this test and the
+ * npm beside it come first on PATH: a version manager's shim would look for its
+ * settings under the real HOME.
+ */
 function baseEnv(): Record<string, string> {
-  const keep = ['PATH', 'PATHEXT', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR'];
-  return Object.fromEntries(keep.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]!]]));
+  const keep = ['PATHEXT', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR'];
+  return {
+    ...Object.fromEntries(keep.flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]!]])),
+    PATH: [dirname(process.execPath), process.env.PATH ?? ''].join(delimiter),
+  };
 }
 
 /**

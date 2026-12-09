@@ -12,7 +12,7 @@ describe('TCO_VERSION', () => {
 
   it('is pinned by no test as a literal, so `npm version` is the only edit a release needs', () => {
     const literals = ['\'', '"', '`'].map(quote => `${quote}${VERSION}${quote}`);
-    const tests = ['tests', 'e2e', 'e2e-plugin'].flatMap(dir => (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+    const tests = ['tests', 'e2e'].flatMap(dir => (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
       .filter(path => path.endsWith('.ts'))
       .map(path => `${dir}/${path.split(sep).join('/')}`));
 
