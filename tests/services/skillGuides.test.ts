@@ -56,7 +56,7 @@ const SHELL_OPERATOR = /^(\|\||&&|[|;])$/;
 /** Each `tco …` run in a piece of code (after environment variables, if any), as its words after `tco`. */
 function invocationsIn(code: string): string[][] {
   const segments: string[][] = [[]];
-  for (const token of code.match(/"[^"]*"|'[^']*'|\|\||&&|[|;]|[^\s"'|;]+/g) ?? []) {
+  for (const token of code.match(/[A-Z_][A-Z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s"'|;]*)|"[^"]*"|'[^']*'|\|\||&&|[|;]|[^\s"'|;]+/g) ?? []) {
     if (SHELL_OPERATOR.test(token)) segments.push([]);
     else segments[segments.length - 1].push(token);
   }
@@ -143,10 +143,9 @@ describe('the bundled guides', () => {
   });
 
   it('the README shows the sample SKILL.md as it is, for people to copy by hand', () => {
-    const sample = readFileSync(resolve(__dirname, '../../skills/SKILL.md'), 'utf-8');
-    const readme = readFileSync(resolve(__dirname, '../../README.md'), 'utf-8');
+    const lf = (path: string): string => readFileSync(resolve(__dirname, '../..', path), 'utf-8').replace(/\r\n/g, '\n');
 
-    expect(readme).toContain(`\`\`\`markdown\n${sample}\`\`\`\n`);
+    expect(lf('README.md')).toContain(`\`\`\`markdown\n${lf('skills/SKILL.md')}\`\`\`\n`);
   });
 });
 
@@ -163,6 +162,10 @@ describe('the guide check', () => {
 
   it('finds an option after a quoted value that holds a shell operator', () => {
     expect(problemsInGuide('`tco add "A; B && C | D" --colour red`')).toEqual(['tco add: no option --colour']);
+  });
+
+  it('checks a run after environment variables with quoted values', () => {
+    expect(problemsInGuide('```sh\nHOME="$tmp/home" TCO_VAULT_PATH=\'/v x\' tco add "y" --colour\n```')).toEqual(['tco add: no option --colour']);
   });
 
   it('checks an option named alone against the commands on the same line', () => {

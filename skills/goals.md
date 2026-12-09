@@ -112,17 +112,22 @@ tco project show "配布" --json
 
 ## 5. ゴールが無い時
 
-ゴール機能がオフ（プラグインの設定 `goalFeatureEnabled` が入っていない）か、タスクにゴールもプロジェクトも無い時は、こう返ります。
+タスクに効くゴールが無い時（タスクにもプロジェクトにも `goal` が無い、またはゴール機能がオフ）の `tco context`：
 
 | コマンド | 返り方 |
 | --- | --- |
-| `tco context <taskId> --json` | exit 0。`goal: null`・`goalPath: []`、ほかも無い物は `null`（プロジェクトの指示があればそれは出る） |
-| `tco context <taskId> --format prompt` | exit 0。標準出力は空の行 1 つ、標準エラーに「has no goal path and no AI instructions」の 1 行 |
-| `tco goal list --json` | exit 0。`goalFeature: "off"`・`goals: []` |
-| `tco goal show <goal> --json` | exit 1。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
-| `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`--no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
+| `tco context <taskId> --json` | exit 0。`goal: null`・`goalPath: []`。プロジェクトとその指示があれば、`project` と `instructions` は出る |
+| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示だけがあれば「Project instructions」だけを出す。道筋も指示も無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path and no AI instructions」の 1 行 |
 
-この時は、次のどちらかで進めます。
+ゴール機能がオフ（プラグインの設定 `goalFeatureEnabled` が入っていない）の時のほかのコマンド：
+
+| コマンド | 返り方 |
+| --- | --- |
+| `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
+| `tco goal show <goal> --json` | exit 1。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
+
+効くゴールが無い時は、次のどちらかで進めます。
 
 - 本人に「このタスクは何のためですか」と一言聞き、答えを目的として扱う。
 - タスクの本文（`tco show <taskId> --json` の `body`）だけを頼りに進める。
