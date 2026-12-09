@@ -81,6 +81,11 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 - `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。
 - `e2e/skills.test.ts` の単体実行：`dist/tco.js` 1 ファイルを写した先で手引きが出ることを見る。実行時に `skills/` を読む作りに変えると落ちる。
 
+### README と docs のリンク
+
+- `tests/docs/markdownLinks.test.ts`：`README.md`・`AGENTS.md`・`docs/*.md`・`skills/*.md` の Markdown のリンク（コードブロックとコードスパンの中は除く）を全部抜き出す。相対パスと `https://github.com/hiroyaiizuka/tco/blob/main/…` の URL は、手元にそのファイルが在ること。`#…` は、相手のファイルの見出しから GitHub と同じ規則（小文字にし、文字・数字・`_`・`-`・空白のほかを落とし、空白を `-` に。同じ見出しの 2 つ目からは `-1`）で作った ID に在ること。README は npm のパッケージのページでも読まれるので、相対リンクが 1 つでもあれば落ちる。README から `docs/commands.md`・`docs/commands-ai-goals.md`・`docs/development.md` へのリンクが欠けても落ちる（利用者向けの docs を足したら、この期待値と README のリンクを足す）。
+- 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
+
 ## 実機 E2E（plugin-e2e）
 
 tco は、プラグインが読み戻すファイルに書き、月の `-state.json` を突いて（poke）開いているビューに読み直させる作り。ファイルの形だけでは「画面に出る」ことまでは分からないので、本物の Obsidian で確かめる。

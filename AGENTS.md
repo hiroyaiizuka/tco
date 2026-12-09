@@ -7,10 +7,12 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 ## 正本の置き場
 
 - 何を作るか・受入条件・コマンド一覧：`docs/product-plan.md`
+- コマンドの使い方と出力例：`docs/commands.md`（タスク）・`docs/commands-ai-goals.md`（AI タスク・ゴール・プロジェクト・手引き）
+- ソースから入れる・開発の流れ：`docs/development.md`
 - 層と設計判断・プラグインのデータ形式の要約：`docs/architecture.md`
 - 検証の手順と E2E ケース：`docs/harness.md`
 - チケットと PR の進め方：`docs/linear-workflow.md`
-- README は利用者向けだけにする。
+- README は利用者向けの短い入口（入れ方 → Vault の指定 → `tco doctor` → 最初の操作 → コマンド早見表）だけにする。コマンドを足したら、早見表と `docs/commands*.md` に足す。README から docs へは GitHub の絶対 URL で張る（npm のページでも切れないように。`tests/docs/markdownLinks.test.ts` が見る）。
 
 ## 進め方
 
