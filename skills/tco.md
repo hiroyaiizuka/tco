@@ -20,7 +20,7 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0 で `{ "success": true, ... }`、失敗は exit 1 で `{ "success": false, "error": "..." }` です。exit code と `success` の両方を見ます。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "..." }` です。成否は exit code で判断します。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。
 - 例外は 2 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` は文面だけを出します。
 
@@ -34,7 +34,7 @@ tco move tc-task-xxx --date tomorrow --json
 本人の Vault は毎日使われている本物のデータです。試しに書くことはしません。
 
 - `--dry-run`：書くコマンドを、読みまで行って書く直前で止めます。exit 0 で、いつもの成功の出力に `dryRun: true` と `plannedWrites`（書く予定の `{ op, path, bytes }` の配列）が足されます。何も書きません。
-- 環境変数 `TCO_READONLY=1`：書くコマンドは何も書かずに exit 1 で止まり、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出します。読むだけのコマンドはいつもどおり動きます。
+- 環境変数 `TCO_READONLY=1`：書くコマンドは、書く物があれば何も書かずに exit 1 で止まり、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出します。書く物が無い時（既に同じ値・既に実行中など）は、いつもどおり成功します。読むだけのコマンドもいつもどおり動きます。
 
 ```sh
 tco add "企画書を書く" --time 10:00 --dry-run --json

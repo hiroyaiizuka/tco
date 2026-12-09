@@ -49,8 +49,9 @@ describe('tco skills', () => {
     for (const skill of out.skills) {
       expect(Object.keys(skill)).toEqual(['name', 'description']);
       expect(skill.description).not.toBe('');
-      expect(skill.description).not.toContain('\n');
-      expect(guideFile(skill.name)).toContain(`\n${skill.description}\n`);
+      const [title, blank, line] = guideFile(skill.name).split('\n');
+      expect(title).toMatch(/^# \S/);
+      expect([blank, line]).toEqual(['', skill.description]);
     }
   });
 

@@ -16,14 +16,16 @@ export interface Skill {
   body: string;
 }
 
-/** The first line of every guide; `tco doctor` reads it to tell which tco a copy came from. */
+/** The first line of every guide, so a saved copy tells which tco it came from. */
 export function skillMarker(name: string, version: string): string {
   return `<!-- tco-skill ${name} ${version} -->`;
 }
 
+/** The first non-empty line under the `# ` title; empty when there is no title. */
 function descriptionOf(markdown: string): string {
   const lines = markdown.split('\n');
   const title = lines.findIndex(line => line.startsWith('# '));
+  if (title === -1) return '';
   return lines.slice(title + 1).find(line => line.trim() !== '')?.trim() ?? '';
 }
 
