@@ -1,5 +1,6 @@
 import type { TaskChuteSettings } from '../types/index.js';
 import { FOLDER_NAME_PAIRS, decideFolderName, type FolderKind, type FolderState } from './folderNames.js';
+import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 
 const GROUP = 'TaskChute';
 const SUBDIR_RECIPE = 'Recipes';
@@ -86,12 +87,12 @@ export class PathService {
     return this.getChosenProjectFolderPath() ?? this.getGroupFolderPath('project');
   }
 
-  /** Only the project folder chosen in settings; null while unset. */
+  /** Only the project folder chosen in settings, through Obsidian's normalizePath as the plugin reads it; null while unset. */
   getChosenProjectFolderPath(): string | null {
     const raw = (this.settings.projectsFolder || '').trim();
     if (!raw) return null;
-    const normalized = this.normalizePath(raw);
-    return normalized || null;
+    const normalized = obsidianNormalizePath(raw);
+    return normalized === '/' ? null : normalized;
   }
 
   /** Only settings.goalsFolder; null while unset (no fallback to TaskChute/Goals). */

@@ -343,7 +343,9 @@ tco project add "Launch" --goal "新機能公開" --dry-run --json
 - 中身は、設定 `projectTemplatePath` のノートがあればその写し、無ければ `status` と `start` だけの frontmatter です。どちらもプラグインと同じく、frontmatter の `title`・`priority`・`order`・`completed`・`created`・`updated` を消し、`status`（`--status`、既定 `todo`）と `start`（今日）を書きます。テンプレートの本文とほかのキーはそのまま残ります。テンプレートが Vault に無いときは、プラグインと同じくテンプレート無しで作り、`warnings` に `template-not-found` を出します。
 - `--goal` は、1 つに決まるゴールだけをプラグインと同じ `goal: "[[Goal - 新機能公開]]"` で書きます。無い・2 つ以上合う（`candidates`）・ゴール機能がオフなら exit 1 で、何も書きません。
 - AI への指示（部屋）は Obsidian のプロジェクトの編集画面から書きます。tco は読むだけです（`tco project show` の `instructions`）。tco は AI の部屋（`ai_instructions`）を作りません。
-- 空の名前・`--status` が `todo` / `in-progress` / `done` 以外・プロジェクトのフォルダが Vault の外・テンプレートの frontmatter が YAML として読めないときは exit 1 で、何も書きません。
+- 空の名前・`--status` が `todo` / `in-progress` / `done` 以外・プロジェクトのフォルダが Vault の外・テンプレートの frontmatter が YAML として読めない・テンプレートが AI への指示のノート（`taskchute_kind: project-instructions`。プロジェクトの一覧に出ない）を作るときは exit 1 で、何も書きません。
+- 名前に `#` があると、ノートは作りますが `[[…]]` のリンクで指せず、`tco edit --project` でタスクをつなげません。`warnings` に `project-link-unresolvable` を出し、人向けの出力からつなぎ方の 1 行を外します。
+- 同じ名前でも打つたびに新しいノートを作ります（プラグインのボードと同じ）。打ち直す前に `tco project list` で確かめてください。書いた後で読み戻しに失敗したときは、ノートを作ったことを `error` に書いて exit 1 にします。
 - `--dry-run` は `dryRun: true` と `plannedWrites`（フォルダが無ければ `mkdir`、ノートの `create`）を出し、何も書きません。`TCO_READONLY=1` は exit 1 と `plannedWrites` を出します。
 
 **JSON出力例（`tco project add "Launch" --status in-progress --goal "新機能公開" --json`）：**

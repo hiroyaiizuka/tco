@@ -46,7 +46,10 @@ export async function projectAddCommand(
     const plan = await services.projectCreateService.plan({ title: name, status, goal: options.goal ?? null }, today());
     await services.projectCreateService.write(plan);
 
-    const detail = await services.projectService.showProject(plan.path);
+    const detail = await services.projectService.showProject(plan.path).catch((err: unknown) => {
+      throw new Error(`${plan.path} was made, but reading it back failed (${err instanceof Error ? err.message : String(err)}). ` +
+        'Do not run tco project add again for it; look at the note with tco project show.');
+    });
     const { path, name: shownName, status: shownStatus, goal, hasInstructions, taskCount, linkValue } = detail.project;
     const result: ProjectAddResult = {
       success: true,
@@ -77,7 +80,8 @@ function formatProjectAdded({ project, template, warnings }: ProjectAddResult): 
     field('goal', project.goal ? `${project.goal.name} (${project.goal.path})` : '-'),
     field('link', project.linkValue),
     ...(template ? [field('template', template)] : []),
-    '',
-    `To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`,
+    ...(warnings.some(warning => warning.code === 'project-link-unresolvable')
+      ? []
+      : ['', `To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`]),
   ].join('\n') + formatProjectWarnings(warnings);
 }

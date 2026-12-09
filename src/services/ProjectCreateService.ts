@@ -9,10 +9,11 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { SettingsService } from './SettingsService.js';
 import type { GoalRef, GoalService } from './GoalService.js';
-import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY } from './goalConfig.js';
+import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY, isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
+import { projectLinkValue } from './projectConfig.js';
 import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } from './taskGoal.js';
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
-import { findVaultFile } from '../utils/wikilink.js';
+import { countNoteNames, findVaultFile } from '../utils/wikilink.js';
 
 /** The plugin's ProjectBoardStatus. */
 export const PROJECT_STATUSES = ['todo', 'in-progress', 'done'] as const;
@@ -31,7 +32,7 @@ export interface ProjectCreateRequest {
 }
 
 export interface ProjectCreateWarning {
-  code: 'template-not-found' | 'template-unreadable';
+  code: 'template-not-found' | 'template-unreadable' | 'project-link-unresolvable';
   path: string;
   message: string;
 }
@@ -106,20 +107,35 @@ export class ProjectCreateService {
   /**
    * The note `request` makes, writing nothing. Throws on an empty name, a
    * projects folder outside the vault, a goal not named by exactly one goal
-   * note (GoalLookupError), or a template whose frontmatter is not YAML.
+   * note (GoalLookupError), or a template whose frontmatter is not YAML or
+   * makes an instructions note.
    */
   async plan(request: ProjectCreateRequest, today: string): Promise<ProjectNotePlan> {
     if (!request.title.trim()) throw new Error('The project name must not be empty.');
     const settings = this.settingsService.getSettings();
-    const folder = obsidianNormalizePath(this.pathService.getProjectFolderPath());
+    const folder = this.pathService.getProjectFolderPath();
     this.vault.resolve(folder);
     const choice = request.goal === null ? null : await chooseTaskGoal(this.goalService, request.goal);
 
     const path = this.freePath(folder, projectFileBase(request.title, settings.projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX));
+    const files = (await this.vault.listMarkdownFiles('')).sort();
     const warnings: ProjectCreateWarning[] = [];
-    const template = await this.readTemplate(settings.projectTemplatePath, warnings);
+    const template = await this.readTemplate(settings.projectTemplatePath, files, warnings);
     let content = newProjectNoteText(template ? template.text : null, request.status, today);
+    if (isProjectInstructionsFrontmatter(readFrontMatter(content))) {
+      throw new Error(`The template ${template?.path ?? ''} makes an AI instructions note (taskchute_kind: project-instructions), ` +
+        'which no project list shows, not a project; nothing was written.');
+    }
     if (choice?.goal) content = withGoal(content, choice, path);
+    const withNote = [...files, path];
+    if (resolveTaskProjectPath(path, { project: projectLinkValue(path, countNoteNames(withNote)) }, withNote) !== path) {
+      warnings.push({
+        code: 'project-link-unresolvable',
+        path,
+        message: 'The note name cannot be held in a [[link]] (it has a #), so tco edit --project cannot link a task to this project; ' +
+          'rename the note in Obsidian',
+      });
+    }
     return {
       folder,
       path,
@@ -156,11 +172,12 @@ export class ProjectCreateService {
    */
   private async readTemplate(
     setting: string | null | undefined,
+    vaultFiles: readonly string[],
     warnings: ProjectCreateWarning[],
   ): Promise<{ path: string | null; text: string } | null> {
     const wanted = setting?.trim();
     if (!wanted) return null;
-    const path = findVaultFile(obsidianNormalizePath(wanted), (await this.vault.listMarkdownFiles('')).sort());
+    const path = findVaultFile(obsidianNormalizePath(wanted), vaultFiles);
     if (!path) {
       warnings.push({
         code: 'template-not-found',

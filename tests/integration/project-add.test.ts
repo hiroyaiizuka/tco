@@ -1,6 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
+import { projectAddCommand } from '../../src/commands/projectAdd';
+import { ProjectService } from '../../src/services/ProjectService';
 import * as dates from '../../src/utils/date';
 import { ExecutionSandbox } from './execution-sandbox';
 
@@ -107,7 +109,7 @@ describe('tco project add (LEV-471)', () => {
   it('starts from projectTemplatePath as createProject does: its keys rewritten by processFrontMatter, its body kept', async () => {
     await settings({ projectTemplatePath: ' Templates/Project.md ' });
     await box.write('Templates/Project.md', [
-      '﻿---',
+      '\uFEFF---',
       'title: Template title',
       'status: done',
       'owner: "me"',
@@ -234,6 +236,55 @@ describe('tco project add (LEV-471)', () => {
       expect(refused.body).toEqual({ success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' });
       expect(box.exists(PROJECTS)).toBe(false);
     });
+  });
+
+  it('makes a note whose name no [[link]] can hold, as the plugin does, but warns and gives no hint to link a task', async () => {
+    const added = await tco('project', 'add', 'Release #2');
+
+    expect(added.body).toMatchObject({
+      success: true,
+      project: { path: `${PROJECTS}/Project - Release #2.md` },
+      warnings: [{ code: 'project-link-unresolvable', path: `${PROJECTS}/Project - Release #2.md`, message: expect.any(String) }],
+    });
+    const people = await box.text(services => projectAddCommand(services, 'Release #3', { json: false }));
+    expect(people.stdout).toContain('Created project "Release #3"');
+    expect(people.stdout).not.toContain('To link a task');
+    expect(people.stdout).toContain('project-link-unresolvable');
+
+    const plain = await box.text(services => projectAddCommand(services, 'Release', { json: false }));
+    expect(plain.stdout).toContain('To link a task to it: tco edit <taskId> --project \'[[Project - Release]]\'');
+  });
+
+  it('refuses a template that would make an AI instructions note, which no project list shows, writing nothing', async () => {
+    await settings({ projectTemplatePath: 'Templates/Instructions.md' });
+    await box.write('Templates/Instructions.md', '---\ntaskchute_kind: project-instructions\n---\nFollow these.\n');
+
+    const refused = await tco('project', 'add', 'Launch');
+
+    expect(refused.exitCode).toBe(1);
+    expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions') });
+    expect(box.exists(PROJECTS)).toBe(false);
+  });
+
+  it('says the note was made when reading it back fails, so it is not made twice', async () => {
+    jest.spyOn(ProjectService.prototype, 'showProject').mockRejectedValueOnce(new Error('disk hiccup'));
+
+    const failed = await tco('project', 'add', 'Launch');
+
+    expect(failed.exitCode).toBe(1);
+    expect(failed.body.error).toBe(`${PROJECTS}/Project - Launch.md was made, but reading it back failed (disk hiccup). ` +
+      'Do not run tco project add again for it; look at the note with tco project show.');
+    expect(await projectNotes()).toEqual(['Project - Launch.md']);
+  });
+
+  it('writes into projectsFolder as the plugin normalizes it, where tco project list reads', async () => {
+    await settings({ projectsFolder: 'My\u00A0Projects' });
+
+    const added = await tco('project', 'add', 'Launch');
+
+    expect(added.body).toMatchObject({ success: true, project: { path: 'My Projects/Project - Launch.md' }, warnings: [] });
+    expect(await projectNotes('My Projects')).toEqual(['Project - Launch.md']);
+    expect((await tco('project', 'list')).body).toMatchObject({ projectsFolder: 'My Projects', projects: [{ path: 'My Projects/Project - Launch.md' }] });
   });
 
   it('gives the vault path as the link when another note has the same name', async () => {

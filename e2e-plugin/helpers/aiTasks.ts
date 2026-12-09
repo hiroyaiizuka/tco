@@ -14,6 +14,9 @@ export interface ObsidianVault {
   metadataCache: { getCache(path: string): { frontmatter?: unknown } | null };
 }
 
+/** A note Obsidian reads frontmatter from: `---` first (after a byte order mark, which Obsidian drops), then LF or CRLF. */
+const FRONTMATTER_START = /^\uFEFF?---\r?\n/;
+
 /** Makes each note (and its folders) through Obsidian, and waits until Obsidian has indexed those with frontmatter. */
 export async function writeNotes(page: Page, files: Array<[string, string]>): Promise<void> {
   await page.evaluate(async notes => {
@@ -30,7 +33,7 @@ export async function writeNotes(page: Page, files: Array<[string, string]>): Pr
   await page.waitForFunction(paths => paths.every(p => {
     const app = window.app as unknown as ObsidianVault;
     return !!app.metadataCache.getCache(p)?.frontmatter;
-  }), files.filter(([, content]) => content.startsWith('---\n')).map(([file]) => file));
+  }), files.filter(([, content]) => FRONTMATTER_START.test(content)).map(([file]) => file));
 }
 
 /**
