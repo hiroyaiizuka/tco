@@ -3,6 +3,7 @@ import { resolve as pathResolve } from 'path';
 import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { itWithPosixPermissions } from '../permissions';
 
 describe('VaultService', () => {
   describe('resolve - relative vault path', () => {
@@ -21,9 +22,12 @@ describe('VaultService', () => {
   });
 
   describe('resolve - path traversal prevention', () => {
+    // An absolute path on this OS: /tmp/vault, or D:\tmp\vault on Windows (the current drive).
+    const VAULT = pathResolve('/tmp/vault');
+
     it('should resolve normal relative paths', () => {
       const vault = new VaultService('/tmp/vault');
-      expect(vault.resolve('TaskChute/Task/test.md')).toBe('/tmp/vault/TaskChute/Task/test.md');
+      expect(vault.resolve('TaskChute/Task/test.md')).toBe(join(VAULT, 'TaskChute', 'Task', 'test.md'));
     });
 
     it('should reject paths that escape vault via ..', () => {
@@ -41,12 +45,12 @@ describe('VaultService', () => {
     it('should allow vault root itself', () => {
       const vault = new VaultService('/tmp/vault');
       // Resolving '.' should return the vault path itself
-      expect(vault.resolve('.')).toBe('/tmp/vault');
+      expect(vault.resolve('.')).toBe(VAULT);
     });
 
     it('should allow nested paths', () => {
       const vault = new VaultService('/tmp/vault');
-      expect(vault.resolve('a/b/../c')).toBe('/tmp/vault/a/c');
+      expect(vault.resolve('a/b/../c')).toBe(join(VAULT, 'a', 'c'));
     });
 
     it('should reject paths that normalize to outside even with .. in the middle', () => {
@@ -56,7 +60,7 @@ describe('VaultService', () => {
 
     it('should allow nested paths when vault root is filesystem root', () => {
       const vault = new VaultService('/');
-      expect(vault.resolve('tmp/vault/test.md')).toBe('/tmp/vault/test.md');
+      expect(vault.resolve('tmp/vault/test.md')).toBe(join(VAULT, 'test.md'));
     });
 
     it('should reject symlink paths that point outside the vault', async () => {
@@ -269,16 +273,24 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'New', 'dir'))).toEqual(['state.json']);
     });
 
-    it('replaces an existing file, keeps its mode, and leaves no temp file', async () => {
+    it('replaces an existing file and leaves no temp file', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
       await writeFile(target, 'old content that is longer than the new one', 'utf-8');
-      await chmod(target, 0o600);
 
       await vault.writeFile('TaskChute/Log/2026-02-state.json', 'new');
 
       expect(await readFile(target, 'utf-8')).toBe('new');
-      expect((await stat(target)).mode & 0o777).toBe(0o600);
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
+    });
+
+    itWithPosixPermissions('keeps the mode of the file it replaces', async () => {
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
+      await writeFile(target, 'old', 'utf-8');
+      await chmod(target, 0o600);
+
+      await vault.writeFile('TaskChute/Log/2026-02-state.json', 'new');
+
+      expect((await stat(target)).mode & 0o777).toBe(0o600);
     });
 
     it('writes through a symlink inside the vault instead of replacing the link', async () => {
@@ -320,7 +332,9 @@ describe('VaultService', () => {
       await writeFile(target, 'protected', 'utf-8');
       await chmod(target, 0o444);
 
-      await expect(vault.writeFile('TaskChute/Log/2026-02-state.json', 'new')).rejects.toThrow('EACCES');
+      // The OS's own refusal, as an in-place write gets it: Windows calls a read-only file EPERM.
+      await expect(vault.writeFile('TaskChute/Log/2026-02-state.json', 'new'))
+        .rejects.toMatchObject({ code: process.platform === 'win32' ? 'EPERM' : 'EACCES' });
 
       expect(await readFile(target, 'utf-8')).toBe('protected');
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);

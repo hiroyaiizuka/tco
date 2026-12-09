@@ -2,6 +2,7 @@ import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { itWithPosixPermissions } from '../permissions';
 
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
@@ -153,7 +154,7 @@ describe('tco doctor', () => {
   });
 
   const asRoot = process.getuid?.() === 0;
-  (asRoot ? it.skip : it)('flags a log folder tco cannot write to', async () => {
+  itWithPosixPermissions('flags a log folder tco cannot write to', async () => {
     await chmod(sandbox.path(LOG), 0o555);
 
     const { exitCode, body } = await doctor();
@@ -164,11 +165,21 @@ describe('tco doctor', () => {
     });
   });
 
-  (asRoot ? it.skip : it)('flags this device\'s inbox file and a task folder tco cannot write to', async () => {
+  (asRoot ? it.skip : it)('flags this device\'s inbox file tco cannot write to', async () => {
     await sandbox.writeTcorc({ deviceId: DEVICE });
     const inboxFile = `${LOG}/inbox/${DEVICE}/2026-02.jsonl`;
     await sandbox.write(inboxFile, '');
     await chmod(sandbox.path(inboxFile), 0o444);
+
+    const { exitCode, body } = await doctor();
+
+    expect(exitCode).toBeUndefined();
+    expect((body.checks as Check[]).filter(c => !c.ok)).toEqual([
+      { id: 'log-writable', ok: false, message: `Cannot write ${inboxFile}` },
+    ]);
+  });
+
+  itWithPosixPermissions('flags a task folder tco cannot write to', async () => {
     await chmod(sandbox.path('TaskChute/Task'), 0o555);
     try {
       const { exitCode, body } = await doctor();
@@ -176,7 +187,6 @@ describe('tco doctor', () => {
       expect(exitCode).toBeUndefined();
       expect((body.checks as Check[]).filter(c => !c.ok)).toEqual([
         { id: 'task-folder', ok: false, message: 'TaskChute/Task is not writable; tco add and the like fail' },
-        { id: 'log-writable', ok: false, message: `Cannot write ${inboxFile}` },
       ]);
     } finally {
       await chmod(sandbox.path('TaskChute/Task'), 0o755);

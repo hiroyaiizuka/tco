@@ -10,6 +10,7 @@ import { TaskMutationService } from '../../src/services/TaskMutationService';
 import { GoalService } from '../../src/services/GoalService';
 import { ProjectService } from '../../src/services/ProjectService';
 import { TaskContextService } from '../../src/services/TaskContextService';
+import { itWithPosixPermissions } from '../permissions';
 
 const GOALS_ON = { goalFeatureEnabled: true, goalsFolder: 'Goals', projectsFolder: 'Projects' };
 
@@ -165,7 +166,7 @@ describe('TaskContextService', () => {
     expect(prompt).toContain(`## 1. ${nfd}\n\n目的：読まれる\n`);
   });
 
-  it('reads a goal note it cannot open as one without sections, with the warning the goal list gives for it', async () => {
+  itWithPosixPermissions('reads a goal note it cannot open as one without sections, with the warning the goal list gives for it', async () => {
     await writeVault();
     await chmod(join(vaultDir, 'Goals/Goal - Mid.md'), 0o000);
     const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own');

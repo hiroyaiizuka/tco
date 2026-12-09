@@ -1,7 +1,7 @@
 import { cp, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { createServices, type ServiceContainer } from '../../src/cli';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
@@ -176,7 +176,7 @@ export class ExecutionSandbox {
         if (entry.isDirectory()) {
           await walk(path);
         } else {
-          files.set(relative(this.workDir, path), { content: await readFile(path, 'utf-8'), mtimeMs: (await stat(path)).mtimeMs });
+          files.set(posixRelative(this.workDir, path), { content: await readFile(path, 'utf-8'), mtimeMs: (await stat(path)).mtimeMs });
         }
       }
     };
@@ -212,6 +212,11 @@ export class ExecutionSandbox {
   async writeTcorc(value: Record<string, unknown>): Promise<void> {
     await writeFile(join(this.home, '.tcorc'), JSON.stringify(value), 'utf-8');
   }
+}
+
+/** `to` relative to `from`, parts joined with `/` on every OS, as the tests spell paths. */
+export function posixRelative(from: string, to: string): string {
+  return relative(from, to).split(sep).join('/');
 }
 
 /** A local-time moment, so tests read the same in every TZ. */
