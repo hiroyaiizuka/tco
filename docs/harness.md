@@ -51,6 +51,12 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | `e2e/goals.test.ts` | `goalFeatureEnabled` オフ・`goalsFolder` 未設定・親子階層と `compareGoals` 並び順・プロジェクト数（`project-instructions` 除外）・効くゴールによるタスク数・壊れた親／自己参照／循環の `warnings`・`tco doctor` の `goals` check・読み取り専用（`TCO_READONLY=1`）。`goal show`：直接 1 つと受け継ぎ 2 つのタスク（`goal` が別のゴールのタスクは出ない）・プロジェクト・子・上の道筋・`### 目的` と英語の `## Purpose`・パス／ノート名／表示名での指定・同じ表示名 2 つで exit 1 と `candidates`・無いゴールとオフで exit 1・Vault と HOME を変えない |
 | `e2e/goal-link.test.ts` | `add --goal`（表示名）で `goal: "[[ノート名]]"` を書き、`show` の frontmatter と `goal show` のタスク（`source: "task"`）に出る。同じノート名のゴールが 2 つなら、パスを渡すとパスつきの linktext。`edit --goal` で付け替え、同じ値の 2 回目は `changed: []` でファイルの sha が変わらず、`--no-goal` は `goal` の行だけを消す。人向けに `goal: (none) → [[…]]`。無いゴール・名前が重なるゴール（`candidates`）・ゴール機能オフ（`--no-goal` も）は exit 1 で Vault と HOME の sha が変わらない。プロジェクトに別のゴールがあれば `warnings`、同じゴールなら add は `goal` を書かず `goal show` に `source: "project"`。`--dry-run` は `plannedWrites` で書かず、`TCO_READONLY=1` は変わる時だけ exit 1 |
 | `e2e/context.test.ts` | 4 段のゴール（会社を伸ばす > 講座を出す > 集客する > 広告）・`title` つきのプロジェクトと AI への指示・3 つのタスク（自身の `goal`、プロジェクトから受け継ぐ `goal`、レシピだけの AI タスク）で、`context --json` の全キーと順（`goalPath` は上から 3 段、`source`）、`--format prompt` の stdout が手で書いた期待の文字列と 1 文字ずつ同じ（ノートは一時 Vault の絶対パス、プロジェクト名はノート名）、受け継ぎのタスクの道筋、どちらも無いタスクで空の行と stderr の 1 行で exit 0、人向けの要約、`--json` と `--format prompt` の両方・`prompt` 以外の `--format`・無い taskId は exit 1。`--dry-run` と `TCO_READONLY=1` でも同じ出力で、Vault と HOME のファイルは変わらない（`.tcorc` を作らない） |
+| `e2e/skills.test.ts` | Vault の無い環境（`--vault` なし、`TCO_VAULT_PATH` は Vault でないフォルダ、`HOME` に `~/.tcorc` なし。同じ環境で `list` は exit 1）で、`skills list --json` が `tco` → `goals` と説明、`skills get goals` が手引きのファイルに版の目印を付けた物と 1 文字ずつ同じ、`--json` の `version` が package.json の版、無い名前は exit 1。`--dry-run` と `TCO_READONLY=1` でも同じ出力で HOME に何も書かない。単体実行：`dist/tco.js` だけを別の一時フォルダへ写し、そこを cwd にして `skills get tco` が同じ本文を出す（実行時に `skills/` を読まない証拠） |
+
+### 手引き（`tco skills`）のずれ防止
+
+- `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。
+- `e2e/skills.test.ts` の単体実行：`dist/tco.js` 1 ファイルを写した先で手引きが出ることを見る。実行時に `skills/` を読む作りに変えると落ちる。
 
 ## 実機 E2E（plugin-e2e）
 

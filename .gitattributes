@@ -1,0 +1,2 @@
+# The guides are built into dist/tco.js as they are on disk (tco skills get): keep them LF on every checkout.
+skills/*.md text eol=lf

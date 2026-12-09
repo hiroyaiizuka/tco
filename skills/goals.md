@@ -1,0 +1,135 @@
+# ゴールに沿って動く（tco context とゴール・プロジェクト）
+
+タスクを始める前にゴールの道筋とプロジェクトの指示を tco context で読み、その目的に沿って動いて、達成ラインへの近づき具合を報告する手順。
+
+TaskChute のタスクは、ゴール（目的と達成ラインを書いたノート）とプロジェクトにつながっています。Obsidian で AI タスクを ▶ すると、プラグインは AI への依頼文の頭に「ゴールの道筋」と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI にはそれが届かないので、自分で読みに行きます。全体の使い方と安全弁は `tco skills get tco` にあります。
+
+## 1. 始める前に読む
+
+タスクに手を付ける前に、そのタスクが何のためにあるかを読みます。読むだけで、何も書きません。
+
+```sh
+tco context <taskId> --json
+```
+
+返る中身（無い物は `null`、道筋が無ければ `[]`）：
+
+| キー | 中身 |
+| --- | --- |
+| `task` | `{ taskId, path, name, targetDate, isAiTask }`。`name` は表示名 |
+| `project` | `{ path, name, status }`。タスクのプロジェクト |
+| `goal` | `{ path, name, source }`。このタスクに効くゴール。`source` は `task`（タスク自身の `goal`）か `project`（プロジェクトのゴールを受け継いだ） |
+| `goalPath` | 効くゴールから上へ最大 3 段を、上から順に。各段は `{ name, purpose, successLine, notePath }`。`purpose` と `successLine` はゴールのノートの「目的」「達成ライン」の節 |
+| `instructions` | `{ path, body }`。プロジェクトの AI への指示（言語・やってはいけないこと・決まり） |
+| `recipe` | `{ path }`。AI タスクのレシピのノート |
+| `warnings` | リンク切れなど。あれば本人に伝える |
+
+プラグインが AI に渡すのと同じ文面で読みたい時は、こちらです（`--json` とは一緒に使えません）。
+
+```sh
+tco context <taskId> --format prompt
+```
+
+出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」と「Project instructions」が `---` の行でつながります。片方しか無ければ片方だけです。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
+
+```text
+# ゴールの道筋
+
+このタスクは、下のゴールに向けたものです。いちばん上のゴールから、このタスクのゴールまで順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。
+
+## 1. 講座を出す
+
+目的：受講者に tco を配る
+
+ノート：/Users/me/Vault/TaskChute/Goals/Goal - 講座を出す.md
+
+## 2. 集客する
+
+目的：Fill the seats
+
+達成ライン：100 people by 12/23
+
+ノート：/Users/me/Vault/TaskChute/Goals/Goal - 集客する.md
+
+---
+
+# Project instructions
+
+Standing instructions for the project "配布". Follow them throughout this task.
+
+日本語で答える。
+```
+
+## 2. 読んだら、こう動く
+
+1. 道筋を上から読みます。いちばん上のゴール → このタスクのゴール → その達成ライン、の順です。
+2. 何を先にやるか、どこまでやるかは、このタスクのゴールの達成ラインに近づくかで決めます。達成ラインに関係の無い作業は広げません。
+3. `instructions.body`（プロジェクトの指示）は、作業の間ずっと守ります。指示とタスクの本文が食い違ったら、手を止めて本人に聞きます。
+4. 目的や達成ラインの続きを知りたい時は、`notePath` のノートを読むか、`tco goal show "<ゴール>" --json` を打ちます。
+5. 終わったら、本人への報告の終わりに、この作業で達成ラインにどこまで近づいたか（できたこと・残り）を書きます。タスクの実行を tco で計っているなら、同じ 1 行を `tco stop <taskId> --comment "..." --json` にも残します。
+
+## 3. タスクをゴールにつなぐ
+
+新しいタスクを足す時と、既にあるタスクのゴールを付け替える・外す時です。
+
+```sh
+tco add "講座の台本を書く" --goal "講座を出す" --json
+tco edit <taskId> --goal "集客する" --json
+tco edit <taskId> --no-goal --json
+```
+
+- `<ゴール>` は次のどれでも指せます。`tco goal show` と同じ探し方です。
+  - Vault からのパス：`TaskChute/Goals/Goal - 講座を出す.md`（`.md` は省けます）
+  - ノート名：`Goal - 講座を出す`
+  - 表示名：`講座を出す`（ノート名の頭の `Goal - ` を外した名前）
+- `[[...]]` のリンクの形では渡しません。tco が、プラグインと同じ形 `goal: "[[Goal - 講座を出す]]"` でタスクのノートに書きます。
+- 無いゴールは exit 1 で、何も書きません。2 つ以上のゴールに合うと exit 1 で `candidates` に候補が出るので、候補のパスで指し直します。
+- 既にあるタスクの `--goal` と `--no-goal` は今の値を置き換えます。本人の指示がある時だけ打ち、先に `--dry-run --json` で確かめます。
+
+### プロジェクトから受け継ぐゴール
+
+- タスク自身に `goal` が無ければ、プロジェクトのゴールが効きます（`tco context` の `goal.source` が `project`）。`tco edit <taskId> --no-goal` で外したタスクも、プロジェクトのゴールを受け継ぎます。
+- `tco add "<名前>" --project "<プロジェクト>" --goal "<ゴール>"` で、ゴールがプロジェクトのゴールと同じなら、`goal` は書かずにプロジェクトから受け継がせます（プラグインの「タスクを追加」と同じ）。
+- プロジェクトに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` が出ます。タスク自身のゴールが勝ち、プロジェクトのゴールは受け継ぎません。本人に、どちらのゴールに向けたタスクかを伝えます。
+
+## 4. 周りを見る
+
+どれも読むだけです。
+
+```sh
+tco goal list --json
+tco goal tree --json
+tco goal show "講座を出す" --json
+tco project list --status in-progress --json
+tco project show "配布" --json
+```
+
+- `tco goal list`：全ゴールの親・状態（`todo` / `in-progress` / `done`）・期限・並び・つながるプロジェクト数とタスク数。
+- `tco goal tree`：ゴールの親子の木。
+- `tco goal show <ゴール>`：目的（`purpose`）・達成ライン（`successLine`）・上の道筋（`ancestors`）・子のゴール・つながるプロジェクトとタスク。
+- `tco project list`：プロジェクトの状態・ゴール・AI への指示の有無・つながるタスク数。
+- `tco project show <プロジェクト>`：ゴールと上の道筋・つながるタスク・AI への指示の本文。パス・ノート名・表示名のどれでも指せます。
+
+## 5. ゴールが無い時
+
+タスクに効くゴールが無い時（タスクにもプロジェクトにも `goal` が無い、またはゴール機能がオフ）の `tco context`：
+
+| コマンド | 返り方 |
+| --- | --- |
+| `tco context <taskId> --json` | exit 0。`goal: null`・`goalPath: []`。プロジェクトとその指示があれば、`project` と `instructions` は出る |
+| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示だけがあれば「Project instructions」だけを出す。道筋も指示も無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path and no AI instructions」の 1 行 |
+
+ゴール機能がオフ（プラグインの設定 `goalFeatureEnabled` が入っていない）の時のほかのコマンド：
+
+| コマンド | 返り方 |
+| --- | --- |
+| `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
+| `tco goal show <goal> --json` | exit 1。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
+
+効くゴールが無い時は、次のどちらかで進めます。
+
+- 本人に「このタスクは何のためですか」と一言聞き、答えを目的として扱う。
+- タスクの本文（`tco show <taskId> --json` の `body`）だけを頼りに進める。
+
+ゴール機能をオンにするのは、Obsidian の TaskChute の設定です。tco からは変えません。

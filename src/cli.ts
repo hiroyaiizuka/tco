@@ -55,6 +55,8 @@ import { goalShowCommand } from './commands/goalShow.js';
 import { projectListCommand } from './commands/projectList.js';
 import { projectShowCommand } from './commands/projectShow.js';
 import { contextCommand } from './commands/context.js';
+import { skillsListCommand } from './commands/skillsList.js';
+import { skillsGetCommand } from './commands/skillsGet.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
@@ -629,6 +631,29 @@ export function createProgram(): Command {
       await withServices(program, async (services, { json }) => {
         await projectShowCommand(services, query, { json });
       });
+    });
+
+  // tco skills <subcommand>: guides bundled in this tco, read before using it. No vault.
+  const skills = program
+    .command('skills')
+    .description('Guides for AI agents bundled with this version of tco: how to use it, its safety valves, and ' +
+      'working toward goals (reads only; needs no vault)');
+
+  // tco skills list
+  skills
+    .command('list')
+    .description('List the bundled guides with a one-line description each')
+    .action(() => {
+      skillsListCommand({ json: program.opts<GlobalOptions>().json });
+    });
+
+  // tco skills get <name>
+  skills
+    .command('get')
+    .description('Print one bundled guide, its Markdown as is; --json adds the name, tco version and description')
+    .argument('<name>', 'Guide name, as tco skills list shows it')
+    .action((name: string) => {
+      skillsGetCommand(name, { json: program.opts<GlobalOptions>().json });
     });
 
   return program;
