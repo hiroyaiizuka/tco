@@ -33,7 +33,8 @@ export async function contextCommand(services: ServiceContainer, taskId: string,
     if (options.format === PROMPT_FORMAT) {
       console.log(prompt);
       if (prompt === '') {
-        console.error(`tco: ${taskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.`);
+        const why = context.warnings.length > 0 ? ` See the ${context.warnings.length} warning(s): tco context ${taskId}` : '';
+        console.error(`tco: ${taskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.${why}`);
       }
     } else if (options.json) {
       const { task, project, goal, goalPath, instructions, recipe, warnings } = context;
@@ -67,6 +68,6 @@ function formatContext(context: TaskContext): string {
     field('instructions', instructions?.path ?? 'none'),
     field('recipe', recipe?.path ?? '-'),
     '',
-    `The prompt the plugin puts ahead of an AI run: tco context ${task.taskId} --format ${PROMPT_FORMAT}`,
+    `The goal path and instructions as the plugin words them for an AI run: tco context ${task.taskId} --format ${PROMPT_FORMAT}`,
   ].join('\n') + formatProjectWarnings(context.warnings);
 }

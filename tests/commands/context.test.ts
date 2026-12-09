@@ -93,6 +93,18 @@ describe('contextCommand', () => {
     expect(error.mock.calls[0][0]).toBe('tco: tc-task-alone has no goal path and no AI instructions; the plugin adds nothing ahead of its request.');
   });
 
+  it('points at the warnings when the prompt is empty because a link or folder is broken', async () => {
+    write('Projects/Project - Gone.md', '---\nai_instructions: "[[gone/AGENTS]]"\n---\n');
+    write('TaskChute/Task/gone.md', '---\ntaskId: tc-task-gone\nproject: "[[Project - Gone]]"\n---\n');
+    await run('tc-task-gone', { json: false, format: 'prompt' });
+
+    expect(printed()).toBe('');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toBe(
+      'tco: tc-task-gone has no goal path and no AI instructions; the plugin adds nothing ahead of its request. See the 1 warning(s): tco context tc-task-gone',
+    );
+  });
+
   it('gives nulls and an empty goal path as JSON for a task with neither goal nor project', async () => {
     await run('tc-task-alone', { json: true });
 
@@ -131,7 +143,7 @@ describe('contextCommand', () => {
       '  instructions  TaskChute/AI/Projects/Project - Site/AGENTS.md',
       '  recipe        -',
       '',
-      'The prompt the plugin puts ahead of an AI run: tco context tc-task-write --format prompt',
+      'The goal path and instructions as the plugin words them for an AI run: tco context tc-task-write --format prompt',
     ].join('\n'));
   });
 

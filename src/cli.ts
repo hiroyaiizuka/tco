@@ -258,8 +258,9 @@ export function createProgram(): Command {
   program
     .command('context')
     .description('Show what one task is for: its goal path, project, AI instructions and recipe. --format prompt prints ' +
-      'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, without ' +
-      'the progress request it adds when the run has no recipe (reads only)')
+      'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, in ' +
+      'Japanese as the plugin writes them when Obsidian is in Japanese, without the progress request it adds when ' +
+      'the run has no recipe (reads only)')
     .argument('<taskId>', 'Task ID')
     .option('--format <format>', 'prompt: print only that text (not with --json)')
     .action(async (taskId: string, cmdOpts: { format?: string }) => {
