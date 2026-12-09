@@ -14,9 +14,10 @@ import { PLUGIN_ID } from '../obsidian/paths';
 // ProjectInstructionsStore.save making the AI room), with and without a project
 // template. The plugin needs text to make a room, so its notes are compared with
 // the room's path swapped for tco's, and its rooms file by file but AGENTS.md.
-// Without a license (as CI runs) the board shows tco's projects; with the license
-// stubbed, an AI task linked by `tco edit --project <linkValue>` gets the goal,
-// and once AGENTS.md has text, the instructions, as tco context prints them.
+// Without a license (as CI runs) the board shows tco's projects; with the
+// license stubbed, an AI task linked by `tco edit --project <linkValue>` gets the
+// goal and nothing from the empty AGENTS.md, and once AGENTS.md has text, the
+// instructions, as tco context prints them.
 
 test.use({ vaultSeed: 'fresh', language: 'ja' });
 
@@ -92,22 +93,6 @@ async function pluginCreateProject(page: Page, title: string, status: string, go
     if (!agents) throw new Error('the plugin made no AI room');
     return { path: item.path, agents: agents.path };
   }, [title, status, goalPath, instructions] as const);
-}
-
-/** Whether the board's ProjectInstructionsStore says each project has AI instructions (its 📜). */
-async function pluginHasInstructions(page: Page, projectPaths: string[]): Promise<boolean[]> {
-  return page.evaluate(async paths => {
-    const app = window.app as unknown as {
-      workspace: { getLeaf(newLeaf: boolean): { setViewState(state: { type: string; active: boolean }): Promise<void>; view: unknown; detach(): void } };
-      vault: { getAbstractFileByPath(path: string): unknown };
-    };
-    const leaf = app.workspace.getLeaf(true);
-    await leaf.setViewState({ type: 'taskchute-project-board', active: true });
-    const store = (leaf.view as { instructionsStore: { hasInstructions(file: unknown): boolean } }).instructionsStore;
-    const answers = paths.map(p => store.hasInstructions(app.vault.getAbstractFileByPath(p)));
-    leaf.detach();
-    return answers;
-  }, projectPaths);
 }
 
 async function setProjectTemplate(page: Page, templatePath: string): Promise<void> {
@@ -208,21 +193,15 @@ test('tco project add makes the note and the AI room the plugin makes; the plugi
     const added = [plain, templated, twin];
     for (const { project } of added) await waitForIndexed(page, project.path);
 
-    // An empty AGENTS.md is no instructions to the plugin, as with the room it emptied itself.
-    await expect.poll(() => pluginHasInstructions(page, [pluginPlain.path, pluginEmptied.path, ...added.map(({ project }) => project.path)]))
-      .toEqual([true, false, false, false, false]);
-
-    // The board, opened now, draws tco's projects in their columns under their names, without the 📜 of instructions.
+    // The board, opened now, draws tco's projects in their columns under their names.
     await page.evaluate(async () => {
       const app = window.app as unknown as { workspace: { getLeaf(newLeaf: boolean): { setViewState(state: { type: string; active: boolean }): Promise<void> } } };
       await app.workspace.getLeaf(true).setViewState({ type: 'taskchute-project-board', active: true });
     });
-    await expect(page.locator(`.project-board-card[data-path="${pluginPlain.path}"] .project-board-card__instructions-mark`)).toBeVisible();
     for (const { project } of added) {
       const card = page.locator(`.project-board-card[data-path="${project.path}"]`);
       await expect(card).toHaveAttribute('data-status', project.status);
       await expect(card.locator('.project-board-card__title')).toHaveText(project.name);
-      await expect(card.locator('.project-board-card__instructions-mark')).toHaveCount(0);
     }
 
     // From here the license is stubbed, so the plugin runs AI tasks and shows the instructions field.

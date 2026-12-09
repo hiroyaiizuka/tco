@@ -104,14 +104,14 @@ tco project show "LP を作る" --json
 tco context <taskId> --json
 ```
 
-- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作ります。同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
+- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
 - `warnings` に `project-link-unresolvable` が出たら、名前に `#` があってリンクで指せないので、タスクをつなげません。本人に名前を変えてもらいます。
 - `--json` の `project.linkValue`（例 `[[Project - LP を作る]]`。同じノート名がほかにあれば `[[TaskChute/Projects/Project - LP を作る]]` のようなパス）を、書き換えずに `tco edit <taskId> --project` に渡します。
 - つなぐのは、本人が名前を挙げたタスクだけです。同じゴールのタスクでも、挙げられていなければ動かしません。
 - 別のプロジェクトにつながっているタスクを移すのは、本人がそのタスクを名前で挙げた時だけです。移す前に、持ち主に確かめます。
 - タスク自身の `goal` は書き換えません。効くゴールはタスク自身の `goal`、無ければプロジェクトの `goal` です。どちらが効いているかは `tco context <taskId> --json` の `goal.source`（`task` / `project`）で確かめます。
 - つないだ後、`tco project show` の `tasks` にそのタスクが出ることを確かめます。
-- AI への指示（部屋）は Obsidian のプロジェクトの編集画面から書く。tco は読むだけ（tco project show の instructions）。
+- AI への指示は、出力の `room.agents`（`<部屋>/AGENTS.md`）に書くか、Obsidian のプロジェクトの編集画面から書きます。`AGENTS.md` が空のうちは指示なしです（`tco project show` の `instructions` は `null`）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入るので、本人が中身を頼んだ時だけ書きます。
 
 ## 5. 周りを見る
 
