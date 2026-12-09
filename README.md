@@ -4,6 +4,73 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 
 完全ローカル動作。ネットワーク通信なし。Obsidian Vault 内のファイルを直接読み書きします。
 
+## はじめての人へ：入れ方
+
+自分で tco を打つのは、入れる・初期化する・確かめるの 3 回だけです。あとは Claude Code が tco を呼びます。コマンドは、Mac は「ターミナル」、Windows は「PowerShell」に 1 行ずつ打ちます。
+
+### 1. Node.js を入れる
+
+[Node.js の公式サイト](https://nodejs.org/ja) から LTS（推奨版）をダウンロードして入れます。入ったらターミナルを開き直し、版を確かめます。`v18` 以上が出れば大丈夫です。
+
+```bash
+node -v
+```
+
+### 2. tco を入れる
+
+```bash
+npm install -g @hiroyaiizuka/tco
+tco --version
+```
+
+版（`0.1.0` など）が出れば入っています。新しい版に上げる時も、同じ `npm install -g @hiroyaiizuka/tco` を打ちます。
+
+### 3. Vault のフォルダを調べる
+
+Obsidian の左下の保管庫の名前から「保管庫を管理」を開き、使う保管庫の「…」→「Finder で表示」（Windows は「システムエクスプローラーで表示」）で、Vault のフォルダが開きます。Mac はそのフォルダをターミナルへドラッグするとパスが入り、Windows はエクスプローラーのアドレス欄からパスをコピーできます。
+
+### 4. 初期化して確かめる
+
+```bash
+tco init "<Vault のフォルダ>"
+tco doctor
+```
+
+`tco init` は Vault のパスを `~/.tcorc` に書き、次に打つ `tco doctor` を案内します。`tco doctor` は何も書かずに、使う Vault と TaskChute プラグインの状態を表で出します。`Status` が `NG` の行（表の先頭に並びます）があれば、その `Message` を読んでください（`--json` では `checks` の `ok: false` の `message`）。
+
+### 5. Claude Code に使い方を教える
+
+tco には、AI 向けの使い方の手引き（使えるコマンド、出力の読み方、本物の Vault を壊さないための安全弁、ゴールに沿った動き方）が入っています。手引きは tco の版と一緒に配られるので、tco を上げれば手引きも同じ版になります。Claude Code には「使う前に `tco skills get tco` を読む」とだけ教え、本文は tco から読ませます。
+
+推奨は、ユーザーのスキルとして入れる形です（どのプロジェクトでも効きます）。`~/.claude/skills/tco/SKILL.md` に次をそのまま書きます。自分で書く代わりに、このブロックを Claude Code に貼って「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼んでも作れます。
+
+```markdown
+---
+name: tco
+description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
+---
+
+tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
+
+手引きは tco の版と一緒に配られるので、ここに写さない。
+```
+
+プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
+
+```markdown
+- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
+```
+
+手引きの中身は `tco skills get tco` で、そのまま見られます（下の「`tco skills list` / `tco skills get`」）。
+
+### 6. 気をつけること
+
+- ゴールのコマンド（`tco goal`・`tco project`・`tco context`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。
+
+### 7. TaskChute for Obsidian の使い方
+
+プラグインの入れ方と使い方は、公式ページ <https://obsidian.levers.co.jp/ja/taskchute-for-obsidian> にあります。
+
 ## Features
 
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
@@ -18,11 +85,13 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - リマインダーの設定・解除
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
 
-## Installation
+## 開発者向け：ソースから入れる
+
+tco そのものを直す人向けです。使うだけなら、上の「はじめての人へ：入れ方」で足ります。
 
 ### Prerequisites
 
-- Node.js 18 以上
+- Node.js 18 以上（開発は 22。`.nvmrc`）
 - npm
 - [Obsidian](https://obsidian.md/) と [TaskChute for Obsidian](https://github.com/hiroyaiizuka/taskchute-for-obsidian) プラグインがインストール済みの Vault
 
@@ -35,20 +104,19 @@ npm install
 npm run build
 ```
 
-### グローバルインストール（推奨）
+### `npm link` でどこからでも打てるようにする
 
-ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。
+ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。npm で入れた `@hiroyaiizuka/tco` は link に置き換わり、`npm install -g @hiroyaiizuka/tco` で npm の版に戻ります。パッケージ名が `tco` だった頃（0.1.0 の公開より前）に link した物が残っていると、`npm install -g @hiroyaiizuka/tco` と `npm link` は `EEXIST`（`tco` が既にある）で止まるので、先に `npm rm -g tco` で外します。
 
 ```bash
 npm link
+tco --help
 ```
 
-これで任意のディレクトリから `tco` コマンドが使えるようになります。
-
-### 確認
+Claude Code のスキルは、clone したフォルダから写せます（中身は上の「5. Claude Code に使い方を教える」と同じ）。
 
 ```bash
-tco --help
+mkdir -p ~/.claude/skills/tco && cp skills/SKILL.md ~/.claude/skills/tco/SKILL.md
 ```
 
 ## Setup
@@ -73,37 +141,6 @@ tco init /path/to/your/obsidian-vault
 | 1 | `--vault` オプション | `tco --vault /path/to/vault list` |
 | 2 | 環境変数 | `export TCO_VAULT_PATH=/path/to/vault` |
 | 3 | 設定ファイル | `~/.tcorc` (`tco init` で保存) |
-
-## Claude Code に使い方を教える
-
-tco には、AI 向けの使い方の手引き（使えるコマンド、出力の読み方、本物の Vault を壊さないための安全弁、ゴールに沿った動き方）が入っています。手引きは tco の版と一緒に配られるので、tco を上げれば手引きも同じ版になります。Claude Code には「使う前に `tco skills get tco` を読む」とだけ教え、本文は tco から読ませます。
-
-推奨は、ユーザーのスキルとして入れる形です（どのプロジェクトでも効きます）。tco を clone したフォルダで：
-
-```bash
-mkdir -p ~/.claude/skills/tco && cp skills/SKILL.md ~/.claude/skills/tco/SKILL.md
-```
-
-`skills/SKILL.md` が手元に無い時（npm で入れた時など）は、`~/.claude/skills/tco/SKILL.md` に次をそのまま書きます。
-
-```markdown
----
-name: tco
-description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
----
-
-tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
-
-手引きは tco の版と一緒に配られるので、ここに写さない。
-```
-
-プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
-
-```markdown
-- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
-```
-
-手引きの中身は `tco skills get tco` で、そのまま見られます（下の「`tco skills list` / `tco skills get`」）。
 
 ## Global Options
 
