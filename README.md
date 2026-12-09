@@ -1041,6 +1041,7 @@ tco goal show "TaskChute/Goals/Goal - 新機能公開.md" --json
 - `projects` は `goal` がこのゴールのプロジェクトです（`taskchute_kind: project-instructions` は除く）。`name` は `title`、無ければノート名から `projectTitlePrefix` を外したもの、`status` は書かれたまま（無ければ `todo`）です。
 - `tasks` は**効くゴール**がこのゴールのタスクです。`source: "task"` はタスク自身の `goal`、`source: "project"` はプロジェクトの `goal` を受け継いだもので、`task` を先に並べます。`name` は `title`、無ければノート名です。
 - `warnings` は、このゴールと上のゴールについての警告だけを出します。
+- `<ゴール>` は Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名のどれでも指定できます。書いたとおりに一致するゴールが無い時だけ、大文字小文字を区別せずに探し直します（Obsidian のリンクと同じ）。
 - 2 つ以上のゴールに一致したら exit 1 で `candidates` を出します（パスで指定し直してください）。見つからない時、ゴール機能がオフの時も exit 1 です。
 
 **JSON出力例（`tco goal show 新機能公開 --json`）：**

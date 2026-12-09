@@ -3,6 +3,7 @@ import { GoalLookupError } from '../services/GoalService.js';
 import type { GoalShowResult, GoalShowTask } from '../services/goalShow.js';
 import { formatGoalWarnings } from './goalList.js';
 import { formatOutput } from '../utils/output.js';
+import { taskNoteName } from '../utils/taskTitle.js';
 
 export interface GoalShowOptions {
   json: boolean;
@@ -42,9 +43,10 @@ function indentBlock(text: string): string[] {
 }
 
 function taskLine(task: GoalShowTask, result: GoalShowResult): string {
+  const projectPath = task.projectPath ?? '';
   const via = task.source === 'task'
     ? 'own goal'
-    : `via ${result.projects.find(project => project.path === task.projectPath)?.name ?? task.projectPath}`;
+    : `via ${result.projects.find(project => project.path === projectPath)?.name ?? taskNoteName(projectPath)}`;
   return `  ${task.name} [${via}]${task.taskId ? ` ${task.taskId}` : ''}`;
 }
 

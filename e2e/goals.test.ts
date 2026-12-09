@@ -319,6 +319,9 @@ describe('tco goal list / tree（LEV-464）', () => {
       writeVaultFile('TaskChute/Task/p-2.md', '---\ntaskId: tc-task-p2\ntitle: 見出しの名前\nproject: "[[Project - P]]"\n---\n');
       writeVaultFile('TaskChute/Task/p-g2.md', '---\ntaskId: tc-task-p3\ngoal: "[[Goal - G2]]"\nproject: "[[Project - P]]"\n---\n');
       writeVaultFile('TaskChute/Task/direct.md', '---\ntaskId: tc-task-d1\ngoal: "[[Goal - G]]"\n---\n');
+      // A project note outside projectsFolder: the plugin lets its task inherit the goal but does not list the project.
+      writeVaultFile('Elsewhere/Project - Far.md', '---\ngoal: "[[Goal - G]]"\n---\n');
+      writeVaultFile('TaskChute/Task/far.md', '---\ntaskId: tc-task-f1\nproject: "[[Project - Far]]"\n---\n');
     }
 
     it('直接 1 つと受け継ぎ 2 つのタスク・プロジェクト・子・上の道筋・目的・達成ラインを返し、何も書かない', () => {
@@ -355,6 +358,7 @@ describe('tco goal list / tree（LEV-464）', () => {
         projects: [{ path: 'Projects/Project - P.md', name: 'P', status: 'in-progress' }],
         tasks: [
           { taskId: 'tc-task-d1', path: 'TaskChute/Task/direct.md', name: 'direct', source: 'task', projectPath: null },
+          { taskId: 'tc-task-f1', path: 'TaskChute/Task/far.md', name: 'far', source: 'project', projectPath: 'Elsewhere/Project - Far.md' },
           { taskId: 'tc-task-p1', path: 'TaskChute/Task/p-1.md', name: 'p-1', source: 'project', projectPath: 'Projects/Project - P.md' },
           { taskId: 'tc-task-p2', path: 'TaskChute/Task/p-2.md', name: '見出しの名前', source: 'project', projectPath: 'Projects/Project - P.md' },
         ],
@@ -364,6 +368,7 @@ describe('tco goal list / tree（LEV-464）', () => {
       // パス・ノート名でも同じゴールを読む。英語の ## Purpose も読む
       expect(sandbox.json<GoalShowBody>('goal', 'show', 'TaskChute/Goals/Goal - G.md').body.goal.path).toBe('TaskChute/Goals/Goal - G.md');
       expect(sandbox.json<GoalShowBody>('goal', 'show', 'Goal - G').body.goal.path).toBe('TaskChute/Goals/Goal - G.md');
+      expect(sandbox.json<GoalShowBody>('goal', 'show', 'goal - g2.md').body.goal.path).toBe('TaskChute/Goals/Goal - G2.md');
       expect(sandbox.json<GoalShowBody>('goal', 'show', '事業成長').body.purpose).toBe('Grow the business');
 
       const g2 = sandbox.json<GoalShowBody>('goal', 'show', 'G2');
@@ -376,6 +381,7 @@ describe('tco goal list / tree（LEV-464）', () => {
       expect(human.stdout).toContain('Purpose:\n  新しい顧客に届ける');
       expect(human.stdout).toContain('  direct [own goal] tc-task-d1');
       expect(human.stdout).toContain('  見出しの名前 [via P] tc-task-p2');
+      expect(human.stdout).toContain('  far [via Project - Far] tc-task-f1');
 
       const readonly = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'goal', 'show', 'G', '--json');
       expect(readonly.status).toBe(0);

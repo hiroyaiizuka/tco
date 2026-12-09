@@ -564,7 +564,7 @@ export function createProgram(): Command {
   // tco goal show <goal>
   goal
     .command('show')
-    .description('Show one goal: purpose, success line, body, ancestors, child goals, linked projects, and tasks whose effective goal it is (reads only)')
+    .description('Show one goal: purpose, success line, ancestors, child goals, linked projects, and tasks whose effective goal it is; --json adds the whole body (reads only)')
     .argument('<goal>', 'Vault path, note name, or display name (without goalTitlePrefix) of the goal')
     .action(async (query: string) => {
       await withServices(program, async (services, { json }) => {
