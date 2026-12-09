@@ -119,16 +119,18 @@ describe('the npm package (LEV-480)', () => {
 
   it('carries the license notice of every package bundled into dist/tco.js', () => {
     const bundle = readFileSync(join(packageDir(), 'dist', 'tco.js'), 'utf8');
-    const bundled = [...new Set([...bundle.matchAll(/^\/\/ node_modules\/((?:@[^/]+\/)?[^/]+)\//gm)].map(match => match[1]))];
+    const bundled = [...new Set([...bundle.matchAll(/^\/\/ (.*node_modules\/(?:@[^/]+\/)?[^/]+)\//gm)].map(match => match[1]))];
+    const names: string[] = [];
 
-    expect(bundled).toEqual(expect.arrayContaining(['commander', 'gray-matter', 'js-yaml']));
-    for (const name of bundled) {
-      const dir = join(ROOT, 'node_modules', name);
-      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { version: string; license: string };
-      const license = readFileSync(join(dir, 'LICENSE'), 'utf8').trim();
+    for (const packagePath of bundled) {
+      const dir = join(ROOT, packagePath);
+      const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')) as { name: string; version: string; license: string };
+      const license = readFileSync(join(dir, readdirSync(dir).find(name => /^licen[cs]e/i.test(name))!), 'utf8').trim();
 
-      expect(bundle).toContain(`${name}@${pkg.version} (${pkg.license})\n\n${license}`);
+      names.push(pkg.name);
+      expect(bundle).toContain(`${pkg.name}@${pkg.version} (${pkg.license})\n\n${license.replaceAll('*/', '*\\/')}`);
     }
+    expect(names).toEqual(expect.arrayContaining(['commander', 'gray-matter', 'js-yaml']));
   });
 
   it('ships the name, bin, engines, publishConfig and prepublishOnly the release relies on', () => {

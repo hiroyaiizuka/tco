@@ -17,8 +17,7 @@ const buildOptions = {
     js: '#!/usr/bin/env node',
   },
   external: [],
-  // The npm package ships dist/tco.js alone, so it must not point at a map it does not carry.
-  sourcemap: 'external',
+  sourcemap: true,
   minify: false,
 };
 
@@ -29,13 +28,15 @@ const buildOptions = {
 async function thirdPartyNotices() {
   const { metafile } = await esbuild.build({ ...buildOptions, write: false, metafile: true, sourcemap: false });
   const packageDirs = new Set(Object.keys(metafile.inputs).flatMap(input => input.match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//)?.slice(1) ?? []));
+  if (packageDirs.size === 0) throw new Error('found no bundled package in the esbuild metafile; the license notices would be empty');
   const notices = [...packageDirs].sort().map(dir => {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const licenseFile = readdirSync(dir).find(name => /^licen[cs]e/i.test(name));
     if (!licenseFile) throw new Error(`${pkg.name} is bundled into dist/tco.js but has no license file to carry`);
     return `${pkg.name}@${pkg.version} (${pkg.license})\n\n${readFileSync(join(dir, licenseFile), 'utf8').trim()}`;
   });
-  return `/*!\nThird-party software bundled into this file, with its license notices:\n\n${notices.join('\n\n---\n\n')}\n*/`;
+  const text = notices.join('\n\n---\n\n').replaceAll('*/', '*\\/');
+  return `/*!\nThird-party software bundled into this file, with its license notices:\n\n${text}\n*/`;
 }
 
 const options = { ...buildOptions, footer: { js: await thirdPartyNotices() } };
