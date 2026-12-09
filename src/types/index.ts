@@ -38,6 +38,8 @@ export interface TaskChuteSettings {
   specifiedFolder?: string;
   projectsFolder?: string | null;
   projectTitlePrefix?: string;
+  /** The note a new project starts from; null or unset for none. */
+  projectTemplatePath?: string | null;
   goalFeatureEnabled?: boolean;
   goalsFolder?: string | null;
   goalTitlePrefix?: string;

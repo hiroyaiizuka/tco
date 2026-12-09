@@ -64,6 +64,7 @@ describe('PlannedVaultService', () => {
       { op: 'write', path: join(vaultPath, 'TaskChute/Log/running-task.json'), bytes: 2 },
       { op: 'append', path: join(vaultPath, 'TaskChute/Log/inbox/dev/2026-12.jsonl'), bytes: 3 },
       { op: 'create', path: join(vaultPath, 'TaskChute/Log/2026-12-state.json'), bytes: 2 },
+      { op: 'mkdir', path: join(vaultPath, 'TaskChute/New') },
       { op: 'trash', path: join(vaultPath, 'TaskChute/Task/daily-task.md') },
     ]);
     expect(await readdir(join(vaultPath, 'TaskChute/Log'))).toEqual(before);
@@ -109,6 +110,22 @@ describe('PlannedVaultService', () => {
     expect(listed).toContain('./TaskChute/Task/New.md');
     expect(listed).not.toContain('./TaskChute/Task/daily-task.md');
     expect(listed).toContain('./TaskChute/Task/routine-task.md');
+  });
+
+  it('plans a missing folder once, and sees planned folders and notes as the disk would hold them', async () => {
+    await vault.ensureVaultDir('TaskChute/New/Deep');
+    await vault.ensureVaultDir('TaskChute/New/Deep');
+    await vault.ensureVaultDir('TaskChute/Log');
+    await vault.writeFile('TaskChute/Hidden/.cache/note.md', 'x');
+
+    expect(plan.writes.filter(w => w.op === 'mkdir')).toEqual([{ op: 'mkdir', path: join(vaultPath, 'TaskChute/New/Deep') }]);
+    expect(vault.getFolderState('TaskChute/New/Deep')).toEqual({ exists: true, filled: false });
+    expect(vault.getFolderState('TaskChute/New')).toEqual({ exists: true, filled: true });
+    expect(vault.getFolderState('TaskChute/Hidden')).toEqual({ exists: true, filled: false });
+    expect(vault.getFolderState('TaskChute/Ne')).toEqual({ exists: false, filled: false });
+    await vault.createFile('TaskChute/New/Deep/Note.md', 'x');
+    expect(vault.getFolderState('TaskChute/New/Deep')).toEqual({ exists: true, filled: true });
+    expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('New');
   });
 
   it('still refuses a path outside the vault', async () => {

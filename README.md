@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian を開かずに、TaskChute のタスクを見る・足す・直す・動かす・消す（`tco list` `tco show` `tco add` `tco edit` `tco move` `tco delete`）。ルーチンにする、リマインダーを付ける
 - タスクを始める・止める（`tco start` `tco stop`）。実行中・完了は Obsidian の TaskChute の画面にも同じに出る
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
-- ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）
+- ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。プロジェクトのノートを作ってタスクをつなぐ（`tco project add`）
 - 間違えた操作を戻す。実行を未実行に（`tco reset`）、一時削除を元に（`tco restore`）
 - AI のための安全弁。使う Vault の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）、全コマンドの JSON 出力（`--json`）
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -150,6 +150,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco goal list` / `tco goal tree`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-list--tco-goal-tree---ゴールの一覧と親子ツリーを読む) | ゴールの一覧と親子のツリーを出す。読むだけ |
 | [`tco goal show <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-show-ゴール---ゴール-1-つとつながるプロジェクトタスクを読む) | ゴール 1 つと、つながるプロジェクト・タスクを出す。読むだけ |
 | [`tco project list` / `tco project show`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-list--tco-project-show---プロジェクトの状態ゴールai-への指示を読む) | プロジェクトの状態・ゴール・AI への指示を出す。読むだけ |
+| [`tco project add <名前>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-add-名前---プロジェクトのノートを作りタスクをつなぐ) | プロジェクトのノートを作る（`--status` `--goal`）。タスクは `project.linkValue` を `tco edit <taskId> --project` に渡してつなぐ |
 | [`tco context <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-context-taskid---このタスクは何のためゴールの道筋と-ai-への指示) | タスクが何のためにあるか（ゴールの道筋と AI への指示）を出す。読むだけ |
 | [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引きを出す。Vault を使わない |
 

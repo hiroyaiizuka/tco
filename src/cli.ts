@@ -23,6 +23,7 @@ import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
 import { ProjectService } from './services/ProjectService.js';
+import { ProjectCreateService } from './services/ProjectCreateService.js';
 import { TaskContextService } from './services/TaskContextService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
@@ -52,6 +53,7 @@ import { aiUnlinkCommand } from './commands/aiUnlink.js';
 import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
+import { projectAddCommand } from './commands/projectAdd.js';
 import { projectListCommand } from './commands/projectList.js';
 import { projectShowCommand } from './commands/projectShow.js';
 import { contextCommand } from './commands/context.js';
@@ -83,6 +85,7 @@ export interface ServiceContainer {
   aiLinkService: AiLinkService;
   goalService: GoalService;
   projectService: ProjectService;
+  projectCreateService: ProjectCreateService;
   taskContextService: TaskContextService;
 }
 
@@ -147,6 +150,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiLinkService: new AiLinkService(vault, pathService),
     goalService,
     projectService,
+    projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
   };
 }
@@ -606,10 +610,26 @@ export function createProgram(): Command {
       });
     });
 
-  // tco project <subcommand>: Projects (reads only in LEV-466)
+  // tco project <subcommand>: Projects
   const project = program
     .command('project')
-    .description('Projects: read project notes, their goal, AI instructions and tasks (reads only)');
+    .description('Projects: make a project note, and read project notes, their goal, AI instructions and tasks');
+
+  // tco project add <name>
+  project
+    .command('add')
+    .description('Make a project note as the plugin\'s project board does: in the projects folder, named with the ' +
+      'title prefix, from projectTemplatePath when set. Prints the link a task\'s project uses ' +
+      '(tco edit <taskId> --project <link>). Writes only the note (and the projects folder when missing)')
+    .argument('<name>', 'Project name (the title prefix is added unless it is there)')
+    .option('--status <status>', 'todo, in-progress or done (default: todo)')
+    .option('--goal <goal>', 'Link the project to an existing goal, named by its note\'s vault path, note name or ' +
+    'display name (as in tco goal show). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
+    .action(async (name: string, cmdOpts: { status?: string; goal?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await projectAddCommand(services, name, { json, ...cmdOpts });
+      });
+    });
 
   // tco project list
   project

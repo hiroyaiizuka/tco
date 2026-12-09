@@ -28,11 +28,12 @@ src/
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
 │   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
 │   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値。`projectConfig.ts`）
+│   ├─ ProjectCreateService project add（プロジェクトのノートを、プラグインのボードの `createProject` と同じ名前・中身で作る。frontmatter の書き換えは `utils/obsidianFrontmatter.ts`）
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）
+└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -68,6 +69,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-09 `tco project add`（LEV-471）。ノートはプラグインの `ProjectBoardService.createProject`（3.1.1）と同じ名前・中身で作り、`--goal` はその後の `saveProjectGoal`（`setNoteGoal`）と同じに足す。ほかのコマンドは frontmatter を行単位で書くが、`createProject` は `processFrontMatter` で frontmatter を丸ごと読み直して書き直す（テンプレートの `tags: [a, b]` は block の形に、`owner: "me"` は引用符無しになる）。バイト単位で合わせるため、Obsidian が使うのと同じ `yaml`（v2）で同じ選択肢（`nullStr: ''`・`lineWidth: 0`・`aliasDuplicateObjects: false`）の読み書きを `utils/obsidianFrontmatter.ts` に写し、`yaml` を devDependencies に足した（esbuild が `dist/tco.js` に束ねる）。js-yaml の書き方は引用符などが違い、使えない。束ねたファイルは 657,878 → 927,483 バイト（+269,605）、`tco --version` の起動は中央値 53.8 → 58.9 ms（origin/main と交互に 30 回ずつ、手元の Mac）。テンプレートの frontmatter が YAML として読めない時、プラグインはノートを作った後で失敗して半端なノートが残るが、tco は書く前に exit 1 にする。テンプレートが無い・読めない時は、プラグインと同じくテンプレート無し・空のテンプレートで作り、`warnings` に出す。`--dry-run` でフォルダを作る予定は `plannedWrites` の新しい `op: "mkdir"` で出す（`PlannedVaultService.getFolderState` が予定のフォルダとノートを数えるので、続く読みは作った後と同じに見える）。AI の部屋（`ai_instructions`）は作らない（2026-12-09 の判断 A。部屋は Pro の機能で、Pro かどうかは端末の `localStorage` にしかない）。崩れる条件：プラグインが `createProject` の名前の付け方・消すキー・テンプレートの読み方を変える、または Obsidian が `processFrontMatter` の YAML の書き方を変えたら、plugin-e2e のバイト比較が落ちる。
 
 - 2026-12-09 npm の `@hiroyaiizuka/tco` として配る（LEV-480。名前・`publishConfig.access: public`・公式ページは 2026-12-09 の本人決定）。esbuild が commander・gray-matter・js-yaml まで `dist/tco.js` 1 ファイルに束ねるので、3 つは `devDependencies` に置き、`files` は `dist/tco.js` だけ（npm が `README.md`・`LICENSE`・`package.json` を足す。sourcemap は src の全文を含み大きいので入れない。`dist/tco.js` の末尾の `sourceMappingURL` は、`npm link` の本番で `node --enable-source-maps` が src を指せるように残す。配った先に map が無くても、`--enable-source-maps` は警告を出さない）。束ねたパッケージの LICENSE は一緒に入らなくなるので、`esbuild.config.mjs` が metafile から束ねた全パッケージを拾い、`<名前>@<版> (<license>)` と LICENSE の全文を `dist/tco.js` の末尾のコメントに足す（LICENSE の無いパッケージ、`package.json` の `license` が文字列でないパッケージ、版が `package-lock.json` と違うパッケージ（手元の古い `node_modules`）を束ねるとビルドが止まる。`npm run dev` の watch の出力には付けない）。`TCO_VERSION` は `package.json` の `version` を import し、esbuild はその 1 項目だけを埋める（jest もそのまま読める）ので、版を上げるのは `npm version` だけ。理由：`npm install -g` が依存を引かずにネットワーク無しで入り、版を 2 か所で持たない。`e2e/package.test.ts` が tgz の中身と隔離した `npm install -g` の結果を見る。束ねた依存は `devDependencies` にあるので、脆弱性は `npm audit`（`--omit=dev` を付けない）で見る。崩れる条件：実行時に `fs` で読むファイル（手引きなど）を足す時、束ねられない依存（ネイティブのモジュール）を足す時は、`files` と `dependencies` を見直す。依存を足す時は、LICENSE が 1 ファイルか（`LICENSE-MIT` と `LICENSE-APACHE` のように分かれていると、先の 1 つしか載らない）を見る。
 

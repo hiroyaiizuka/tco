@@ -1,6 +1,6 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）とプロジェクトのノートを作るコマンド（`tco project add`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
 
@@ -324,6 +324,64 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
 
 `tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
 
+## `tco project add <名前>` - プロジェクトのノートを作り、タスクをつなぐ
+
+プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作ります。書くのはそのノート（とプロジェクトのフォルダが無ければそのフォルダ）だけです。
+
+```bash
+# 名前だけ（状態は todo）
+tco project add "Launch" --json
+
+# 状態と、つなぐゴール（tco goal show と同じく、パス・ノート名・表示名のどれでも）
+tco project add "Launch" --status in-progress --goal "新機能公開" --json
+
+# 何を書くかだけ見る
+tco project add "Launch" --goal "新機能公開" --dry-run --json
+```
+
+- ノートの置き場は `tco project list` と同じプロジェクトのフォルダです。ノート名は、名前の前後の空白を除き、頭に `projectTitlePrefix`（既定 `"Project - "`）が無ければ足して、ファイル名に使えない文字（`\ / : | < > ? * "` と制御文字）を除いたもの。同じ名前のノートがあれば `<名前> 1`、`<名前> 2`…にします。あるノートは上書きしません。
+- 中身は、設定 `projectTemplatePath` のノートがあればその写し、無ければ `status` と `start` だけの frontmatter です。どちらもプラグインと同じく、frontmatter の `title`・`priority`・`order`・`completed`・`created`・`updated` を消し、`status`（`--status`、既定 `todo`）と `start`（今日）を書きます。テンプレートの本文とほかのキーはそのまま残ります。テンプレートが Vault に無いときは、プラグインと同じくテンプレート無しで作り、`warnings` に `template-not-found` を出します。
+- `--goal` は、1 つに決まるゴールだけをプラグインと同じ `goal: "[[Goal - 新機能公開]]"` で書きます。無い・2 つ以上合う（`candidates`）・ゴール機能がオフなら exit 1 で、何も書きません。
+- AI への指示（部屋）は Obsidian のプロジェクトの編集画面から書きます。tco は読むだけです（`tco project show` の `instructions`）。tco は AI の部屋（`ai_instructions`）を作りません。
+- 空の名前・`--status` が `todo` / `in-progress` / `done` 以外・プロジェクトのフォルダが Vault の外・テンプレートの frontmatter が YAML として読めないときは exit 1 で、何も書きません。
+- `--dry-run` は `dryRun: true` と `plannedWrites`（フォルダが無ければ `mkdir`、ノートの `create`）を出し、何も書きません。`TCO_READONLY=1` は exit 1 と `plannedWrites` を出します。
+
+**JSON出力例（`tco project add "Launch" --status in-progress --goal "新機能公開" --json`）：**
+
+```json
+{
+  "success": true,
+  "action": "project-add",
+  "project": {
+    "path": "TaskChute/Projects/Project - Launch.md",
+    "name": "Launch",
+    "status": "in-progress",
+    "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+    "hasInstructions": false,
+    "taskCount": 0,
+    "linkValue": "[[Project - Launch]]"
+  },
+  "template": null,
+  "warnings": []
+}
+```
+
+`project` は、作った後の Vault から読んだ `tco project list` の 1 件と同じ形です。`template` は使ったテンプレートのパス（無ければ `null`）です。
+
+**タスクをつなぐ。** つなぐためのオプションはありません。`project.linkValue` をそのまま `tco edit --project` に渡します。
+
+```bash
+tco project add "Launch" --goal "新機能公開" --json   # project.linkValue は "[[Project - Launch]]"
+tco edit tc-task-1 --project '[[Project - Launch]]' --json
+tco project show "Launch" --json                       # tasks に tc-task-1
+tco context tc-task-1 --json                           # goal.source が "project"
+```
+
+- つながるのは、名前を挙げて `tco edit` したタスクだけです。同じゴールのタスクでも、挙げなければ動きません。
+- 別のプロジェクトのタスクを移すときは、そのタスクを名前で挙げ、持ち主に確かめてからにします。
+- タスク自身の `goal` は書き換えません。効くゴールはタスク自身の `goal`、無ければプロジェクトの `goal` です。どちらかは `tco context --json` の `goal.source`（`task` / `project`）でわかります。
+- 同じノート名がほかにあると、`linkValue` は `[[TaskChute/Projects/Project - Launch]]` のようなパスになります。そのまま渡してください。
+
 ## `tco context <taskId>` - このタスクは何のため？（ゴールの道筋と AI への指示）
 
 AI タスクを TaskChute で ▶ すると、プラグインは AI への最初の依頼文の頭に「ゴールの道筋」（タスクの効くゴールと、その上のゴール。最大 3 段）と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI（Claude Code・Codex など）にはそれが届かないので、「このタスクは何のため？」と聞かれたら、まずこれを打ちます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
@@ -377,7 +435,7 @@ tco skills list
 # 全体の使い方と安全弁（Vault の確かめ方・--json の読み方・--dry-run・打たない操作・一日の流れ・コマンド早見表）
 tco skills get tco
 
-# ゴールに沿って動く手順（tco context の読み方・--goal でのつなぎ方・ゴールが無い時）
+# ゴールに沿って動く手順（tco context の読み方・--goal でのつなぎ方・プロジェクトを作ってタスクをつなぐ・ゴールが無い時）
 tco skills get goals
 
 # JSON で（name・version・description・body）
