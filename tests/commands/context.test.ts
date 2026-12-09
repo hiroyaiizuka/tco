@@ -101,8 +101,24 @@ describe('contextCommand', () => {
     expect(printed()).toBe('');
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toBe(
-      'tco: tc-task-gone has no goal path and no AI instructions; the plugin adds nothing ahead of its request. See the 1 warning(s): tco context tc-task-gone',
+      'tco: tc-task-gone has no goal path and no AI instructions; the plugin adds nothing ahead of its request. 1 warning(s): run it without --format prompt to see them.',
     );
+  });
+
+  it('prints the part of the prompt there is and points at the warnings on stderr', async () => {
+    write('Projects/Project - Moved.md', '---\ngoal: "[[Goal - Launch]]"\nai_instructions: "[[moved/AGENTS]]"\n---\n');
+    write('TaskChute/Task/moved.md', '---\ntaskId: tc-task-moved\nproject: "[[Project - Moved]]"\n---\n');
+    await run('tc-task-moved', { json: false, format: 'prompt' });
+
+    expect(printed().startsWith('# ゴールの道筋\n')).toBe(true);
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toBe('tco: 1 warning(s): run it without --format prompt to see them.');
+  });
+
+  it('writes nothing on stderr for a prompt without warnings', async () => {
+    await run('tc-task-write', { json: false, format: 'prompt' });
+
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('gives nulls and an empty goal path as JSON for a task with neither goal nor project', async () => {
@@ -143,7 +159,7 @@ describe('contextCommand', () => {
       '  instructions  TaskChute/AI/Projects/Project - Site/AGENTS.md',
       '  recipe        -',
       '',
-      'The goal path and instructions as the plugin words them for an AI run: tco context tc-task-write --format prompt',
+      'Add --format prompt for the goal path and instructions as the plugin words them for an AI run.',
     ].join('\n'));
   });
 
