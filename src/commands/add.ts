@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import { GoalLookupError } from '../services/goalLookup.js';
 import type { GoalWarning } from '../services/GoalService.js';
-import { chooseTaskGoal, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
+import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
   aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
@@ -153,6 +153,7 @@ export async function addCommand(
 
   let goalLines: { lines: readonly string[]; warnings: GoalWarning[] } | undefined;
   try {
+    if (goal && options.promptFile === '-') goal = await chooseTaskGoalAgain(services.goalService, goal);
     goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));

@@ -3,7 +3,7 @@ import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../servi
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { GoalLookupError } from '../services/goalLookup.js';
 import type { GoalService } from '../services/GoalService.js';
-import { chooseTaskGoal } from '../services/taskGoal.js';
+import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
@@ -175,6 +175,9 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   }
 
   if (ai) request.ai = ai;
+  if (request.goal && (options.bodyFile === '-' || options.promptFile === '-')) {
+    request.goal = await chooseTaskGoalAgain(goals, request.goal);
+  }
 
   if (Object.keys(request).length === 0) {
     throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +

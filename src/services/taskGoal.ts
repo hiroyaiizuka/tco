@@ -44,6 +44,14 @@ export async function chooseTaskGoal(goals: GoalService, query: string | null): 
   return choice;
 }
 
+/**
+ * The same goal chosen again from the vault as it is now. Reading stdin can take
+ * a while, and the link's spelling depends on the other notes in the vault.
+ */
+export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalChoice): Promise<TaskGoalChoice> {
+  return choice.goal ? chooseTaskGoal(goals, choice.goal.path) : choice;
+}
+
 /** The vault's notes once the task's note is among them (a new task is not on disk yet). */
 function filesWith(choice: GoalChosen, taskPath: string): readonly string[] {
   const { vaultFiles } = choice.loaded;

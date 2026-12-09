@@ -1,6 +1,8 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
+import { addCommand } from '../../src/commands/add';
+import { editCommand } from '../../src/commands/edit';
 import { ExecutionSandbox } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -102,6 +104,25 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(await tco('add', 'x', '--goal', ' ')).toEqual({ exitCode: 1, body: { success: false, error: '--goal must not be empty.' } });
 
     expect(await taskNotes()).toEqual(notes);
+  });
+
+  it('spells the link from the vault as it is once stdin is read, for add and edit', async () => {
+    const services = await box.services();
+    const twinWhileReading = (twin: string, text: string) => async () => {
+      await box.write(twin, '---\n---\n');
+      return text;
+    };
+    const log = jest.mocked(console.log);
+
+    const readPrompt = twinWhileReading('Archive/Goal - Beta.md', 'Write it.\n');
+    await addCommand(services, 'Late', { json: true, date: DAY, ai: true, promptFile: '-', goal: 'Beta' }, readPrompt);
+    const added = JSON.parse(log.mock.calls.at(-1)?.[0] as string) as { filePath: string };
+    expect(await box.readText(added.filePath)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Beta]]"\n');
+
+    const { taskId, path } = await add('Later');
+    const readBody = twinWhileReading('Archive/Goal - Alpha.md', 'New body.\n');
+    await editCommand(services, taskId, { json: true, goal: 'Alpha', bodyFile: '-' }, readBody);
+    expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Alpha]]"\n');
   });
 
   it('finds a goal by a vault path longer than a task name may be', async () => {
