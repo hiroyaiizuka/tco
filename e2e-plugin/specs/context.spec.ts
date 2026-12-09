@@ -53,10 +53,10 @@ interface ObsidianVault {
   metadataCache: { getCache(path: string): { frontmatter?: unknown } | null };
 }
 
-async function writeNotes(page: Page): Promise<void> {
-  await page.evaluate(async files => {
+async function writeNotes(page: Page, files: Array<[string, string]>): Promise<void> {
+  await page.evaluate(async notes => {
     const app = window.app as unknown as ObsidianVault;
-    for (const [file, content] of files) {
+    for (const [file, content] of notes) {
       const parts = file.split('/').slice(0, -1);
       for (let depth = 1; depth <= parts.length; depth += 1) {
         const dir = parts.slice(0, depth).join('/');
@@ -64,11 +64,23 @@ async function writeNotes(page: Page): Promise<void> {
       }
       await app.vault.create(file, content);
     }
-  }, FILES);
+  }, files);
   await page.waitForFunction(paths => paths.every(p => {
     const app = window.app as unknown as ObsidianVault;
     return !!app.metadataCache.getCache(p)?.frontmatter;
-  }), FILES.map(([file]) => file).filter(file => !file.endsWith('AGENTS.md')));
+  }), files.map(([file]) => file).filter(file => !file.endsWith('AGENTS.md')));
+}
+
+/** Writes the bytes to disk past Obsidian, as another app would, and waits until Obsidian has indexed each file. */
+async function writeFilesOnDisk(page: Page, vaultDir: string, files: Array<[string, string]>): Promise<void> {
+  for (const [file, content] of files) {
+    fs.mkdirSync(path.dirname(path.join(vaultDir, file)), { recursive: true });
+    fs.writeFileSync(path.join(vaultDir, file), content, 'utf8');
+  }
+  await page.waitForFunction(paths => paths.every(p => {
+    const app = window.app as unknown as ObsidianVault;
+    return !!app.vault.getAbstractFileByPath(p) && !!app.metadataCache.getCache(p);
+  }), files.map(([file]) => file));
 }
 
 /**
@@ -121,7 +133,7 @@ test('tco context --format prompt is the head of the prompt the plugin gives an 
     fs.writeFileSync(claude, '#!/bin/sh\nexit 0\n', { mode: 0o755 });
     expect(await page.evaluate(() => window.app.vault.adapter.basePath), 'tco and the plugin name notes under the same vault folder').toBe(obsidian.vaultDir);
 
-    await writeNotes(page);
+    await writeNotes(page, FILES);
     await enableGoalsAndAiTasks(page, claude);
 
     const context = (taskId: string): string => {
@@ -161,6 +173,26 @@ test('tco context --format prompt is the head of the prompt the plugin gives an 
     expect(boundary).toContain(`## 1. 境目\n\n目的：${'か'.repeat(160)}…\n`);
     const boundaryProgress = '終わったら、最後の報告の終わりに、この作業で「境目」の達成ラインにどこまで近づいたかを書いてください。';
     expect(await pluginPrompt(page, 'TaskChute/Tasks/境目.md')).toBe(`${boundary}\n\n${boundaryProgress}${SEPARATOR}境目を試す。`);
+
+    // A goal note and an instructions note saved by another app with a byte order mark.
+    await writeFilesOnDisk(page, obsidian.vaultDir, [
+      ['TaskChute/Goals/Goal - 印付き.md', '\uFEFF## 目的\n印付きの目的\n'],
+      ['TaskChute/AI/Projects/Project - 印付き/AGENTS.md', '\uFEFF---\nfoo: bar\n---\n印付きの指示。\n'],
+    ]);
+    await writeNotes(page, [
+      ['TaskChute/Projects/Project - 印付き.md', '---\nai_instructions: "[[TaskChute/AI/Projects/Project - 印付き/AGENTS]]"\n---\n'],
+      [
+        'TaskChute/Tasks/印付き.md',
+        '---\ntaskId: tc-task-e2e-ctx-4\ngoal: "[[Goal - 印付き]]"\nproject: "[[Project - 印付き]]"\nai_task: true\nai_task_host: claude\ntags:\n  - task\n---\n\n## Prompt\n\n印付きを試す。\n',
+      ],
+    ]);
+    const pluginWithMarks = await pluginPrompt(page, 'TaskChute/Tasks/印付き.md');
+    expect(pluginWithMarks, 'Obsidian reads the goal note without its byte order mark').toContain('目的：印付きの目的');
+    expect(pluginWithMarks, 'Obsidian reads the instructions without their byte order mark').not.toContain('foo: bar');
+    const [markedGoal, markedInstructions, ...markedRest] = context('tc-task-e2e-ctx-4').split(SEPARATOR);
+    expect(markedRest).toEqual([]);
+    const markedProgress = '終わったら、最後の報告の終わりに、この作業で「印付き」の達成ラインにどこまで近づいたかを書いてください。';
+    expect(pluginWithMarks).toBe([`${markedGoal}\n\n${markedProgress}`, markedInstructions, '印付きを試す。'].join(SEPARATOR));
   } finally {
     fs.rmSync(claudeDir, { recursive: true, force: true });
   }
