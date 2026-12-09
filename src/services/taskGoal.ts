@@ -8,7 +8,7 @@ import { findGoal, GoalLookupError } from './goalLookup.js';
 import { goalsFolderOf, type GoalNote, type GoalNotesResult, type GoalRef, type GoalService, type GoalWarning } from './GoalService.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { WrittenAs } from '../utils/noteText.js';
-import { fileToLinktext } from '../utils/wikilink.js';
+import { countNoteNames, shortestLinktext } from '../utils/wikilink.js';
 
 export type FrontmatterUpdate = readonly [string, unknown];
 
@@ -59,15 +59,10 @@ export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalCh
   }
 }
 
-/**
- * The vault's notes once the task's note and the goal are among them: a new task
- * is not on disk yet, and the vault-wide walk skips a symlinked folder that the
- * goals folder listing follows, as Obsidian does.
- */
+/** The vault's notes once the task's note is among them (a new task is not on disk yet). */
 function filesWith(choice: GoalChosen, taskPath: string): readonly string[] {
   const { vaultFiles } = choice.loaded;
-  const missing = [choice.goal.path, taskPath].filter(path => !vaultFiles.includes(path));
-  return missing.length === 0 ? vaultFiles : [...vaultFiles, ...missing];
+  return vaultFiles.includes(taskPath) ? vaultFiles : [...vaultFiles, taskPath];
 }
 
 function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Record<string, unknown>): string | null {
@@ -77,10 +72,10 @@ function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Recor
 /**
  * `goal: "[[<linktext>]]"` as setNoteGoal writes it, the linktext Obsidian's
  * fileToLinktext(goal, taskPath, true) gives under its default "shortest" link
- * format. Throws when such a link would not lead back to the goal.
+ * format (shortestLinktext). Throws when such a link would not lead back to the goal.
  */
 function goalValue(choice: GoalChosen, taskPath: string): WrittenAs {
-  const link = `[[${fileToLinktext(choice.goal.path, filesWith(choice, taskPath))}]]`;
+  const link = `[[${shortestLinktext(choice.goal.path, countNoteNames(filesWith(choice, taskPath)))}]]`;
   if (linkedGoalPath(choice, taskPath, { [GOAL_LINK_KEY]: link }) !== choice.goal.path) {
     throw new Error(`A link to ${choice.goal.path} would not lead back to it ` +
       '(a [[link]] cannot hold its name as it is, for example # | ^ [ ] or a space at either end); nothing was written.');

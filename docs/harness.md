@@ -75,7 +75,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `plural-folders.spec.ts` | 新しい Vault（空、複数形 `TaskChute/Tasks`・`TaskChute/Logs`）で、`tco add` したタスクが画面に出て、`tco start`・`tco stop` が running → done になり実行ログへ畳まれ、単数形フォルダを作らない |
 | `projects.spec.ts` | プラグインのプロジェクトの「Edit」画面（Pro の判定だけ試験の間 true にする）で AI への指示を保存し、プラグインが作った AI の部屋の `AGENTS.md` を `tco project show` が読み、本文が画面を開き直して出る本文（`ProjectInstructionsStore.read`）と一致する。表示名・つながるタスクの名前と並びが画面と同じ、`linkValue` が Obsidian の `fileToLinktext` と同じでタスクから解けるとこのプロジェクト、`tco project list` の全項目 |
 | `goals.spec.ts` | プラグインの「Create goal」モーダルで作ったゴールとプロジェクト・タスクを `GoalTreeView` で開き、`tco goal list` / `tco goal tree` / `tco doctor` が木の形・並び順（`compareGoals`）・期限・件数までプラグインと一致することを確かめる。`tco goal show` の子・プロジェクト・タスク（`source`・`projectPath`・`taskId`）がプラグインの木の同じゴールの節と一致し、プラグインのテンプレートの見出しに書いた目的・達成ラインを読めることを確かめる |
-| `goal-link.spec.ts` | プラグインのモーダルで作ったゴールに `tco add --goal` / `tco edit --goal` / `--no-goal` でつないだタスクが、`GoalTreeView` のそのゴールの下に出る（自身のゴールは `task`、プロジェクトに任せた add は `project`、外したタスクは出ない）。`tco goal show` のタスクも木と同じ。ノート名が重なるゴール（ゴールより深い所に同じ名前、別の場所に大文字小文字違い）を含め、tco が書いた `goal` の行が、Obsidian の `fileToLinktext(goal, task, true)` と `processFrontMatter`（プラグインの `setNoteGoal` の中身）で書き直した行と同じ |
+| `goal-link.spec.ts` | プラグインのモーダルで作ったゴールに `tco add --goal` / `tco edit --goal` / `--no-goal` でつないだタスクが、`GoalTreeView` のそのゴールの下に出る（自身のゴールは `task`、プロジェクトに任せた add は `project`、外したタスクは出ない）。`tco goal show` のタスクも木と同じ。ノート名が重なるゴール（ゴールより深い所に同じ名前、別の場所に大文字小文字違い）と NFD の名前のゴール（別の場所に NFC の同じ名前）を含め、tco が書いた `goal` の行が、Obsidian の `fileToLinktext(goal, task, true)` と `processFrontMatter`（プラグインの `setNoteGoal` の中身）で書き直した行と同じ |
 
 ### CI だけで回す
 

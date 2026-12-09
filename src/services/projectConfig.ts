@@ -2,8 +2,7 @@
  * Project note readers. Mirrors the TaskChute plugin's
  * ProjectInstructionsConfig.ts / ProjectInstructionsStore.ts (v3.1.1).
  */
-import { readWikilinkPath } from '../utils/wikilink.js';
-import { taskNoteName } from '../utils/taskTitle.js';
+import { readWikilinkPath, shortestLinktext } from '../utils/wikilink.js';
 
 const PROJECT_STATUS_KEY = 'status';
 const PROJECT_INSTRUCTIONS_LINK_KEY = 'ai_instructions';
@@ -31,27 +30,10 @@ export function instructionsText(content: string): string {
   return content.slice(block.length).trim();
 }
 
-function noteNameKey(path: string): string {
-  return taskNoteName(path).normalize('NFC').toLowerCase();
-}
-
-/** How many notes in `vaultFiles` carry each note name, for projectLinkValue. */
-export function countNoteNames(vaultFiles: readonly string[]): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const file of vaultFiles) {
-    const key = noteNameKey(file);
-    counts.set(key, (counts.get(key) ?? 0) + 1);
-  }
-  return counts;
-}
-
 /**
- * The `project` value that links a task to `projectPath`: `[[<note name>]]`,
- * as the plugin writes it, or `[[<path without .md>]]` when another note in
- * the vault has the same name (Obsidian's shortest link would be ambiguous).
- * In NFC, as Obsidian names files, even when the note is NFD on disk.
+ * The `project` value that links a task to `projectPath`, as the plugin writes
+ * it: `[[<shortestLinktext>]]` (`noteNames` from countNoteNames).
  */
 export function projectLinkValue(projectPath: string, noteNames: ReadonlyMap<string, number>): string {
-  const linktext = (noteNames.get(noteNameKey(projectPath)) ?? 0) > 1 ? projectPath.replace(/\.md$/, '') : taskNoteName(projectPath);
-  return `[[${linktext.normalize('NFC')}]]`;
+  return `[[${shortestLinktext(projectPath, noteNames)}]]`;
 }

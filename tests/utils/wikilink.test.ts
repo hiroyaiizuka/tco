@@ -1,7 +1,9 @@
-import { fileToLinktext, findVaultFile, readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
+import { countNoteNames, findVaultFile, readWikilinkPath, resolveLink, shortestLinktext } from '../../src/utils/wikilink';
 
 describe('wikilink', () => {
-  describe('fileToLinktext', () => {
+  describe('shortestLinktext', () => {
+    const fileToLinktext = (path: string, vaultFiles: readonly string[]) => shortestLinktext(path, countNoteNames(vaultFiles));
+
     it('is the note name alone when no other markdown note in the vault has it', () => {
       const files = ['TaskChute/Goals/Goal - 講座で見せる.md', 'TaskChute/Tasks/x.md', 'Goal - 講座で見せる.pdf'];
       expect(fileToLinktext('TaskChute/Goals/Goal - 講座で見せる.md', files)).toBe('Goal - 講座で見せる');

@@ -125,14 +125,28 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Alpha]]"\n');
   });
 
-  it('links a goal in a symlinked goals folder, which the vault-wide walk skips', async () => {
-    await box.write('.store/goals/Goal - Far.md', '---\nstatus: todo\n---\n');
+  it('links goals in a symlinked goals folder, which the vault-wide walk skips, as Obsidian sees them', async () => {
+    for (const goal of ['Goal - Far.md', 'A/Goal - Twin.md', 'B/Goal - Twin.md']) {
+      await box.write(`.store/goals/${goal}`, '---\nstatus: todo\n---\n');
+    }
     await symlink(join(box.vault, '.store/goals'), join(box.vault, 'Linked'));
     await box.write(SETTINGS, JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'Linked' }));
+    await box.write('TaskChute/Projects/Project - Remote.md', '---\nstatus: todo\ngoal: "[[Goal - Far]]"\n---\n');
 
-    const { path, body } = await add('Far', '--goal', 'Far');
-    expect(body.goal).toEqual({ path: 'Linked/Goal - Far.md', name: 'Far' });
-    expect(await box.readText(path)).toContain('\ngoal: "[[Goal - Far]]"\n');
+    const far = await add('Far', '--goal', 'Far');
+    expect(far.body.goal).toEqual({ path: 'Linked/Goal - Far.md', name: 'Far' });
+    expect(await box.readText(far.path)).toContain('\ngoal: "[[Goal - Far]]"\n');
+
+    const twin = await add('Twin', '--goal', 'Linked/B/Goal - Twin.md');
+    expect(await box.readText(twin.path)).toContain('\ngoal: "[[Linked/B/Goal - Twin]]"\n');
+
+    const carried = await add('Carried', '--project', 'Project - Remote', '--goal', 'Far');
+    expect(await box.readText(carried.path)).not.toContain('\ngoal:');
+    const show = await tco('goal', 'show', 'Far');
+    expect(show.body.tasks).toEqual([
+      expect.objectContaining({ path: far.path, source: 'task' }),
+      expect.objectContaining({ path: carried.path, source: 'project' }),
+    ]);
   });
 
   it('finds a goal by a vault path longer than a task name may be', async () => {

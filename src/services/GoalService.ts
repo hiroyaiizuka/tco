@@ -165,8 +165,11 @@ export class GoalService {
       };
     }
 
-    const vaultFiles = (await this.vault.listMarkdownFiles('')).sort();
-    const goalFiles = inVaultSpelling(await this.vault.listMarkdownFiles(goalsFolder), vaultFiles);
+    const walked = (await this.vault.listMarkdownFiles('')).sort();
+    const goalFiles = inVaultSpelling(await this.vault.listMarkdownFiles(goalsFolder), walked);
+    // The vault-wide walk skips a symlinked folder that the goals folder listing follows. Obsidian follows it, so links reach those goals too.
+    const listed = new Set(walked);
+    const vaultFiles = [...walked, ...goalFiles.filter(file => !listed.has(file))].sort();
     const prefix = this.getGoalTitlePrefix();
     const warnings: GoalWarning[] = [];
 
