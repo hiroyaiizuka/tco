@@ -23,6 +23,7 @@ import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
 import { ProjectService } from './services/ProjectService.js';
+import { TaskContextService } from './services/TaskContextService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -53,6 +54,7 @@ import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
 import { projectListCommand } from './commands/projectList.js';
 import { projectShowCommand } from './commands/projectShow.js';
+import { contextCommand } from './commands/context.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
@@ -79,6 +81,7 @@ export interface ServiceContainer {
   aiLinkService: AiLinkService;
   goalService: GoalService;
   projectService: ProjectService;
+  taskContextService: TaskContextService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -118,6 +121,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
   const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService);
   const goalService = new GoalService(vault, pathService, frontmatterService, settingsService);
+  const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
 
   return {
     configService,
@@ -140,7 +144,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
     goalService,
-    projectService: new ProjectService(vault, pathService, frontmatterService, settingsService, goalService),
+    projectService,
+    taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
   };
 }
 
@@ -246,6 +251,19 @@ export function createProgram(): Command {
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
       await withServices(program, async (services, { json }) => {
         await showCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco context <taskId>
+  program
+    .command('context')
+    .description('Show what one task is for: its goal path, project, AI instructions and recipe. --format prompt prints ' +
+      'the text the plugin puts ahead of an AI task\'s request when it runs it (reads only)')
+    .argument('<taskId>', 'Task ID')
+    .option('--format <format>', 'prompt: print only that text (not with --json)')
+    .action(async (taskId: string, cmdOpts: { format?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await contextCommand(services, taskId, { json, ...cmdOpts });
       });
     });
 

@@ -29,3 +29,24 @@ export function extractSection(content: string, names: readonly string[]): strin
   }
   return body.join('\n').trim();
 }
+
+/** The purpose and success line in a goal note's whole text, read as the plugin reads them. */
+export function goalSections(raw: string): { purpose: string; successLine: string } {
+  // Obsidian decodes a note without its byte order mark, so the plugin never sees one.
+  const text = raw.replace(/^\uFEFF/, '');
+  return { purpose: extractSection(text, PURPOSE_HEADINGS), successLine: extractSection(text, SUCCESS_LINE_HEADINGS) };
+}
+
+/** How many goals an AI task's goal path holds: its own goal and the ones above it. */
+export const GOAL_PATH_MAX_DEPTH = 3;
+
+/** `goal`, then its parent, grandparent, …; stops at a loop or after `max` goals (GoalPath.ts collectGoalChain). */
+export function collectGoalChain<T>(goal: T, parentOf: (goal: T) => T | null, max = GOAL_PATH_MAX_DEPTH): T[] {
+  const chain: T[] = [];
+  let current: T | null = goal;
+  while (current && chain.length < max && !chain.includes(current)) {
+    chain.push(current);
+    current = parentOf(current);
+  }
+  return chain;
+}

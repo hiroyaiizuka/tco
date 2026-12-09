@@ -110,17 +110,22 @@ export function promptMarkersBroken(content: string): boolean {
   return (start >= 0) !== (end >= 0);
 }
 
+/** The recipe note's vault path the note's `recipe` reference names, or null. */
+export function readRecipe(frontmatter: Record<string, unknown>): string | null {
+  const recipe = frontmatter.recipe;
+  return typeof recipe === 'string' ? normalizeRecipeReference(recipe) ?? null : null;
+}
+
 /** The AI part of a task note, or null for a human task. `content` is the whole file. */
 export function readAiTaskView(frontmatter: Record<string, unknown>, content: string): AiTaskView | null {
   if (!isAiTask(frontmatter)) return null;
   const cwd = frontmatter.ai_task_cwd;
-  const recipe = frontmatter.recipe;
   const { prompt, markers } = extractPrompt(content);
   return {
     host: aiTaskHost(frontmatter),
     args: readArgs(frontmatter.ai_task_args),
     cwd: typeof cwd === 'string' && cwd.trim().length > 0 ? cwd : null,
-    recipe: typeof recipe === 'string' ? normalizeRecipeReference(recipe) ?? null : null,
+    recipe: readRecipe(frontmatter),
     prompt,
     promptMarkers: markers,
     linked: readAiTaskLink(frontmatter),

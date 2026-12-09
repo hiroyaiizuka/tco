@@ -1,0 +1,162 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { contextCommand } from '../../src/commands/context';
+import { createServices } from '../../src/cli';
+
+const INTRO = 'このタスクは、下のゴールに向けたものです。いちばん上のゴールから、このタスクのゴールまで順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。';
+
+describe('contextCommand', () => {
+  let exit: jest.SpyInstance;
+  let log: jest.SpyInstance;
+  let error: jest.SpyInstance;
+  let vaultDir: string;
+
+  beforeEach(() => {
+    exit = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
+    log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    error = jest.spyOn(console, 'error').mockImplementation(() => {});
+    vaultDir = mkdtempSync(join(tmpdir(), 'tco-context-'));
+    write('.obsidian/plugins/taskchute-plus/data.json', JSON.stringify({ goalFeatureEnabled: true, goalsFolder: 'Goals', projectsFolder: 'Projects' }));
+    write('Goals/Goal - Top.md', '---\n---\n## 目的\n会社を伸ばす\n');
+    write('Goals/Goal - Launch.md', '---\nparent_goal: "[[Goal - Top]]"\n---\n## 達成ライン\n12/23 公開\n');
+    write('Projects/Project - Site.md', '---\nstatus: todo\ngoal: "[[Goal - Launch]]"\nai_instructions: "[[TaskChute/AI/Projects/Project - Site/AGENTS]]"\n---\n');
+    write('TaskChute/AI/Projects/Project - Site/AGENTS.md', '日本語で答える。\n');
+    write('TaskChute/Task/write.md', '---\ntaskId: tc-task-write\ntitle: 告知文\nproject: "[[Project - Site]]"\n---\n');
+    write('TaskChute/Task/alone.md', '---\ntaskId: tc-task-alone\n---\n');
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    rmSync(vaultDir, { recursive: true, force: true });
+  });
+
+  function write(relPath: string, content: string): void {
+    mkdirSync(dirname(join(vaultDir, relPath)), { recursive: true });
+    writeFileSync(join(vaultDir, relPath), content, 'utf8');
+  }
+
+  async function run(taskId: string, options: { json: boolean; format?: string }): Promise<void> {
+    await contextCommand(await createServices(vaultDir), taskId, options);
+  }
+
+  function printed(): string {
+    expect(log).toHaveBeenCalledTimes(1);
+    return log.mock.calls[0][0] as string;
+  }
+
+  it('prints the context as JSON with every field in order', async () => {
+    await run('tc-task-write', { json: true });
+
+    expect(exit).not.toHaveBeenCalled();
+    const out = JSON.parse(printed()) as Record<string, unknown>;
+    expect(Object.keys(out)).toEqual(['success', 'task', 'project', 'goal', 'goalPath', 'instructions', 'recipe', 'warnings']);
+    expect(out).toEqual({
+      success: true,
+      task: { taskId: 'tc-task-write', path: 'TaskChute/Task/write.md', name: '告知文', targetDate: null, isAiTask: false },
+      project: { path: 'Projects/Project - Site.md', name: 'Site', status: 'todo' },
+      goal: { path: 'Goals/Goal - Launch.md', name: 'Launch', source: 'project' },
+      goalPath: [
+        { name: 'Top', purpose: '会社を伸ばす', successLine: '', notePath: 'Goals/Goal - Top.md' },
+        { name: 'Launch', purpose: '', successLine: '12/23 公開', notePath: 'Goals/Goal - Launch.md' },
+      ],
+      instructions: { path: 'TaskChute/AI/Projects/Project - Site/AGENTS.md', body: '日本語で答える。' },
+      recipe: null,
+      warnings: [],
+    });
+  });
+
+  it('prints only the text the plugin puts ahead of the request with --format prompt', async () => {
+    await run('tc-task-write', { json: false, format: 'prompt' });
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(printed()).toBe([
+      '# ゴールの道筋', '', INTRO,
+      '', '## 1. Top', '', '目的：会社を伸ばす', '', `ノート：${join(vaultDir, 'Goals/Goal - Top.md')}`,
+      '', '## 2. Launch', '', '達成ライン：12/23 公開', '', `ノート：${join(vaultDir, 'Goals/Goal - Launch.md')}`,
+      '', '---', '',
+      '# Project instructions',
+      '',
+      'Standing instructions for the project "Site". Follow them throughout this task.',
+      '',
+      '日本語で答える。',
+    ].join('\n'));
+  });
+
+  it('prints an empty line and says why on stderr when the task has neither goal nor instructions', async () => {
+    await run('tc-task-alone', { json: false, format: 'prompt' });
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(printed()).toBe('');
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(error.mock.calls[0][0]).toBe('tco: tc-task-alone has no goal path and no AI instructions; the plugin adds nothing ahead of its request.');
+  });
+
+  it('gives nulls and an empty goal path as JSON for a task with neither goal nor project', async () => {
+    await run('tc-task-alone', { json: true });
+
+    expect(JSON.parse(printed())).toEqual({
+      success: true,
+      task: { taskId: 'tc-task-alone', path: 'TaskChute/Task/alone.md', name: 'alone', targetDate: null, isAiTask: false },
+      project: null,
+      goal: null,
+      goalPath: [],
+      instructions: null,
+      recipe: null,
+      warnings: [],
+    });
+  });
+
+  it('gives the project instructions alone while the goal feature is off', async () => {
+    write('.obsidian/plugins/taskchute-plus/data.json', JSON.stringify({ goalsFolder: 'Goals', projectsFolder: 'Projects' }));
+
+    await run('tc-task-write', { json: false, format: 'prompt' });
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(printed()).toBe('# Project instructions\n\nStanding instructions for the project "Site". Follow them throughout this task.\n\n日本語で答える。');
+  });
+
+  it('summarizes the task, project, goal path, instructions and recipe for people', async () => {
+    await run('tc-task-write', { json: false });
+
+    expect(printed()).toBe([
+      '告知文',
+      '  taskId        tc-task-write',
+      '  path          TaskChute/Task/write.md',
+      '  target        -',
+      '  AI task       no',
+      '  project       Site (Projects/Project - Site.md)',
+      '  goal path     Top > Launch (from the project)',
+      '  instructions  TaskChute/AI/Projects/Project - Site/AGENTS.md',
+      '  recipe        -',
+      '',
+      'The prompt the plugin puts ahead of an AI run: tco context tc-task-write --format prompt',
+    ].join('\n'));
+  });
+
+  it.each([
+    [{ json: true, format: 'prompt' }, '--json and --format prompt cannot be used together.'],
+    [{ json: true, format: 'markdown' }, 'Unknown --format "markdown". The only format is "prompt".'],
+  ])('refuses %o', async (options, message) => {
+    await run('tc-task-write', options);
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(printed())).toEqual({ success: false, error: message });
+  });
+
+  it('says an unknown --format on stderr without --json', async () => {
+    await run('tc-task-write', { json: false, format: 'json' });
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(log).not.toHaveBeenCalled();
+    expect(error.mock.calls[0][0]).toBe('Error: Unknown --format "json". The only format is "prompt".');
+  });
+
+  it('fails for a taskId no note has', async () => {
+    await run('tc-task-none', { json: true });
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(printed())).toEqual({ success: false, error: 'Task not found: tc-task-none' });
+  });
+});

@@ -1,5 +1,5 @@
 import { compareGoals, compareOrder, type EffectiveGoalSource } from './goalConfig.js';
-import { PURPOSE_HEADINGS, SUCCESS_LINE_HEADINGS, extractSection } from './goalSections.js';
+import { goalSections } from './goalSections.js';
 import type { GoalLinks } from './goalLinks.js';
 import { noteBody } from './FrontmatterService.js';
 import { splitNote } from '../utils/noteText.js';
@@ -97,8 +97,7 @@ export function buildGoalShow(input: GoalShowInput): GoalShowResult {
 
   return {
     goal,
-    purpose: extractSection(text, PURPOSE_HEADINGS),
-    successLine: extractSection(text, SUCCESS_LINE_HEADINGS),
+    ...goalSections(text),
     body: bodyOf(text),
     ancestors,
     children: input.goals.filter(note => note.parent?.path === goal.path).sort(compareGoals),
