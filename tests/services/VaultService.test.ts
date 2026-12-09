@@ -3,7 +3,7 @@ import { resolve as pathResolve } from 'path';
 import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { itWithPosixPermissions } from '../permissions';
+import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 describe('VaultService', () => {
   describe('resolve - relative vault path', () => {
@@ -137,7 +137,22 @@ describe('VaultService', () => {
       }
     });
 
-    itWithPosixPermissions('lists only the files right in the folder with recursive: false, never reading a subfolder', async () => {
+    it('lists only the files right in the folder with recursive: false', async () => {
+      const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-list-'));
+      const vaultRoot = join(tempRoot, 'vault');
+
+      try {
+        await mkdir(join(vaultRoot, 'Logs', 'sub'), { recursive: true });
+        await writeFile(join(vaultRoot, 'Logs', 'root.md'), '# root', 'utf-8');
+        await writeFile(join(vaultRoot, 'Logs', 'sub', 'child.md'), '# child', 'utf-8');
+
+        expect(await new VaultService(vaultRoot).listMarkdownFiles('Logs', { recursive: false })).toEqual(['Logs/root.md']);
+      } finally {
+        await rm(tempRoot, { recursive: true, force: true });
+      }
+    });
+
+    itWithPosixPermissions('never reads a subfolder with recursive: false', async () => {
       const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-list-'));
       const vaultRoot = join(tempRoot, 'vault');
 
@@ -327,7 +342,7 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
     });
 
-    it('refuses to replace a read-only file, as an in-place write did', async () => {
+    itUnlessRoot('refuses to replace a read-only file, as an in-place write did', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
       await writeFile(target, 'protected', 'utf-8');
       await chmod(target, 0o444);

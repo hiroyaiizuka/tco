@@ -7,7 +7,7 @@ import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox, posixRelative } from './execution-sandbox';
-import { itWithPosixPermissions } from '../permissions';
+import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
@@ -359,8 +359,7 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(sandbox.exists('TaskChute/Task/Zero.md')).toBe(true);
   });
 
-  const asRoot = process.getuid?.() === 0;
-  (asRoot ? it.skip : it)('--dry-run fails as the real write would on a file tco may not write to', async () => {
+  itUnlessRoot('--dry-run fails as the real write would on a file tco may not write to', async () => {
     const taskId = await add('Locked');
     fs.chmodSync(sandbox.path('TaskChute/Task/Locked.md'), 0o444);
 

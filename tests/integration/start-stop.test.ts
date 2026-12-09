@@ -1,5 +1,6 @@
 import { chmod, unlink } from 'node:fs/promises';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { itUnlessRoot } from '../permissions';
 
 const DAILY = 'tc-task-daily-001';
 const DAILY_PATH = 'TaskChute/Task/daily-task.md';
@@ -150,7 +151,7 @@ describe('tco start / stop', () => {
       expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
     });
 
-    it('puts an unquoted YAML target_date back as the same date', async () => {
+    itUnlessRoot('puts an unquoted YAML target_date back as the same date', async () => {
       await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('target_date: "2026-02-26"', 'target_date: 2026-02-26'));
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);
@@ -162,7 +163,7 @@ describe('tco start / stop', () => {
       expect(await box.readText(DAILY_PATH)).toMatch(/target_date: '?2026-02-26'?\n/);
     });
 
-    it('puts target_date back when the timer cannot be written', async () => {
+    itUnlessRoot('puts target_date back when the timer cannot be written', async () => {
       const before = await box.readText(DAILY_PATH);
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);

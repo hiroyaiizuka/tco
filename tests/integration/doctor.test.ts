@@ -2,7 +2,7 @@ import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
-import { itWithPosixPermissions } from '../permissions';
+import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
@@ -153,7 +153,6 @@ describe('tco doctor', () => {
     expect(body.plugin).toEqual(expect.objectContaining({ installed: false, version: null }));
   });
 
-  const asRoot = process.getuid?.() === 0;
   itWithPosixPermissions('flags a log folder tco cannot write to', async () => {
     await chmod(sandbox.path(LOG), 0o555);
 
@@ -165,7 +164,7 @@ describe('tco doctor', () => {
     });
   });
 
-  (asRoot ? it.skip : it)('flags this device\'s inbox file tco cannot write to', async () => {
+  itUnlessRoot('flags this device\'s inbox file tco cannot write to', async () => {
     await sandbox.writeTcorc({ deviceId: DEVICE });
     const inboxFile = `${LOG}/inbox/${DEVICE}/2026-02.jsonl`;
     await sandbox.write(inboxFile, '');
