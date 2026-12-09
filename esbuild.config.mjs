@@ -33,6 +33,7 @@ async function thirdPartyNotices() {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const licenseFile = readdirSync(dir).find(name => /^licen[cs]e/i.test(name));
     if (!licenseFile) throw new Error(`${pkg.name} is bundled into dist/tco.js but has no license file to carry`);
+    if (typeof pkg.license !== 'string') throw new Error(`${pkg.name} is bundled into dist/tco.js but its package.json has no license string to name`);
     return `${pkg.name}@${pkg.version} (${pkg.license})\n\n${readFileSync(join(dir, licenseFile), 'utf8').trim()}`;
   });
   const text = notices.join('\n\n---\n\n').replaceAll('*/', '*\\/');

@@ -85,6 +85,7 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 
 - `tests/docs/markdownLinks.test.ts`：`README.md`・`AGENTS.md`・`docs/*.md`・`skills/*.md` の Markdown のリンク（コードブロックとコードスパンの中は除く）を全部抜き出す。相対パスと `https://github.com/hiroyaiizuka/tco/blob/main/…` の URL は、手元にそのファイルが在ること。`#…` は、相手のファイルの見出しから GitHub と同じ規則（小文字にし、文字・数字・`_`・`-`・空白のほかを落とし、空白を `-` に。同じ見出しの 2 つ目からは `-1`）で作った ID に在ること。README は npm のパッケージのページでも読まれるので、相対リンクが 1 つでもあれば落ちる。README から `docs/commands.md`・`docs/commands-ai-goals.md`・`docs/development.md` へのリンクが欠けても落ちる（利用者向けの docs を足したら、この期待値と README のリンクを足す）。
 - 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
+- README のリンクは `main` の docs を指す。npm のページの README は公開した時のままなので、公開の後に docs の見出しを変えると、npm のページの早見表のリンクは見出しでなく文書の先頭に開く（ファイルの名前を変えなければ、文書は開く）。次の公開で揃う。
 
 ## 実機 E2E（plugin-e2e）
 

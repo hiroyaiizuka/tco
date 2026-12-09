@@ -34,7 +34,7 @@ mkdir -p ~/.claude/skills/tco && cp skills/SKILL.md ~/.claude/skills/tco/SKILL.m
 
 ## Development
 
-開発者向けの決まりは [AGENTS.md](../AGENTS.md) と `docs/` にあります。Node は 22 以上（`.nvmrc`）。
+開発者向けの決まりは [AGENTS.md](../AGENTS.md) と `docs/` にあります。開発と CI の Node は 22（`.nvmrc`）。
 
 ```bash
 # 依存関係のインストールと、コミット前フックの有効化
