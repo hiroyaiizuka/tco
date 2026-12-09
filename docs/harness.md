@@ -12,7 +12,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | 単体・結合 | `npm test` | CI | jest（ts-jest）。`tests/**/*.test.ts`。services は `tests/fixtures/vault` を読み、書く物は一時フォルダで |
 | build | `npm run build` | CI | esbuild で `dist/tco.js` を作る |
 | CLI E2E | `npm run test:e2e` | CI（e2e ジョブ）、手元 | `dist/tco.js` を子プロセスで動かし、出力・exit code・Vault の変化を見る |
-| 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review / reset / restore が出るか、AI タスクの行が出て start で崩れないか、`add --ai` のノートがプラグインに AI タスクとして読まれるか |
+| 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review / reset / restore が出るか、AI タスクの行が出て start で崩れないか、`add --ai` のノートがプラグインに AI タスクとして読まれるか、`--goal` でつないだタスクがゴールの木に出るか |
 
 `npm run check` は上から build までを順に回す。`npm run test:e2e` は先に build してから E2E を回す。実機 E2E は `npm run check` に入れず、CI の別ジョブで回す。
 
@@ -48,6 +48,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | › add --ai → ai schedule → start --timer-only | 前日の `add --ai` を `ai schedule --at 23:59` で `changed: true`・今日、`show --json` の `scheduledTime` と `targetDate` が新しい値。2 回目は `changed: false` でノートが変わらない。人向けの出力と `ai schedule --help` に「tco does not start it」の 1 文。`start --timer-only` の後の `ai schedule` は exit 1（「already has a run today」）でノートが変わらない |
 | `e2e/folder-names.test.ts` | 複数形だけの Vault・フォルダが無い Vault・両方ある Vault（`folderNames` 記憶あり／空フォールバック）での `add` / `list` / `start` / `stop` / `doctor` / `--dry-run`（`plannedWrites`）がプラグインと同じ決め方で動き、`data.json` を書き換えない |
 | `e2e/goals.test.ts` | `goalFeatureEnabled` オフ・`goalsFolder` 未設定・親子階層と `compareGoals` 並び順・プロジェクト数（`project-instructions` 除外）・効くゴールによるタスク数・壊れた親／自己参照／循環の `warnings`・`tco doctor` の `goals` check・読み取り専用（`TCO_READONLY=1`）。`goal show`：直接 1 つと受け継ぎ 2 つのタスク（`goal` が別のゴールのタスクは出ない）・プロジェクト・子・上の道筋・`### 目的` と英語の `## Purpose`・パス／ノート名／表示名での指定・同じ表示名 2 つで exit 1 と `candidates`・無いゴールとオフで exit 1・Vault と HOME を変えない |
+| `e2e/goal-link.test.ts` | `add --goal`（表示名）で `goal: "[[ノート名]]"` を書き、`show` の frontmatter と `goal show` のタスク（`source: "task"`）に出る。同じノート名のゴールが 2 つなら、パスを渡すとパスつきの linktext。`edit --goal` で付け替え、同じ値の 2 回目は `changed: []` でファイルの sha が変わらず、`--no-goal` は `goal` の行だけを消す。人向けに `goal: (none) → [[…]]`。無いゴール・名前が重なるゴール（`candidates`）・ゴール機能オフ（`--no-goal` も）は exit 1 で Vault と HOME の sha が変わらない。プロジェクトに別のゴールがあれば `warnings`、同じゴールなら add は `goal` を書かず `goal show` に `source: "project"`。`--dry-run` は `plannedWrites` で書かず、`TCO_READONLY=1` は変わる時だけ exit 1 |
 
 ## 実機 E2E（plugin-e2e）
 
@@ -72,6 +73,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 | `ai-schedule.spec.ts` | `add --ai --time 09:00` の行が盤面に出て、ビューが読んだ行の frontmatter の `scheduled_time` が `09:00`。`tco ai schedule --at 23:59` の後、Obsidian の metadataCache（自動実行の候補探しが読む物）が `scheduled_time: 23:59` と今日の `target_date` を読み、ビューを開き直すと同じ行が 1 つだけ idle で出て、ビューが読んだ行（`runDueAmbientAiTasks` が読む物）も `23:59`。`tco list` も同じ。行の時間帯は見ない（プラグインは時刻を過ぎた idle の行を今の時間帯へ寄せる）。自動実行は Pro ライセンスが要るので見ない。何も起動しない（`running-task.json` は空） |
 | `plural-folders.spec.ts` | 新しい Vault（空、複数形 `TaskChute/Tasks`・`TaskChute/Logs`）で、`tco add` したタスクが画面に出て、`tco start`・`tco stop` が running → done になり実行ログへ畳まれ、単数形フォルダを作らない |
 | `goals.spec.ts` | プラグインの「Create goal」モーダルで作ったゴールとプロジェクト・タスクを `GoalTreeView` で開き、`tco goal list` / `tco goal tree` / `tco doctor` が木の形・並び順（`compareGoals`）・期限・件数までプラグインと一致することを確かめる。`tco goal show` の子・プロジェクト・タスク（`source`・`projectPath`・`taskId`）がプラグインの木の同じゴールの節と一致し、プラグインのテンプレートの見出しに書いた目的・達成ラインを読めることを確かめる |
+| `goal-link.spec.ts` | プラグインのモーダルで作ったゴールに `tco add --goal` / `tco edit --goal` / `--no-goal` でつないだタスクが、`GoalTreeView` のそのゴールの下に出る（自身のゴールは `task`、プロジェクトに任せた add は `project`、外したタスクは出ない）。`tco goal show` のタスクも木と同じ。ノート名が重なるゴール（ゴールより深い所に同じ名前、別の場所に大文字小文字違い）を含め、tco が書いた `goal` の行が、Obsidian の `fileToLinktext(goal, task, true)` と `processFrontMatter`（プラグインの `setNoteGoal` の中身）で書き直した行と同じ |
 
 ### CI だけで回す
 
