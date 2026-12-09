@@ -1,4 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
+import { GoalLookupError } from '../services/goalLookup.js';
+import type { GoalWarning } from '../services/GoalService.js';
+import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
   aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
@@ -7,7 +10,7 @@ import { resolveDate, isValidTime } from '../utils/date.js';
 import { generateTaskId } from '../utils/id.js';
 import { formatOutput } from '../utils/output.js';
 import { resolveRecipeReference } from '../utils/recipeReference.js';
-import { isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
+import { checkQuery, isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 export interface AddOptions {
@@ -16,6 +19,8 @@ export interface AddOptions {
   time?: string;
   estimate?: number;
   project?: string;
+  /** The task's goal by vault path, note name or display name. */
+  goal?: string;
   remind?: number;
   /** Make it an AI task (the plugin's `ai_task: true`); the options below need it. */
   ai?: boolean;
@@ -45,9 +50,9 @@ export async function addCommand(
   options: AddOptions = { json: false },
   readStdin: () => Promise<string> = stdinReader(PROMPT_FILE),
 ): Promise<void> {
-  const fail = (msg: string): void => {
+  const fail = (msg: string, candidates: unknown[] = []): void => {
     if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
+      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
     } else {
       console.error(msg);
     }
@@ -116,12 +121,30 @@ export async function addCommand(
     frontmatter.reminder_time = `${rh}:${rm}`;
   }
 
+  // Before the AI request: its stdin is not drained for a goal refused anyway.
+  let goal: TaskGoalChoice | undefined;
+  if (options.goal !== undefined) {
+    try {
+      goal = await chooseTaskGoal(services.goalService, checkQuery('--goal', options.goal));
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
+    }
+  }
+
   let ai: { spec: AiTaskSpec; prompt: string; lines: string[]; frontmatter: Record<string, unknown> } | undefined;
   try {
     const request = await aiTaskRequest(services, options, readStdin);
     ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
   } catch (err) {
     return fail(err instanceof Error ? err.message : String(err));
+  }
+
+  if (goal && options.promptFile === '-') {
+    try {
+      goal = await chooseTaskGoalAgain(services.goalService, goal);
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
+    }
   }
 
   // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
@@ -136,7 +159,14 @@ export async function addCommand(
 
   const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
-  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, ai?.lines ?? []);
+  let goalLines: { lines: readonly string[]; warnings: GoalWarning[] } | undefined;
+  try {
+    goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+
+  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [...ai?.lines ?? [], ...goalLines?.lines ?? []]);
 
   const aiFields = ai && {
     isAiTask: isAiTask(ai.frontmatter),
@@ -159,6 +189,7 @@ export async function addCommand(
       scheduledTime: frontmatter.scheduled_time,
       reminderTime: frontmatter.reminder_time,
       ...aiFields,
+      ...(goal && goalLines ? { goal: goalRef(goal), warnings: goalLines.warnings } : {}),
     }, true));
   } else {
     console.log(`Created task: ${name}`);
@@ -167,6 +198,11 @@ export async function addCommand(
     console.log(`  File: ${filePath}`);
     if (frontmatter.scheduled_time) console.log(`  Time: ${frontmatter.scheduled_time}`);
     if (frontmatter.reminder_time) console.log(`  Reminder: ${frontmatter.reminder_time}`);
+    if (goal?.goal) {
+      const via = goalLines?.lines.length === 0 ? ', through its project' : '';
+      console.log(`  Goal: ${goal.goal.name} (${goal.goal.path}${via})`);
+    }
+    for (const warning of goalLines?.warnings ?? []) console.log(`Warning: ${warning.message}`);
     if (ai) console.log(aiTaskNotice(ai.spec.host, frontmatter.scheduled_time as string | undefined));
   }
 }

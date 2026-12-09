@@ -2,6 +2,8 @@ import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
+import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
+import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
 import { noteBody } from './FrontmatterService.js';
 import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
 import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
@@ -17,6 +19,8 @@ export interface EditRequest {
   project?: string | null;
   body?: string;
   ai?: AiEdit;
+  /** The task's own goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
+  goal?: TaskGoalChoice;
 }
 
 /** The edited fields of a note, as `tco edit --json` shows them before and after. */
@@ -25,6 +29,8 @@ export interface NoteFields {
   scheduledTime: string | null;
   estimatedMinutes: number | null;
   project: string | null;
+  /** The task's own `goal` as written (`[[Goal - …]]`), not one its project gives it. */
+  goal: string | null;
   /** Characters in the body as `tco show` returns it (LF line ends, one final newline). */
   bodyLength: number;
   /** The first lines of that body, leading blank lines skipped. */
@@ -52,13 +58,17 @@ export interface EditResult {
   after: NoteFields;
   /** The AI settings after the edit, null for a human task. */
   ai: EditedAiTask | null;
+  /** With --goal / --no-goal: the task's own goal after the edit. */
+  goal?: GoalRef | null;
+  /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. */
+  warnings?: GoalWarning[];
 }
 
 const BODY_HEAD_LINES = 3;
 const LEGACY_TIME = '開始時刻';
 
 /** The frontmatter keys an edit writes, in the order `changed` lists them. */
-const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', ...AI_ONLY_KEYS] as const;
+const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS] as const;
 
 /**
  * The frontmatter writes of each field, as the plugin makes them:
@@ -98,6 +108,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     scheduledTime: text(data.scheduled_time) ?? text(data[LEGACY_TIME]),
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
+    goal: text(data.goal),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
     promptLength: promptLength(rawBody),
@@ -126,6 +137,7 @@ export class TaskEditService {
     private readonly vault: VaultService,
     private readonly taskMutationService: TaskMutationService,
     private readonly runningTaskService: RunningTaskService,
+    private readonly goalService: GoalService,
   ) {}
 
   /** Writes only when something changes. */
@@ -135,10 +147,12 @@ export class TaskEditService {
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
+    const { goal } = request;
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
 
-    const { lines, after } = editKeys(note.lines, before, frontmatterUpdates(request, before), note.eol);
+    const updates = [...frontmatterUpdates(request, before), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
+    const { lines, after } = editKeys(note.lines, before, updates, note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
     const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
     const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
@@ -150,6 +164,7 @@ export class TaskEditService {
 
     const changed: string[] = KEYS.filter(key => !isDeepStrictEqual(before[key], after[key]));
     if (body !== note.body) changed.push('body');
+    const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
     if (next !== raw) await this.vault.writeFile(task.filePath, next);
 
     return {
@@ -159,6 +174,7 @@ export class TaskEditService {
       before: noteFields(before, note.body),
       after: noteFields(after, body),
       ai: editedAiTask(after, body),
+      ...(goal ? { goal: goalRef(goal), warnings } : {}),
     };
   }
 

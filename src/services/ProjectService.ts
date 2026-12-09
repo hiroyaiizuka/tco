@@ -21,13 +21,12 @@ import { ancestorsOf } from './goalShow.js';
 import { findProject } from './projectLookup.js';
 import { linkProjectTasks, type ProjectTask } from './projectTasks.js';
 import {
-  countNoteNames,
   instructionsText,
   projectLinkValue,
   readProjectInstructionsLink,
   readProjectStatus,
 } from './projectConfig.js';
-import { readWikilinkPath, resolveLink } from '../utils/wikilink.js';
+import { countNoteNames, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { projectName } from '../utils/projectName.js';
 

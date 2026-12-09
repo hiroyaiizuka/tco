@@ -23,10 +23,10 @@ src/
 │   ├─ TaskExecutionService start / stop
 │   ├─ TaskResetService     reset（実行中の記録を外す・終えた実行を inbox の delete で外す）
 │   ├─ TaskRestoreService   restore（日次状態の削除・非表示の記録に restoredAt を立てる）
-│   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える）
+│   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える。ゴールは `taskGoal.ts`）
 │   ├─ AiScheduleService    ai schedule（AI タスクの scheduled_time と target_date を行単位で書く。起動はしない）
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
-│   ├─ GoalService          goal list / goal tree（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）
+│   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
 │   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値。`projectConfig.ts`）
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   └─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
@@ -67,6 +67,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-09 `tco add` / `tco edit` の `--goal`・`--no-goal`（LEV-468）。値はプラグインの `setNoteGoal` と同じ `goal: "[[<linktext>]]"`（ダブルクォート。`toYamlQuoted`）で、`edit` は `editKeys` でその行だけ、`add` は `createFile` の `verbatimLines` で最後に書く。linktext は Obsidian の `fileToLinktext(goal, task.path, true)`（新しいリンクの形式が「最短」）をなぞる `utils/wikilink.ts` の `shortestLinktext`（`tco project show` の `linkValue` と同じ 1 つの実装）：Vault の `.md`（ドットで始まるフォルダを除く。新しいタスク自身も数える）にそのノート名が大文字小文字を問わず 1 つなら名前だけ、2 つ以上ならパス。綴りは NFC（NFD の名前のゴールにファイル名どおりの NFD の綴りで書いたリンクは、plugin-e2e で Obsidian のゴールの木に解けなかった）。ゴールのフォルダがシンボリックリンクだと Vault 全体の一覧に載らないので、`loadGoalNotes` の `vaultFiles` にゴールのノートを足す（Obsidian はたどる。goal list / tree / show のリンクの解決も同じ一覧を使う）。書く前に `readLinkedGoalPath` で読み戻し、そのゴールに解けない（名前に `#` など）なら書かない。タスク自身の `goal` がもうそのゴールに解けるなら書かない（冪等。書き方の違いも残す）。add でプロジェクトのゴールが同じなら書かないのは、プラグインの `TaskCreationController.linkGoalAndProject` と同じ。崩れる条件：Obsidian の「新しいリンクの形式」が「相対パス」「絶対パス」の Vault ではプラグインと linktext が違う（同じゴールに解けるので木には出る）。プラグインが linktext の決め方や引用符を変えたら、plugin-e2e の `goal-link.spec.ts` が落ちる。
 
 - 2026-12-09 `tco goal list` / `tco goal tree` と共通部品（`src/utils/wikilink.ts`・`src/services/GoalService.ts`・`src/services/goalConfig.ts`）を追加（LEV-464）。frontmatter は `FrontmatterService.noteFromText`（`gray-matter` + `asWrittenSchema`）で読み、`due: 2026-02-31` のような存在しない日付が YAML 1.1 の `Date` で `2026-03-03` に化けるのを防ぎつつ、`readDue` は明示 `!!timestamp` 等の `Date` も受け付ける。`wikilink.ts` の `resolveLink` は Vault 内の `.md` 一覧（`VaultService.listMarkdownFiles('')`、ドット始まりの `.obsidian`・`.trash` 等を除外）に対して Obsidian の `getFirstLinkpathDest` と同様に解決する（明示の相対 `./`/`../` → Vault ルート一致 → 同一フォルダ相対 → 最短・最近傍の末尾一致、NFC 正規化・大文字小文字無視で完全一致優先）。親ゴールの循環（`A → B → A`）はプラグインの `GoalTreeModel.ts` と同じ `reachesNode` で検出し、輪のゴールは `parent: null` として根に置き `warnings` に `parent-cycle` を出す（輪にぶら下がる非循環の子は親の下に残る）。プロジェクト数は `taskchute_kind: project-instructions` を除き、タスク数は `resolveTaskGoal`（タスク自身の `goal` が `goalsFolder` 内の `.md` に解ければそれ、無ければプロジェクトの `goal`）で数える。`tco doctor` の `goals` check は `doctorGoalCheck.ts` に切り出した。崩れる条件：プラグインが `compareGoals`・`EffectiveGoal`・`GoalTreeModel` の規則や `taskchute_kind: project-instructions` の識別を変える。
 

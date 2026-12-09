@@ -119,8 +119,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     configService, taskLoaderService, runningTaskService, executionLogService, dayStateService,
   );
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
-  const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService);
   const goalService = new GoalService(vault, pathService, frontmatterService, settingsService);
+  const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService, goalService);
   const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
 
   return {
@@ -290,6 +290,8 @@ export function createProgram(): Command {
     .option('--time <time>', 'Scheduled time (HH:mm)')
     .option('--estimate <minutes>', 'Estimated minutes', parseStrictInteger)
     .option('--project <name>', 'Project name')
+    .option('--goal <goal>', 'Link the task to a goal, named by its note\'s vault path, note name or display name ' +
+    '(as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
     .option('--ai', 'Make it an AI task (ai_task: true) as the plugin\'s add-task modal writes it; ' +
     'tco only writes the note, TaskChute in Obsidian runs it')
@@ -473,7 +475,7 @@ export function createProgram(): Command {
   // tco edit <taskId>
   const edit = program
     .command('edit')
-    .description('Edit a task note: display title, scheduled time, estimate, project, body. ' +
+    .description('Edit a task note: display title, scheduled time, estimate, project, goal, body. ' +
       'The display name is the frontmatter title; the file name does not change (renaming is not supported yet). ' +
       'With --ai/--no-ai, --host, --args, --cwd and --prompt, the settings of an AI task')
     .argument('<taskId>', 'Task ID')
@@ -484,6 +486,10 @@ export function createProgram(): Command {
     .option('--no-estimate', 'Remove the estimate')
     .option('--project <name>', 'Project name')
     .option('--no-project', 'Remove the project')
+    .option('--goal <goal>', 'Link the task to a goal of its own, named by its note\'s vault path, note name or ' +
+    'display name (as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
+    .option('--no-goal', 'Remove the task\'s own goal (it then inherits its project\'s goal, if any). ' +
+    'Needs the goal feature on')
     .option('--body <text>', 'Replace the whole body (everything after the frontmatter)')
     .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)')
     .option('--ai', 'Make a human task an AI task (ai_task: true, ai_task_host, and a Prompt section when the body has none), ' +
