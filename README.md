@@ -8,7 +8,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
-- タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
+- タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除、タスクをゴールにつなぐ（`tco add` / `tco edit` の `--goal`）
 - 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）、プロジェクトの状態・ゴール・AI への指示（`tco project list` / `tco project show`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
@@ -348,6 +348,9 @@ tco add "面接" --time 13:00 --remind 15
 # JSON形式で結果を取得
 tco add "資料準備" --json
 
+# ゴールにつなぐ（ゴール機能がオンの Vault）。ゴールは表示名・ノート名・Vault からのパスで
+tco add "講座の台本を書く" --goal "講座で見せる" --json
+
 # AI タスク（TaskChute Pro）として追加。プロンプトは stdin から
 cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file - --json
 ```
@@ -357,6 +360,13 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 - `--host <claude|codex|cursor>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
 - これらを `--ai` 無しで付けると exit 1。
 - `--json` の出力に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }` が足されます。
+
+**ゴールにつなぐ（`--goal`）：** プラグインがタスクをゴールにつなぐ時（`setNoteGoal`）と同じ形で、frontmatter の最後に `goal: "[[Goal - 講座で見せる]]"` を書きます。プラグインのゴールの木の、そのゴールの下にタスクが出ます。
+
+- `<ゴール>` は `tco goal show` と同じ探し方（Vault からのパス・ノート名・表示名。`.md` は省略可）。無ければ exit 1、2 つ以上に合えば exit 1 で `candidates` に候補を出します。ゴール機能（`goalFeatureEnabled`）がオフの Vault も exit 1。どれも何も書きません。
+- リンクの中身は、Vault の中にそのノート名（大文字小文字は問わない）の `.md` が 1 つならノート名だけ、2 つ以上なら Vault からのパス（`.md` なし）です（Obsidian の `fileToLinktext` の「最短」と同じ）。
+- `--project` のプロジェクトのノートに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` を出します（タスク自身のゴールが勝ち、プロジェクトのゴールは受け継がない。`tco edit --goal` でも、書き換えない 2 回目でも同じ warning が出ます）。プロジェクトのゴールが `--goal` と同じなら、プラグインの「タスクを追加」と同じく `goal` は書かず、タスクはプロジェクトから受け継ぎます。
+- `--json` の出力に `goal: { path, name }` と `warnings` が足されます。
 
 **JSON出力例：**
 
@@ -382,6 +392,10 @@ tco edit tc-task-abc12345 --title "企画書（第2版）" --time 10:30 --estima
 # 消す（--no-time / --no-estimate / --no-project）
 tco edit tc-task-abc12345 --no-time
 
+# ゴールを付け替える・外す（外すとプロジェクトのゴールを受け継ぐ）
+tco edit tc-task-abc12345 --goal "講座で見せる"
+tco edit tc-task-abc12345 --no-goal
+
 # 本文を丸ごと置き換える（frontmatter はそのまま）
 tco edit tc-task-abc12345 --body "# 手順"
 tco edit tc-task-abc12345 --body-file notes.md
@@ -391,6 +405,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - 書き換えるのは指定したキーの行（その行の末尾のコメントも）だけで、ほかのキー・順序・書き方（引用符の有無など）と本文はそのまま残します。
 - `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
 - `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。すでにそのプロジェクト（`[[名前]]` も含む）なら書き換えません。
+- `--goal` はタスク自身の `goal` を `tco add --goal` と同じ形で書きます（行があればその場で、無ければ最後に足す）。今の `goal` がもうそのゴールに解けるなら、書き方が違っても書き換えません。プロジェクトに別のゴールがあれば `warnings` を出します（プラグインのゴールの選択と同じく、同じゴールでも書きます）。`--no-goal` は `goal` の行だけを外します。ゴール機能がオフの Vault ではどちらも exit 1。
 - `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
 - 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
@@ -405,14 +420,15 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
   "taskId": "tc-task-abc12345",
   "filePath": "TaskChute/Task/企画書を書く.md",
   "changed": ["title", "scheduled_time", "body"],
-  "before": { "title": null, "scheduledTime": "09:00", "estimatedMinutes": 30, "project": null, "bodyLength": 12, "bodyHead": ["# 企画書を書く"] },
-  "after": { "title": "企画書（第2版）", "scheduledTime": "10:30", "estimatedMinutes": 30, "project": null, "bodyLength": 40, "bodyHead": ["# 手順", "1. 目次", "2. 本文"] }
+  "before": { "title": null, "scheduledTime": "09:00", "estimatedMinutes": 30, "project": null, "goal": null, "bodyLength": 12, "bodyHead": ["# 企画書を書く"] },
+  "after": { "title": "企画書（第2版）", "scheduledTime": "10:30", "estimatedMinutes": 30, "project": null, "goal": null, "bodyLength": 40, "bodyHead": ["# 手順", "1. 目次", "2. 本文"] }
 }
 ```
 
-- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
 - `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 - `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。
+- `before` / `after` の `goal` はタスク自身の `goal` の書かれたままの値（無ければ `null`。プロジェクトから受け継ぐゴールは入らない）。`--goal` / `--no-goal` を付けた時だけ、`goal`（`--goal` のゴールの `{ path, name }`、`--no-goal` なら `null`）と `warnings`（`[{ code, path, message }]`）が足されます。
 
 **AI タスクの設定を直す：** プラグインの「AI タスクの設定を編集」「タスクの種類を変更」と同じ規則で、AI のキーの行とプロンプトのマーカーの間だけを書き換えます。tco は書くだけで、AI は起動しません。
 

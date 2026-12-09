@@ -1,13 +1,16 @@
 import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import { GoalLookupError } from '../services/goalLookup.js';
+import type { GoalService } from '../services/GoalService.js';
+import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
 import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
+import { checkQuery, checkText, isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 const BODY_FILE = { option: '--body-file', noun: 'body' };
@@ -20,6 +23,8 @@ export interface EditOptions {
   time?: string | false;
   estimate?: string | false;
   project?: string | false;
+  /** The task's own goal by vault path, note name or display name; `false` is --no-goal. */
+  goal?: string | false;
   body?: string;
   bodyFile?: string;
   /** `true` is --ai (make it an AI task), `false` is --no-ai (back to a human task). */
@@ -39,13 +44,13 @@ export interface EditOptions {
 
 class UsageError extends Error {}
 
-const PAIRS = ['time', 'estimate', 'project', 'ai'] as const;
+const PAIRS = ['time', 'estimate', 'project', 'goal', 'ai'] as const;
 
 const AI_OPTIONS = { host: '--host', args: '--args', cwd: '--cwd', prompt: '--prompt', promptFile: '--prompt-file' } as const;
 
 /**
- * Change a task note's display title, scheduled time, estimate, project, body
- * or AI-task settings; the file name stays. `readStdin` serves the one `-` file option.
+ * Change a task note's display title, scheduled time, estimate, project, own
+ * goal, body or AI-task settings; the file name stays. `readStdin` serves the one `-` file option.
  */
 export async function editCommand(
   services: ServiceContainer,
@@ -58,18 +63,20 @@ export async function editCommand(
     if (!isValidTaskId(taskId)) {
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
-    const request = await editRequest(options, readStdin);
+    const request = await editRequest(options, readStdin, services.goalService);
     const result = await services.taskEditService.edit(taskId, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
       console.log(formatOutput({ success: true, action: 'edit', ...result, ...(warning ? { warning } : {}) }, true));
     } else {
-      console.log(warning ? `${describe(result)}\nWarning: ${warning}` : describe(result));
+      const warnings = [...(result.warnings ?? []).map(w => w.message), ...(warning ? [warning] : [])];
+      console.log([describe(result), ...warnings.map(w => `Warning: ${w}`)].join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    const candidates = err instanceof GoalLookupError ? err.candidates : [];
     if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
+      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
     } else {
       console.error(`Error: ${msg}`);
       if (err instanceof UsageError && options.help) console.error(`\n${options.help}`);
@@ -110,8 +117,8 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
     `the plugin will start the AI run at ${time}. ${fix}`;
 }
 
-/** Check every option before anything is read from the vault; a bad one writes nothing. */
-async function editRequest(options: EditOptions, readStdin: () => Promise<string>): Promise<EditRequest> {
+/** Check every option, and find the goal, before stdin or the task note is read; a bad one writes nothing. */
+async function editRequest(options: EditOptions, readStdin: () => Promise<string>, goals: GoalService): Promise<EditRequest> {
   const given = options.given ?? new Set<string>();
   for (const name of PAIRS) {
     if (given.has(name) && given.has(`no-${name}`)) {
@@ -151,6 +158,9 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   } else if (options.project !== undefined) {
     request.project = checkText('--project', options.project);
   }
+  if (options.goal !== undefined) {
+    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkQuery('--goal', options.goal));
+  }
 
   // Before --body-file: its stdin is not drained for a request refused anyway.
   const ai = await aiEdit(options, readStdin);
@@ -165,10 +175,13 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   }
 
   if (ai) request.ai = ai;
+  if (request.goal && (options.bodyFile === '-' || options.promptFile === '-')) {
+    request.goal = await chooseTaskGoalAgain(goals, request.goal);
+  }
 
   if (Object.keys(request).length === 0) {
     throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
-      '--project/--no-project, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
+      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
   }
   return request;
 }
@@ -216,20 +229,12 @@ async function promptOf(options: EditOptions, readStdin: () => Promise<string>):
   return checkPrompt(text.replace(/\r?\n$/, ''));
 }
 
-function checkText(option: string, value: string): string {
-  if (value.trim() === '') throw new Error(`${option} must not be empty.`);
-  if (!isSafeString(value)) throw new Error(`${option} must not contain control characters.`);
-  if (value.length > MAX_TASK_NAME_LENGTH) {
-    throw new Error(`${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
-  }
-  return value;
-}
-
 const SHOWN: Record<string, keyof NoteFields> = {
   title: 'title',
   scheduled_time: 'scheduledTime',
   estimatedMinutes: 'estimatedMinutes',
   project: 'project',
+  goal: 'goal',
 };
 
 /** The AI settings each AI key holds after the edit, as the plugin reads them. */

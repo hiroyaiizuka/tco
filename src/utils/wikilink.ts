@@ -191,3 +191,39 @@ export function resolveLink(
 
   return matched[0].original;
 }
+
+/** A vault path as a link spells it: NFC, without `.md`. */
+function linkpathOf(path: string): string {
+  return normalizeVaultPath(path).normalize('NFC').replace(/\.md$/i, '');
+}
+
+function nameOf(linkpath: string): string {
+  return linkpath.slice(linkpath.lastIndexOf('/') + 1);
+}
+
+/** A note's name as Obsidian tells names apart for the shortest link: NFC, letter case aside. */
+function noteNameKey(linkpath: string): string {
+  return nameOf(linkpath).toLowerCase();
+}
+
+/** How many notes in `vaultFiles` carry each note name, for shortestLinktext. */
+export function countNoteNames(vaultFiles: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const file of vaultFiles) {
+    const key = noteNameKey(linkpathOf(file));
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * The link text Obsidian's `metadataCache.fileToLinktext(file, sourcePath, true)`
+ * gives the note at `path` with the default "shortest" link format: its note
+ * name when no other note in the vault has that name (`noteNames` counts the
+ * note itself), else its vault path; NFC, as Obsidian names files, even when
+ * the note is NFD on disk, with `.md` left off either way.
+ */
+export function shortestLinktext(path: string, noteNames: ReadonlyMap<string, number>): string {
+  const linkpath = linkpathOf(path);
+  return (noteNames.get(noteNameKey(linkpath)) ?? 0) > 1 ? linkpath : nameOf(linkpath);
+}

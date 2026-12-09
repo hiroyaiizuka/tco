@@ -1,6 +1,5 @@
-import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
-import { PLUGIN_ID } from '../obsidian/paths';
+import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
 
 // LEV-464: goals created by the real TaskChute plugin (3.1.1) via its Create Goal modal
 // must be read by `tco goal list` and `tco goal tree` with the exact same tree shape,
@@ -34,35 +33,6 @@ interface TcoGoalTreeItem {
   children: TcoGoalTreeItem[];
 }
 
-async function waitForIndexed(page: Page, filePath: string): Promise<void> {
-  await page.waitForFunction(p => {
-    const app = window.app as unknown as { metadataCache: { getCache(path: string): { frontmatter?: unknown } | null } };
-    return !!app.metadataCache.getCache(p)?.frontmatter;
-  }, filePath);
-}
-
-async function createGoalViaModal(
-  page: Page,
-  input: { name: string; parentPath?: string; due?: string },
-): Promise<string> {
-  await page.evaluate(id => window.app.commands.executeCommandById(id), `${PLUGIN_ID}:create-goal`);
-  const modal = page.locator('.goal-form-modal');
-  await expect(modal).toBeVisible();
-  await modal.locator('.goal-form-name').fill(input.name);
-  if (input.parentPath) {
-    await modal.locator('.goal-form-parent').selectOption(input.parentPath);
-  }
-  if (input.due) {
-    await modal.locator('.goal-form-due').fill(input.due);
-  }
-  await modal.locator('button.form-button.create').click();
-  await expect(modal).toBeHidden();
-
-  const expectedPath = `TaskChute/Goals/Goal - ${input.name}.md`;
-  await waitForIndexed(page, expectedPath);
-  return expectedPath;
-}
-
 function simplifyTcoTree(nodes: readonly TcoGoalTreeItem[]): SimpleGoalNode[] {
   return nodes.map(node => ({
     path: node.path,
@@ -80,16 +50,7 @@ function simplifyTcoTree(nodes: readonly TcoGoalTreeItem[]): SimpleGoalNode[] {
 test('goals created by the plugin match tco goal list / tree / show in structure, order, counts, and links', async ({ obsidian, tco }) => {
   const { page } = obsidian;
 
-  // Enable the goal feature and configure goalsFolder in the running plugin.
-  await page.evaluate(async id => {
-    const plugin = window.app.plugins.plugins[id] as {
-      settings: Record<string, unknown>;
-      saveSettings(): Promise<void>;
-    };
-    plugin.settings.goalFeatureEnabled = true;
-    plugin.settings.goalsFolder = 'TaskChute/Goals';
-    await plugin.saveSettings();
-  }, PLUGIN_ID);
+  await enableGoals(page);
 
   // Create goals using the plugin's own "Create goal" command & modal.
   const betaPath = await createGoalViaModal(page, { name: 'Beta Goal', due: '2026-12-31' });
@@ -151,8 +112,7 @@ test('goals created by the plugin match tco goal list / tree / show in structure
   await waitForIndexed(page, 'TaskChute/Tasks/Direct Task.md');
 
   // Open the plugin's Goal Tree view and wait for its internal tree to match all 4 goals.
-  await page.evaluate(id => window.app.commands.executeCommandById(id), `${PLUGIN_ID}:open-goal-tree`);
-  await expect(page.locator('.goal-tree-view')).toBeVisible();
+  await openGoalTree(page);
 
   const readPluginTree = async (): Promise<SimpleGoalNode[]> => page.evaluate(() => {
     interface PluginTaskNode { subtasks: PluginTaskNode[] }

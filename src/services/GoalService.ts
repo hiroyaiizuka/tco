@@ -52,7 +52,8 @@ export type GoalWarningCode =
   'parent-not-found' |
   'parent-outside-goals-folder' |
   'parent-self' |
-  'parent-cycle';
+  'parent-cycle' |
+  'project-goal-not-inherited';
 
 export interface GoalWarning {
   code: GoalWarningCode;
@@ -95,7 +96,7 @@ interface RawGoalEntry {
 }
 
 /** Once a goal is found, goals are on and `goalsFolder` is set. */
-function goalsFolderOf(loaded: GoalNotesResult): string {
+export function goalsFolderOf(loaded: GoalNotesResult): string {
   if (!loaded.goalsFolder) throw new Error('goalsFolder is not set');
   return loaded.goalsFolder;
 }
@@ -164,8 +165,11 @@ export class GoalService {
       };
     }
 
-    const vaultFiles = (await this.vault.listMarkdownFiles('')).sort();
-    const goalFiles = inVaultSpelling(await this.vault.listMarkdownFiles(goalsFolder), vaultFiles);
+    const walked = (await this.vault.listMarkdownFiles('')).sort();
+    const goalFiles = inVaultSpelling(await this.vault.listMarkdownFiles(goalsFolder), walked);
+    // The vault-wide walk skips a symlinked folder that the goals folder listing follows. Obsidian follows it, so links reach those goals too.
+    const listed = new Set(walked);
+    const vaultFiles = [...walked, ...goalFiles.filter(file => !listed.has(file))].sort();
     const prefix = this.getGoalTitlePrefix();
     const warnings: GoalWarning[] = [];
 

@@ -7,7 +7,8 @@ import { PathService } from '../../src/services/PathService';
 import { FrontmatterService } from '../../src/services/FrontmatterService';
 import { GoalService } from '../../src/services/GoalService';
 import { ProjectService } from '../../src/services/ProjectService';
-import { countNoteNames, instructionsText, projectLinkValue, readProjectStatus } from '../../src/services/projectConfig';
+import { instructionsText, projectLinkValue, readProjectStatus } from '../../src/services/projectConfig';
+import { countNoteNames } from '../../src/utils/wikilink';
 import { projectName } from '../../src/utils/projectName';
 
 /**
