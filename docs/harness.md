@@ -83,8 +83,8 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 
 ### README と docs のリンク
 
-- `tests/docs/markdownLinks.test.ts`：`README.md`・`AGENTS.md`・`docs/*.md`・`skills/*.md` の Markdown のリンク（`[文](先)`・画像・参照形式の `[名前]: 先`。コードブロックとコードスパンの中は除く）を全部抜き出す。HTML の `<a href>` は見ない（使っていない）。相対パスと `https://github.com/hiroyaiizuka/tco/blob/main/…` の URL は、手元にそのファイルが在ること。`#…` は、相手のファイルの見出しから GitHub と同じ規則（小文字にし、文字・数字・`_`・`-`・空白のほかを落とし、空白を `-` に。同じ見出しの 2 つ目からは `-1`）で作った ID に在ること。README は npm のパッケージのページでも読まれるので、相対リンクが 1 つでもあれば落ちる。README から `docs/commands.md`・`docs/commands-ai-goals.md`・`docs/development.md` へのリンクが欠けても落ちる（利用者向けの docs を足したら、この期待値と README のリンクを足す）。
-- 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
+- `tests/docs/markdownLinks.test.ts`：`README.md`・`AGENTS.md`・`docs/*.md`・`skills/*.md` の Markdown のリンク（`[文](先)`・画像・参照形式の `[名前]: 先`。コードブロックとコードスパンの中は除く）を全部抜き出す。HTML の `<a href>` は見ない（使っていない）。相対パスと `https://github.com/hiroyaiizuka/tco/blob/main/…` の URL は、手元にそのファイルが在ること。`#…` は、相手のファイルの見出しから GitHub と同じ規則（小文字にし、文字・結合文字・10 進の数字・`_`・`-`・空白のほかを落とし（`①` や `²` も落ちる）、空白を `-` に。同じ見出しの 2 つ目からは `-1`）で作った ID に在ること。README は npm のパッケージのページでも読まれるので、相対リンクが 1 つでもあれば落ちる。README から `docs/commands.md`・`docs/commands-ai-goals.md`・`docs/development.md` へのリンクが欠けても落ちる（利用者向けの docs を足したら、この期待値と README のリンクを足す）。
+- 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`①`・`²`・`Ⓐ` のような文字は、GitHub に合わせて作られた github-slugger 2.0.0 と照らした。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
 - README のリンクは `main` の docs を指す。npm のページの README は公開した時のままなので、公開の後に docs の見出しを変えると、npm のページの早見表のリンクは見出しでなく文書の先頭に開く（ファイルの名前を変えなければ、文書は開く）。次の公開で揃う。
 
 ## 実機 E2E（plugin-e2e）
@@ -164,5 +164,5 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
 7. 6 で push した版のコミットで、CI の 7 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
-8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新してビルドすれば動く。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
+8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新し、`npm ci` → `npm run build` で動く（依存の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まり、`dist/tco.js` は前の版のまま）。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
 9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。

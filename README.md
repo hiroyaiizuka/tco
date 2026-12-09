@@ -36,7 +36,7 @@ npm install -g @hiroyaiizuka/tco
 tco --version
 ```
 
-版（`0.1.0` など）が出れば入っています。新しい版に上げる時も、同じ `npm install -g @hiroyaiizuka/tco` を打ちます。
+版（`0.1.0` など）が出れば入っています。新しい版に上げる時も、同じ `npm install -g @hiroyaiizuka/tco` を打ちます。前に `git clone` と `npm link` で tco を入れていた人は、先に `npm rm -g tco` を打ってから入れます（古い `tco` が残っていると `EEXIST` で止まります）。
 
 Mac で `EACCES`（permission denied）と出て止まった時は、Node.js の入れ物のフォルダに書けていません。次の 3 行を打ってターミナルを開き直し、もう一度 `npm install -g @hiroyaiizuka/tco` を打ちます（npm の入れ先を自分のホームの `~/.npm-global` に変えます）。
 

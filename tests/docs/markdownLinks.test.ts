@@ -21,19 +21,22 @@ function outsideFences(markdown: string): string[] {
   });
 }
 
-/** GitHub's heading id: the rendered text lowercased, punctuation dropped, each space turned into a hyphen. */
+/**
+ * GitHub's heading id: the rendered text lowercased, every character but a word character
+ * (letters, marks, decimal digits, `_`), a space or `-` dropped, each space turned into `-`.
+ */
 function slug(heading: string): string {
   return heading
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, '')
+    .replace(/[^\p{Alphabetic}\p{M}\p{Nd}\p{Pc} -]/gu, '')
     .replace(/ /g, '-');
 }
 
 function anchors(markdown: string): Set<string> {
   const seen = new Map<string, number>();
   return new Set(outsideFences(markdown).flatMap(line => {
-    const text = line.match(/^#{1,6}\s+(.*?)(?:\s+#+)?\s*$/)?.[1];
+    const text = line.match(/^ {0,3}#{1,6}\s+(.*?)(?:\s+#+)?\s*$/)?.[1];
     if (text === undefined) return [];
     const base = slug(text);
     const count = seen.get(base) ?? 0;
@@ -95,6 +98,7 @@ describe('Markdown links in README.md, AGENTS.md, docs/ and skills/', () => {
       '# tco - TaskChute for Obsidian CLI',
       '### 書かずに試す：`--dry-run` と `TCO_READONLY=1`',
       '### `tco ai link` / `tco ai unlink` - AI タスクを人間タスクに連動させる',
+      '  ## 手順① x² Ⓐ',
       '```bash',
       '# 今日のタスクを表示',
       '```',
@@ -104,6 +108,7 @@ describe('Markdown links in README.md, AGENTS.md, docs/ and skills/', () => {
       'tco---taskchute-for-obsidian-cli',
       '書かずに試す--dry-run-と-tco_readonly1',
       'tco-ai-link--tco-ai-unlink---ai-タスクを人間タスクに連動させる',
+      '手順-x-ⓐ',
       'setup',
       'setup-1',
     ]);

@@ -19,7 +19,7 @@ npm run build
 
 ## `npm link` でどこからでも打てるようにする
 
-ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。npm で入れた `@hiroyaiizuka/tco` は link に置き換わり、`npm install -g @hiroyaiizuka/tco` で npm の版に戻ります。
+ビルド後、`npm link` でシステム全体から `tco` コマンドを利用可能にします。npm で入れた `@hiroyaiizuka/tco` は link に置き換わり、`npm install -g @hiroyaiizuka/tco` で npm の版に戻ります。パッケージの名前が `tco` だった頃の版を link していたら、先に `npm rm -g tco` で外します（残っていると、`npm link` も `npm install -g` も `bin/tco` の `EEXIST` で止まります）。依存の版が変わった後は、`npm ci` で `node_modules` を `package-lock.json` に揃えてからビルドします（違うとビルドが `run npm ci` で止まります）。
 
 ```bash
 npm link

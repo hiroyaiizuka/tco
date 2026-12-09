@@ -70,11 +70,13 @@ describe('the npm package (LEV-480)', () => {
     : join(prefix, 'lib', 'node_modules', '@hiroyaiizuka', 'tco');
   // No --vault and no TCO_VAULT_PATH, on purpose: doctor has to find the vault through the
   // ~/.tcorc that init wrote, as a person's would. HOME and USERPROFILE are the temp folder
-  // and baseEnv() carries nothing else of the runner, so the real ~/.tcorc is out of reach.
+  // (beforeAll proves Node takes it as the home folder) and baseEnv() carries nothing else of
+  // the runner, so the real ~/.tcorc is out of reach.
+  const tcoEnv = (): Record<string, string> => ({ ...baseEnv(), HOME: home, USERPROFILE: home, TZ: TCO_TZ });
   const tco = (...args: string[]): RunResult => run(
     WINDOWS ? join(prefix, 'tco.cmd') : join(prefix, 'bin', 'tco'),
     args,
-    { ...baseEnv(), HOME: home, USERPROFILE: home, TZ: TCO_TZ },
+    tcoEnv(),
     home,
   );
 
@@ -87,6 +89,8 @@ describe('the npm package (LEV-480)', () => {
     mkdirSync(home);
     mkdirSync(join(root, 'pack'));
     cpSync(join(ROOT, 'tests', 'fixtures', 'vault'), vault, { recursive: true });
+    const homedir = spawnSync(process.execPath, ['-e', 'process.stdout.write(require("os").homedir())'], { env: tcoEnv(), encoding: 'utf8' }).stdout;
+    if (homedir !== home) throw new Error(`Node takes ${homedir} as the home folder, not ${home}; tco init would write the real ~/.tcorc`);
     npmEnv = {
       ...baseEnv(),
       HOME: home,
