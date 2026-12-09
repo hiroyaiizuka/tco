@@ -1,2 +1,4 @@
-# The guides are built into dist/tco.js as they are on disk (tco skills get): keep them LF on every checkout.
-skills/*.md text eol=lf
+# Check out every text file with LF, Windows included: with core.autocrlf=true the fixture vault,
+# the expected outputs and the guides (skills/*.md, built into dist/tco.js as they are on disk)
+# would turn CRLF. Tests that need CRLF build it in strings.
+* text=auto eol=lf
