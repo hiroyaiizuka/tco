@@ -125,6 +125,22 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Alpha]]"\n');
   });
 
+  it('chooses the goal again before naming the note, so a note made meanwhile does not take the name', async () => {
+    const services = await box.services();
+    const load = services.goalService.loadGoalNotes.bind(services.goalService);
+    let loads = 0;
+    services.goalService.loadGoalNotes = async () => {
+      loads += 1;
+      if (loads === 2) await box.write('TaskChute/Task/Raced.md', '---\ntags:\n  - task\n---\n');
+      return load();
+    };
+    const log = jest.mocked(console.log);
+
+    await addCommand(services, 'Raced', { json: true, date: DAY, ai: true, promptFile: '-', goal: 'Beta' }, async () => 'Do it.\n');
+    expect(loads).toBe(2);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: true, filePath: 'TaskChute/Task/Raced (1).md' });
+  });
+
   it('links goals in a symlinked goals folder, which the vault-wide walk skips, as Obsidian sees them', async () => {
     for (const goal of ['Goal - Far.md', 'A/Goal - Twin.md', 'B/Goal - Twin.md']) {
       await box.write(`.store/goals/${goal}`, '---\nstatus: todo\n---\n');

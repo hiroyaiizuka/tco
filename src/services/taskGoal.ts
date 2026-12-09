@@ -53,9 +53,9 @@ export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalCh
   try {
     return await chooseTaskGoal(goals, choice.goal.path);
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    throw new GoalLookupError(`The goal ${choice.goal.path} changed while stdin was read (${reason}); nothing was written.`,
-      err instanceof GoalLookupError ? err.candidates : []);
+    if (!(err instanceof GoalLookupError)) throw err;
+    throw new GoalLookupError(`The goal ${choice.goal.path} changed while stdin was read (${err.message}); nothing was written.`,
+      err.candidates);
   }
 }
 

@@ -139,6 +139,14 @@ export async function addCommand(
     return fail(err instanceof Error ? err.message : String(err));
   }
 
+  if (goal && options.promptFile === '-') {
+    try {
+      goal = await chooseTaskGoalAgain(services.goalService, goal);
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
+    }
+  }
+
   // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
   const taskFolderPath = services.pathService.getTaskFolderPath();
   let fileName = name;
@@ -153,10 +161,9 @@ export async function addCommand(
 
   let goalLines: { lines: readonly string[]; warnings: GoalWarning[] } | undefined;
   try {
-    if (goal && options.promptFile === '-') goal = await chooseTaskGoalAgain(services.goalService, goal);
     goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
   } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
+    return fail(err instanceof Error ? err.message : String(err));
   }
 
   await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [...ai?.lines ?? [], ...goalLines?.lines ?? []]);
