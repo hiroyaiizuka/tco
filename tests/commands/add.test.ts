@@ -234,4 +234,18 @@ describe('addCommand', () => {
     expect(readStdin).not.toHaveBeenCalled();
     expect(services.frontmatterService.createFile).not.toHaveBeenCalled();
   });
+
+  it('refuses a goal no link can lead back to before reading a prompt from stdin', async () => {
+    const goal = { path: 'Goals/Goal - C#.md', name: 'C#', parent: null, status: 'todo', due: null, order: null };
+    const loaded = { goalFeature: 'on', goalsFolder: 'Goals', goals: [goal], warnings: [], vaultFiles: [goal.path] };
+    const services = { ...createMockServices(), goalService: { isEnabled: () => true, loadGoalNotes: async () => loaded } } as unknown as ServiceContainer;
+    const readStdin = jest.fn(async () => 'a prompt\n');
+    await addCommand(services, 'test-task', { json: true, ai: true, promptFile: '-', goal: 'C#' }, readStdin);
+
+    expect(mockExit).toHaveBeenCalledWith(1);
+    const out = JSON.parse(mockConsoleLog.mock.calls[0][0] as string) as { error: string };
+    expect(out.error).toMatch(/^A link to Goals\/Goal - C#\.md would not lead back to it/);
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(services.frontmatterService.createFile).not.toHaveBeenCalled();
+  });
 });

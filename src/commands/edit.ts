@@ -2,6 +2,8 @@ import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
 import { GoalLookupError } from '../services/goalLookup.js';
+import type { GoalService } from '../services/GoalService.js';
+import { chooseTaskGoal } from '../services/taskGoal.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
@@ -61,7 +63,7 @@ export async function editCommand(
     if (!isValidTaskId(taskId)) {
       throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
-    const request = await editRequest(options, readStdin);
+    const request = await editRequest(options, readStdin, services.goalService);
     const result = await services.taskEditService.edit(taskId, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
@@ -116,7 +118,7 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
 }
 
 /** Check every option before anything is read from the vault; a bad one writes nothing. */
-async function editRequest(options: EditOptions, readStdin: () => Promise<string>): Promise<EditRequest> {
+async function editRequest(options: EditOptions, readStdin: () => Promise<string>, goals: GoalService): Promise<EditRequest> {
   const given = options.given ?? new Set<string>();
   for (const name of PAIRS) {
     if (given.has(name) && given.has(`no-${name}`)) {
@@ -156,10 +158,8 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   } else if (options.project !== undefined) {
     request.project = checkText('--project', options.project);
   }
-  if (options.goal === false) {
-    request.goal = null;
-  } else if (options.goal !== undefined) {
-    request.goal = checkText('--goal', options.goal);
+  if (options.goal !== undefined) {
+    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkText('--goal', options.goal));
   }
 
   // Before --body-file: its stdin is not drained for a request refused anyway.

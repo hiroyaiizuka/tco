@@ -3,7 +3,7 @@ import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
-import { chooseTaskGoal, goalRef, ownGoalUpdates, projectGoalWarnings } from './taskGoal.js';
+import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
 import { noteBody } from './FrontmatterService.js';
 import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
 import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
@@ -19,8 +19,8 @@ export interface EditRequest {
   project?: string | null;
   body?: string;
   ai?: AiEdit;
-  /** The task's own goal: a goal query (see GoalService.find), or null to remove it. */
-  goal?: string | null;
+  /** The task's own goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
+  goal?: TaskGoalChoice;
 }
 
 /** The edited fields of a note, as `tco edit --json` shows them before and after. */
@@ -147,7 +147,7 @@ export class TaskEditService {
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
-    const goal = request.goal === undefined ? undefined : await chooseTaskGoal(this.goalService, request.goal);
+    const { goal } = request;
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
 

@@ -3,17 +3,25 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { editCommand, type EditOptions } from '../../src/commands/edit';
 import type { ServiceContainer } from '../../src/cli';
+import type { GoalNote, GoalNotesResult } from '../../src/services/GoalService';
 import type { EditResult, NoteFields } from '../../src/services/TaskEditService';
 
 const TASK_ID = 'tc-task-edit-001';
 const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, bodyLength: 14, bodyHead: ['# Old'], promptLength: 0 };
 
-function services(result?: Partial<EditResult>) {
+const BETA: GoalNote = { path: 'Goals/Goal - Beta.md', name: 'Beta', parent: null, status: 'todo', due: null, order: null };
+const TWIN = (folder: string): GoalNote => ({ ...BETA, path: `Goals/${folder}/Goal - T.md`, name: 'T' });
+const GOALS: GoalNotesResult = {
+  goalFeature: 'on', goalsFolder: 'Goals', goals: [BETA, TWIN('A'), TWIN('B')], warnings: [], vaultFiles: [],
+};
+
+function services(result?: Partial<EditResult>, goalsOn = true) {
   const edit = jest.fn().mockResolvedValue({
     taskId: TASK_ID, filePath: 'TaskChute/Task/old.md', changed: [], before: FIELDS, after: FIELDS, ai: null, ...result,
   });
   const loadTasksForDate = jest.fn().mockResolvedValue([]);
-  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate } } as unknown as ServiceContainer, edit };
+  const goalService = { isEnabled: () => goalsOn, loadGoalNotes: async () => GOALS };
+  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate }, goalService } as unknown as ServiceContainer, edit };
 }
 
 describe('editCommand', () => {
@@ -198,9 +206,19 @@ describe('editCommand', () => {
     expect(exit).not.toHaveBeenCalled();
   });
 
-  it('passes --goal as a goal query and --no-goal as null', async () => {
-    expect(await run({ goal: 'Beta' })).toHaveBeenCalledWith(TASK_ID, { goal: 'Beta' });
-    expect(await run({ goal: false })).toHaveBeenCalledWith(TASK_ID, { goal: null });
+  it('passes the goal --goal names, and no goal for --no-goal', async () => {
+    expect(await run({ goal: 'Beta' })).toHaveBeenCalledWith(TASK_ID, { goal: { goal: BETA, goalsFolder: 'Goals', loaded: GOALS } });
+    expect(await run({ goal: false })).toHaveBeenCalledWith(TASK_ID, { goal: { goal: null } });
+  });
+
+  it('refuses --goal while goals are off before reading the body from stdin', async () => {
+    const { container, edit } = services(undefined, false);
+    const readStdin = jest.fn(async () => 'new body\n');
+    await editCommand(container, TASK_ID, { json: true, goal: 'Beta', bodyFile: '-' }, readStdin);
+
+    expect(jsonError()).toBe('Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).');
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
   });
 
   it('refuses a blank --goal and reads nothing', async () => {
@@ -218,7 +236,7 @@ describe('editCommand', () => {
       goal: { path: 'Goals/Goal - B.md', name: 'B' },
       warnings: [warning],
     });
-    await editCommand(container, TASK_ID, { json: false, goal: 'B' });
+    await editCommand(container, TASK_ID, { json: false, goal: 'Beta' });
 
     expect(log).toHaveBeenCalledWith([
       `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
@@ -228,14 +246,16 @@ describe('editCommand', () => {
   });
 
   it('prints the candidates of a goal named twice with the error', async () => {
-    const { GoalLookupError } = await import('../../src/services/goalLookup');
-    const candidates = [{ path: 'A/Goal - T.md', name: 'T' }, { path: 'B/Goal - T.md', name: 'T' }];
     const { container, edit } = services();
-    edit.mockRejectedValue(new GoalLookupError('"T" matches 2 goals', candidates));
     await editCommand(container, TASK_ID, { json: true, goal: 'T' });
 
     expect(exit).toHaveBeenCalledWith(1);
-    expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({ success: false, error: '"T" matches 2 goals', candidates });
+    expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({
+      success: false,
+      error: '"T" matches 2 goals; pass one of their paths: Goals/A/Goal - T.md, Goals/B/Goal - T.md',
+      candidates: [{ path: 'Goals/A/Goal - T.md', name: 'T' }, { path: 'Goals/B/Goal - T.md', name: 'T' }],
+    });
+    expect(edit).not.toHaveBeenCalled();
   });
 
   it('prints old → new per field in human output, lengths for the body', async () => {

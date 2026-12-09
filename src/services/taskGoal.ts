@@ -31,13 +31,17 @@ export function goalRef(choice: TaskGoalChoice): GoalRef | null {
 /**
  * The goal `query` names (see GoalService.find), or none for null. Throws
  * GoalLookupError when goals are off, for --no-goal too, or when `query` names
- * no goal or more than one.
+ * no goal or more than one, and an Error when no link to the goal would lead
+ * back to it.
  */
 export async function chooseTaskGoal(goals: GoalService, query: string | null): Promise<TaskGoalChoice> {
   if (!goals.isEnabled()) throw new GoalLookupError(GOAL_FEATURE_OFF_MESSAGE);
   if (query === null) return { goal: null };
   const loaded = await goals.loadGoalNotes();
-  return { goal: findGoal(loaded, query), goalsFolder: goalsFolderOf(loaded), loaded };
+  const choice = { goal: findGoal(loaded, query), goalsFolder: goalsFolderOf(loaded), loaded };
+  // Whether a link leads back depends on the goal's name and path, not on the task linking it.
+  goalValue(choice, choice.goal.path);
+  return choice;
 }
 
 /** The vault's notes once the task's note is among them (a new task is not on disk yet). */
