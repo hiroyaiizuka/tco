@@ -1,0 +1,153 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import type { Command } from 'commander';
+import { createProgram } from '../../src/cli';
+import { SKILLS } from '../../src/services/skills';
+
+/** What a guide may write after `tco`: each command's options (with the ones above it) and its subcommands. */
+interface CommandSpec {
+  path: string;
+  /** Option flag → whether it takes a value. */
+  options: Map<string, boolean>;
+  subcommands: Map<string, CommandSpec>;
+}
+
+const HELP_FLAGS: [string, boolean][] = [['--help', false], ['-h', false]];
+
+function specOf(command: Command, path: string, inherited: Map<string, boolean>): CommandSpec {
+  const options = new Map([...inherited, ...HELP_FLAGS]);
+  for (const option of command.options) {
+    const takesValue = option.required || option.optional;
+    if (option.long) options.set(option.long, takesValue);
+    if (option.short) options.set(option.short, takesValue);
+  }
+  const globals = path === 'tco' ? options : inherited;
+  return {
+    path,
+    options,
+    subcommands: new Map(command.commands.map(sub => [sub.name(), specOf(sub, `${path} ${sub.name()}`, globals)])),
+  };
+}
+
+const PROGRAM = specOf(createProgram(), 'tco', new Map());
+
+/** Inline code spans, and the lines of fenced code blocks that are not shell comments. */
+function codeIn(markdown: string): string[] {
+  const pieces: string[] = [];
+  let fenced = false;
+  for (const line of markdown.split('\n')) {
+    if (/^\s*```/.test(line)) {
+      fenced = !fenced;
+    } else if (fenced) {
+      if (!/^\s*#/.test(line)) pieces.push(line);
+    } else {
+      for (const span of line.matchAll(/`([^`]+)`/g)) pieces.push(span[1]);
+    }
+  }
+  return pieces;
+}
+
+/** Each `tco …` run in a piece of code (after environment variables, if any), as its words after `tco`. */
+function invocationsIn(code: string): string[][] {
+  return code.split(/\|\||&&|[|;]/).flatMap(segment => {
+    const words = segment.match(/"[^"]*"|'[^']*'|\S+/g) ?? [];
+    const start = words.findIndex(word => !/^[A-Z_][A-Z0-9_]*=/.test(word));
+    return words[start] === 'tco' ? [words.slice(start + 1)] : [];
+  });
+}
+
+const isPlaceholder = (word: string): boolean => /^["'<]/.test(word);
+
+/** The command a run reaches, and the commands and options it names that tco does not have. */
+function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
+  const problems: string[] = [];
+  let spec = PROGRAM;
+  let atCommand = true;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    if (word.startsWith('-') && word !== '-') {
+      const flag = word.split('=')[0];
+      const takesValue = spec.options.get(flag);
+      if (takesValue === undefined) problems.push(`${spec.path}: no option ${flag}`);
+      else if (takesValue && !word.includes('=')) i++;
+    } else if (atCommand && spec.subcommands.size > 0) {
+      const sub = spec.subcommands.get(word);
+      if (sub) {
+        spec = sub;
+      } else {
+        if (!isPlaceholder(word)) problems.push(`${spec.path}: no command ${word}`);
+        atCommand = false;
+      }
+    } else {
+      atCommand = false;
+    }
+  }
+  return { spec, problems };
+}
+
+function problemsInGuide(markdown: string): string[] {
+  return codeIn(markdown).flatMap(invocationsIn).flatMap(words => walk(words).problems);
+}
+
+/** Every command a person can run: the ones without subcommands, by their full path. */
+function leafCommands(spec: CommandSpec): string[] {
+  if (spec.subcommands.size === 0) return [spec.path];
+  return [...spec.subcommands.values()].flatMap(leafCommands);
+}
+
+describe('the bundled guides', () => {
+  it.each(SKILLS.map(skill => [skill.name, skill.body]))('%s names only commands and options this tco has', (_name, body) => {
+    expect(codeIn(body).flatMap(invocationsIn).length).toBeGreaterThan(10);
+    expect(problemsInGuide(body)).toEqual([]);
+  });
+
+  it('the tco guide names every command, so a new command shows up in it', () => {
+    const tco = SKILLS.find(skill => skill.name === 'tco')!;
+    const named = new Set(codeIn(tco.body).flatMap(invocationsIn).map(words => walk(words).spec.path));
+
+    expect(leafCommands(PROGRAM).filter(path => !named.has(path))).toEqual([]);
+  });
+
+  it('the sample SKILL.md for Claude Code only points at the guides, with a name and a description', () => {
+    const sample = readFileSync(resolve(__dirname, '../../skills/SKILL.md'), 'utf-8');
+
+    expect(sample).toMatch(/^---\nname: tco\ndescription: \S.*\n---\n/);
+    expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals']]);
+    expect(problemsInGuide(sample)).toEqual([]);
+  });
+
+  it('the README shows the sample SKILL.md as it is, for people to copy by hand', () => {
+    const sample = readFileSync(resolve(__dirname, '../../skills/SKILL.md'), 'utf-8');
+    const readme = readFileSync(resolve(__dirname, '../../README.md'), 'utf-8');
+
+    expect(readme).toContain(`\`\`\`markdown\n${sample}\`\`\`\n`);
+  });
+});
+
+describe('the guide check', () => {
+  it('finds a command tco does not have, in a code span and in a code block', () => {
+    expect(problemsInGuide('Run `tco frobnicate --json`.')).toEqual(['tco: no command frobnicate']);
+    expect(problemsInGuide('```sh\ntco goal frob\n```')).toEqual(['tco goal: no command frob']);
+  });
+
+  it('finds an option the command does not have, also after a value', () => {
+    expect(problemsInGuide('`tco add "x" --goal "目的" --colour red`')).toEqual(['tco add: no option --colour']);
+    expect(problemsInGuide('`tco list --date today`')).toEqual(['tco list: no option --date']);
+  });
+
+  it('accepts global options, placeholders, values, pipes and environment variables', () => {
+    expect(problemsInGuide([
+      '`tco --vault /tmp/v list today --json`',
+      '`TCO_READONLY=1 tco stop <taskId> --comment "済んだ" --focus 4 --energy 3`',
+      '`cat p.md | tco add "x" --ai --prompt-file - --dry-run`',
+      '`tco <コマンド> --help`',
+      '`tco edit <taskId> --no-goal`',
+      '`tco skills get tco`',
+      '```sh\n# tco nonsense in a comment\ntco ai logs --limit=5\n```',
+    ].join('\n'))).toEqual([]);
+  });
+
+  it('skips words that only contain tco', () => {
+    expect(problemsInGuide('`~/.tcorc`, `<!-- tco-skill tco 0.1.0 -->`, `node dist/tco.js nonsense`, `npm i -g tco`')).toEqual([]);
+  });
+});
