@@ -30,6 +30,26 @@ describe('initCommand', () => {
     jest.restoreAllMocks();
   });
 
+  it('tells a person what to run next and where the plugin lives', async () => {
+    await initCommand('MyVault', { json: false });
+
+    expect(ConfigService.prototype.saveConfig).toHaveBeenCalledWith({ vaultPath: '/tmp/vault' });
+    expect(mockConsoleLog.mock.calls.map(call => call[0])).toEqual([
+      'Initialized tco with vault: /tmp/vault',
+      'Config saved to ~/.tcorc',
+      'Next: run `tco doctor` to check the vault and the TaskChute plugin.',
+      'TaskChute for Obsidian: https://obsidian.levers.co.jp/ja/taskchute-for-obsidian',
+    ]);
+  });
+
+  it('keeps --json to { success, vaultPath }', async () => {
+    await initCommand('MyVault', { json: true });
+
+    expect(mockConsoleLog.mock.calls.map(call => JSON.parse(call[0]))).toEqual([
+      { success: true, vaultPath: '/tmp/vault' },
+    ]);
+  });
+
   it('should fail in JSON mode without prompting when vault path is missing', async () => {
     mockCreateInterface.mockImplementation(() => {
       throw new Error('prompt should not be called in --json mode');
