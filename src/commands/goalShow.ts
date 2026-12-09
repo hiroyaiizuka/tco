@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import { GoalLookupError } from '../services/GoalService.js';
+import { GoalLookupError } from '../services/goalLookup.js';
 import type { GoalShowResult, GoalShowTask } from '../services/goalShow.js';
 import { formatGoalWarnings } from './goalList.js';
 import { formatOutput } from '../utils/output.js';

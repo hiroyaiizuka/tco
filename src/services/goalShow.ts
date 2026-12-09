@@ -75,6 +75,8 @@ function ancestorsOf(goal: GoalNote, goals: readonly GoalNote[]): GoalRef[] {
  */
 export function buildGoalShow(input: GoalShowInput): GoalShowResult {
   const { goal } = input;
+  // Obsidian decodes a note without its byte order mark, so the plugin never sees one.
+  const text = input.raw.replace(/^\uFEFF/, '');
   const ancestors = ancestorsOf(goal, input.goals);
   const onPath = new Set([goal.path, ...ancestors.map(ancestor => ancestor.path)]);
 
@@ -95,9 +97,9 @@ export function buildGoalShow(input: GoalShowInput): GoalShowResult {
 
   return {
     goal,
-    purpose: extractSection(input.raw, PURPOSE_HEADINGS),
-    successLine: extractSection(input.raw, SUCCESS_LINE_HEADINGS),
-    body: bodyOf(input.raw),
+    purpose: extractSection(text, PURPOSE_HEADINGS),
+    successLine: extractSection(text, SUCCESS_LINE_HEADINGS),
+    body: bodyOf(text),
     ancestors,
     children: input.goals.filter(note => note.parent?.path === goal.path).sort(compareGoals),
     projects,

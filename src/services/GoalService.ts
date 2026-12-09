@@ -4,11 +4,9 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import { SETTINGS_PATH, type SettingsService } from './SettingsService.js';
 import { resolveLink } from '../utils/wikilink.js';
 import { taskNoteName } from '../utils/taskTitle.js';
-import { matchNotes } from '../utils/noteMatch.js';
 import {
   DEFAULT_GOAL_TITLE_PREFIX,
   DEFAULT_PROJECT_TITLE_PREFIX,
-  GOAL_FEATURE_OFF_MESSAGE,
   compareGoals,
   goalName,
   isGoalFeatureEnabled,
@@ -21,6 +19,7 @@ import {
 } from './goalConfig.js';
 import { readGoalLinks, resolveEffectiveGoalPath, type GoalLinks } from './goalLinks.js';
 import { buildGoalShow, type GoalShowResult } from './goalShow.js';
+import { findGoal } from './goalLookup.js';
 
 export interface GoalRef {
   path: string;
@@ -92,14 +91,6 @@ interface RawGoalEntry {
   path: string;
   name: string;
   fields: GoalFields;
-}
-
-/** A goal query that names no goal or more than one; `candidates` lists the goals it matched. */
-export class GoalLookupError extends Error {
-  constructor(message: string, readonly candidates: GoalRef[] = []) {
-    super(message);
-    this.name = 'GoalLookupError';
-  }
 }
 
 /** Once a goal is found, goals are on and `goalsFolder` is set. */
@@ -344,25 +335,13 @@ export class GoalService {
   }
 
   /**
-   * The one goal `query` names: its vault path (with or without `.md`), its note
-   * name, or its display name (without `goalTitlePrefix`). Throws
+   * The one goal `query` names: its vault path or note name (with or without
+   * `.md`), or its display name (without `goalTitlePrefix`). Throws
    * GoalLookupError when goals are off, when nothing matches, or when two or
    * more goals match (listing them as `candidates`).
    */
   async find(query: string, preloaded?: GoalNotesResult): Promise<GoalNote> {
-    const loaded = preloaded ?? await this.loadGoalNotes();
-    if (loaded.goalFeature === 'off') throw new GoalLookupError(GOAL_FEATURE_OFF_MESSAGE);
-
-    const matches = matchNotes(loaded.goals, query);
-    if (matches.length === 1) return matches[0];
-    if (matches.length === 0) {
-      const folderProblem = loaded.warnings.find(w => w.code === 'goals-folder-unset' || w.code === 'goals-folder-missing');
-      throw new GoalLookupError(`Goal not found: "${query}"${folderProblem ? ` (${folderProblem.message})` : ''}`);
-    }
-    throw new GoalLookupError(
-      `"${query}" matches ${matches.length} goals; pass one of their paths: ${matches.map(g => g.path).join(', ')}`,
-      matches.map(({ path, name }) => ({ path, name })),
-    );
+    return findGoal(preloaded ?? await this.loadGoalNotes(), query);
   }
 
   /**
@@ -372,7 +351,7 @@ export class GoalService {
    */
   async showGoal(query: string): Promise<GoalShowResult> {
     const loaded = await this.loadGoalNotes();
-    const goal = await this.find(query, loaded);
+    const goal = findGoal(loaded, query);
     return buildGoalShow({
       goal,
       goals: loaded.goals,

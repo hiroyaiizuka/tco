@@ -5,7 +5,8 @@ import { VaultService } from '../../src/services/VaultService';
 import { SettingsService } from '../../src/services/SettingsService';
 import { PathService } from '../../src/services/PathService';
 import { FrontmatterService } from '../../src/services/FrontmatterService';
-import { GoalLookupError, GoalService } from '../../src/services/GoalService';
+import { GoalService } from '../../src/services/GoalService';
+import { GoalLookupError } from '../../src/services/goalLookup';
 
 describe('GoalService.find / showGoal', () => {
   let tempRoot: string;
@@ -240,6 +241,16 @@ describe('GoalService.find / showGoal', () => {
     expect(shown.body).toBe('## Purpose\nStill readable\n');
     expect(shown.purpose).toBe('Still readable');
     expect(shown.warnings).toEqual([expect.objectContaining({ code: 'invalid-frontmatter' })]);
+  });
+
+  it('reads a goal note saved with a byte order mark and no frontmatter like Obsidian does', async () => {
+    await writeVaultFile('Goals/Goal - Bom.md', '\uFEFF# 目的\n売上\n# 達成ライン\n10 件\n');
+    const service = await createGoalService({ goalFeatureEnabled: true, goalsFolder: 'Goals' });
+
+    const shown = await service.showGoal('Bom');
+    expect(shown.purpose).toBe('売上');
+    expect(shown.successLine).toBe('10 件');
+    expect(shown.body).toBe('# 目的\n売上\n# 達成ライン\n10 件\n');
   });
 
   it('writes nothing to the vault', async () => {
