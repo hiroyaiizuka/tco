@@ -42,9 +42,14 @@ function anchors(markdown: string): Set<string> {
   }));
 }
 
+/** Inline links and images, and the destinations of reference definitions (`[name]: url`). */
 function links(markdown: string): string[] {
-  return outsideFences(markdown).flatMap(line => [...line.replace(/(`+).+?\1/g, '``')
-    .matchAll(/!?\[(?:[^\]\\]|\\.)*\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)/g)].map(match => match[1]));
+  return outsideFences(markdown).flatMap(line => {
+    const prose = line.replace(/(`+).+?\1/g, '``');
+    const inline = [...prose.matchAll(/!?\[(?:[^\]\\]|\\.)*\]\(\s*<?([^\s<>)]+)>?(?:\s+"[^"]*")?\s*\)/g)].map(match => match[1]);
+    const definition = prose.match(/^ {0,3}\[[^\]]+\]:\s*<?([^\s<>]+)>?/)?.[1];
+    return definition === undefined ? inline : [...inline, definition];
+  });
 }
 
 /** The repository file a link points at, or `undefined` for a page outside this repository. */
