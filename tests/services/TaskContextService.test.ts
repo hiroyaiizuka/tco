@@ -154,14 +154,14 @@ describe('TaskContextService', () => {
     expect((await (await service(GOALS_ON)).contextOf('tc-task-recipe')).prompt).toContain(shortened);
   });
 
-  it('names a goal in the goal path as Obsidian lists its file, not made NFC, and keeps the NFC name for the goal', async () => {
+  it('names a goal in the prompt as Obsidian lists its file, not made NFC, and in the JSON by the NFC name goal list gives', async () => {
     const nfd = 'ブログ'.normalize('NFD');
     await writeVaultFile(`Goals/Goal - ${nfd}.md`, '## 目的\n読まれる\n');
     await writeVaultFile('TaskChute/Task/blog.md', '---\ntaskId: tc-task-blog\ngoal: "[[Goal - ブログ]]"\n---\n');
     const { context, prompt } = await (await service(GOALS_ON)).contextOf('tc-task-blog');
 
     expect(context.goal?.name).toBe('ブログ');
-    expect(context.goalPath.map(entry => entry.name)).toEqual([nfd]);
+    expect(context.goalPath.map(entry => entry.name)).toEqual(['ブログ']);
     expect(prompt).toContain(`## 1. ${nfd}\n\n目的：読まれる\n`);
   });
 

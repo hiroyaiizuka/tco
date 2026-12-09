@@ -21,8 +21,10 @@ function checkOptions(options: ContextOptions): void {
 
 /**
  * What one task is for: its goal path, project, AI instructions and recipe.
- * `--format prompt` prints the text the plugin puts ahead of an AI task's own
- * request when it runs it, and nothing else. Reads only; writes nothing to the vault or ~/.tcorc.
+ * `--format prompt` prints the goal path and project instructions the plugin
+ * puts ahead of an AI task's own request when it runs it, and nothing else: not
+ * the progress request the plugin adds when the run has no recipe. Reads only;
+ * writes nothing to the vault or ~/.tcorc.
  */
 export async function contextCommand(services: ServiceContainer, taskId: string, options: ContextOptions): Promise<void> {
   try {

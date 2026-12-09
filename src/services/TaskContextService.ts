@@ -88,7 +88,7 @@ export class TaskContextService {
     return { context, prompt: this.prompt(goalPath, askForProgress, project) };
   }
 
-  /** `goal` and its parents as their links are written (a loop ends it), top-down, named as the plugin names them. */
+  /** `goal` and its parents as their links are written (a loop ends it), top-down. */
   private async readGoalPath(goal: GoalNote, goals: GoalNotesResult): Promise<GoalPathEntry[]> {
     const byPath = new Map(goals.goals.map(note => [note.path, note]));
     const parentOf = (note: GoalNote): GoalNote | null => {
@@ -96,20 +96,27 @@ export class TaskContextService {
       return parent ? byPath.get(parent) ?? null : null;
     };
     const chain = collectGoalChain(goal, parentOf).reverse();
-    const prefix = this.goalService.getGoalTitlePrefix();
     return Promise.all(chain.map(async note => ({
-      name: goalNameAsListed(taskNoteName(note.path), prefix),
+      name: note.name,
       // loadGoalNotes has already warned (invalid-frontmatter) about a note it cannot read.
       ...goalSections(await this.vault.readFile(note.path).catch(() => '')),
       notePath: note.path,
     })));
   }
 
-  /** The plugin names notes to the AI by their absolute path under the vault folder. */
+  /**
+   * The plugin names a goal by its file name as listed (not made NFC) and a
+   * note by its absolute path under the vault folder.
+   */
   private prompt(goalPath: readonly GoalPathEntry[], askForProgress: boolean, project: LoadedProject | null): string {
     const prefix = this.settingsService.getSettings().projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX;
+    const goalPrefix = this.goalService.getGoalTitlePrefix();
     return composeContextPrompt({
-      goalPath: goalPath.map(entry => ({ ...entry, notePath: this.vault.resolve(entry.notePath) })),
+      goalPath: goalPath.map(entry => ({
+        ...entry,
+        name: goalNameAsListed(taskNoteName(entry.notePath), goalPrefix),
+        notePath: this.vault.resolve(entry.notePath),
+      })),
       askForProgress,
       projectInstructions: project?.instructions
         ? {
