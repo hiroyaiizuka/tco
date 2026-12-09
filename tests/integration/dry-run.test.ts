@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { formatDate } from '../../src/utils/date';
-import { ExecutionSandbox } from './execution-sandbox';
+import { ExecutionSandbox, posixRelative } from './execution-sandbox';
+import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
@@ -39,7 +40,7 @@ describe('--dry-run and TCO_READONLY', () => {
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
-        const key = relative(sandbox.workDir, path);
+        const key = posixRelative(sandbox.workDir, path);
         if (entry.isDirectory()) {
           entries.set(`${key}/`, '');
           walk(path);
@@ -90,7 +91,7 @@ describe('--dry-run and TCO_READONLY', () => {
 
   /** plannedWrites as `op path-under-the-sandbox`, for literal comparison. */
   function planned(body: Record<string, unknown>): string[] {
-    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => `${w.op} ${relative(sandbox.workDir, w.path)}`);
+    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => `${w.op} ${posixRelative(sandbox.workDir, w.path)}`);
   }
 
   const month = (): string => formatDate(new Date()).slice(0, 7);
@@ -358,8 +359,7 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(sandbox.exists('TaskChute/Task/Zero.md')).toBe(true);
   });
 
-  const asRoot = process.getuid?.() === 0;
-  (asRoot ? it.skip : it)('--dry-run fails as the real write would on a file tco may not write to', async () => {
+  itUnlessRoot('--dry-run fails as the real write would on a file tco may not write to', async () => {
     const taskId = await add('Locked');
     fs.chmodSync(sandbox.path('TaskChute/Task/Locked.md'), 0o444);
 
@@ -370,7 +370,7 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(run.body.error).toContain('EACCES');
   });
 
-  (asRoot ? it.skip : it)('--dry-run fails where the real trash or ~/.tcorc write would, TCO_READONLY still refuses there', async () => {
+  itWithPosixPermissions('--dry-run fails where the real trash or ~/.tcorc write would, TCO_READONLY still refuses there', async () => {
     const trashed = await add('Stuck');
     const stopped = await add('Homeless');
     await live('start', stopped);
@@ -391,7 +391,7 @@ describe('--dry-run and TCO_READONLY', () => {
     }
   });
 
-  (asRoot ? it.skip : it)('--dry-run appends to an inbox file it may write even in a folder it may not', async () => {
+  itWithPosixPermissions('--dry-run appends to an inbox file it may write even in a folder it may not', async () => {
     const taskId = await add('Appender');
     await live('start', taskId);
     await live('stop', taskId);

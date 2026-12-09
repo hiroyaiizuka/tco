@@ -6,6 +6,7 @@ import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
 import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { itWithPosixPermissions } from '../permissions';
 
 const AI = 'tc-task-ai-001';
 const AI_PATH = 'TaskChute/Task/inbox-digest.md';
@@ -270,7 +271,7 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       expect(run.body).not.toHaveProperty('warning');
     });
 
-    it('stops a timer whose note is gone even when the task folder cannot be read through', async () => {
+    itWithPosixPermissions('stops a timer whose note is gone even when the task folder cannot be read through', async () => {
       await box.start(AI, at(DAY, '10:00:00'), undefined, undefined, true);
       await unlink(box.path(AI_PATH));
       await box.write('TaskChute/Task/locked/other.md', aiNote('false'));

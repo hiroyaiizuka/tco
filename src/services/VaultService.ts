@@ -112,7 +112,7 @@ export class VaultService {
     const absPath = this.resolve(vaultRelativePath);
     await this.ensureDir(absPath);
     // Behave as the in-place write did: write through a symlink, keep the file's mode,
-    // and fail with EACCES on a read-only file (rename alone would replace it).
+    // and fail on a read-only file (EACCES; EPERM on Windows) where rename alone would replace it.
     const targetPath = existsSync(absPath) ? realpathSync(absPath) : absPath;
     let existingMode: number | undefined;
     if (existsSync(targetPath)) {

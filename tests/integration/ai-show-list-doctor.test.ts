@@ -3,6 +3,7 @@ import { runCli } from '../../src/cli';
 import { listCommand } from '../../src/commands/list';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, at } from './execution-sandbox';
+import { itWithPosixPermissions } from '../permissions';
 
 const DAY = '2026-02-26';
 const NOW = at(DAY, '10:00:00');
@@ -180,7 +181,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       expect((await show('tc-task-ai-long')).lastAiRun).toMatchObject({ status: 'succeeded' });
     });
 
-    it('still shows the task, with lastAiRun null, when the log folder cannot be listed', async () => {
+    itWithPosixPermissions('still shows the task, with lastAiRun null, when the log folder cannot be listed', async () => {
       await writeLogs();
       await chmod(box.path(LOGS), 0o000);
       try {
