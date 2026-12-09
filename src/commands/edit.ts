@@ -1,6 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import { GoalLookupError } from '../services/goalLookup.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
@@ -20,6 +21,8 @@ export interface EditOptions {
   time?: string | false;
   estimate?: string | false;
   project?: string | false;
+  /** The task's own goal by vault path, note name or display name; `false` is --no-goal. */
+  goal?: string | false;
   body?: string;
   bodyFile?: string;
   /** `true` is --ai (make it an AI task), `false` is --no-ai (back to a human task). */
@@ -39,13 +42,13 @@ export interface EditOptions {
 
 class UsageError extends Error {}
 
-const PAIRS = ['time', 'estimate', 'project', 'ai'] as const;
+const PAIRS = ['time', 'estimate', 'project', 'goal', 'ai'] as const;
 
 const AI_OPTIONS = { host: '--host', args: '--args', cwd: '--cwd', prompt: '--prompt', promptFile: '--prompt-file' } as const;
 
 /**
- * Change a task note's display title, scheduled time, estimate, project, body
- * or AI-task settings; the file name stays. `readStdin` serves the one `-` file option.
+ * Change a task note's display title, scheduled time, estimate, project, own
+ * goal, body or AI-task settings; the file name stays. `readStdin` serves the one `-` file option.
  */
 export async function editCommand(
   services: ServiceContainer,
@@ -64,12 +67,14 @@ export async function editCommand(
     if (options.json) {
       console.log(formatOutput({ success: true, action: 'edit', ...result, ...(warning ? { warning } : {}) }, true));
     } else {
-      console.log(warning ? `${describe(result)}\nWarning: ${warning}` : describe(result));
+      const warnings = [...(result.warnings ?? []).map(w => w.message), ...(warning ? [warning] : [])];
+      console.log([describe(result), ...warnings.map(w => `Warning: ${w}`)].join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    const candidates = err instanceof GoalLookupError ? err.candidates : [];
     if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
+      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
     } else {
       console.error(`Error: ${msg}`);
       if (err instanceof UsageError && options.help) console.error(`\n${options.help}`);
@@ -151,6 +156,11 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   } else if (options.project !== undefined) {
     request.project = checkText('--project', options.project);
   }
+  if (options.goal === false) {
+    request.goal = null;
+  } else if (options.goal !== undefined) {
+    request.goal = checkText('--goal', options.goal);
+  }
 
   // Before --body-file: its stdin is not drained for a request refused anyway.
   const ai = await aiEdit(options, readStdin);
@@ -168,7 +178,7 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
 
   if (Object.keys(request).length === 0) {
     throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
-      '--project/--no-project, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
+      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
   }
   return request;
 }
@@ -230,6 +240,7 @@ const SHOWN: Record<string, keyof NoteFields> = {
   scheduled_time: 'scheduledTime',
   estimatedMinutes: 'estimatedMinutes',
   project: 'project',
+  goal: 'goal',
 };
 
 /** The AI settings each AI key holds after the edit, as the plugin reads them. */

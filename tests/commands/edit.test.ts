@@ -6,7 +6,7 @@ import type { ServiceContainer } from '../../src/cli';
 import type { EditResult, NoteFields } from '../../src/services/TaskEditService';
 
 const TASK_ID = 'tc-task-edit-001';
-const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, bodyLength: 14, bodyHead: ['# Old'], promptLength: 0 };
+const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, bodyLength: 14, bodyHead: ['# Old'], promptLength: 0 };
 
 function services(result?: Partial<EditResult>) {
   const edit = jest.fn().mockResolvedValue({
@@ -51,6 +51,7 @@ describe('editCommand', () => {
     ['time', { time: false as const, given: new Set(['time', 'no-time']) }],
     ['estimate', { estimate: false as const, given: new Set(['estimate', 'no-estimate']) }],
     ['project', { project: false as const, given: new Set(['project', 'no-project']) }],
+    ['goal', { goal: false as const, given: new Set(['goal', 'no-goal']) }],
   ])('refuses --%s with its --no- form and reads nothing', async (name, options) => {
     const edit = await run(options);
 
@@ -195,6 +196,46 @@ describe('editCommand', () => {
     expect(Object.keys(out)).toEqual(['success', 'action', 'taskId', 'filePath', 'changed', 'before', 'after', 'ai']);
     expect(out).toMatchObject({ success: true, action: 'edit', changed: ['title'], before: FIELDS, after });
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it('passes --goal as a goal query and --no-goal as null', async () => {
+    expect(await run({ goal: 'Beta' })).toHaveBeenCalledWith(TASK_ID, { goal: 'Beta' });
+    expect(await run({ goal: false })).toHaveBeenCalledWith(TASK_ID, { goal: null });
+  });
+
+  it('refuses a blank --goal and reads nothing', async () => {
+    const blank = await run({ goal: ' ' });
+    expect(jsonError()).toBe('--goal must not be empty.');
+    expect(blank).not.toHaveBeenCalled();
+  });
+
+  it('prints the goal line old → new and each goal warning in human output', async () => {
+    const warning = { code: 'project-goal-not-inherited' as const, path: 'P.md', message: 'Not inherited any more.' };
+    const { container } = services({
+      changed: ['goal'],
+      before: { ...FIELDS, goal: '[[Goal - A]]' },
+      after: { ...FIELDS, goal: '[[Goal - B]]' },
+      goal: { path: 'Goals/Goal - B.md', name: 'B' },
+      warnings: [warning],
+    });
+    await editCommand(container, TASK_ID, { json: false, goal: 'B' });
+
+    expect(log).toHaveBeenCalledWith([
+      `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+      '  goal: [[Goal - A]] → [[Goal - B]]',
+      'Warning: Not inherited any more.',
+    ].join('\n'));
+  });
+
+  it('prints the candidates of a goal named twice with the error', async () => {
+    const { GoalLookupError } = await import('../../src/services/goalLookup');
+    const candidates = [{ path: 'A/Goal - T.md', name: 'T' }, { path: 'B/Goal - T.md', name: 'T' }];
+    const { container, edit } = services();
+    edit.mockRejectedValue(new GoalLookupError('"T" matches 2 goals', candidates));
+    await editCommand(container, TASK_ID, { json: true, goal: 'T' });
+
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({ success: false, error: '"T" matches 2 goals', candidates });
   });
 
   it('prints old → new per field in human output, lengths for the body', async () => {

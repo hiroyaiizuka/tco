@@ -1,4 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
+import { GoalLookupError } from '../services/goalLookup.js';
+import type { GoalWarning } from '../services/GoalService.js';
+import { chooseTaskGoal, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
   aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
@@ -16,6 +19,8 @@ export interface AddOptions {
   time?: string;
   estimate?: number;
   project?: string;
+  /** The task's goal by vault path, note name or display name. */
+  goal?: string;
   remind?: number;
   /** Make it an AI task (the plugin's `ai_task: true`); the options below need it. */
   ai?: boolean;
@@ -45,9 +50,9 @@ export async function addCommand(
   options: AddOptions = { json: false },
   readStdin: () => Promise<string> = stdinReader(PROMPT_FILE),
 ): Promise<void> {
-  const fail = (msg: string): void => {
+  const fail = (msg: string, candidates: unknown[] = []): void => {
     if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
+      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
     } else {
       console.error(msg);
     }
@@ -124,6 +129,18 @@ export async function addCommand(
     return fail(err instanceof Error ? err.message : String(err));
   }
 
+  let goal: TaskGoalChoice | undefined;
+  if (options.goal !== undefined) {
+    if (options.goal.trim() === '' || !isSafeString(options.goal)) {
+      return fail('--goal must name a goal (its vault path, note name or display name).');
+    }
+    try {
+      goal = await chooseTaskGoal(services.goalService, options.goal);
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
+    }
+  }
+
   // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
   const taskFolderPath = services.pathService.getTaskFolderPath();
   let fileName = name;
@@ -136,7 +153,14 @@ export async function addCommand(
 
   const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
-  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, ai?.lines ?? []);
+  let goalLines: { lines: readonly string[]; warnings: GoalWarning[] } | undefined;
+  try {
+    goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
+  }
+
+  await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [...ai?.lines ?? [], ...goalLines?.lines ?? []]);
 
   const aiFields = ai && {
     isAiTask: isAiTask(ai.frontmatter),
@@ -159,6 +183,7 @@ export async function addCommand(
       scheduledTime: frontmatter.scheduled_time,
       reminderTime: frontmatter.reminder_time,
       ...aiFields,
+      ...(goal && goalLines ? { goal: goalRef(goal), warnings: goalLines.warnings } : {}),
     }, true));
   } else {
     console.log(`Created task: ${name}`);
@@ -167,6 +192,11 @@ export async function addCommand(
     console.log(`  File: ${filePath}`);
     if (frontmatter.scheduled_time) console.log(`  Time: ${frontmatter.scheduled_time}`);
     if (frontmatter.reminder_time) console.log(`  Reminder: ${frontmatter.reminder_time}`);
+    if (goal?.goal) {
+      const via = goalLines?.lines.length === 0 ? ', through its project' : '';
+      console.log(`  Goal: ${goal.goal.name} (${goal.goal.path}${via})`);
+    }
+    for (const warning of goalLines?.warnings ?? []) console.log(`Warning: ${warning.message}`);
     if (ai) console.log(aiTaskNotice(ai.spec.host, frontmatter.scheduled_time as string | undefined));
   }
 }

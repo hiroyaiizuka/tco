@@ -45,7 +45,7 @@ function setUp(raw: string, running: Array<Record<string, unknown>> = []) {
   };
   const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {} } : null)) };
   const runningTasks = { listAll: jest.fn(async () => running) };
-  const service = new TaskEditService(vault as never, mutation as never, runningTasks as never);
+  const service = new TaskEditService(vault as never, mutation as never, runningTasks as never, {} as never);
   const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(TASK_ID, { ...more, ai });
   return { edit, vault, read: () => files.get(PATH)! };
 }

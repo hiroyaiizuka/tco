@@ -51,7 +51,8 @@ export type GoalWarningCode =
   'parent-not-found' |
   'parent-outside-goals-folder' |
   'parent-self' |
-  'parent-cycle';
+  'parent-cycle' |
+  'project-goal-not-inherited';
 
 export interface GoalWarning {
   code: GoalWarningCode;

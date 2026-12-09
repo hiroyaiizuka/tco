@@ -1,0 +1,214 @@
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { runCli } from '../../src/cli';
+import { ExecutionSandbox } from './execution-sandbox';
+
+const DAY = '2026-02-26';
+const SETTINGS = '.obsidian/plugins/taskchute-plus/data.json';
+const BETA = 'TaskChute/Goals/Goal - Beta.md';
+const ALPHA = 'TaskChute/Goals/Goal - Alpha.md';
+const LAUNCH = 'TaskChute/Projects/Project - Launch.md';
+
+describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(async () => {
+    await box.setUp();
+    await box.write(SETTINGS, JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' }));
+    await box.write(BETA, '---\nstatus: in-progress\n---\n## 目的\n');
+    await box.write(ALPHA, '---\nstatus: todo\n---\n');
+    await box.write(LAUNCH, '---\nstatus: in-progress\ngoal: "[[Goal - Beta]]"\n---\n# Launch\n');
+  });
+  afterEach(async () => {
+    await box.tearDown();
+  });
+
+  async function tco(...args: string[]): Promise<{ exitCode: number | undefined; body: Record<string, unknown> }> {
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+    await runCli(['node', 'tco', ...args, '--vault', box.vault, '--json']);
+    const printed = log.mock.calls.at(-1)?.[0] as string | undefined;
+    return { exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0], body: printed ? JSON.parse(printed) as Record<string, unknown> : {} };
+  }
+
+  async function add(name: string, ...args: string[]): Promise<{ taskId: string; path: string; body: Record<string, unknown> }> {
+    const added = await tco('add', name, '--date', DAY, ...args);
+    expect(added.exitCode).toBeUndefined();
+    return { taskId: added.body.taskId as string, path: added.body.filePath as string, body: added.body };
+  }
+
+  async function taskNotes(): Promise<string[]> {
+    return (await readdir(join(box.vault, 'TaskChute/Task'))).sort();
+  }
+
+  it('add --goal <display name> writes goal: "[[<note name>]]" last, and goal show lists the task as its own', async () => {
+    const { taskId, path, body } = await add('Write the outline', '--goal', 'Beta');
+
+    expect(body).toMatchObject({ success: true, goal: { path: BETA, name: 'Beta' }, warnings: [] });
+    expect(await box.readText(path)).toBe([
+      '---',
+      `target_date: '${DAY}'`,
+      `taskId: ${taskId}`,
+      'tags:',
+      '  - task',
+      'goal: "[[Goal - Beta]]"',
+      '---',
+      '',
+      '# Write the outline',
+      '',
+    ].join('\n'));
+    const show = await tco('goal', 'show', 'Beta');
+    expect(show.body.tasks).toEqual([{ taskId, path, name: 'Write the outline', source: 'task', projectPath: null }]);
+  });
+
+  it('writes the vault path (no .md) when another note in the vault has the goal\'s note name', async () => {
+    await box.write('Archive/goal - beta.md', '# an old note\n');
+
+    const { path, body } = await add('Dup', '--goal', BETA);
+
+    expect(body.goal).toEqual({ path: BETA, name: 'Beta' });
+    expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Beta]]"\n---\n');
+  });
+
+  it('counts the new task\'s own note: a task named like the goal note gets the vault path', async () => {
+    const { path } = await add('Goal - Alpha', '--goal', 'Alpha');
+
+    expect(path).toBe('TaskChute/Task/Goal - Alpha.md');
+    expect(await box.readText(path)).toContain('\ngoal: "[[TaskChute/Goals/Goal - Alpha]]"\n---\n');
+  });
+
+  it('refuses a goal that is missing, named twice, or whose name a link cannot hold, and writes nothing', async () => {
+    await box.write('TaskChute/Goals/A/Goal - Twin.md', '---\n---\n');
+    await box.write('TaskChute/Goals/B/Goal - Twin.md', '---\n---\n');
+    await box.write('TaskChute/Goals/Goal - C#.md', '---\n---\n');
+    const notes = await taskNotes();
+
+    const missing = await tco('add', 'x', '--goal', 'Nope');
+    expect(missing).toEqual({ exitCode: 1, body: { success: false, error: 'Goal not found: "Nope"' } });
+
+    const twice = await tco('add', 'x', '--goal', 'Twin');
+    expect(twice.exitCode).toBe(1);
+    expect(twice.body.candidates).toEqual([
+      { path: 'TaskChute/Goals/A/Goal - Twin.md', name: 'Twin' },
+      { path: 'TaskChute/Goals/B/Goal - Twin.md', name: 'Twin' },
+    ]);
+
+    const hash = await tco('add', 'x', '--goal', 'C#');
+    expect(hash.exitCode).toBe(1);
+    expect(hash.body.error).toMatch(/^A link to TaskChute\/Goals\/Goal - C#\.md would not lead back to it/);
+
+    expect(await taskNotes()).toEqual(notes);
+  });
+
+  it('refuses --goal and --no-goal while the goal feature is off, writing nothing', async () => {
+    const { taskId, path } = await add('Plain');
+    const before = await box.readText(path);
+    await box.write(SETTINGS, JSON.stringify({ locationMode: 'vaultRoot' }));
+    const notes = await taskNotes();
+    const off = { success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' };
+
+    expect(await tco('add', 'x', '--goal', 'Beta')).toEqual({ exitCode: 1, body: off });
+    expect(await tco('edit', taskId, '--goal', 'Beta')).toEqual({ exitCode: 1, body: off });
+    expect(await tco('edit', taskId, '--no-goal')).toEqual({ exitCode: 1, body: off });
+    expect(await taskNotes()).toEqual(notes);
+    expect(await box.readText(path)).toBe(before);
+  });
+
+  it('edit --goal changes only the goal line, a second run writes nothing, and --no-goal removes only that line', async () => {
+    const { taskId, path } = await add('Edit me', '--time', '09:00', '--goal', 'Alpha');
+    const withAlpha = await box.readText(path);
+
+    const moved = await tco('edit', taskId, '--goal', 'Beta');
+    expect(moved.body).toMatchObject({
+      success: true,
+      changed: ['goal'],
+      before: { goal: '[[Goal - Alpha]]' },
+      after: { goal: '[[Goal - Beta]]' },
+      goal: { path: BETA, name: 'Beta' },
+      warnings: [],
+    });
+    const withBeta = await box.readText(path);
+    expect(withBeta).toBe(withAlpha.replace('goal: "[[Goal - Alpha]]"', 'goal: "[[Goal - Beta]]"'));
+
+    const again = await tco('edit', taskId, '--goal', BETA);
+    expect(again.body).toMatchObject({ success: true, changed: [], goal: { path: BETA, name: 'Beta' } });
+    expect(await box.readText(path)).toBe(withBeta);
+
+    const removed = await tco('edit', taskId, '--no-goal');
+    expect(removed.body).toMatchObject({ success: true, changed: ['goal'], after: { goal: null }, goal: null, warnings: [] });
+    expect(await box.readText(path)).toBe(withBeta.replace('goal: "[[Goal - Beta]]"\n', ''));
+
+    const none = await tco('edit', taskId, '--no-goal');
+    expect(none.body).toMatchObject({ success: true, changed: [], goal: null });
+  });
+
+  it('keeps a goal line that already leads to the goal, however it is spelled', async () => {
+    const { taskId, path } = await add('Spelled');
+    await box.write(path, (await box.readText(path)).replace('---\n\n#', 'goal: \'[[TaskChute/Goals/Goal - Beta|B]]\'\n---\n\n#'));
+    const before = await box.readText(path);
+
+    const edited = await tco('edit', taskId, '--goal', 'Beta');
+
+    expect(edited.body).toMatchObject({ success: true, changed: [], goal: { path: BETA, name: 'Beta' } });
+    expect(await box.readText(path)).toBe(before);
+  });
+
+  it('warns when the task\'s project gives it a different goal, and still writes', async () => {
+    const added = await add('Overrides', '--project', 'Project - Launch', '--goal', 'Alpha');
+    const warning = {
+      code: 'project-goal-not-inherited',
+      path: LAUNCH,
+      message: `This task's own goal "Alpha" takes the place of the goal "Beta" of its project ${LAUNCH}; the task no longer inherits that goal.`,
+    };
+    expect(added.body).toMatchObject({ goal: { path: ALPHA, name: 'Alpha' }, warnings: [warning] });
+    expect(await box.readText(added.path)).toContain('\nproject: Project - Launch\ngoal: "[[Goal - Alpha]]"\n---\n');
+
+    const plain = await add('Later');
+    const edited = await tco('edit', plain.taskId, '--project', 'Project - Launch', '--goal', 'Alpha');
+    expect(edited.body).toMatchObject({ changed: ['project', 'goal'], warnings: [warning] });
+  });
+
+  it('add leaves the goal to the project when the project already has it, as the plugin\'s add-task modal does', async () => {
+    const { path, body } = await add('Carried', '--project', 'Project - Launch', '--goal', 'Beta');
+
+    expect(body).toMatchObject({ goal: { path: BETA, name: 'Beta' }, warnings: [] });
+    expect(await box.readText(path)).not.toContain('goal:');
+    const show = await tco('goal', 'show', 'Beta');
+    expect(show.body.tasks).toMatchObject([{ path, source: 'project', projectPath: LAUNCH }]);
+  });
+
+  it('edit --goal writes the task\'s own goal even when its project has the same one, as the plugin\'s goal picker does', async () => {
+    const { taskId, path } = await add('Picked', '--project', 'Project - Launch');
+
+    const edited = await tco('edit', taskId, '--goal', 'Beta');
+
+    expect(edited.body).toMatchObject({ changed: ['goal'], warnings: [] });
+    expect(await box.readText(path)).toContain('\ngoal: "[[Goal - Beta]]"\n---\n');
+  });
+
+  it('names the goal, how the task gets it, and each warning in human output', async () => {
+    const log = jest.mocked(console.log);
+    const printed = async (...args: string[]): Promise<string[]> => {
+      log.mockClear();
+      await runCli(['node', 'tco', 'add', ...args, '--date', DAY, '--vault', box.vault]);
+      return log.mock.calls.map(call => String(call[0])).filter(line => /Goal|Warning/.test(line));
+    };
+
+    expect(await printed('Own', '--goal', 'Alpha')).toEqual([`  Goal: Alpha (${ALPHA})`]);
+    expect(await printed('Carried', '--project', 'Project - Launch', '--goal', 'Beta')).toEqual([`  Goal: Beta (${BETA}, through its project)`]);
+    expect(await printed('Overrides', '--project', 'Project - Launch', '--goal', 'Alpha')).toEqual([
+      `  Goal: Alpha (${ALPHA})`,
+      `Warning: This task's own goal "Alpha" takes the place of the goal "Beta" of its project ${LAUNCH}; the task no longer inherits that goal.`,
+    ]);
+  });
+
+  it('refuses --goal together with --no-goal', async () => {
+    const { taskId } = await add('Both');
+
+    expect(await tco('edit', taskId, '--goal', 'Beta', '--no-goal')).toEqual({
+      exitCode: 1, body: { success: false, error: '--goal and --no-goal cannot be used together.' },
+    });
+  });
+});
