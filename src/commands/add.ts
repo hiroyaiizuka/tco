@@ -121,14 +121,7 @@ export async function addCommand(
     frontmatter.reminder_time = `${rh}:${rm}`;
   }
 
-  let ai: { spec: AiTaskSpec; prompt: string; lines: string[]; frontmatter: Record<string, unknown> } | undefined;
-  try {
-    const request = await aiTaskRequest(services, options, readStdin);
-    ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
-  } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err));
-  }
-
+  // Before the AI request: its stdin is not drained for a goal refused anyway.
   let goal: TaskGoalChoice | undefined;
   if (options.goal !== undefined) {
     try {
@@ -136,6 +129,14 @@ export async function addCommand(
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err), err instanceof GoalLookupError ? err.candidates : []);
     }
+  }
+
+  let ai: { spec: AiTaskSpec; prompt: string; lines: string[]; frontmatter: Record<string, unknown> } | undefined;
+  try {
+    const request = await aiTaskRequest(services, options, readStdin);
+    ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
+  } catch (err) {
+    return fail(err instanceof Error ? err.message : String(err));
   }
 
   // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.

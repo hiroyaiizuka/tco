@@ -223,4 +223,15 @@ describe('addCommand', () => {
     );
     expect(services.frontmatterService.createFile).not.toHaveBeenCalled();
   });
+
+  it('refuses a blank --goal before reading a prompt from stdin', async () => {
+    const services = createMockServices();
+    const readStdin = jest.fn(async () => 'a prompt\n');
+    await addCommand(services, 'test-task', { json: true, ai: true, promptFile: '-', goal: ' ' }, readStdin);
+
+    expect(mockExit).toHaveBeenCalledWith(1);
+    expect(mockConsoleLog).toHaveBeenCalledWith(JSON.stringify({ success: false, error: '--goal must not be empty.' }, null, 2));
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(services.frontmatterService.createFile).not.toHaveBeenCalled();
+  });
 });

@@ -5,7 +5,7 @@
  */
 import { GOAL_FEATURE_OFF_MESSAGE, GOAL_LINK_KEY, readLinkedGoalPath } from './goalConfig.js';
 import { findGoal, GoalLookupError } from './goalLookup.js';
-import type { GoalNote, GoalNotesResult, GoalRef, GoalService, GoalWarning } from './GoalService.js';
+import { goalsFolderOf, type GoalNote, type GoalNotesResult, type GoalRef, type GoalService, type GoalWarning } from './GoalService.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { WrittenAs } from '../utils/noteText.js';
 import { fileToLinktext } from '../utils/wikilink.js';
@@ -37,10 +37,7 @@ export async function chooseTaskGoal(goals: GoalService, query: string | null): 
   if (!goals.isEnabled()) throw new GoalLookupError(GOAL_FEATURE_OFF_MESSAGE);
   if (query === null) return { goal: null };
   const loaded = await goals.loadGoalNotes();
-  const goal = findGoal(loaded, query);
-  // A goal is only ever found in a set goals folder.
-  if (!loaded.goalsFolder) throw new GoalLookupError(`Goal not found: "${query}"`);
-  return { goal, goalsFolder: loaded.goalsFolder, loaded };
+  return { goal: findGoal(loaded, query), goalsFolder: goalsFolderOf(loaded), loaded };
 }
 
 /** The vault's notes once the task's note is among them (a new task is not on disk yet). */
@@ -62,7 +59,7 @@ function goalValue(choice: GoalChosen, taskPath: string): WrittenAs {
   const link = `[[${fileToLinktext(choice.goal.path, filesWith(choice, taskPath))}]]`;
   if (linkedGoalPath(choice, taskPath, { [GOAL_LINK_KEY]: link }) !== choice.goal.path) {
     throw new Error(`A link to ${choice.goal.path} would not lead back to it ` +
-      '(its name has a character links cannot hold, such as # | ^ [ ]); nothing was written.');
+      '(a [[link]] cannot hold its name as it is, for example # | ^ [ ] or a space at either end); nothing was written.');
   }
   return new WrittenAs(link, [`${GOAL_LINK_KEY}: ${toYamlQuoted(link)}`]);
 }

@@ -95,7 +95,7 @@ interface RawGoalEntry {
 }
 
 /** Once a goal is found, goals are on and `goalsFolder` is set. */
-function goalsFolderOf(loaded: GoalNotesResult): string {
+export function goalsFolderOf(loaded: GoalNotesResult): string {
   if (!loaded.goalsFolder) throw new Error('goalsFolder is not set');
   return loaded.goalsFolder;
 }
