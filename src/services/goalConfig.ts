@@ -3,7 +3,7 @@
  * Mirrors the TaskChute plugin's GoalConfig.ts / EffectiveGoal.ts / ProjectInstructionsConfig.ts (v3.1.1).
  */
 import type { TaskChuteSettings } from '../types/index.js';
-import { readWikilinkPath, resolveLink } from '../utils/wikilink.js';
+import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 
 export const GOAL_PARENT_KEY = 'parent_goal';
 export const GOAL_STATUS_KEY = 'status';
@@ -154,26 +154,6 @@ export function isGoalPath(filePath: string, goalsFolder: string): boolean {
   return normFile.endsWith('.md') && normFile.startsWith(`${normFolder}/`);
 }
 
-function normalizeVaultRelative(path: string): string {
-  return path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
-}
-
-function findExactVaultFile(targetPath: string, vaultFiles: readonly string[]): string | null {
-  const targetNfc = normalizeVaultRelative(targetPath).normalize('NFC');
-  if (!targetNfc) return null;
-  const targetLower = targetNfc.toLowerCase();
-
-  let caseInsensitiveMatch: string | null = null;
-  for (const file of vaultFiles) {
-    const fileNfc = normalizeVaultRelative(file).normalize('NFC');
-    if (fileNfc === targetNfc) return file;
-    if (!caseInsensitiveMatch && fileNfc.toLowerCase() === targetLower) {
-      caseInsensitiveMatch = file;
-    }
-  }
-  return caseInsensitiveMatch;
-}
-
 /**
  * The goal note a note's `goal` frontmatter points at, or null (not set, gone,
  * not a markdown file, or outside `goalsFolder`). Mirrors plugin EffectiveGoal.readLinkedGoal.
@@ -204,7 +184,7 @@ export function resolveTaskProjectPath(
   if (!frontmatter) return null;
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
-    const found = findExactVaultFile(explicit.trim(), vaultFiles);
+    const found = findVaultFile(explicit.trim(), vaultFiles);
     if (found) return found;
   }
   const linkpath = readWikilinkPath(frontmatter.project);

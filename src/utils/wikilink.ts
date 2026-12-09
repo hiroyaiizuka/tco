@@ -37,35 +37,66 @@ function normalizeRelative(linkpath: string, sourcePath: string): { path: string
 
 interface Candidate {
   original: string;
-  normalized: string;
   nfc: string;
   lower: string;
+  /** Place in the file list, so ties go to the earlier file as a scan of the list would. */
+  index: number;
 }
 
-function prepareCandidates(vaultFiles: readonly string[]): Candidate[] {
-  return vaultFiles.map(original => {
-    const normalized = normalizeVaultPath(original);
-    const nfc = normalized.normalize('NFC');
-    return { original, normalized, nfc, lower: nfc.toLowerCase() };
+/** Lookups over one file list: the first file with each path, and the files with each name. */
+interface VaultIndex {
+  byNfc: Map<string, Candidate>;
+  byLower: Map<string, Candidate>;
+  byLowerName: Map<string, Candidate[]>;
+}
+
+const indexes = new WeakMap<readonly string[], VaultIndex>();
+
+/**
+ * Built once per file list: a command passes the same list to every
+ * resolveLink, and re-reading the whole vault for each link made a command
+ * over thousands of tasks take seconds. The list is frozen so a later change
+ * to it throws instead of resolving against a stale index.
+ */
+function indexOf(vaultFiles: readonly string[]): VaultIndex {
+  const cached = indexes.get(vaultFiles);
+  if (cached) return cached;
+  const index: VaultIndex = { byNfc: new Map(), byLower: new Map(), byLowerName: new Map() };
+  vaultFiles.forEach((original, i) => {
+    const nfc = normalizeVaultPath(original).normalize('NFC');
+    const candidate: Candidate = { original, nfc, lower: nfc.toLowerCase(), index: i };
+    if (!index.byNfc.has(nfc)) index.byNfc.set(nfc, candidate);
+    if (!index.byLower.has(candidate.lower)) index.byLower.set(candidate.lower, candidate);
+    const name = candidate.lower.slice(candidate.lower.lastIndexOf('/') + 1);
+    const sameName = index.byLowerName.get(name);
+    if (sameName) sameName.push(candidate);
+    else index.byLowerName.set(name, [candidate]);
   });
+  Object.freeze(vaultFiles);
+  indexes.set(vaultFiles, index);
+  return index;
 }
 
-function matchExact(candidates: readonly Candidate[], targetNfc: string): Candidate | null {
+function earlier(left: Candidate | undefined, right: Candidate | undefined): Candidate | null {
+  if (!left || !right) return left ?? right ?? null;
+  return left.index <= right.index ? left : right;
+}
+
+function matchExact(index: VaultIndex, targetNfc: string): Candidate | null {
   const targetLower = targetNfc.toLowerCase();
   const wantsMdFallback = !targetLower.endsWith('.md');
-  const mdTargetNfc = wantsMdFallback ? `${targetNfc}.md` : null;
-  const mdTargetLower = wantsMdFallback ? `${targetLower}.md` : null;
+  return earlier(index.byNfc.get(targetNfc), wantsMdFallback ? index.byNfc.get(`${targetNfc}.md`) : undefined) ??
+    earlier(index.byLower.get(targetLower), wantsMdFallback ? index.byLower.get(`${targetLower}.md`) : undefined);
+}
 
-  let caseInsensitiveMatch: Candidate | null = null;
-  for (const c of candidates) {
-    if (c.nfc === targetNfc || (mdTargetNfc !== null && c.nfc === mdTargetNfc)) {
-      return c;
-    }
-    if (!caseInsensitiveMatch && (c.lower === targetLower || (mdTargetLower !== null && c.lower === mdTargetLower))) {
-      caseInsensitiveMatch = c;
-    }
-  }
-  return caseInsensitiveMatch;
+/**
+ * The vault file at `path`, or null. Unicode forms compare alike, but case
+ * must match and no `.md` is added, as with Obsidian's
+ * `getAbstractFileByPath(normalizePath(path))`.
+ */
+export function findVaultFile(path: string, vaultFiles: readonly string[]): string | null {
+  const target = normalizeVaultPath(path).normalize('NFC');
+  return target ? indexOf(vaultFiles).byNfc.get(target)?.original ?? null : null;
 }
 
 function depthOf(path: string): number {
@@ -98,6 +129,8 @@ function commonDirDepth(pathA: string, pathB: string): number {
  * 3. Path relative to `sourcePath`'s folder (`sourceDir/target` or `sourceDir/target.md`).
  * 4. Shortest matching path/basename suffix across the vault (preferring exact case,
  *    shallower depth, closer common ancestor with `sourcePath`, shorter path).
+ *
+ * `vaultFiles` is indexed and frozen on its first use.
  */
 export function resolveLink(
   linkpath: string,
@@ -107,11 +140,11 @@ export function resolveLink(
   const parsed = normalizeRelative(linkpath, sourcePath);
   if (!parsed || vaultFiles.length === 0) return null;
 
-  const candidates = prepareCandidates(vaultFiles);
+  const index = indexOf(vaultFiles);
   const targetNfc = parsed.path.normalize('NFC');
 
   // 1. Exact vault-relative path (also handles explicit ./ and ../ after resolution)
-  const exact = matchExact(candidates, targetNfc);
+  const exact = matchExact(index, targetNfc);
   if (exact) return exact.original;
   if (parsed.relativeOnly) return null;
 
@@ -119,7 +152,7 @@ export function resolveLink(
   const sourceNorm = normalizeVaultPath(sourcePath).normalize('NFC');
   const sourceDir = sourceNorm.includes('/') ? sourceNorm.slice(0, sourceNorm.lastIndexOf('/')) : '';
   if (sourceDir) {
-    const relativeMatch = matchExact(candidates, `${sourceDir}/${targetNfc}`);
+    const relativeMatch = matchExact(index, `${sourceDir}/${targetNfc}`);
     if (relativeMatch) return relativeMatch.original;
   }
 
@@ -131,7 +164,12 @@ export function resolveLink(
   const mdSuffixExact = wantsMdFallback ? `/${targetNfc}.md` : null;
   const mdSuffixLower = wantsMdFallback ? `/${targetLower}.md` : null;
 
-  const matched = candidates.filter(c =>
+  const name = targetLower.slice(targetLower.lastIndexOf('/') + 1);
+  const sameName = [
+    ...(index.byLowerName.get(name) ?? []),
+    ...(wantsMdFallback ? index.byLowerName.get(`${name}.md`) ?? [] : []),
+  ];
+  const matched = sameName.filter(c =>
     c.lower.endsWith(suffixLower) || (mdSuffixLower !== null && c.lower.endsWith(mdSuffixLower)),
   );
   if (matched.length === 0) return null;
@@ -144,7 +182,8 @@ export function resolveLink(
     depthOf(a.nfc) - depthOf(b.nfc) ||
     commonDirDepth(b.nfc, sourceNorm) - commonDirDepth(a.nfc, sourceNorm) ||
     a.nfc.length - b.nfc.length ||
-    a.nfc.localeCompare(b.nfc, 'en'),
+    a.nfc.localeCompare(b.nfc, 'en') ||
+    a.index - b.index,
   );
 
   return matched[0].original;

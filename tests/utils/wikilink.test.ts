@@ -1,4 +1,4 @@
-import { readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
+import { findVaultFile, readWikilinkPath, resolveLink } from '../../src/utils/wikilink';
 
 describe('wikilink', () => {
   describe('readWikilinkPath', () => {
@@ -87,6 +87,25 @@ describe('wikilink', () => {
       expect(resolveLink('', 'Tasks/t.md', vaultFiles)).toBeNull();
       expect(resolveLink('Goal - Missing', 'Tasks/t.md', vaultFiles)).toBeNull();
       expect(resolveLink('Goal - Alpha', 'Tasks/t.md', [])).toBeNull();
+    });
+
+    it('freezes the file list it indexed, so changing it later throws instead of resolving against the old list', () => {
+      const files = ['Notes/A.md'];
+      expect(resolveLink('A', 'Tasks/t.md', files)).toBe('Notes/A.md');
+      expect(() => files.push('Notes/B.md')).toThrow(TypeError);
+      expect(files).toEqual(['Notes/A.md']);
+    });
+  });
+
+  describe('findVaultFile', () => {
+    it('finds a file by its path with Unicode forms alike, but not another case or without .md (getAbstractFileByPath)', () => {
+      const files = ['Projects/Project - A.md', 'ゴール/上.md'.normalize('NFD')];
+      expect(findVaultFile('Projects/Project - A.md', files)).toBe('Projects/Project - A.md');
+      expect(findVaultFile('/Projects//Project - A.md', files)).toBe('Projects/Project - A.md');
+      expect(findVaultFile('ゴール/上.md', files)).toBe(files[1]);
+      expect(findVaultFile('projects/project - a.md', files)).toBeNull();
+      expect(findVaultFile('Projects/Project - A', files)).toBeNull();
+      expect(findVaultFile('', files)).toBeNull();
     });
   });
 });
