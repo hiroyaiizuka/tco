@@ -265,8 +265,8 @@ export function createProgram(): Command {
     .option('--time <time>', 'Scheduled time (HH:mm)')
     .option('--estimate <minutes>', 'Estimated minutes', parseStrictInteger)
     .option('--project <name>', 'Project name')
-    .option('--goal <goal>', 'Link the task to a goal (goal: "[[…]]", as the plugin writes it): ' +
-    'the goal note\'s vault path, note name or display name. Needs the goal feature on')
+    .option('--goal <goal>', 'Link the task to a goal, named by its note\'s vault path, note name or display name ' +
+    '(as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
     .option('--ai', 'Make it an AI task (ai_task: true) as the plugin\'s add-task modal writes it; ' +
     'tco only writes the note, TaskChute in Obsidian runs it')
@@ -461,9 +461,10 @@ export function createProgram(): Command {
     .option('--no-estimate', 'Remove the estimate')
     .option('--project <name>', 'Project name')
     .option('--no-project', 'Remove the project')
-    .option('--goal <goal>', 'Link the task to a goal of its own (goal: "[[…]]", as the plugin writes it): ' +
-    'the goal note\'s vault path, note name or display name. Needs the goal feature on')
-    .option('--no-goal', 'Remove the task\'s own goal (it then inherits its project\'s goal, if any)')
+    .option('--goal <goal>', 'Link the task to a goal of its own, named by its note\'s vault path, note name or ' +
+    'display name (as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
+    .option('--no-goal', 'Remove the task\'s own goal (it then inherits its project\'s goal, if any). ' +
+    'Needs the goal feature on')
     .option('--body <text>', 'Replace the whole body (everything after the frontmatter)')
     .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)')
     .option('--ai', 'Make a human task an AI task (ai_task: true, ai_task_host, and a Prompt section when the body has none), ' +

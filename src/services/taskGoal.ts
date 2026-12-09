@@ -55,8 +55,8 @@ function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Recor
 
 /**
  * `goal: "[[<linktext>]]"` as setNoteGoal writes it, the linktext Obsidian's
- * fileToLinktext(goal, taskPath, true) gives. Throws when such a link would not
- * lead back to the goal.
+ * fileToLinktext(goal, taskPath, true) gives under its default "shortest" link
+ * format. Throws when such a link would not lead back to the goal.
  */
 function goalValue(choice: GoalChosen, taskPath: string): WrittenAs {
   const link = `[[${fileToLinktext(choice.goal.path, filesWith(choice, taskPath))}]]`;
