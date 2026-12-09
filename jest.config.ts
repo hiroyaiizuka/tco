@@ -12,6 +12,8 @@ const config: Config = {
       tsconfig: 'tsconfig.json',
       useESM: false,
     }],
+    // The guides in skills/ (src/services/skills.ts), as esbuild's text loader builds them.
+    '\\.md$': '<rootDir>/scripts/jest-markdown-transform.mjs',
   },
   moduleNameMapper: {
     '^(\\.{1,2}/.*)\\.js$': '$1',

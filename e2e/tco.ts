@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
-const CLI = join(ROOT, 'dist', 'tco.js');
+export const CLI = join(ROOT, 'dist', 'tco.js');
 const FIXTURE_VAULT = join(ROOT, 'tests', 'fixtures', 'vault');
 
 export interface RunResult {

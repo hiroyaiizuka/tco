@@ -9,6 +9,8 @@ const buildOptions = {
   target: 'node18',
   format: 'cjs',
   outfile: 'dist/tco.js',
+  // The guides in skills/ become strings inside dist/tco.js (tco skills get); nothing is read from disk at run time.
+  loader: { '.md': 'text' },
   banner: {
     js: '#!/usr/bin/env node',
   },
