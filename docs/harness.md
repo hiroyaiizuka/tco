@@ -141,11 +141,11 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 ## リリース手順
 
-npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。
+npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
 
 1. main が最新で、CI の 7 ジョブ（`check`×3・`e2e`×3・`plugin-e2e`）が緑であることを確かめる（`gh run list --branch main --limit 1`）。
-2. 版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げてコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・手引きの版の目印は、ビルドが `package.json` の版を埋めるので、ほかに直すファイルは無い。
-3. `npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。
+2. 版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げてコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・手引きの版の目印は、ビルドが `package.json` の版を埋めるので、ほかに直すファイルは無い（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
+3. `npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
 4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
 5. （任意。`e2e/package.test.ts` が同じことをしている）一時フォルダに入れて版を見る。
 
@@ -156,7 +156,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    "$tmp/prefix/bin/tco" --version
    ```
 
-6. `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
-7. `git push origin main --follow-tags`。
+6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
+7. `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
 8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新してビルドすれば動く。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
 9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。
