@@ -54,15 +54,21 @@ export function isSafeString(value: string): boolean {
 }
 
 export const MAX_TASK_NAME_LENGTH = 255;
+export const MAX_ESTIMATE_MINUTES = 1440;
+export const MAX_REMIND_MINUTES = 1440;
 
-/** An option value that names something: not blank, no control characters, at most MAX_TASK_NAME_LENGTH. */
-export function checkText(option: string, value: string): string {
+/** An option value that names something to look up: not blank, no control characters. */
+export function checkQuery(option: string, value: string): string {
   if (value.trim() === '') throw new Error(`${option} must not be empty.`);
   if (!isSafeString(value)) throw new Error(`${option} must not contain control characters.`);
+  return value;
+}
+
+/** An option value written into a note: a query (checkQuery) of at most MAX_TASK_NAME_LENGTH. */
+export function checkText(option: string, value: string): string {
+  checkQuery(option, value);
   if (value.length > MAX_TASK_NAME_LENGTH) {
     throw new Error(`${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
   }
   return value;
 }
-export const MAX_ESTIMATE_MINUTES = 1440;
-export const MAX_REMIND_MINUTES = 1440;

@@ -100,12 +100,15 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(hash.body.error).toMatch(/^A link to TaskChute\/Goals\/Goal - C#\.md would not lead back to it/);
 
     expect(await tco('add', 'x', '--goal', ' ')).toEqual({ exitCode: 1, body: { success: false, error: '--goal must not be empty.' } });
-    expect(await tco('add', 'x', '--goal', 'a'.repeat(256))).toEqual({
-      exitCode: 1,
-      body: { success: false, error: '--goal is too long (256 chars). Maximum is 255 characters.' },
-    });
 
     expect(await taskNotes()).toEqual(notes);
+  });
+
+  it('finds a goal by a vault path longer than a task name may be', async () => {
+    const deep = `TaskChute/Goals/${'深い階層/'.repeat(60)}Goal - Deep.md`;
+    await box.write(deep, '---\n---\n');
+    const { path } = await add('Deep', '--goal', deep);
+    expect(await box.readText(path)).toContain('\ngoal: "[[Goal - Deep]]"\n');
   });
 
   it('refuses --goal and --no-goal while the goal feature is off, writing nothing', async () => {

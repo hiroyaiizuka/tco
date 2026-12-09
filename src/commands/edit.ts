@@ -10,7 +10,7 @@ import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTask
 import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { checkText, isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
+import { checkQuery, checkText, isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 const BODY_FILE = { option: '--body-file', noun: 'body' };
@@ -117,7 +117,7 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
     `the plugin will start the AI run at ${time}. ${fix}`;
 }
 
-/** Check every option before anything is read from the vault; a bad one writes nothing. */
+/** Check every option, and find the goal, before stdin or the task note is read; a bad one writes nothing. */
 async function editRequest(options: EditOptions, readStdin: () => Promise<string>, goals: GoalService): Promise<EditRequest> {
   const given = options.given ?? new Set<string>();
   for (const name of PAIRS) {
@@ -159,7 +159,7 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.project = checkText('--project', options.project);
   }
   if (options.goal !== undefined) {
-    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkText('--goal', options.goal));
+    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkQuery('--goal', options.goal));
   }
 
   // Before --body-file: its stdin is not drained for a request refused anyway.
