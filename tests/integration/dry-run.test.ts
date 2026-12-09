@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { join, relative } from 'node:path';
+import { join } from 'node:path';
 import type { Command } from 'commander';
 import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
@@ -40,7 +40,7 @@ describe('--dry-run and TCO_READONLY', () => {
     const walk = (dir: string): void => {
       for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
         const path = join(dir, entry.name);
-        const key = relative(sandbox.workDir, path);
+        const key = posixRelative(sandbox.workDir, path);
         if (entry.isDirectory()) {
           entries.set(`${key}/`, '');
           walk(path);
