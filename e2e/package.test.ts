@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { TCO_TZ, assertBuilt, type RunResult } from './tco';
 
 const ROOT = resolve(__dirname, '..');
@@ -18,10 +18,13 @@ function baseEnv(): Record<string, string> {
 /**
  * Windows starts npm.cmd and the tco.cmd shim only through cmd.exe, so there the
  * command line is quoted by hand. Every argument here is a fixed word or a temp path.
+ * A bare name stays unquoted: cmd.exe hands a batch file found through PATH under a
+ * quoted name the current folder as %~dp0, and npm.cmd then looks for npm there.
  */
 function run(file: string, args: string[], env: Record<string, string>, cwd: string): RunResult {
+  const quote = (value: string): string => `"${value}"`;
   const result = WINDOWS
-    ? spawnSync(`"${file}"`, args.map(arg => `"${arg}"`), { cwd, env, encoding: 'utf8', shell: true })
+    ? spawnSync(isAbsolute(file) ? quote(file) : file, args.map(quote), { cwd, env, encoding: 'utf8', shell: true })
     : spawnSync(file, args, { cwd, env, encoding: 'utf8' });
   if (result.error) throw result.error;
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
