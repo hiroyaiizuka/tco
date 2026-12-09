@@ -3,7 +3,7 @@
  * Mirrors the TaskChute plugin's GoalConfig.ts / EffectiveGoal.ts / ProjectInstructionsConfig.ts (v3.1.1).
  */
 import type { TaskChuteSettings } from '../types/index.js';
-import { readWikilinkPath, resolveLink } from '../utils/wikilink.js';
+import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 
 export const GOAL_PARENT_KEY = 'parent_goal';
 export const GOAL_STATUS_KEY = 'status';
@@ -146,32 +146,26 @@ export function pickEffectiveGoal<T>(taskGoal: T | null, projectGoal: T | null):
   return null;
 }
 
-/** Whether `filePath` is a markdown note inside `goalsFolder`. */
+/**
+ * A folder listing in the spelling of `vaultFiles`, sorted. A folder listing
+ * starts with the folder as set while links resolve to the spelling on disk,
+ * and the two differ for an NFD folder, or a setting in another case, on
+ * macOS. Exact spellings win; a file `vaultFiles` lacks (under a symlinked
+ * folder, which the vault-wide walk skips) keeps its spelling.
+ */
+export function inVaultSpelling(folderFiles: readonly string[], vaultFiles: readonly string[]): string[] {
+  return folderFiles.map(file => findVaultFile(file, vaultFiles, { anyCase: true }) ?? file).sort();
+}
+
+/**
+ * Whether `filePath` is a markdown note inside `goalsFolder`. Unicode forms
+ * compare alike, so a folder set in NFC matches its NFD name on a macOS disk.
+ */
 export function isGoalPath(filePath: string, goalsFolder: string): boolean {
-  const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const normFolder = goalsFolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '').normalize('NFC');
+  const normFolder = goalsFolder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').normalize('NFC');
   if (!normFolder) return false;
   return normFile.endsWith('.md') && normFile.startsWith(`${normFolder}/`);
-}
-
-function normalizeVaultRelative(path: string): string {
-  return path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
-}
-
-function findExactVaultFile(targetPath: string, vaultFiles: readonly string[]): string | null {
-  const targetNfc = normalizeVaultRelative(targetPath).normalize('NFC');
-  if (!targetNfc) return null;
-  const targetLower = targetNfc.toLowerCase();
-
-  let caseInsensitiveMatch: string | null = null;
-  for (const file of vaultFiles) {
-    const fileNfc = normalizeVaultRelative(file).normalize('NFC');
-    if (fileNfc === targetNfc) return file;
-    if (!caseInsensitiveMatch && fileNfc.toLowerCase() === targetLower) {
-      caseInsensitiveMatch = file;
-    }
-  }
-  return caseInsensitiveMatch;
 }
 
 /**
@@ -204,7 +198,7 @@ export function resolveTaskProjectPath(
   if (!frontmatter) return null;
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
-    const found = findExactVaultFile(explicit.trim(), vaultFiles);
+    const found = findVaultFile(explicit.trim(), vaultFiles);
     if (found) return found;
   }
   const linkpath = readWikilinkPath(frontmatter.project);

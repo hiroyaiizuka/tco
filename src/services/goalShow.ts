@@ -54,7 +54,7 @@ function bodyOf(raw: string): string {
 }
 
 /** `goal`'s parent, grandparent, … up to its top-level goal, listed top-down. */
-function ancestorsOf(goal: GoalNote, goals: readonly GoalNote[]): GoalRef[] {
+export function ancestorsOf(goal: GoalNote, goals: readonly GoalNote[]): GoalRef[] {
   const byPath = new Map(goals.map(note => [note.path, note]));
   const chain: GoalRef[] = [];
   const seen = new Set([goal.path]);

@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskCh
 - Obsidian Vault 内の TaskChute Plus データをコマンドラインから操作
 - JSON 出力モード (`--json`) によるAIエージェント連携
 - タスクの一覧表示・1 つのタスクの全容（`tco show`）・追加・直す（`tco edit`）・移動・削除
-- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）
+- 実行ログと日次サマリーの表示（`tco log`。1 日・1 か月）、AI タスクの実行ログの一覧（`tco ai logs`）、ゴールの一覧と親子ツリー表示（`tco goal list` / `tco goal tree`）、ゴール 1 つの目的・達成ラインとつながるプロジェクト・タスクの表示（`tco goal show`）、プロジェクトの状態・ゴール・AI への指示（`tco project list` / `tco project show`）
 - タスクの開始・終了（実行中・完了は `tco list` にも出る。Obsidian の TaskChute ビューにも同じに出る）と、同じ日にもう 1 回やるための複製（`tco duplicate`）
 - 間違えた操作の取り消し：実行を未実行に戻す（`tco reset`）、一時削除を戻す（`tco restore`）
 - エージェントの安全弁：使う Vault と書き先の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）
@@ -1083,6 +1083,67 @@ tco goal show "TaskChute/Goals/Goal - 新機能公開.md" --json
   ]
 }
 ```
+
+---
+
+### `tco project list` / `tco project show` - プロジェクトの状態・ゴール・AI への指示を読む
+
+Obsidian を開かずに、プロジェクトのノート（状態・ゴール・AI への指示・つながるタスク）を読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# プロジェクトの一覧（表形式 / JSON）。--status で 1 つの状態に絞る
+tco project list
+tco project list --json
+tco project list --status in-progress --json
+
+# 1 つのプロジェクトの全容。<プロジェクト> は Vault からのパス・ノート名（どちらも .md は省略可）・表示名のどれでもよい
+tco project show "Launch" --json
+tco project show "TaskChute/Projects/Project - Launch.md" --json
+```
+
+- プロジェクトのフォルダは設定 `projectsFolder`、無ければ `TaskChute/Projects`（古い Vault は `Project`）。下のフォルダも含めて読み、`taskchute_kind: project-instructions` のノート（古い形の指示ノート）は外します。並びは表示名の順です。
+- 表示名 `name` は frontmatter の `title`、無ければノート名で、どちらも頭の `projectTitlePrefix`（既定 `"Project - "`）を外したもの。`status` は書いてあるとおりの文字列で、無ければ `todo`。`--status` は、この値と完全に一致するものだけを残します。
+- `goal` はプロジェクトの `goal` が `goalsFolder` の中の `.md` に解けるときだけ `{ path, name }`。ゴール機能がオフなら `null`。解けないリンクは `warnings` の `goal-not-found`。ゴール機能がオンなのに `goalsFolder` が未設定・無いときは、`list` も `show` も `warnings` に `goals-folder-unset`／`goals-folder-missing` を出します。
+- AI への指示は `ai_instructions` のリンク先（今の形は AI の部屋 `TaskChute/AI/Projects/<名前>/AGENTS.md`、古い形はプロジェクトの隣の「〈名前〉 の指示」ノート）。ファイル名やフォルダ名では探しません。本文は frontmatter を外して前後の空白を除いたもの（プラグインが AI の実行に渡すのと同じ）。リンクが無い・本文が空なら `instructions: null`・`hasInstructions: false`。リンク先が無いときは `warnings` の `instructions-not-found` を出して exit 0。
+- つながるタスクは、タスクのフォルダのノートのうち、`project_path` があればそのパス（大文字小文字まで同じファイルがある時だけ。プラグインと同じ）、無ければ `project` のリンクがこのプロジェクトに解けるもの。並びは `goal_order`、次に表示名の順です。`taskId` は frontmatter の `taskId` の前後の空白を除いた値で、無ければ `null` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。
+- `linkValue` は、タスクの `project` に書けばこのプロジェクトにつながる値です。プラグインと同じ `[[<ノート名>]]` で、Vault に同じノート名がほかにあるときは `[[<パス（.md なし）>]]`。
+- `show` の `ancestors` は、`goal` の上のゴールを根から順に並べたもの（`goal` 自身は含みません）。輪になっていたら止め、その `warnings` を出します。
+- `<プロジェクト>` は大文字小文字まで合うものを先に探し、無ければ大文字小文字を無視して探します。2 つ以上合うと exit 1 で `candidates`（`[{ path, name }]`）を出します。パスで指し直してください。無ければ exit 1。プロジェクトのフォルダが無ければ空の一覧と `warnings` の `projects-folder-missing` で exit 0。
+
+**JSON出力例（`tco project show Launch --json`）：**
+
+```json
+{
+  "success": true,
+  "project": {
+    "path": "TaskChute/Projects/Project - Launch.md",
+    "name": "Launch",
+    "status": "in-progress",
+    "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+    "hasInstructions": true,
+    "taskCount": 2,
+    "linkValue": "[[Project - Launch]]",
+    "frontmatter": {
+      "status": "in-progress",
+      "goal": "[[Goal - 新機能公開]]",
+      "ai_instructions": "[[TaskChute/AI/Projects/Project - Launch/AGENTS]]"
+    }
+  },
+  "body": "# Launch\n",
+  "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+  "ancestors": [{ "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" }],
+  "tasks": [
+    { "taskId": "tc-task-…", "path": "TaskChute/Tasks/README を直す.md", "name": "README を直す" }
+  ],
+  "instructions": {
+    "path": "TaskChute/AI/Projects/Project - Launch/AGENTS.md",
+    "body": "日本語で答える。\n\nnpm に出す前に必ず聞く。"
+  },
+  "warnings": []
+}
+```
+
+`tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
 
 ---
 

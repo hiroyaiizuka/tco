@@ -22,6 +22,7 @@ import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
+import { ProjectService } from './services/ProjectService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
@@ -50,6 +51,8 @@ import { aiUnlinkCommand } from './commands/aiUnlink.js';
 import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
+import { projectListCommand } from './commands/projectList.js';
+import { projectShowCommand } from './commands/projectShow.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
@@ -75,6 +78,7 @@ export interface ServiceContainer {
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
   goalService: GoalService;
+  projectService: ProjectService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -113,6 +117,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   );
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
   const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService);
+  const goalService = new GoalService(vault, pathService, frontmatterService, settingsService);
 
   return {
     configService,
@@ -134,7 +139,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
-    goalService: new GoalService(vault, pathService, frontmatterService, settingsService),
+    goalService,
+    projectService: new ProjectService(vault, pathService, frontmatterService, settingsService, goalService),
   };
 }
 
@@ -569,6 +575,33 @@ export function createProgram(): Command {
     .action(async (query: string) => {
       await withServices(program, async (services, { json }) => {
         await goalShowCommand(services, query, { json });
+      });
+    });
+
+  // tco project <subcommand>: Projects (reads only in LEV-466)
+  const project = program
+    .command('project')
+    .description('Projects: read project notes, their goal, AI instructions and tasks (reads only)');
+
+  // tco project list
+  project
+    .command('list')
+    .description('List the project notes with status, goal, AI instructions, linked task count, and the link a task uses (reads only)')
+    .option('--status <status>', 'Only projects whose status is this value (a project without one is "todo")')
+    .action(async (cmdOpts: { status?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await projectListCommand(services, { json, status: cmdOpts.status });
+      });
+    });
+
+  // tco project show <project>
+  project
+    .command('show')
+    .description('Show one project: its note, its goal and the goals above it, its tasks, and its AI instructions (reads only)')
+    .argument('<project>', 'Vault path, note name, or display name of the project')
+    .action(async (query: string) => {
+      await withServices(program, async (services, { json }) => {
+        await projectShowCommand(services, query, { json });
       });
     });
 
