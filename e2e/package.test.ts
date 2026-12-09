@@ -68,6 +68,9 @@ describe('the npm package (LEV-480)', () => {
   const packageDir = (): string => WINDOWS
     ? join(prefix, 'node_modules', '@hiroyaiizuka', 'tco')
     : join(prefix, 'lib', 'node_modules', '@hiroyaiizuka', 'tco');
+  // No --vault and no TCO_VAULT_PATH, on purpose: doctor has to find the vault through the
+  // ~/.tcorc that init wrote, as a person's would. HOME and USERPROFILE are the temp folder
+  // and baseEnv() carries nothing else of the runner, so the real ~/.tcorc is out of reach.
   const tco = (...args: string[]): RunResult => run(
     WINDOWS ? join(prefix, 'tco.cmd') : join(prefix, 'bin', 'tco'),
     args,

@@ -153,10 +153,10 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    tmp=$(mktemp -d)
    npm pack --pack-destination "$tmp"
    HOME="$tmp" npm_config_cache="$tmp/cache" npm install -g "$tmp"/hiroyaiizuka-tco-*.tgz --prefix "$tmp/prefix"
-   "$tmp/prefix/bin/tco" --version
+   HOME="$tmp" TCO_VAULT_PATH="$tmp" "$tmp/prefix/bin/tco" --version
    ```
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
-7. `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
+7. 6 で push した版のコミットで、CI の 7 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e` と `plugin-e2e` は回らない）。それから `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
 8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新してビルドすれば動く。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
 9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。
