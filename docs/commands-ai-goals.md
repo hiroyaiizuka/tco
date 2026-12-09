@@ -1,0 +1,389 @@
+# tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
+
+AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
+
+## `tco ai schedule` - AI タスクを今日の時刻に予約する
+
+AI タスク（`ai_task: true`）を今日の指定の時刻に予約し、プラグインの自動実行に走らせます。tco は起動しません。書くのはノートの `scheduled_time` と、ルーチンでなければ `target_date`（今日にする）だけです。
+
+```bash
+# 今日の 14:30 に予約
+tco ai schedule tc-task-abc12345 --at 14:30 --json
+
+# 今すぐ（今の時刻に予約。次の見回りで走る）
+tco ai schedule tc-task-abc12345
+```
+
+- 走らせるのはプラグインです。Obsidian が開いていて Pro が有効なら、予定時刻を過ぎた次の見回り（60 秒ごと）で始まります。1 日 1 回だけで、その日に一度走った（または済みになった）タスクは、予約し直してもその日はもう走りません。
+- 日付は選べません（今日だけ）。`--at` を省けば今の時刻（秒は切り捨て）です。
+- ルーチンでないタスクは `target_date` を今日にします。別の日（未来の日も）に置いていたタスクは今日へ移り、元の日の一覧からは消えます。
+- ルーチンは予定時刻を 1 つしか持たないので、書き換えた時刻は今日だけでなく、以後の実行日すべてに効きます。そのためルーチンには `--at` が必須で（無ければ exit 1 で何も書きません）、書いた時は `--json` に `warning`、人向けに `Warning:` の 1 行が付きます。ルーチンを今日だけ動かす方法は、プラグインの入口（LEV-459）が入るまでありません。
+- 次の時は exit 1 で何も書きません：AI タスクでない、`obsidian_sync` で人間タスクに連動している（連動先が始まった時に走るので予約できない）、今日すでに実行中か終わった行がある、今日が実行日でないルーチン、今日の一覧から消した・隠した（一時削除なら `tco restore` で戻してから）。
+- 同じ時刻でもう一度打つと、何も書かずに `changed: false` を返します。
+- Evergreens のメンテナー bot の見回り（× → ■）の直前の時刻には予約しないでください。走り出したばかりのタブを、終わったと見誤って閉じる恐れがあります。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-schedule",
+  "taskId": "tc-task-abc12345",
+  "date": "2026-12-02",
+  "scheduledTime": "14:30",
+  "changed": true,
+  "note": "If Obsidian is open and Pro is enabled, the plugin starts it within 60 seconds, once a day. tco does not start it."
+}
+```
+
+---
+
+## `tco ai link` / `tco ai unlink` - AI タスクを人間タスクに連動させる
+
+AI タスク（`ai_task: true`）を、表示名の合う人間タスクに連動させます。Obsidian でその人間タスクを始めると、プラグインが AI を起動し、以後の停止・未実行に戻す・削除・日付の移動も両方に伝わります。tco は起動しません。書くのはノートの frontmatter の `obsidian_sync` だけで、ほかの行はそのままです。
+
+```bash
+# 「朝のレビュー」という名前の人間タスクが始まったら AI を動かす（全体が同じ名前。大文字小文字も区別）
+tco ai link tc-task-abc12345 --to "朝のレビュー" --json
+
+# 名前に「レビュー」を含む人間タスクで動かす
+tco ai link tc-task-abc12345 --to "レビュー" --match contains
+
+# 連動を外す（無ければ何もしない）
+tco ai unlink tc-task-abc12345
+```
+
+ノートにはプラグインのルーチン編集画面と同じ形で入ります。
+
+```yaml
+obsidian_sync:
+  enabled: true
+  taskTitle: 朝のレビュー
+  matchType: exact
+```
+
+- 人間タスクは、タスクのフォルダにあってプラグインがタスクと見るノート（`#task`・tags の `task`・`estimatedMinutes` のどれか）で、`ai_task: true` でない物です。表示名は frontmatter の `title`、無ければファイル名です。`--to` の前後の空白は落とします。
+- プラグインが連動で起動するのは、有効な AI ルーチンだけです。ルーチンでない AI タスクや無効のルーチンにも書きますが、`warning` が付きます。予定時刻（`scheduled_time`）のある AI ルーチンは、その時刻の自動実行が止まるので、これも `warning` で知らせます。
+- 連動したノートは、予定時刻の自動実行（`tco ai schedule`）の対象から外れます。人間タスクの開始で起動するためです。
+- タスクのフォルダに合う人間タスクが無い時、2 つ以上ある時（どれが始まっても AI は起動し、停止などはその日の一覧で最初に合う 1 つと組にします）、同じ人間タスクに別の AI ルーチンが既に連動している時（プラグインは最初の 1 つだけを起動します）、前の連動を置き換えた時も `warning` が付きます。書くことは書きます。
+- 人間タスク・空の `--to`・`exact` / `contains` 以外の `--match` は exit 1 で、何も書きません。同じ値でもう一度打つと `changed: false` で何も書きません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-link",
+  "taskId": "tc-task-abc12345",
+  "linked": { "enabled": true, "taskTitle": "朝のレビュー", "matchType": "exact" },
+  "matchedHumanTasks": [{ "taskId": "tc-task-def67890", "title": "朝のレビュー" }],
+  "changed": true
+}
+```
+
+`tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。予定時刻のあるノートの連動を外すと、プラグインの自動実行の対象に戻る（その時刻を過ぎていれば 60 秒以内に始まりうる）ので、`warning` が付きます。
+
+---
+
+## `tco ai logs` - AI の実行ログを一覧する
+
+プラグインが AI タスクを 1 回動かすごとに書く実行ログ（`TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md`）を、新しい順に一覧し、合計を出します。読むだけで、何も書きません。
+
+```bash
+# 今月の実行（新しい順に 50 件まで）と合計
+tco ai logs --json
+
+# ある日・ある月
+tco ai logs --date yesterday
+tco ai logs --month 2026-11
+
+# 1 つのタスクの今月の実行だけ、5 件まで（前の月は --month で）
+tco ai logs --task tc-task-abc12345 --limit 5
+```
+
+- 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
+- `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。各行の `taskId` は渡した taskId です。
+- `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
+- `costUsd` と `durationSec` の合計は、値のある実行だけを足します。1 件も無ければ `null`。
+- frontmatter が壊れたログは飛ばし、stderr に 1 行出します（exit 0）。フォルダが無ければ `runs: []` です。
+- プラグインは保持日数（既定 30 日）を過ぎたログをゴミ箱へ送るので、古い月は空になりえます。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "month": "2026-12",
+  "runs": [
+    {
+      "logPath": "TaskChute/AI/Logs/2026-12/20261202-090000-Inbox-digest.md",
+      "taskPath": "TaskChute/Task/Inbox digest.md",
+      "taskName": "Inbox digest",
+      "taskId": "tc-task-abc12345",
+      "host": "codex",
+      "status": "succeeded",
+      "mode": "headless",
+      "startedAt": "2026-12-02T00:00:00.000Z",
+      "endedAt": "2026-12-02T00:05:30.000Z",
+      "durationSec": 330,
+      "exitCode": 0,
+      "costUsd": 0.12,
+      "numTurns": 3,
+      "error": null,
+      "recipePath": null
+    }
+  ],
+  "count": 1,
+  "total": { "runs": 1, "succeeded": 1, "failed": 0, "stopped": 0, "interrupted": 0, "costUsd": 0.12, "durationSec": 330 }
+}
+```
+
+`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
+
+---
+
+## `tco goal list` / `tco goal tree` - ゴールの一覧と親子ツリーを読む
+
+Obsidian を開かずに、TaskChute プラグインのゴール一覧と親子ツリーを読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# ゴールの一覧（表形式 / JSON）
+tco goal list
+tco goal list --json
+
+# 親子の木（字下げの木 / JSON）
+tco goal tree
+tco goal tree --json
+```
+
+- `goalsFolder` 配下（サブフォルダ含む）のゴールノートを、プラグインの `compareGoals` と同じ順（`order` がある方が先・昇順、無いものは表示名の `localeCompare(..., 'ja')`）で返します。
+- 表示名 `name` はノート名から `goalTitlePrefix`（既定 `"Goal - "`）を外したものです（外して空になるなら元のノート名）。
+- `projectCount` はプロジェクトのノートの `goal` がこのゴールを指す数（`taskchute_kind: project-instructions` は除く）、`taskCount` は**効くゴール**（タスク自身の `goal` が `goalsFolder` 内の `.md` に解けるならそれ、無ければタスクのプロジェクトの `goal` を受け継ぐ）がこのゴールのタスク数です。
+- ゴール機能（`goalFeatureEnabled`）がオフなら空の一覧と `goalFeature: "off"` で exit 0。オンでも `goalsFolder` が未設定または未作成なら空の一覧と `warnings` で exit 0。
+- `parent_goal` が見つからない・`goalsFolder` の外を指す・自分を指す・循環している場合は、プラグインと同じく木の根（`parent: null`）に置き、`warnings` に出します。
+
+**JSON出力例（`tco goal tree --json`）：**
+
+```json
+{
+  "success": true,
+  "goalFeature": "on",
+  "goalsFolder": "TaskChute/Goals",
+  "goals": [
+    {
+      "path": "TaskChute/Goals/Goal - 事業成長.md",
+      "name": "事業成長",
+      "parent": null,
+      "status": "in-progress",
+      "due": "2026-12-31",
+      "order": 1,
+      "projectCount": 1,
+      "taskCount": 3,
+      "children": [
+        {
+          "path": "TaskChute/Goals/Goal - 新機能公開.md",
+          "name": "新機能公開",
+          "parent": { "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" },
+          "status": "todo",
+          "due": null,
+          "order": 1,
+          "projectCount": 0,
+          "taskCount": 2,
+          "children": []
+        }
+      ]
+    }
+  ],
+  "warnings": []
+}
+```
+
+`tco goal list --json` は `children` 無しのフラットな `goals` 配列を返します。
+
+## `tco goal show <ゴール>` - ゴール 1 つと、つながるプロジェクト・タスクを読む
+
+1 つのゴールの「何をめざすか（目的・達成ライン）」と「その下で動いている仕事（子のゴール・プロジェクト・タスク）」を 1 回で読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 表示名・ノート名・Vault からのパス（.md は省略可）のどれでも
+tco goal show 新機能公開
+tco goal show "Goal - 新機能公開" --json
+tco goal show "TaskChute/Goals/Goal - 新機能公開.md" --json
+```
+
+- `goal` は `tco goal list` の 1 件から `projectCount`・`taskCount` を除いた形（`path`・`name`・`parent`・`status`・`due`・`order`）です。
+- `body` は frontmatter の後の本文全体です。`purpose` / `successLine` は見出し「目的」/「purpose」と「達成ライン」/「success line」（大文字小文字は問わない）の節で、プラグインの `extractSection` と同じく見出しの深さを問わず、同じか浅い見出しの手前までを読みます（無ければ `""`）。
+- `ancestors` は上のゴールの道筋を、根から直近の親の順に並べます（`goal tree` と同じ親子で辿り、循環で切れた所で止まります）。
+- `children` は直下の子のゴールを `compareGoals` 順に並べます。
+- `projects` は `goal` がこのゴールのプロジェクトです（`taskchute_kind: project-instructions` は除く）。`name` は `title`、無ければノート名から `projectTitlePrefix` を外したもの、`status` は書かれたまま（無ければ `todo`）です。
+- `tasks` は**効くゴール**がこのゴールのタスクです。`source: "task"` はタスク自身の `goal`、`source: "project"` はプロジェクトの `goal` を受け継いだもので、`task` を先に並べます。`taskId` は frontmatter の `taskId` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。`name` は `title`、無ければノート名です。
+- `warnings` は、このゴールと上のゴールについての警告だけを出します。
+- `<ゴール>` は Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名のどれでも指定できます。書いたとおりに一致するゴールが無い時だけ、大文字小文字を区別せずに探し直します（Obsidian のリンクと同じ）。
+- 2 つ以上のゴールに一致したら exit 1 で `candidates` を出します（パスで指定し直してください）。見つからない時、ゴール機能がオフの時も exit 1 です。
+
+**JSON出力例（`tco goal show 新機能公開 --json`）：**
+
+```json
+{
+  "success": true,
+  "goal": {
+    "path": "TaskChute/Goals/Goal - 新機能公開.md",
+    "name": "新機能公開",
+    "parent": { "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" },
+    "status": "in-progress",
+    "due": "2026-12-31",
+    "order": 1
+  },
+  "purpose": "新しい顧客に届ける",
+  "successLine": "月 100 件の申し込み",
+  "body": "## 目的\n新しい顧客に届ける\n\n## 達成ライン\n月 100 件の申し込み\n\n## メモ\n",
+  "ancestors": [{ "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" }],
+  "children": [],
+  "projects": [{ "path": "Projects/Project - Web刷新.md", "name": "Web刷新", "status": "in-progress" }],
+  "tasks": [
+    { "taskId": "tc-task-1", "path": "TaskChute/Task/LP を直す.md", "name": "LP を直す", "source": "task", "projectPath": null },
+    { "taskId": "tc-task-2", "path": "TaskChute/Task/文言.md", "name": "文言を決める", "source": "project", "projectPath": "Projects/Project - Web刷新.md" }
+  ],
+  "warnings": []
+}
+```
+
+2 つ以上一致した時の出力（exit 1）：
+
+```json
+{
+  "success": false,
+  "error": "\"G\" matches 2 goals; pass one of their paths: TaskChute/Goals/Goal - G.md, TaskChute/Goals/Other/Goal - G.md",
+  "candidates": [
+    { "path": "TaskChute/Goals/Goal - G.md", "name": "G" },
+    { "path": "TaskChute/Goals/Other/Goal - G.md", "name": "G" }
+  ]
+}
+```
+
+---
+
+## `tco project list` / `tco project show` - プロジェクトの状態・ゴール・AI への指示を読む
+
+Obsidian を開かずに、プロジェクトのノート（状態・ゴール・AI への指示・つながるタスク）を読みます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# プロジェクトの一覧（表形式 / JSON）。--status で 1 つの状態に絞る
+tco project list
+tco project list --json
+tco project list --status in-progress --json
+
+# 1 つのプロジェクトの全容。<プロジェクト> は Vault からのパス・ノート名（どちらも .md は省略可）・表示名のどれでもよい
+tco project show "Launch" --json
+tco project show "TaskChute/Projects/Project - Launch.md" --json
+```
+
+- プロジェクトのフォルダは設定 `projectsFolder`、無ければ `TaskChute/Projects`（古い Vault は `Project`）。下のフォルダも含めて読み、`taskchute_kind: project-instructions` のノート（古い形の指示ノート）は外します。並びは表示名の順です。
+- 表示名 `name` は frontmatter の `title`、無ければノート名で、どちらも頭の `projectTitlePrefix`（既定 `"Project - "`）を外したもの。`status` は書いてあるとおりの文字列で、無ければ `todo`。`--status` は、この値と完全に一致するものだけを残します。
+- `goal` はプロジェクトの `goal` が `goalsFolder` の中の `.md` に解けるときだけ `{ path, name }`。ゴール機能がオフなら `null`。解けないリンクは `warnings` の `goal-not-found`。ゴール機能がオンなのに `goalsFolder` が未設定・無いときは、`list` も `show` も `warnings` に `goals-folder-unset`／`goals-folder-missing` を出します。
+- AI への指示は `ai_instructions` のリンク先（今の形は AI の部屋 `TaskChute/AI/Projects/<名前>/AGENTS.md`、古い形はプロジェクトの隣の「〈名前〉 の指示」ノート）。ファイル名やフォルダ名では探しません。本文は frontmatter を外して前後の空白を除いたもの（プラグインが AI の実行に渡すのと同じ）。リンクが無い・本文が空なら `instructions: null`・`hasInstructions: false`。リンク先が無いときは `warnings` の `instructions-not-found` を出して exit 0。
+- つながるタスクは、タスクのフォルダのノートのうち、`project_path` があればそのパス（大文字小文字まで同じファイルがある時だけ。プラグインと同じ）、無ければ `project` のリンクがこのプロジェクトに解けるもの。並びは `goal_order`、次に表示名の順です。`taskId` は frontmatter の `taskId` の前後の空白を除いた値で、無ければ `null` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。
+- `linkValue` は、タスクの `project` に書けばこのプロジェクトにつながる値です。プラグインと同じ `[[<ノート名>]]` で、Vault に同じノート名がほかにあるときは `[[<パス（.md なし）>]]`。
+- `show` の `ancestors` は、`goal` の上のゴールを根から順に並べたもの（`goal` 自身は含みません）。輪になっていたら止め、その `warnings` を出します。
+- `<プロジェクト>` は大文字小文字まで合うものを先に探し、無ければ大文字小文字を無視して探します。2 つ以上合うと exit 1 で `candidates`（`[{ path, name }]`）を出します。パスで指し直してください。無ければ exit 1。プロジェクトのフォルダが無ければ空の一覧と `warnings` の `projects-folder-missing` で exit 0。
+
+**JSON出力例（`tco project show Launch --json`）：**
+
+```json
+{
+  "success": true,
+  "project": {
+    "path": "TaskChute/Projects/Project - Launch.md",
+    "name": "Launch",
+    "status": "in-progress",
+    "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+    "hasInstructions": true,
+    "taskCount": 2,
+    "linkValue": "[[Project - Launch]]",
+    "frontmatter": {
+      "status": "in-progress",
+      "goal": "[[Goal - 新機能公開]]",
+      "ai_instructions": "[[TaskChute/AI/Projects/Project - Launch/AGENTS]]"
+    }
+  },
+  "body": "# Launch\n",
+  "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+  "ancestors": [{ "path": "TaskChute/Goals/Goal - 事業成長.md", "name": "事業成長" }],
+  "tasks": [
+    { "taskId": "tc-task-…", "path": "TaskChute/Tasks/README を直す.md", "name": "README を直す" }
+  ],
+  "instructions": {
+    "path": "TaskChute/AI/Projects/Project - Launch/AGENTS.md",
+    "body": "日本語で答える。\n\nnpm に出す前に必ず聞く。"
+  },
+  "warnings": []
+}
+```
+
+`tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
+
+## `tco context <taskId>` - このタスクは何のため？（ゴールの道筋と AI への指示）
+
+AI タスクを TaskChute で ▶ すると、プラグインは AI への最初の依頼文の頭に「ゴールの道筋」（タスクの効くゴールと、その上のゴール。最大 3 段）と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI（Claude Code・Codex など）にはそれが届かないので、「このタスクは何のため？」と聞かれたら、まずこれを打ちます。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面（それだけを出す）
+tco context tc-task-xxx --format prompt
+
+# 中身を JSON で
+tco context tc-task-xxx --json
+
+# 人向けの要約
+tco context tc-task-xxx
+```
+
+- `--format prompt` は「ゴールの道筋」と「Project instructions」を `---` の行でつないだ文字列だけを出します（片方しか無ければ片方）。ゴールのノートと指示のノートは、Vault のフォルダからの絶対パスで書きます。文面はプラグイン（3.1.1）の日本語のもので、Obsidian を英語などで使っている時のプラグインの文面とは違います。長い時の縮め方（道筋は 3000 字を超えたら上のゴールから目的・達成ラインを 160 字に縮め、まだ超えれば外す。指示は 4000 字で切る）はプラグインと同じです。プラグインが自分の実行で足すもの（タスク自身の依頼・レシピの実行契約・終わったら進み具合を書く 1 行）は入りません。ただし進み具合の 1 行は、プラグインと同じく 3000 字に数えてから外します（レシピの機能がオフか、タスクに `recipe` が無い時。プラグインがこの 1 行を足す時と同じ）。どちらも無ければ空の行を 1 つ出し、標準エラーにその旨を 1 行出して exit 0。警告（リンク切れ・フォルダが無いなど）があれば、標準エラーにその数を 1 行で添えます（中身は `--format` を外すと見られます）。
+- 効くゴールは、タスク自身の `goal`、無ければプロジェクトの `goal`（`source` が `task` / `project`）。ゴール機能がオフ、またはゴールが無ければ `goal: null`・`goalPath: []` で、指示だけを返します。
+- `goalPath` は効くゴールから親へ最大 3 段を、いちばん上のゴールから順に並べたもの。`purpose`・`successLine` はノートの見出し `目的`／`Purpose` と `達成ライン`／`Success line` の節（縮めない）、`notePath` は Vault からのパスです。`parent_goal` が輪になっていたら、そこで止めます。
+- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` は `tco project show` と同じ読み方の `{ path, body }`、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。
+- `--json` と `--format prompt` は一緒に使えません（exit 1）。`--format` は `prompt` だけ。無い taskId は exit 1。
+
+**JSON出力例（`tco context tc-task-xxx --json`）：**
+
+```json
+{
+  "success": true,
+  "task": { "taskId": "tc-task-xxx", "path": "TaskChute/Tasks/広告文.md", "name": "広告文を書く", "targetDate": "2026-12-09", "isAiTask": true },
+  "project": { "path": "TaskChute/Projects/Project - 配布.md", "name": "配布の準備", "status": "in-progress" },
+  "goal": { "path": "TaskChute/Goals/Goal - 集客する.md", "name": "集客する", "source": "project" },
+  "goalPath": [
+    { "name": "会社を伸ばす", "purpose": "売上を倍にする", "successLine": "年商 2 億", "notePath": "TaskChute/Goals/Goal - 会社を伸ばす.md" },
+    { "name": "講座を出す", "purpose": "受講者に tco を配る", "successLine": "", "notePath": "TaskChute/Goals/Goal - 講座を出す.md" },
+    { "name": "集客する", "purpose": "Fill the seats", "successLine": "100 people by 12/23", "notePath": "TaskChute/Goals/Goal - 集客する.md" }
+  ],
+  "instructions": { "path": "TaskChute/AI/Projects/Project - 配布/AGENTS.md", "body": "日本語で答える。" },
+  "recipe": { "path": "TaskChute/Recipes/告知.md" },
+  "warnings": []
+}
+```
+
+---
+
+## `tco skills list` / `tco skills get` - AI 向けの使い方の手引き
+
+tco に同梱の手引き（Markdown）を出します。AI（Claude Code・Codex など）が tco を使う前に読む物で、その版の tco で使えるコマンドと正しい使い方・安全弁が書いてあります。手引きはビルドで `dist/tco.js` の中に入るので、tco の版と必ず一致し、実行時にほかのファイルを読みません。Vault を使わないので、`tco init` の前でも、`--vault` が無くても動きます。読むだけで、何も書きません（`--dry-run` と `TCO_READONLY=1` は関係しません）。
+
+```bash
+# 手引きの一覧（名前と 1 行の説明）
+tco skills list
+
+# 全体の使い方と安全弁（Vault の確かめ方・--json の読み方・--dry-run・打たない操作・一日の流れ・コマンド早見表）
+tco skills get tco
+
+# ゴールに沿って動く手順（tco context の読み方・--goal でのつなぎ方・ゴールが無い時）
+tco skills get goals
+
+# JSON で（name・version・description・body）
+tco skills get tco --json
+```
+
+- `tco skills get <名前>` は本文をそのまま標準出力に出します。1 行目は版の目印 `<!-- tco-skill <名前> <tco の版> -->` です。
+- `--json` は、`skills list` が `{ "success": true, "skills": [{ "name", "description" }] }`、`skills get` が `{ "success": true, "name", "version", "description", "body" }` です。`version` は tco の版、`body` は `--json` 無しで出る本文と同じです。
+- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "skills": ["tco", "goals"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。

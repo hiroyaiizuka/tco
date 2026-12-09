@@ -416,6 +416,8 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(log.mock.calls.at(-1)?.[0]).toBe([
       `[dry-run] Initialized tco with vault: ${sandbox.vault}`,
       '[dry-run] Config saved to ~/.tcorc',
+      '[dry-run] Next: run `tco doctor` to check the vault and the TaskChute plugin.',
+      '[dry-run] TaskChute for Obsidian: https://obsidian.levers.co.jp/ja/taskchute-for-obsidian',
       '[dry-run] Planned writes (1):',
       `[dry-run]   write  ${join(sandbox.home, '.tcorc')} (${JSON.stringify({ vaultPath: sandbox.vault }, null, 2).length} bytes)`,
     ].join('\n'));

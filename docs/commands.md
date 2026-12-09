@@ -1,0 +1,889 @@
+# tco のコマンド
+
+tco の全体のオプションと、タスクを扱うコマンドの使い方・出力例です。入れ方と最初の操作は [README](../README.md)、AI タスク・ゴール・プロジェクト・手引きのコマンド（`tco ai` `tco goal` `tco project` `tco context` `tco skills`）は [commands-ai-goals.md](commands-ai-goals.md) にあります。
+
+- [Setup](#setup)：Vault の指定と、その優先順位
+- [Global Options](#global-options)：`--vault` `--json` `--dry-run`。[書かずに試す：`--dry-run` と `TCO_READONLY=1`](#書かずに試す--dry-run-と-tco_readonly1)
+- [Commands](#commands)：`list` `show` `log` `add` `edit` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `reset` `restore` `doctor` `duplicate`
+- [AI Agent Integration](#ai-agent-integration)：JSON モード・環境変数・ワークフローの例
+- [Data Structure](#data-structure)：tco が読み書きする Vault のファイル
+
+## Setup
+
+### Vault の初期化
+
+最初に `tco init` で Obsidian Vault のパスを設定します。
+
+```bash
+# 引数でパスを指定
+tco init /path/to/your/obsidian-vault
+
+# Vault パスは ~/.tcorc に保存され、以降のコマンドで自動的に使用されます
+```
+
+### Vault パスの指定方法
+
+以下の優先順位で Vault パスが決定されます。
+
+| 優先度 | 方法 | 例 |
+|--------|------|----|
+| 1 | `--vault` オプション | `tco --vault /path/to/vault list` |
+| 2 | 環境変数 | `export TCO_VAULT_PATH=/path/to/vault` |
+| 3 | 設定ファイル | `~/.tcorc` (`tco init` で保存) |
+
+## Global Options
+
+すべてのコマンドで使用可能なオプション：
+
+| オプション | 説明 |
+|-----------|------|
+| `--vault <path>` | Obsidian Vault のパスを指定 |
+| `--json` | 出力をJSON形式にする（AIエージェント連携向け） |
+| `--dry-run` | 書くコマンドを、読みは全部行って書く直前で止める。書く予定のファイルを出す（[書かずに試す](#書かずに試す--dry-run-と-tco_readonly1)） |
+| `-h, --help` | ヘルプを表示 |
+
+### 書かずに試す：`--dry-run` と `TCO_READONLY=1`
+
+書くコマンド（`init` `add` `move` `delete` `routinize` `remind` `edit` `duplicate` `start` `stop` `comment` `review` `reset` `restore`）は、`--dry-run` を付けると Vault にも `~/.tcorc` にも何も書かず（フォルダも作らず）、いつもの成功の出力に `dryRun: true` と `plannedWrites` を足して exit 0 で返します。`plannedWrites` は書く予定の順の `{ op, path, bytes? }` で、`op` は `write`（丸ごと書く）・`append`（追記）・`create`（無い時だけ作る）・`trash`（`.trash/` へ移す）・`rename`、`path` は絶対パスです。deviceId がまだ無ければ作らず、inbox のパスには `<new deviceId>` と出ます。人向けの出力は各行の頭に `[dry-run]` が付き、最後に書く予定のファイルの一覧が出ます。書けないファイル・フォルダ（読み取り専用など）への書きは、本番と同じく `EACCES` で失敗します（`TCO_READONLY=1` は書けるかを見ずに拒否します）。
+
+```bash
+tco add "新しいタスク" --time 10:00 --dry-run --json
+# {
+#   "success": true, "taskId": "tc-task-...", ...,
+#   "dryRun": true,
+#   "plannedWrites": [{ "op": "create", "path": "/path/to/vault/TaskChute/Task/新しいタスク.md", "bytes": 120 }]
+# }
+```
+
+環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
+
+## Commands
+
+### `tco list` - タスク一覧
+
+指定した日付のタスクを一覧表示します。
+
+```bash
+# 今日のタスクを表示
+tco list
+
+# 明日のタスクを表示
+tco list tomorrow
+
+# 日付を指定して表示
+tco list 2026-03-01
+
+# スロットでフィルタリング
+tco list --slot "8:00-12:00"
+
+# AI タスク（TaskChute Pro）だけ／それ以外だけ（プラグインのボード表示 AI / 人間と同じ）
+tco list --ai
+tco list --human
+
+# JSON形式で出力
+tco list --json
+```
+
+**出力例（テーブル形式）：**
+
+```
+Tasks for 2026-02-27 (3 tasks):
+
+#     Time    Name                              Slot              State                     TaskId
+------------------------------------------------------------------------------------------------------------------
+1     09:00   朝のメールチェック                  8:00-12:00        done 09:02-09:17 (15m)    tc-task-abc12345...
+2     10:30   プロジェクトMTG                     8:00-12:00        running 10:31             tc-task-def67890...
+3     --:--   買い物リスト作成                     -                 idle                      tc-task-ghi24680...
+```
+
+`state` は `idle`（未着手）・`running`（実行中）・`done`（終了）。同じ日に 2 回実行したタスクは、実行ごとに 1 行ずつ出ます。
+
+`name` はタスクノートのファイル名、`title` は TaskChute の表示名（frontmatter の `title`、無ければ `name`）です。人向けの表示と `start` / `stop` / `duplicate` のメッセージは `title` を出します。終えた行は、TaskChute の画面では実行ログに残った名前（終えた時の表示名）が出るので、後から title を変えると `title` と食い違います。
+
+**JSON出力例：**
+
+```json
+{
+  "date": "2026-02-27",
+  "tasks": [
+    {
+      "taskId": "tc-task-abc12345",
+      "instanceId": "tc-task-abc12345::2026-02-27",
+      "name": "朝のメールチェック",
+      "title": "朝のメールチェック",
+      "scheduledTime": "09:00",
+      "estimatedMinutes": 15,
+      "slotKey": "8:00-12:00",
+      "state": "done",
+      "startTime": "09:02:10",
+      "stopTime": "09:17:40",
+      "actualMinutes": 15,
+      "durationSec": 930,
+      "project": "Daily",
+      "comments": [
+        { "id": "tc-comment-…", "at": 1772154000000, "text": "返信 3 件目まで" }
+      ],
+      "executionComment": "思ったより早く終わった",
+      "focusLevel": 4,
+      "energyLevel": 3,
+      "isDuplicate": false,
+      "isAiTask": false
+    }
+  ],
+  "count": 3,
+  "dayComments": [
+    { "id": "tc-comment-…", "at": 1772150000000, "text": "今日は午前に集中する" }
+  ]
+}
+```
+
+`startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
+
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+
+---
+
+### `tco show` - タスク 1 つの全容
+
+1 つのタスクについて、ノートの frontmatter と本文、ルーチンの規則、その日の状態（`tco list` の行）とコメントを 1 回で出します。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 今日の状態と一緒に表示
+tco show tc-task-abc12345
+
+# 日付を指定（その日に出ないタスクなら instances は空）
+tco show tc-task-abc12345 --date 2026-03-01
+
+# JSON形式で出力
+tco show tc-task-abc12345 --json
+```
+
+**出力例（人向け）：**
+
+```
+weekly-routine
+  taskId     tc-task-weekly-001
+  path       TaskChute/Task/weekly-routine.md
+  scheduled  14:00
+  estimate   -
+  project    -
+  reminder   -
+  target     -
+  routine    Every week on Thu, from 2026-01-01
+
+On 2026-02-26:
+  idle  [12:00-16:00]
+
+Body:
+  # Weekly Routine (Thursday)
+```
+
+本文は先頭 20 行まで出し、残りは `… (+N lines)` と行数だけ出します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "taskId": "tc-task-weekly-001",
+  "name": "weekly-routine",
+  "title": "weekly-routine",
+  "filePath": "TaskChute/Task/weekly-routine.md",
+  "frontmatter": { "taskId": "tc-task-weekly-001", "isRoutine": true, "routine_type": "weekly", "routine_weekday": 4, "…": "…" },
+  "body": "\n# Weekly Routine (Thursday)\n",
+  "scheduledTime": "14:00",
+  "estimatedMinutes": null,
+  "project": null,
+  "projectPath": null,
+  "reminderTime": null,
+  "isRoutine": true,
+  "isAiTask": false,
+  "routine": { "type": "weekly", "interval": 1, "start": "2026-01-01", "enabled": true, "weekday": 4 },
+  "targetDate": null,
+  "date": "2026-02-26",
+  "instances": [
+    { "taskId": "tc-task-weekly-001", "instanceId": "tc-task-weekly-001::2026-02-26", "state": "idle", "comments": [], "…": "…" }
+  ],
+  "shownOnDate": true
+}
+```
+
+- `frontmatter` はノートの frontmatter を書いたままの値で出します（引用符なしの日付・時刻も `"2026-02-26"`・`"09:55"` のように書いた文字列のまま）。`body` は frontmatter を除いた本文で、改行は LF、末尾の改行は 1 つにそろえます（本文が無ければ `""`）。
+- `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
+- `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
+- `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
+- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
+- 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
+- 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
+
+---
+
+### `tco log` - 実行ログと日次サマリー
+
+その日の実行記録（開始・終了・実績分・実行後コメント）と日次サマリーを出します。`--month` なら、月の各日のサマリーと月の合計です。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 今日（today・yesterday・YYYY-MM-DD も可）
+tco log
+tco log 2026-02-26
+
+# 月まとめ
+tco log --month 2026-02
+
+# JSON形式で出力
+tco log 2026-02-26 --json
+```
+
+**出力例（人向け）：**
+
+```
+Log for 2026-02-26 (2 executions):
+
+Time         Min    Task                            Comment
+-----------  ---    ----                            -------
+09:00-09:25  25     企画書を書く
+10:00-10:30  30     クライアントMTG                       よく進んだ
+
+Summary: 55m, 2/3 completed (67%), 1 procrastinated (snapshot)
+```
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "date": "2026-02-26",
+  "executions": [
+    {
+      "instanceId": "tc-task-abc12345::2026-02-26",
+      "taskId": "tc-task-abc12345",
+      "taskTitle": "企画書を書く",
+      "taskPath": "TaskChute/Task/企画書を書く.md",
+      "slotKey": "8:00-12:00",
+      "startTime": "09:00:00",
+      "stopTime": "09:25:00",
+      "durationSec": 1500,
+      "actualMinutes": 25,
+      "isCompleted": true,
+      "executionComment": null,
+      "focusLevel": null,
+      "energyLevel": null
+    }
+  ],
+  "summary": { "totalMinutes": 55, "totalTasks": 3, "completedTasks": 2, "procrastinatedTasks": 1, "completionRate": 0.6666666666666666 },
+  "summarySource": "snapshot"
+}
+```
+
+`tco log --month 2026-02 --json` は `{ "success": true, "month": "2026-02", "days": [ { "date", "summary", "executionCount" } …日付順 ], "total": { "totalMinutes", "executionCount", "completedTasks" } }` です。
+
+- 記録は `tco list` の done と同じ読み方です（プラグインの実行ログ `YYYY-MM-tasks.json` に、tco が止めてまだプラグインが取り込んでいない分を重ねる）。`executions` は開始時刻順で、`startTime`・`stopTime` は `HH:mm:ss`、無い値は `null`。
+- `summary` は、プラグインが書いた日次サマリーがあればそれ（`summarySource: "snapshot"`）。無い時と、tco の取り込まれていない記録がその日を変えている時は、プラグインと同じ式で計算します（`"computed"`）。
+- `totalTasks`（その日の一覧にあったタスク数）はプラグインが画面から書く値で、日次サマリーにある値をそのまま出し、無ければ `null`。プラグインは画面が書く前に計算し直すと「完了数と記録数の大きい方」を仮に入れて残すので、その値のこともあります（プラグインと同じく、その後に増えた完了で `completionRate` が 1 を超えることがあります）。`null` の時の `procrastinatedTasks`・`completionRate` は、プラグインと同じく「完了数と記録数の大きい方」を全体として数えた値です。
+- `summary.totalMinutes` はプラグインと同じく、各記録の `durationSec`（無ければ旧形式の `duration`）を分に切り捨てて足した値です。どちらも無い記録は 0 分と数え、行の `actualMinutes` は開始〜終了から出すので、合計が合わないことがあります（tco の `stop` は必ず `durationSec` を書きます）。
+- `--month` の `days` は、記録か日次サマリーがある日だけです。記録の無い日・月は `executions: []`・`days: []` と 0 で exit 0。
+- 実行ログのファイルが壊れている時は、ファイル名を出して exit 1。日付と `--month` を両方付けても exit 1。
+
+---
+
+### `tco add` - タスク追加
+
+新しいタスクを作成します。
+
+```bash
+# シンプルにタスクを追加
+tco add "企画書を書く"
+
+# 時刻・見積もり・プロジェクトを指定
+tco add "クライアントMTG" --time 14:00 --estimate 60 --project "ProjectA"
+
+# 明日のタスクとして追加
+tco add "レポート提出" --date tomorrow --time 10:00
+
+# リマインダー付きで追加（開始15分前に通知）
+tco add "面接" --time 13:00 --remind 15
+
+# JSON形式で結果を取得
+tco add "資料準備" --json
+
+# ゴールにつなぐ（ゴール機能がオンの Vault）。ゴールは表示名・ノート名・Vault からのパスで
+tco add "講座の台本を書く" --goal "講座で見せる" --json
+
+# AI タスク（TaskChute Pro）として追加。プロンプトは stdin から
+cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file - --json
+```
+
+**AI タスク（`--ai`）：** プラグインの「タスクを追加」の AI モードと同じ形のノート（frontmatter に `ai_task: true`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`recipe`、本文に `## Prompt` とマーカーで囲んだプロンプト）を作ります。tco はノートを書くだけで、AI は起動しません。動かすのは Obsidian の TaskChute（Pro 設定で AI タスクを有効化）の ▶ か、`--time` の時刻にプラグインが行う自動実行です。
+
+- `--host <claude|codex|cursor>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
+- これらを `--ai` 無しで付けると exit 1。
+- `--json` の出力に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }` が足されます。
+
+**ゴールにつなぐ（`--goal`）：** プラグインがタスクをゴールにつなぐ時（`setNoteGoal`）と同じ形で、frontmatter の最後に `goal: "[[Goal - 講座で見せる]]"` を書きます。プラグインのゴールの木の、そのゴールの下にタスクが出ます。
+
+- `<ゴール>` は `tco goal show` と同じ探し方（Vault からのパス・ノート名・表示名。`.md` は省略可）。無ければ exit 1、2 つ以上に合えば exit 1 で `candidates` に候補を出します。ゴール機能（`goalFeatureEnabled`）がオフの Vault も exit 1。どれも何も書きません。
+- リンクの中身は、Vault の中にそのノート名（大文字小文字は問わない）の `.md` が 1 つならノート名だけ、2 つ以上なら Vault からのパス（`.md` なし）です（Obsidian の `fileToLinktext` の「最短」と同じ）。
+- `--project` のプロジェクトのノートに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` を出します（タスク自身のゴールが勝ち、プロジェクトのゴールは受け継がない。`tco edit --goal` でも、書き換えない 2 回目でも同じ warning が出ます）。プロジェクトのゴールが `--goal` と同じなら、プラグインの「タスクを追加」と同じく `goal` は書かず、タスクはプロジェクトから受け継ぎます。
+- `--json` の出力に `goal: { path, name }` と `warnings` が足されます。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "taskId": "tc-task-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "filePath": "TaskChute/Task/企画書を書く.md",
+  "action": "add"
+}
+```
+
+---
+
+### `tco edit` - タスクを直す
+
+作ったタスクの表示名・予定時刻・見積・プロジェクト・本文と、AI タスクの設定を直します。表示名は frontmatter の `title`。ファイル名は変わりません（改名は後回し）。
+
+```bash
+# 表示名・時刻・見積・プロジェクトを直す
+tco edit tc-task-abc12345 --title "企画書（第2版）" --time 10:30 --estimate 45 --project "ProjectA"
+
+# 消す（--no-time / --no-estimate / --no-project）
+tco edit tc-task-abc12345 --no-time
+
+# ゴールを付け替える・外す（外すとプロジェクトのゴールを受け継ぐ）
+tco edit tc-task-abc12345 --goal "講座で見せる"
+tco edit tc-task-abc12345 --no-goal
+
+# 本文を丸ごと置き換える（frontmatter はそのまま）
+tco edit tc-task-abc12345 --body "# 手順"
+tco edit tc-task-abc12345 --body-file notes.md
+cat notes.md | tco edit tc-task-abc12345 --body-file -
+```
+
+- 書き換えるのは指定したキーの行（その行の末尾のコメントも）だけで、ほかのキー・順序・書き方（引用符の有無など）と本文はそのまま残します。
+- `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
+- `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。すでにそのプロジェクト（`[[名前]]` も含む）なら書き換えません。
+- `--goal` はタスク自身の `goal` を `tco add --goal` と同じ形で書きます（行があればその場で、無ければ最後に足す）。今の `goal` がもうそのゴールに解けるなら、書き方が違っても書き換えません。プロジェクトに別のゴールがあれば `warnings` を出します（プラグインのゴールの選択と同じく、同じゴールでも書きます）。`--no-goal` は `goal` の行だけを外します。ゴール機能がオフの Vault ではどちらも exit 1。
+- `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
+- 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
+- 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
+- 値が今と同じなら書かず、`changed` は空。実行中・終えた実行とルーチンの規則には触りません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "edit",
+  "taskId": "tc-task-abc12345",
+  "filePath": "TaskChute/Task/企画書を書く.md",
+  "changed": ["title", "scheduled_time", "body"],
+  "before": { "title": null, "scheduledTime": "09:00", "estimatedMinutes": 30, "project": null, "goal": null, "bodyLength": 12, "bodyHead": ["# 企画書を書く"] },
+  "after": { "title": "企画書（第2版）", "scheduledTime": "10:30", "estimatedMinutes": 30, "project": null, "goal": null, "bodyLength": 40, "bodyHead": ["# 手順", "1. 目次", "2. 本文"] }
+}
+```
+
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
+- `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。
+- `before` / `after` の `goal` はタスク自身の `goal` の書かれたままの値（無ければ `null`。プロジェクトから受け継ぐゴールは入らない）。`--goal` / `--no-goal` を付けた時だけ、`goal`（`--goal` のゴールの `{ path, name }`、`--no-goal` なら `null`）と `warnings`（`[{ code, path, message }]`）が足されます。
+
+**AI タスクの設定を直す：** プラグインの「AI タスクの設定を編集」「タスクの種類を変更」と同じ規則で、AI のキーの行とプロンプトのマーカーの間だけを書き換えます。tco は書くだけで、AI は起動しません。
+
+```bash
+# 人間タスクを AI タスクにする（ai_task: true と ai_task_host。本文に Prompt 節が無ければ最後に足す）
+tco edit tc-task-abc12345 --ai --host codex --prompt "受信箱を要約して"
+
+# AI タスクの設定を直す（AI タスクでなければ exit 1）
+tco edit tc-task-abc12345 --args '--model "o 3"' --cwd repo
+cat prompt.md | tco edit tc-task-abc12345 --prompt-file -
+tco edit tc-task-abc12345 --args '' --cwd ''   # 外す
+
+# 人間タスクに戻す（本文の Prompt 節・予定時刻・ルーチン・レシピは残る）
+tco edit tc-task-abc12345 --no-ai
+```
+
+- `--host <claude|codex|cursor>`・`--args <text>`（シェル風の 1 本。`''` で外す。空白だけは exit 1）・`--cwd <path>`（`''` で外す。空白だけは exit 1）・`--prompt <text>`（`''` で空にする）・`--prompt-file <path|->`（ファイルの最後の改行 1 つは含めない。空のファイルは exit 1）は、そのキーの行かマーカーの間だけを書き換えます。人間タスクには `--ai` と一緒の時だけ使えます。
+- `--prompt` は、マーカーが無く `## Prompt` 見出しだけのノートなら見出しのすぐ下にマーカー付きで入れ、前からの文はその下に残します（プラグインと同じ）。マーカーが片方だけ・順が逆、終了マーカーが 2 つ以上ある（`--body` で Prompt 節を書き直してください）、マーカーが `## Prompt` 節の外にあってプラグインが読めない、プロンプトにマーカーと同じ行がある、はどれも exit 1 で何も書きません。`--prompt-file` の中身が空白と改行だけでも exit 1（空にするのは `--prompt ''`）。
+- `--ai` はすでに AI タスクなら何もしません。`--no-ai` は `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync` だけを外し、すでに人間タスクなら何もしません。
+- `--ai` と `--no-ai` の両方、`--no-ai` と AI のオプションの両方は exit 1。計測中のタスクの種類を変える（`--ai` / `--no-ai`）のも exit 1（プラグインも実行中は種類を変えません）。
+- プラグインは人間→AI の変更の時、その日の自動実行を飛ばします（その印は Obsidian の端末ごとの保存場所にあり、tco は付けられません）。そのため `--ai` で AI にしたノートに予定時刻があり、今日の盤面に出ている時は、出力に `warning` が付きます。時刻が過ぎていれば「Obsidian が開いて Pro が有効なら 60 秒以内に AI の実行が始まりうる」、まだなら「その時刻に始まる」と、避け方（`--no-time` で時刻を消すか `--time HH:mm` で動かす）です。`--ai --no-time` のように一緒に渡せば起きません。
+
+---
+
+### `tco move` - タスク移動
+
+タスクを別の日付やスロットに移動します。
+
+```bash
+# タスクを明日に移動
+tco move tc-task-abc12345 --date 2026-03-01
+
+# タスクのスロットを変更
+tco move tc-task-abc12345 --slot "12:00-16:00"
+
+# 日付とスロットを同時に変更
+tco move tc-task-abc12345 --date 2026-03-01 --slot "8:00-12:00"
+
+# ソース日付を指定して移動（デフォルトは今日）
+tco move tc-task-abc12345 --date 2026-03-01 --from 2026-02-27
+```
+
+---
+
+### `tco delete` - タスク削除
+
+タスクを削除します。デフォルトでは一時削除（復元可能）です。
+
+```bash
+# 一時削除（DayStateに記録、復元可能）
+tco delete tc-task-abc12345
+
+# 完全削除（.trash/ に移動）
+tco delete tc-task-abc12345 --permanent
+
+# 日付を指定して削除
+tco delete tc-task-abc12345 --date 2026-02-28
+```
+
+---
+
+### `tco routinize` - ルーチン化
+
+単発タスクをルーチン（繰り返しタスク）に変換します。
+
+```bash
+# 毎日繰り返し
+tco routinize tc-task-abc12345 --type daily
+
+# 2日おきに繰り返し（開始日が必要）
+tco routinize tc-task-abc12345 --type daily --interval 2 --start 2026-03-01
+
+# 毎週月曜日に繰り返し
+tco routinize tc-task-abc12345 --type weekly --weekday 1
+
+# 毎月第2火曜日に繰り返し
+tco routinize tc-task-abc12345 --type monthly --week 2 --weekday 2
+
+# 毎月15日に繰り返し
+tco routinize tc-task-abc12345 --type monthly_date --monthday 15
+
+# 毎月末日に繰り返し
+tco routinize tc-task-abc12345 --type monthly_date --monthday last
+
+# 終了日を指定
+tco routinize tc-task-abc12345 --type daily --end 2026-12-31
+```
+
+**ルーチンタイプ一覧：**
+
+| タイプ | 説明 | 必須オプション |
+|-------|------|---------------|
+| `daily` | 毎日（または N日おき） | `--start`（interval > 1 の場合） |
+| `weekly` | 毎週の特定曜日 | `--weekday` |
+| `monthly` | 毎月の第N週・曜日 | `--week`, `--weekday` |
+| `monthly_date` | 毎月の特定日 | `--monthday` |
+
+**曜日の指定（`--weekday`）：**
+
+| 値 | 曜日 |
+|----|------|
+| 0 | 日曜日 |
+| 1 | 月曜日 |
+| 2 | 火曜日 |
+| 3 | 水曜日 |
+| 4 | 木曜日 |
+| 5 | 金曜日 |
+| 6 | 土曜日 |
+
+---
+
+### `tco remind` - リマインダー設定
+
+タスクにリマインダーを設定・解除します。
+
+```bash
+# リマインダーを設定（9:00に通知）
+tco remind tc-task-abc12345 --time 09:00
+
+# リマインダーを解除
+tco remind tc-task-abc12345 --clear
+```
+
+---
+
+### `tco start` - タスクを開始
+
+タスクのタイマーを始めます。Obsidian の TaskChute ビューを開いていれば、0.5 秒ほどで実行中として表示されます。
+
+```bash
+# 今日のタスクを開始
+tco start tc-task-abc12345
+
+# 過去の日に残っているタスクを開始（プラグインと同じく、今日に移してから開始）
+tco start tc-task-abc12345 --date 2026-02-26
+
+# tco duplicate で足した複製を開始
+tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2
+```
+
+- 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
+- もう実行中なら（日付をまたいで動いているタイマーも含む）何も足さず、`alreadyRunning: true` で成功します。
+- `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
+- `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
+
+**AI タスクの注意**：frontmatter が `ai_task: true` のノート（TaskChute Pro の AI タスク）は、既定では開始しません。何も書かずに exit 1 で、`--json` なら `reason: "ai-task"` と `isAiTask: true` が付きます。計測だけ始めると、プラグインがその行を idle に戻し、その日の AI の自動実行も止まるためです。AI を動かすのは Obsidian の ▶ か、`tco ai schedule` の予約です。計測だけでよければ `--timer-only` を付けます。
+
+```bash
+# AI タスクの計測だけを始める（AI は動かない。出力に timerOnly: true と warning が付く）
+tco start tc-task-abc12345 --timer-only
+```
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "start",
+  "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "startTime": "10:02:10",
+  "slotKey": "8:00-12:00",
+  "alreadyRunning": false
+}
+```
+
+---
+
+### `tco stop` - タスクを終了
+
+実行中のタスクを止めて、実績時間を実行ログに残します。
+
+```bash
+# 今日のタイマーを止める
+tco stop tc-task-abc12345
+
+# 日付を指定（日付をまたいで動いているタイマーは、開始した日を指定）
+tco stop tc-task-abc12345 --date 2026-02-26
+
+# 止めると同時に実行後コメントと集中度・元気度（0〜5）を残す
+tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 4 --energy 3
+```
+
+- 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
+- `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
+- 日付をまたいだ実行も、開始から終了までの時間で数えます。
+- `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
+- AI タスク（`ai_task: true`）でも計測はいつもどおり止めますが、AI の実行（ペインのターミナル）は止まりません。出力に `warning`（人向けは `Warning:` の 1 行）が付きます。止めるのは Obsidian の ■ かタブの × です。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "stop",
+  "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "startTime": "10:02:10",
+  "stopTime": "10:17:40",
+  "durationSec": 930,
+  "actualMinutes": 15,
+  "executionComment": null,
+  "focusLevel": null,
+  "energyLevel": null
+}
+```
+
+---
+
+### `tco comment` - 実行中コメント・今日のコメント
+
+実行中のタスクに、やりながらのメモを残します（プラグインの「実行中のタスクにコメントを残す」）。`--day` ならタスクではなくその日のコメント（プラグインの「今日のコメント」）です。
+
+```bash
+# 実行中のタスクにコメント
+tco comment tc-task-abc12345 "返信 3 件目まで"
+
+# 今日のコメント（送った時刻の日に残る）
+tco comment --day "今日は午前に集中する"
+
+# 日を指定（実行中コメントはタイマーが動いている日、--day は残す日）
+tco comment --day "前日の振り返り" --date 2026-02-26
+```
+
+- 実行中でなければ exit 1（プラグインも実行中のタスクにしか付けられません）。複製の実行中タスクには `--instance <instanceId>` を付けます。その日に消した・隠した実行中タスクと、AI タスク（`ai_task: true`）も exit 1 です。
+- 空のコメントは exit 1。前後の空白は取ります。`<taskId>` の後に引用符なしで続けた語は、空白でつないで 1 つのコメントにします（`--day` のコメントは引用符で囲みます）。`-` で始まるコメントは、`tco --json comment -- tc-task-abc12345 "-5分で終わりそう"` のように `--` の後に置きます（オプションは `--` より前に）。
+- 日次状態（`YYYY-MM-state.json`）のその日の `comments` に 1 件足します。ほかのコメントと、tco が知らないプラグインの項目もそのまま保ちます（書く直前にファイルを読み直します）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "comment",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "comment": { "id": "tc-comment-…", "at": 1772154000000, "text": "返信 3 件目まで" }
+}
+```
+
+`--day` では `taskId`・`instanceId` が付きません。
+
+---
+
+### `tco review` - 実行後コメント
+
+終えた実行に、振り返りのコメントと集中度・元気度（0〜5 の整数）を残します（プラグインの「コメントを残す」）。
+
+```bash
+# 今日いちばん最後に終えた実行に
+tco review tc-task-abc12345 --comment "次は先にテストを書く" --focus 4 --energy 3
+
+# 日と実行を指定（同じ日に何度か実行したとき）
+tco review tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-02-26 --energy 2
+```
+
+- `--comment`・`--focus`・`--energy` のどれか 1 つは必須。指定した物だけ書き換え、指定しない物は今の値を保ちます。`--comment ""` でコメントを空にできます。
+- 0〜5 の整数以外（`6`・`-1`・`1.5` など）は exit 1 で、何も書きません。
+- その日に終えた実行が無ければ exit 1。対象は `tco list` に done で出る実行だけです（Obsidian で消した・隠した実行には付けません）。
+- 実行ログには自分の inbox に 1 行足すだけで、プラグインが次に読み込んだときに取り込みます。プロジェクトノートへの書き写し（プラグインが行う物）は、まだしません。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "review",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "executionComment": "次は先にテストを書く",
+  "focusLevel": 4,
+  "energyLevel": 3
+}
+```
+
+---
+
+### `tco reset` - 未実行に戻す
+
+間違えて始めた・終えたタスクを、その日の未実行（idle）に戻します（プラグインの「Reset selected task」）。
+
+```bash
+# 今日の実行を取り消す
+tco reset tc-task-abc12345
+
+# 日と実行を指定（同じ日に何度か実行したとき）
+tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-02-26
+```
+
+- 実行中なら `running-task.json` の記録を外し、終えた実行なら自分の inbox に `op: "delete"` の 1 行を足します。プラグインは次に読み込んだとき、その実行を実行ログから外します。
+- 実行中と終えた実行が 1 つずつあれば両方を戻します。終えた実行（または実行中）が 2 つ以上あれば `--instance` が必要で、無ければ exit 1 で候補の instanceId を出します。
+- 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。
+- その日に削除・非表示にされたタスクは戻さず exit 1（先に `tco restore`）。
+- その日は未実行で、ほかの日（日付をまたいだ実行中）に走っているときは exit 1 でその日付を案内します（`--date` で指定）。
+- 過去の日から `tco start` して今日へ動いたタスクは、reset しても今日に残ります（プラグインと同じ）。元の日へは `tco move` で戻します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "reset",
+  "taskId": "tc-task-abc12345",
+  "instanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "was": "done",
+  "resetInstances": [
+    { "instanceId": "tc-task-abc12345::2026-02-27", "was": "done" }
+  ]
+}
+```
+
+`instanceId` と `was` は戻した中の実行中だった方（無ければ終えた方）、`resetInstances` は戻した全部（未実行なら `[]`）。未実行のとき `instanceId` はその日の行の instanceId で、その日の一覧に出ないタスク（その日が対象でないルーチンなど）では `null`。
+
+---
+
+### `tco restore` - 一時削除を戻す
+
+`tco delete`（`--permanent` なし）やプラグインでその日から外したタスクを、その日に戻します。
+
+```bash
+tco restore tc-task-abc12345
+tco restore tc-task-abc12345 --date 2026-02-26
+```
+
+- 日次状態の `deletedInstances` の削除の記録と、ルーチンの `hiddenRoutines`（その日まるごと非表示にした物）に `restoredAt` を立てます。記録は消さないので、ほかの端末にも同期で伝わります。
+- 完全削除（`--permanent`、プラグインでの通常タスクの削除）はノートが `.trash/` にあるので戻さず、exit 1 で場所を案内します。ノートを手で戻した後に打てば、その日の削除の記録も戻します。
+- 戻す物が無ければ何もせず exit 0（`restored` が両方 0）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "restore",
+  "taskId": "tc-task-abc12345",
+  "date": "2026-02-27",
+  "restored": { "deletedInstances": 1, "hiddenRoutines": 0 }
+}
+```
+
+### `tco doctor` - 使う Vault と書き先の確認
+
+tco がどの Vault を使い、どこを読み書きするかを、何も書かずに出します（deviceId も作りません）。
+
+```bash
+tco doctor
+tco doctor --json
+```
+
+出す物：
+
+| キー | 中身 |
+| --- | --- |
+| `vault` | 使う Vault の絶対パス `path`、どこから来たか `source`（`--vault` / `TCO_VAULT_PATH` / `~/.tcorc`）、`~/.tcorc` のパス `configPath` |
+| `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
+| `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
+| `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）、ゴール機能の `goals`（`goalFeatureEnabled` の on/off、`goalsFolder` の有無、ゴール数、親が見つからない・不正・循環の数）。`frontmatter-dates` と `ai-tasks` `ai-prompt-markers` `ai-host` はタスクのフォルダがある時だけ（読めなければ `frontmatter-dates` だけが NG）。AI の check はライセンスを見ず、AI も起動しません |
+| `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
+
+人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。
+
+---
+
+### `tco duplicate` - 同じ日にもう 1 回やる
+
+その日にタスクのインスタンスをもう 1 つ作ります（プラグインの「Duplicate selected task」）。同じ日に終えたタスクをもう一度やるときに使います。
+
+```bash
+# 今日の一覧にあるタスクを複製し、その複製を開始・終了する
+tco duplicate tc-task-abc12345 --json
+tco start tc-task-abc12345 --instance <instanceId>
+tco stop tc-task-abc12345 --instance <instanceId>
+
+# 複製の予定時刻（その時刻の時間帯に入る）や時間帯を指定
+tco duplicate tc-task-abc12345 --time 15:30
+tco duplicate tc-task-abc12345 --date 2026-02-26 --slot "16:00-0:00"
+```
+
+- その日の `tco list` にそのタスクが出ていなければ exit 1。元にするのは、タスクそのものの行（無ければ複製の行）です。
+- 日次状態（`YYYY-MM-state.json`）のその日の `duplicatedInstances` に 1 件と、元のすぐ後ろに来る並び順（`orders`・`ordersMeta`）を足します。ほかの項目はそのまま保ちます。Obsidian を開いていれば、画面に 2 行目が出ます。
+- 時間帯は `--slot`、無ければ `--time` の時刻の時間帯、どちらも無ければ元の行の時間帯です。
+- 打つたびに複製が 1 つ増えます（プラグインと同じ）。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "duplicate",
+  "taskId": "tc-task-abc12345",
+  "title": "朝のメールチェック",
+  "instanceId": "tc-task-abc12345_2026-02-27_dup-mm2ran40-e4235ae2",
+  "sourceInstanceId": "tc-task-abc12345::2026-02-27",
+  "date": "2026-02-27",
+  "slotKey": "8:00-12:00",
+  "scheduledTime": "09:00"
+}
+```
+
+`scheduledTime` は複製の予定時刻（`--time` が無ければ元のタスクの物、無ければ `null`）。
+
+---
+
+`tco ai`・`tco goal`・`tco project`・`tco context`・`tco skills` は [commands-ai-goals.md](commands-ai-goals.md) にあります。
+
+## AI Agent Integration
+
+`tco` は AIエージェントからの利用を想定して設計されています。
+
+### JSON モード
+
+`--json` フラグを付けると、すべてのコマンドが機械可読なJSON形式で出力します。
+
+```bash
+# AIエージェントが今日のタスクを取得
+tco list --json
+
+# タスクを追加して結果をパース
+tco add "新しいタスク" --time 10:00 --json
+
+# エラー時もJSON形式
+tco move invalid-id --date 2026-03-01 --json
+# => { "success": false, "error": "Task not found: invalid-id" }
+```
+
+### 環境変数でのセットアップ
+
+AIエージェントの設定ファイルに環境変数を追加することで、`--vault` オプションを省略できます。
+
+```bash
+export TCO_VAULT_PATH=/path/to/your/obsidian-vault
+```
+
+### ワークフロー例
+
+```bash
+# 0. この版の tco の使い方と安全弁を読む
+tco skills get tco
+
+# 1. 今日のタスクを確認
+tco list --json
+
+# 2. 新しいタスクを追加
+tco add "議事録を書く" --time 15:00 --estimate 30 --project "会議" --json
+
+# 3. タスクを明日に延期
+tco move tc-task-xxx --date tomorrow --json
+
+# 4. このタスクが何のためかを読む（プラグインが AI への依頼文の頭に付ける文面）
+tco context tc-task-www --format prompt
+
+# 5. タスクを始めて、終えたら止める
+tco start tc-task-www --json
+tco comment tc-task-www "ここまでで半分" --json
+tco stop tc-task-www --comment "見積もりより 10 分長かった" --focus 4 --energy 3 --json
+
+# 6. 完了したタスクをルーチン化
+tco routinize tc-task-yyy --type daily --json
+
+# 7. 不要なタスクを削除
+tco delete tc-task-zzz --json
+
+# 8. 間違えたら戻す（実行を未実行に、一時削除を元に）
+tco reset tc-task-www --json
+tco restore tc-task-zzz --json
+```
+
+## Data Structure
+
+tco は以下の Vault 内データを操作します。
+
+```
+YourVault/
+├── .obsidian/
+│   └── plugins/
+│       └── taskchute-plus/
+│           └── data.json              # プラグイン設定
+├── TaskChute/
+│   ├── Task/
+│   │   ├── 朝のメールチェック.md       # タスクファイル（frontmatter + 本文）
+│   │   ├── プロジェクトMTG.md
+│   │   └── ...
+│   └── Log/
+│       ├── 2026-02-state.json          # DayState（月次の日別状態）
+│       ├── running-task.json           # 実行中のタイマー（start が足し、stop が外す）
+│       ├── 2026-02-tasks.json          # 実行ログ（プラグインが書く。tco は読むだけ）
+│       ├── inbox/<deviceId>/2026-02.jsonl  # 実行ログの差分（stop が 1 行足し、プラグインが取り込む）
+│       └── ...
+```
+
+`deviceId` は初めての `tco stop` のときに `tc-dev-tco-<uuid>` を作って `~/.tcorc` に保存します。

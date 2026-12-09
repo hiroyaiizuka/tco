@@ -1,9 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
+const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version;
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
 
@@ -112,7 +114,7 @@ describe('tco doctor', () => {
         { id: 'ai-host', ok: true, message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor)' },
         { id: 'goals', ok: true, message: 'goalFeatureEnabled is off; goalsFolder is not set' },
       ],
-      tco: { version: '0.1.0', node: process.version, readonly: false },
+      tco: { version: VERSION, node: process.version, readonly: false },
     });
   });
 

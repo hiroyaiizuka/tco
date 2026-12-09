@@ -50,6 +50,8 @@ export async function initCommand(
   } else {
     console.log(`Initialized tco with vault: ${vaultPath}`);
     console.log('Config saved to ~/.tcorc');
+    console.log('Next: run `tco doctor` to check the vault and the TaskChute plugin.');
+    console.log('TaskChute for Obsidian: https://obsidian.levers.co.jp/ja/taskchute-for-obsidian');
   }
 }
 

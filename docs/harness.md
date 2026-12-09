@@ -74,11 +74,18 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `e2e/goal-link.test.ts` | `add --goal`（表示名）で `goal: "[[ノート名]]"` を書き、`show` の frontmatter と `goal show` のタスク（`source: "task"`）に出る。同じノート名のゴールが 2 つなら、パスを渡すとパスつきの linktext。`edit --goal` で付け替え、同じ値の 2 回目は `changed: []` でファイルの sha が変わらず、`--no-goal` は `goal` の行だけを消す。人向けに `goal: (none) → [[…]]`。無いゴール・名前が重なるゴール（`candidates`）・ゴール機能オフ（`--no-goal` も）は exit 1 で Vault と HOME の sha が変わらない。プロジェクトに別のゴールがあれば `warnings`、同じゴールなら add は `goal` を書かず `goal show` に `source: "project"`。`--dry-run` は `plannedWrites` で書かず、`TCO_READONLY=1` は変わる時だけ exit 1 |
 | `e2e/context.test.ts` | 4 段のゴール（会社を伸ばす > 講座を出す > 集客する > 広告）・`title` つきのプロジェクトと AI への指示・3 つのタスク（自身の `goal`、プロジェクトから受け継ぐ `goal`、レシピだけの AI タスク）で、`context --json` の全キーと順（`goalPath` は上から 3 段、`source`）、`--format prompt` の stdout が手で書いた期待の文字列と 1 文字ずつ同じ（ノートは一時 Vault の絶対パス、プロジェクト名はノート名）、受け継ぎのタスクの道筋、どちらも無いタスクで空の行と stderr の 1 行で exit 0、人向けの要約、`--json` と `--format prompt` の両方・`prompt` 以外の `--format`・無い taskId は exit 1。`--dry-run` と `TCO_READONLY=1` でも同じ出力で、Vault と HOME のファイルは変わらない（`.tcorc` を作らない） |
 | `e2e/skills.test.ts` | Vault の無い環境（`--vault` なし、`TCO_VAULT_PATH` は Vault でないフォルダ、`HOME` に `~/.tcorc` なし。同じ環境で `list` は exit 1）で、`skills list --json` が `tco` → `goals` と説明、`skills get goals` が手引きのファイルに版の目印を付けた物と 1 文字ずつ同じ、`--json` の `version` が package.json の版、無い名前は exit 1。`--dry-run` と `TCO_READONLY=1` でも同じ出力で HOME に何も書かない。単体実行：`dist/tco.js` だけを別の一時フォルダへ写し、そこを cwd にして `skills get tco` が同じ本文を出す（実行時に `skills/` を読まない証拠） |
+| `e2e/package.test.ts` | 配る形（LEV-480）。`npm pack --json` の tgz が `dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ（`.map`・`src/`・`skills/` は無い）。一時フォルダの `HOME`・`USERPROFILE`・`npm_config_cache`・`npm_config_prefix` で `npm install --global <tgz> --offline` し、入った先が同じ 4 つ（依存の `node_modules` が無い）、入った `dist/tco.js` が束ねた全パッケージ（`// node_modules/<名前>/` の印から拾う）の `<名前>@<版> (<license>)` と LICENSE の全文を持つこと、入った `package.json` の `name`・`bin`・`engines`・`publishConfig`・`license`・`prepublishOnly` と `dependencies` が無いこと。入った bin（POSIX は `<prefix>/bin/tco`、Windows は `<prefix>\tco.cmd`）で `--help`・`--version`（`package.json` の版）・`init <見本 Vault> --json`（一時 HOME に `~/.tcorc`）・`doctor --json`（`vault.source` が `~/.tcorc`）・`skills get tco`（1 行目が版の目印）。`npm pack` はビルドしない（`prepack`・`prepare` が無い）ので、`npm run test:e2e` が先に作った `dist/tco.js` を包む。Windows は `npm.cmd` と `tco.cmd` を `shell: true` で動かす（`npm.cmd` は引用符で囲まない。囲むと `%~dp0` が今のフォルダになり、npm が見つからない） |
 
 ### 手引き（`tco skills`）のずれ防止
 
 - `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。
 - `e2e/skills.test.ts` の単体実行：`dist/tco.js` 1 ファイルを写した先で手引きが出ることを見る。実行時に `skills/` を読む作りに変えると落ちる。
+
+### README と docs のリンク
+
+- `tests/docs/markdownLinks.test.ts`：`README.md`・`AGENTS.md`・`docs/*.md`・`skills/*.md` の Markdown のリンク（`[文](先)`・画像・参照形式の `[名前]: 先`。コードブロックとコードスパンの中は除く）を全部抜き出す。HTML の `<a href>` は見ない（使っていない）。相対パスと `https://github.com/hiroyaiizuka/tco/blob/main/…` の URL は、手元にそのファイルが在ること。`#…` は、相手のファイルの見出しから GitHub と同じ規則（小文字にし、文字・結合文字・10 進の数字・`_`・`-`・空白のほかを落とし（`①` や `²` も落ちる）、空白を `-` に。同じ見出しの 2 つ目からは `-1`）で作った ID に在ること。README は npm のパッケージのページでも読まれるので、相対リンクが 1 つでもあれば落ちる。README から `docs/commands.md`・`docs/commands-ai-goals.md`・`docs/development.md` へのリンクが欠けても落ちる（利用者向けの docs を足したら、この期待値と README のリンクを足す）。
+- 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`①`・`²`・`Ⓐ` のような文字は、GitHub に合わせて作られた github-slugger 2.0.0 と照らした。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
+- README のリンクは `main` の docs を指す。npm のページの README は公開した時のままなので、公開の後に docs の見出しを変えると、npm のページの早見表のリンクは見出しでなく文書の先頭に開く（ファイルの名前を変えなければ、文書は開く）。次の公開で揃う。
 
 ## 実機 E2E（plugin-e2e）
 
@@ -140,5 +147,22 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 ## リリース手順
 
-1. `npm version patch`（タグは `v` なし。`.npmrc`）。
-2. main に入ったら、本番の実行ファイル（`npm link` 元）を本人が更新する。
+npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
+
+1. main が最新で、CI の 7 ジョブ（`check`×3・`e2e`×3・`plugin-e2e`）が緑であることを確かめる（`gh run list --branch main --limit 1`）。
+2. 版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げてコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・手引きの版の目印は、ビルドが `package.json` の版を埋めるので、ほかに直すファイルは無い（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
+3. `npm ci` で `node_modules` を `package-lock.json` に揃えてから、`npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。束ねる依存（commander・gray-matter・js-yaml とその下）の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まる（CI が試していない版を `dist/tco.js` に入れて配らないため）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
+4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
+5. （任意。`e2e/package.test.ts` が同じことをしている）一時フォルダに入れて版を見る。
+
+   ```sh
+   tmp=$(mktemp -d)
+   npm pack --pack-destination "$tmp"
+   HOME="$tmp" npm_config_cache="$tmp/cache" npm install -g "$tmp"/hiroyaiizuka-tco-*.tgz --prefix "$tmp/prefix"
+   HOME="$tmp" TCO_VAULT_PATH="$tmp" "$tmp/prefix/bin/tco" --version
+   ```
+
+6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
+7. 6 で push した版のコミットで、CI の 7 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
+8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新し、`npm ci` → `npm run build` で動く（依存の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まり、`dist/tco.js` は前の版のまま）。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
+9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。
