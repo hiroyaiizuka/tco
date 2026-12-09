@@ -192,7 +192,7 @@ describe('tco context（LEV-467）', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('  goal path     会社を伸ばす > 講座を出す > 集客する (from the project)\n');
     expect(result.stdout).toContain('  instructions  TaskChute/AI/Projects/Project - 配布/AGENTS.md\n');
-    expect(result.stdout).toContain('tco context tc-task-e2e-c2 --format prompt');
+    expect(result.stdout).toContain('Add --format prompt for the goal path and instructions as the plugin words them for an AI run.');
   });
 
   it('refuses --json with --format prompt, another format, and a taskId no note has', () => {
