@@ -1,9 +1,11 @@
 import type { TaskChuteSettings } from '../types/index.js';
 import { FOLDER_NAME_PAIRS, decideFolderName, type FolderKind, type FolderState } from './folderNames.js';
+import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 
 const GROUP = 'TaskChute';
 const SUBDIR_RECIPE = 'Recipes';
 const SUBDIR_AI_LOGS = 'AI/Logs';
+const SUBDIR_AI_PROJECTS = 'AI/Projects';
 
 export interface FolderStateReader {
   getFolderState(vaultRelativeDir: string): FolderState;
@@ -29,7 +31,8 @@ export class PathService {
     const mode = this.settings.locationMode ?? 'vaultRoot';
     if (mode === 'specifiedFolder') {
       const specified = (this.settings.specifiedFolder || '').trim();
-      if (specified) return this.normalizePath(specified);
+      // As the plugin reads it, through Obsidian's normalizePath (no-break spaces, NFC).
+      if (specified) return this.normalizePath(obsidianNormalizePath(specified));
     }
     return '';
   }
@@ -86,12 +89,12 @@ export class PathService {
     return this.getChosenProjectFolderPath() ?? this.getGroupFolderPath('project');
   }
 
-  /** Only the project folder chosen in settings; null while unset. */
+  /** Only the project folder chosen in settings, through Obsidian's normalizePath as the plugin reads it; null while unset. */
   getChosenProjectFolderPath(): string | null {
     const raw = (this.settings.projectsFolder || '').trim();
     if (!raw) return null;
-    const normalized = this.normalizePath(raw);
-    return normalized || null;
+    const normalized = obsidianNormalizePath(raw);
+    return normalized === '/' ? null : normalized;
   }
 
   /** Only settings.goalsFolder; null while unset (no fallback to TaskChute/Goals). */
@@ -110,5 +113,10 @@ export class PathService {
   /** TaskChute/AI/Logs, where the plugin writes a note per AI run in YYYY-MM folders (the plugin's getAiLogsPath) */
   getAiLogsPath(): string {
     return this.join(this.resolveBase(), GROUP, SUBDIR_AI_LOGS);
+  }
+
+  /** TaskChute/AI/Projects, where each project's AI room is (the plugin's getAiProjectsPath) */
+  getAiProjectsPath(): string {
+    return this.join(this.resolveBase(), GROUP, SUBDIR_AI_PROJECTS);
   }
 }

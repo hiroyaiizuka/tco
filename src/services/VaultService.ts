@@ -1,4 +1,4 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, chmod, unlink, link, open } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
 import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
@@ -232,9 +232,52 @@ export class VaultService {
     await mkdir(dir, { recursive: true });
   }
 
-  /** Ensure a vault-relative directory exists */
-  async ensureVaultDir(vaultRelativeDir: string): Promise<void> {
-    await mkdir(this.resolve(vaultRelativeDir), { recursive: true });
+  /**
+   * The folders on the way to `vaultRelativeDir` that are not there yet, top
+   * first. A file in the way is an error, as in the plugin's ensureFolder.
+   */
+  protected missingFolders(vaultRelativeDir: string): string[] {
+    const parts = this.toVaultRelative(this.resolve(vaultRelativeDir)).split('/').filter(Boolean);
+    const missing: string[] = [];
+    for (let depth = 1; depth <= parts.length; depth += 1) {
+      const folder = parts.slice(0, depth).join('/');
+      if (this.getFolderState(folder).exists) continue;
+      if (this.fileExists(folder)) {
+        const err: NodeJS.ErrnoException = new Error(`ENOTDIR: not a directory, mkdir '${this.resolve(folder)}'`);
+        err.code = 'ENOTDIR';
+        throw err;
+      }
+      missing.push(folder);
+    }
+    return missing;
+  }
+
+  /**
+   * Ensure a vault-relative directory exists, making one folder at a time.
+   * Each folder this call makes is added to `made` (top first) as soon as it
+   * is made, so a caller undoing a failed command has them even when a deeper
+   * one fails; one another writer made meanwhile is not. Returns `made`.
+   */
+  async ensureVaultDir(vaultRelativeDir: string, made: string[] = []): Promise<string[]> {
+    for (const folder of this.missingFolders(vaultRelativeDir)) {
+      try {
+        await mkdir(this.resolve(folder));
+        made.push(folder);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST' || !this.getFolderState(folder).exists) throw err;
+      }
+    }
+    return made;
+  }
+
+  /** Removes a file this run made (to undo a command that failed partway); never anything else. */
+  async removeMadeFile(vaultRelativePath: string): Promise<void> {
+    await unlink(this.resolve(vaultRelativePath));
+  }
+
+  /** Removes a folder this run made, only while it is empty. */
+  async removeMadeFolder(vaultRelativeDir: string): Promise<void> {
+    await rmdir(this.resolve(vaultRelativeDir));
   }
 
   /** Move file to .trash/ directory */

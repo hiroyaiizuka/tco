@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS: TaskChuteSettings = {
 
 const ALLOWED_SETTINGS_KEYS = new Set([
   'locationMode', 'specifiedFolder',
-  'projectsFolder', 'projectTitlePrefix',
+  'projectsFolder', 'projectTitlePrefix', 'projectTemplatePath',
   'goalFeatureEnabled', 'goalsFolder', 'goalTitlePrefix',
   'recipeFeatureEnabled',
   'folderNames',
@@ -45,6 +45,11 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
 
   if (typeof raw.projectTitlePrefix === 'string') {
     result.projectTitlePrefix = raw.projectTitlePrefix;
+  }
+
+  // Trimmed where it is used, as the plugin's createProject does.
+  if (typeof raw.projectTemplatePath === 'string' || raw.projectTemplatePath === null) {
+    result.projectTemplatePath = raw.projectTemplatePath;
   }
 
   if (typeof raw.goalFeatureEnabled === 'boolean') {

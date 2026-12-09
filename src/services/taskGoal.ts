@@ -17,7 +17,7 @@ export type TaskGoalChoice =
   | { goal: null } |
   { goal: GoalNote; goalsFolder: string; loaded: GoalNotesResult };
 
-type GoalChosen = Extract<TaskGoalChoice, { goal: GoalNote }>;
+export type GoalChosen = Extract<TaskGoalChoice, { goal: GoalNote }>;
 
 interface InheritedGoal {
   goal: GoalNote;
@@ -70,16 +70,23 @@ function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Recor
 }
 
 /**
- * `goal: "[[<linktext>]]"` as setNoteGoal writes it, the linktext Obsidian's
- * fileToLinktext(goal, taskPath, true) gives under its default "shortest" link
- * format (shortestLinktext). Throws when such a link would not lead back to the goal.
+ * The `[[<linktext>]]` setNoteGoal writes into the note at `notePath`, a task's
+ * or a project's: the linktext Obsidian's fileToLinktext(goal, notePath, true)
+ * gives under its default "shortest" link format (shortestLinktext). Throws
+ * when such a link would not lead back to the goal.
  */
-function goalValue(choice: GoalChosen, taskPath: string): WrittenAs {
-  const link = `[[${shortestLinktext(choice.goal.path, countNoteNames(filesWith(choice, taskPath)))}]]`;
-  if (linkedGoalPath(choice, taskPath, { [GOAL_LINK_KEY]: link }) !== choice.goal.path) {
+export function goalLink(choice: GoalChosen, notePath: string): string {
+  const link = `[[${shortestLinktext(choice.goal.path, countNoteNames(filesWith(choice, notePath)))}]]`;
+  if (linkedGoalPath(choice, notePath, { [GOAL_LINK_KEY]: link }) !== choice.goal.path) {
     throw new Error(`A link to ${choice.goal.path} would not lead back to it ` +
       '(a [[link]] cannot hold its name as it is, for example # | ^ [ ] or a space at either end); nothing was written.');
   }
+  return link;
+}
+
+/** `goal: "[[<linktext>]]"` as setNoteGoal writes it (goalLink). */
+function goalValue(choice: GoalChosen, taskPath: string): WrittenAs {
+  const link = goalLink(choice, taskPath);
   return new WrittenAs(link, [`${GOAL_LINK_KEY}: ${toYamlQuoted(link)}`]);
 }
 

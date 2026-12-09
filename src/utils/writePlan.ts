@@ -1,4 +1,4 @@
-export type PlannedWriteOp = 'write' | 'append' | 'create' | 'trash' | 'rename';
+export type PlannedWriteOp = 'write' | 'append' | 'create' | 'trash' | 'rename' | 'mkdir';
 
 /** One write a command would make; `path` is absolute (the vault's files and ~/.tcorc alike). */
 export interface PlannedWrite {

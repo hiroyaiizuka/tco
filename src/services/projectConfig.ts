@@ -5,7 +5,7 @@
 import { readWikilinkPath, shortestLinktext } from '../utils/wikilink.js';
 
 const PROJECT_STATUS_KEY = 'status';
-const PROJECT_INSTRUCTIONS_LINK_KEY = 'ai_instructions';
+export const PROJECT_INSTRUCTIONS_LINK_KEY = 'ai_instructions';
 const DEFAULT_PROJECT_STATUS = 'todo';
 
 const FRONTMATTER_BLOCK = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;

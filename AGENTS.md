@@ -38,6 +38,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 - 全コマンドが `--json` を持つ。失敗は `{ "success": false, "error": ... }` を出して exit 1。成功は exit 0。
 - 何度実行しても壊れない（冪等）。消す・上書きするは既定でやらない（`--permanent` などの明示の指定でだけ）。
   - 例外: `tco ai link` は既存の `obsidian_sync` を既定で置き換える（対象は 1 キーだけで、置き換え時に warning を出す）。
+  - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートと AI の部屋を作る（ある物は上書きしない）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す。
 - Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`、`src/utils/textInput.ts`））。パスは `src/utils/security.ts` を通す。
 - ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
 - 依存を足す前に、必要性とバンドルの増え方を PR に書く。

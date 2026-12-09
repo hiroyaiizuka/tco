@@ -17,6 +17,7 @@ const NON_WRITING = new Set([
   'canWrite',
   'canAppend',
   'getAvailableTrashPath',
+  'missingFolders',
   // Lists only the AI run log folders, which no tco command writes into.
   'listFolders',
   // Only checks whether a TaskChute folder exists and has entries, before writes happen.
@@ -64,6 +65,7 @@ describe('PlannedVaultService', () => {
       { op: 'write', path: join(vaultPath, 'TaskChute/Log/running-task.json'), bytes: 2 },
       { op: 'append', path: join(vaultPath, 'TaskChute/Log/inbox/dev/2026-12.jsonl'), bytes: 3 },
       { op: 'create', path: join(vaultPath, 'TaskChute/Log/2026-12-state.json'), bytes: 2 },
+      { op: 'mkdir', path: join(vaultPath, 'TaskChute/New') },
       { op: 'trash', path: join(vaultPath, 'TaskChute/Task/daily-task.md') },
     ]);
     expect(await readdir(join(vaultPath, 'TaskChute/Log'))).toEqual(before);
@@ -109,6 +111,46 @@ describe('PlannedVaultService', () => {
     expect(listed).toContain('./TaskChute/Task/New.md');
     expect(listed).not.toContain('./TaskChute/Task/daily-task.md');
     expect(listed).toContain('./TaskChute/Task/routine-task.md');
+  });
+
+  it('plans a missing folder once, and sees planned folders and notes as the disk would hold them', async () => {
+    await vault.ensureVaultDir('TaskChute/New/Deep');
+    await vault.ensureVaultDir('TaskChute/New/Deep');
+    await vault.ensureVaultDir('TaskChute/Log');
+    await vault.writeFile('TaskChute/Hidden/.cache/note.md', 'x');
+
+    expect(plan.writes.filter(w => w.op === 'mkdir')).toEqual([{ op: 'mkdir', path: join(vaultPath, 'TaskChute/New/Deep') }]);
+    expect(vault.getFolderState('TaskChute/New/Deep')).toEqual({ exists: true, filled: false });
+    expect(vault.getFolderState('TaskChute/New')).toEqual({ exists: true, filled: true });
+    expect(vault.getFolderState('TaskChute/Hidden')).toEqual({ exists: true, filled: false });
+    expect(vault.getFolderState('TaskChute/Ne')).toEqual({ exists: false, filled: false });
+    await vault.createFile('TaskChute/New/Deep/Note.md', 'x');
+    expect(vault.getFolderState('TaskChute/New/Deep')).toEqual({ exists: true, filled: true });
+    expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('New');
+  });
+
+  it('refuses a folder where a file is, on disk or planned, as the real run does', async () => {
+    const real = new VaultService(vaultPath);
+    await real.writeFile('Blocked.md', 'x');
+    await vault.writeFile('Planned/Note.md', 'x');
+
+    for (const dir of ['Blocked.md', 'Blocked.md/Room', 'Planned/Note.md/Room']) {
+      await expect(vault.ensureVaultDir(dir)).rejects.toMatchObject({ code: 'ENOTDIR' });
+      await expect(real.ensureVaultDir(dir.replace('Planned/Note.md', 'Blocked.md'))).rejects.toMatchObject({ code: 'ENOTDIR' });
+    }
+    expect(plan.writes.filter(w => w.op === 'mkdir')).toEqual([]);
+  });
+
+  it('answers the folders it plans, and takes back a planned file and folder without touching the disk', async () => {
+    expect(await vault.ensureVaultDir('TaskChute/AI/Projects/Room')).toEqual(['TaskChute/AI', 'TaskChute/AI/Projects', 'TaskChute/AI/Projects/Room']);
+    expect(await vault.ensureVaultDir('TaskChute/AI/Projects/Room')).toEqual([]);
+    await vault.createFile('TaskChute/AI/Projects/Room/AGENTS.md', '');
+    await vault.removeMadeFile('TaskChute/AI/Projects/Room/AGENTS.md');
+    await vault.removeMadeFolder('TaskChute/AI/Projects/Room');
+
+    expect(vault.fileExists('TaskChute/AI/Projects/Room/AGENTS.md')).toBe(false);
+    expect(vault.getFolderState('TaskChute/AI/Projects/Room')).toEqual({ exists: false, filled: false });
+    expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('AI');
   });
 
   it('still refuses a path outside the vault', async () => {

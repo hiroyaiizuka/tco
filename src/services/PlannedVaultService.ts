@@ -1,5 +1,6 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { VaultService } from './VaultService.js';
+import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 
@@ -18,9 +19,27 @@ function notFound(absPath: string): NodeJS.ErrnoException {
 export class PlannedVaultService extends VaultService {
   /** Absolute path to the content a planned write left, or null for a file planned away. */
   private readonly overlay = new Map<string, string | null>();
+  /** Absolute paths of the folders planned (ensureVaultDir). */
+  private readonly plannedFolders = new Set<string>();
 
   constructor(vaultPath: string, private readonly plan: WritePlan) {
     super(vaultPath);
+  }
+
+  /** As on disk, with the folders and notes planned so far: a planned note's folders exist and are filled. */
+  override getFolderState(vaultRelativeDir: string): FolderState {
+    const onDisk = super.getFolderState(vaultRelativeDir);
+    if (onDisk.filled) return onDisk;
+    const absDir = this.resolve(vaultRelativeDir);
+    const planned = [...this.overlay].filter(([, content]) => content !== null).map(([absPath]) => absPath);
+    const inside = [...planned, ...this.plannedFolders]
+      .map(absPath => relative(absDir, absPath))
+      .filter(rel => rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
+    return {
+      exists: onDisk.exists || inside.length > 0 || this.plannedFolders.has(absDir),
+      // As on disk: a child whose name starts with a dot does not fill the folder.
+      filled: inside.some(rel => !rel.split(sep)[0].startsWith('.')),
+    };
   }
 
   override async readFile(vaultRelativePath: string): Promise<string> {
@@ -114,7 +133,25 @@ export class PlannedVaultService extends VaultService {
 
   override async ensureDir(_absoluteOrRelativePath: string): Promise<void> {}
 
-  override async ensureVaultDir(_vaultRelativeDir: string): Promise<void> {}
+  /** A folder not there yet is planned (`mkdir`), its parents with it, as the real one makes them. */
+  override async ensureVaultDir(vaultRelativeDir: string, made: string[] = []): Promise<string[]> {
+    const missing = this.missingFolders(vaultRelativeDir);
+    if (missing.length === 0) return made;
+    const absPath = this.resolve(vaultRelativeDir);
+    if (this.plan.checkAccess && !(await canWriteIn(absPath))) throw permissionDenied(absPath);
+    this.plan.record('mkdir', absPath);
+    this.plannedFolders.add(absPath);
+    made.push(...missing);
+    return made;
+  }
+
+  override async removeMadeFile(vaultRelativePath: string): Promise<void> {
+    this.overlay.delete(this.resolve(vaultRelativePath));
+  }
+
+  override async removeMadeFolder(vaultRelativeDir: string): Promise<void> {
+    this.plannedFolders.delete(this.resolve(vaultRelativeDir));
+  }
 
   override async moveToTrash(vaultRelativePath: string): Promise<string> {
     const content = await this.readFile(vaultRelativePath);

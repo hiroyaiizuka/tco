@@ -1,6 +1,6 @@
 # ゴールに沿って動く（tco context とゴール・プロジェクト）
 
-タスクを始める前にゴールの道筋とプロジェクトの指示を tco context で読み、その目的に沿って動いて、達成ラインへの近づき具合を報告する手順。
+タスクを始める前にゴールの道筋とプロジェクトの指示を tco context で読み、その目的に沿って動いて、達成ラインへの近づき具合を報告する手順。プロジェクトを作ってタスクをつなぐ手順も。
 
 TaskChute のタスクは、ゴール（目的と達成ラインを書いたノート）とプロジェクトにつながっています。Obsidian で AI タスクを ▶ すると、プラグインは AI への依頼文の頭に「ゴールの道筋」と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI にはそれが届かないので、自分で読みに行きます。全体の使い方と安全弁は `tco skills get tco` にあります。
 
@@ -92,7 +92,28 @@ tco edit <taskId> --no-goal --json
 - `tco add "<名前>" --project "<プロジェクト>" --goal "<ゴール>"` で、ゴールがプロジェクトのゴールと同じなら、`goal` は書かずにプロジェクトから受け継がせます（プラグインの「タスクを追加」と同じ）。
 - プロジェクトに別のゴールがあれば、書いた上で `warnings` に `project-goal-not-inherited` が出ます。タスク自身のゴールが勝ち、プロジェクトのゴールは受け継ぎません。本人に、どちらのゴールに向けたタスクかを伝えます。
 
-## 4. 周りを見る
+## 4. プロジェクトを作ってタスクをつなぐ
+
+本人が「〇〇のプロジェクトを作って、このタスクをそこに入れて」と言った時です。つなぐためのオプションはありません。作った時の `project.linkValue` を、そのまま `tco edit --project` に渡します。
+
+```sh
+tco project add "LP を作る" --goal "集客する" --dry-run --json
+tco project add "LP を作る" --goal "集客する" --json
+tco edit <taskId> --project '[[Project - LP を作る]]' --json
+tco project show "LP を作る" --json
+tco context <taskId> --json
+```
+
+- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
+- `warnings` に `project-link-unresolvable` が出たら、名前に `#` があってリンクで指せないので、タスクをつなげません。本人に名前を変えてもらいます。
+- `--json` の `project.linkValue`（例 `[[Project - LP を作る]]`。同じノート名がほかにあれば `[[TaskChute/Projects/Project - LP を作る]]` のようなパス）を、書き換えずに `tco edit <taskId> --project` に渡します。
+- つなぐのは、本人が名前を挙げたタスクだけです。同じゴールのタスクでも、挙げられていなければ動かしません。
+- 別のプロジェクトにつながっているタスクを移すのは、本人がそのタスクを名前で挙げた時だけです。移す前に、持ち主に確かめます。
+- タスク自身の `goal` は書き換えません。効くゴールはタスク自身の `goal`、無ければプロジェクトの `goal` です。どちらが効いているかは `tco context <taskId> --json` の `goal.source`（`task` / `project`）で確かめます。
+- つないだ後、`tco project show` の `tasks` にそのタスクが出ることを確かめます。
+- AI への指示は、出力の `room.agents`（`<部屋>/AGENTS.md`）に書くか、Obsidian のプロジェクトの編集画面から書きます。`AGENTS.md` が空のうちは指示なしです（`tco project show` の `instructions` は `null`）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入るので、本人が中身を頼んだ時だけ書きます。
+
+## 5. 周りを見る
 
 どれも読むだけです。
 
@@ -110,7 +131,7 @@ tco project show "配布" --json
 - `tco project list`：プロジェクトの状態・ゴール・AI への指示の有無・つながるタスク数。
 - `tco project show <プロジェクト>`：ゴールと上の道筋・つながるタスク・AI への指示の本文。パス・ノート名・表示名のどれでも指せます。
 
-## 5. ゴールが無い時
+## 6. ゴールが無い時
 
 タスクに効くゴールが無い時（タスクにもプロジェクトにも `goal` が無い、またはゴール機能がオフ）の `tco context`：
 

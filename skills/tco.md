@@ -137,6 +137,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco goal show <goal>` | ゴール 1 つの目的・達成ライン・つながるタスク | |
 | `tco project list` | プロジェクトの一覧（`--status`） | |
 | `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
+| `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |
 | `tco skills list` | tco に同梱の手引きの一覧 | |
 | `tco skills get <name>` | 手引きを 1 つ出す | |
 

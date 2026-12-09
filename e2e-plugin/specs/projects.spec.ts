@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { openProjectEditDialog } from '../helpers/projects';
 import { PLUGIN_ID } from '../obsidian/paths';
 
 // LEV-466: AI instructions saved through the real plugin's project "Edit" dialog
@@ -59,18 +60,6 @@ async function setLicensed(page: Page, licensed: boolean): Promise<void> {
   }, { id: PLUGIN_ID, on: licensed });
 }
 
-/** Opens the project's "Edit" dialog the way a person does: the project note active, then the command. */
-async function openEditDialog(page: Page) {
-  await page.evaluate(async path => {
-    const app = window.app as unknown as ObsidianFiles;
-    await app.workspace.getLeaf(true).openFile(app.vault.getAbstractFileByPath(path));
-  }, PROJECT);
-  expect(await page.evaluate(id => window.app.commands.executeCommandById(id), `${PLUGIN_ID}:edit-project-ai-instructions`)).toBe(true);
-  const modal = page.locator('.project-edit-modal');
-  await expect(modal).toBeVisible();
-  return modal;
-}
-
 test('AI instructions saved by the plugin are read by tco project show and list with the same text', async ({ obsidian, tco }) => {
   const { page } = obsidian;
 
@@ -94,7 +83,7 @@ test('AI instructions saved by the plugin are read by tco project show and list 
 
   // Save the instructions through the plugin's own dialog (ProjectInstructionsStore.save makes the AI room).
   await setLicensed(page, true);
-  const modal = await openEditDialog(page);
+  const modal = await openProjectEditDialog(page, PROJECT);
   const dialogName = await modal.locator('.project-edit-title').inputValue();
   const dialogTasks = await modal.locator('.project-edit-tasks__list .project-edit-tasks__name').evaluateAll(
     inputs => inputs.map(input => (input as HTMLInputElement).value),
@@ -112,7 +101,7 @@ test('AI instructions saved by the plugin are read by tco project show and list 
   }, ROOM_AGENTS)).toBe(true);
 
   // What the plugin reads back as the instructions: the dialog shows ProjectInstructionsStore.read.
-  const reopened = await openEditDialog(page);
+  const reopened = await openProjectEditDialog(page, PROJECT);
   const pluginInstructions = await reopened.locator('.project-instructions-input').inputValue();
   await reopened.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(reopened).toBeHidden();

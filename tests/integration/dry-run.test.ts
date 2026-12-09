@@ -216,6 +216,19 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => ['write vault/TaskChute/Task/Unlinked AI.md'],
     },
     {
+      command: 'project add',
+      prepare: async () => ['project', 'add', 'Planned'],
+      writes: () => [
+        'mkdir vault/TaskChute/Projects',
+        'mkdir vault/TaskChute/AI/Projects/Project - Planned',
+        'create vault/TaskChute/AI/Projects/Project - Planned/AGENTS.md',
+        'create vault/TaskChute/AI/Projects/Project - Planned/CLAUDE.md',
+        'create vault/TaskChute/AI/Projects/Project - Planned/MEMORY.md',
+        'mkdir vault/TaskChute/AI/Projects/Project - Planned/sources',
+        'create vault/TaskChute/Projects/Project - Planned.md',
+      ],
+    },
+    {
       command: 'init',
       prepare: async () => ['init', sandbox.vault],
       writes: () => ['write home/.tcorc'],
