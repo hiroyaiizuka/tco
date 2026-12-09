@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
@@ -22,6 +24,25 @@ async function waitForGoal(page: Page, filePath: string, value: string | null): 
     const frontmatter = app.metadataCache.getCache(p)?.frontmatter;
     return frontmatter ? frontmatter.goal ?? null : 'not indexed';
   }, filePath)).toBe(value);
+}
+
+/** The path Obsidian gives the note at `filePath`, however it spells the name's Unicode, once it is indexed. */
+async function obsidianPath(page: Page, filePath: string): Promise<string> {
+  const handle = await page.waitForFunction(p => {
+    const app = window.app as unknown as {
+      vault: { getMarkdownFiles(): Array<{ path: string }> };
+      metadataCache: { getCache(path: string): { frontmatter?: unknown; headings?: unknown } | null };
+    };
+    const file = app.vault.getMarkdownFiles().find(f => f.path.normalize('NFC') === p.normalize('NFC'));
+    const cache = file && app.metadataCache.getCache(file.path);
+    return cache && (cache.frontmatter || cache.headings) ? file.path : null;
+  }, filePath);
+  return handle.jsonValue() as Promise<string>;
+}
+
+/** Code points past ASCII as \uXXXX, so NFC and NFD spellings read differently in a failure. */
+function codePoints(text: string | undefined): string | undefined {
+  return text?.replace(/[^\x20-\x7e]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /** Each goal's tasks in the plugin's goal tree, as `<task path> (<task|project>)`, sorted. */
@@ -51,7 +72,7 @@ function readTreeTasks(page: Page): Promise<Record<string, string[]>> {
 }
 
 test('tasks tco links with --goal show under their goal in the plugin\'s goal tree, written as setNoteGoal writes them', async ({ obsidian, tco }) => {
-  const { page } = obsidian;
+  const { page, vaultDir } = obsidian;
   await enableGoals(page);
   const alpha = await createGoalViaModal(page, { name: 'Alpha Goal' });
   const beta = await createGoalViaModal(page, { name: 'Beta Goal' });
@@ -73,6 +94,13 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
   }, launch);
   await waitForIndexed(page, launch);
 
+  // Goal notes named in NFD, as some macOS tools and sync clients name files; the second shares its name, in NFC, with an old note.
+  const nfdGoals = ['TaskChute/Goals/Goal - ガイド.md', 'TaskChute/Goals/Goal - ブログ.md'].map(p => p.normalize('NFD'));
+  for (const goalPath of nfdGoals) fs.writeFileSync(path.join(vaultDir, goalPath), '---\nstatus: todo\n---\n');
+  fs.writeFileSync(path.join(vaultDir, 'Archive/Goal - ブログ.md'.normalize('NFC')), '# an old note\n');
+  const [guide, blog] = await Promise.all(nfdGoals.map(goalPath => obsidianPath(page, goalPath)));
+  await obsidianPath(page, 'Archive/Goal - ブログ.md');
+
   const own = tco.json<Added>('add', 'Own task', '--goal', 'Alpha Goal');
   const dupTask = tco.json<Added>('add', 'Dup task', '--goal', dup);
   const caseTask = tco.json<Added>('add', 'Case task', '--goal', 'Case Goal');
@@ -80,6 +108,8 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
   const carried = tco.json<Added>('add', 'Carried', '--project', 'Project - Launch', '--goal', 'Beta Goal');
   const moved = tco.json<Added>('add', 'Moved', '--goal', 'Alpha Goal');
   const unlinked = tco.json<Added>('add', 'Unlinked', '--goal', 'Alpha Goal');
+  const guideTask = tco.json<Added>('add', 'Guide task', '--goal', 'ガイド');
+  const blogTask = tco.json<Added>('add', 'Blog task', '--goal', 'ブログ');
   expect(overrides.warnings).toEqual([expect.objectContaining({ code: 'project-goal-not-inherited', path: launch })]);
   expect(carried.warnings).toEqual([]);
 
@@ -95,6 +125,8 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
   await waitForGoal(page, carried.filePath, null);
   await waitForGoal(page, moved.filePath, '[[Goal - Beta Goal]]');
   await waitForGoal(page, unlinked.filePath, null);
+  await waitForIndexed(page, guideTask.filePath);
+  await waitForIndexed(page, blogTask.filePath);
 
   await openGoalTree(page);
   const expected = {
@@ -102,6 +134,8 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
     [beta]: [`${carried.filePath} (project)`, `${moved.filePath} (task)`].sort(),
     [dup]: [`${dupTask.filePath} (task)`],
     [caseGoal]: [`${caseTask.filePath} (task)`],
+    [guide]: [`${guideTask.filePath} (task)`],
+    [blog]: [`${blogTask.filePath} (task)`],
   };
   await expect.poll(() => readTreeTasks(page)).toEqual(expected);
 
@@ -136,6 +170,9 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
     [caseTask.filePath, caseGoal],
     [overrides.filePath, alpha],
     [moved.filePath, beta],
+    [guideTask.filePath, guide],
+    [blogTask.filePath, blog],
   ] as Array<[string, string]>);
-  for (const line of lines) expect(line.tco, line.path).toBe(line.plugin);
+  expect(lines.map(line => [line.path, codePoints(line.tco)]), `Obsidian's goal paths: ${codePoints(guide)}, ${codePoints(blog)}`)
+    .toEqual(lines.map(line => [line.path, codePoints(line.plugin)]));
 });
