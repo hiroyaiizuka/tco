@@ -351,7 +351,7 @@ export class GoalService {
    */
   async showGoal(query: string): Promise<GoalShowResult> {
     const loaded = await this.loadGoalNotes();
-    const goal = findGoal(loaded, query);
+    const goal = await this.find(query, loaded);
     return buildGoalShow({
       goal,
       goals: loaded.goals,
