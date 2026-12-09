@@ -399,7 +399,7 @@ export class GoalService {
     return readGoalLinks({
       goalsFolder,
       vaultFiles,
-      projectFiles: await this.vault.listMarkdownFiles(this.pathService.getProjectFolderPath()),
+      projectFiles: inVaultSpelling(await this.vault.listMarkdownFiles(this.pathService.getProjectFolderPath()), vaultFiles),
       taskFiles: await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath()),
       projectTitlePrefix: typeof prefix === 'string' ? prefix : DEFAULT_PROJECT_TITLE_PREFIX,
       readFrontmatter: filePath => this.readFrontmatter(filePath),

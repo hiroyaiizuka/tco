@@ -91,12 +91,15 @@ function matchExact(index: VaultIndex, targetNfc: string): Candidate | null {
 
 /**
  * The vault file at `path`, or null. Unicode forms compare alike, but case
- * must match and no `.md` is added, as with Obsidian's
+ * must match (unless `anyCase`) and no `.md` is added, as with Obsidian's
  * `getAbstractFileByPath(normalizePath(path))`.
  */
-export function findVaultFile(path: string, vaultFiles: readonly string[]): string | null {
+export function findVaultFile(path: string, vaultFiles: readonly string[], { anyCase = false } = {}): string | null {
   const target = normalizeVaultPath(path).normalize('NFC');
-  return target ? indexOf(vaultFiles).byNfc.get(target)?.original ?? null : null;
+  if (!target) return null;
+  const index = indexOf(vaultFiles);
+  const found = index.byNfc.get(target) ?? (anyCase ? index.byLower.get(target.toLowerCase()) : undefined);
+  return found?.original ?? null;
 }
 
 function depthOf(path: string): number {

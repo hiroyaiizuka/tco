@@ -149,11 +149,12 @@ export function pickEffectiveGoal<T>(taskGoal: T | null, projectGoal: T | null):
 /**
  * A folder listing in the spelling of `vaultFiles`, sorted. A folder listing
  * starts with the folder as set while links resolve to the spelling on disk,
- * and the two differ for an NFD folder on macOS. A file `vaultFiles` lacks
- * (under a symlinked folder, which the vault-wide walk skips) keeps its spelling.
+ * and the two differ for an NFD folder, or a setting in another case, on
+ * macOS. Exact spellings win; a file `vaultFiles` lacks (under a symlinked
+ * folder, which the vault-wide walk skips) keeps its spelling.
  */
 export function inVaultSpelling(folderFiles: readonly string[], vaultFiles: readonly string[]): string[] {
-  return folderFiles.map(file => findVaultFile(file, vaultFiles) ?? file).sort();
+  return folderFiles.map(file => findVaultFile(file, vaultFiles, { anyCase: true }) ?? file).sort();
 }
 
 /**

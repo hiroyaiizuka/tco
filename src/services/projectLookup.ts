@@ -15,13 +15,13 @@ export class ProjectLookupError extends Error {
 
 /**
  * The one project `query` names (see matchNotes, which goal show uses too).
- * Throws ProjectLookupError when nothing matches, or when two or more
- * projects match (listing them as `candidates`).
+ * Throws ProjectLookupError when nothing matches (with `why`, such as a missing
+ * projects folder), or when two or more projects match (listing them as `candidates`).
  */
-export function findProject<T extends ProjectRef>(projects: readonly T[], query: string): T {
+export function findProject<T extends ProjectRef>(projects: readonly T[], query: string, why?: string): T {
   const matches = matchNotes(projects, query);
   if (matches.length === 1) return matches[0];
-  if (matches.length === 0) throw new ProjectLookupError(`Project not found: "${query}"`);
+  if (matches.length === 0) throw new ProjectLookupError(`Project not found: "${query}"${why ? ` (${why})` : ''}`);
   throw new ProjectLookupError(
     `"${query}" matches ${matches.length} projects; pass one of their paths: ${matches.map(p => p.path).join(', ')}`,
     matches.map(({ path, name }) => ({ path, name })),

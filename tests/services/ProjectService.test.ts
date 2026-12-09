@@ -27,6 +27,13 @@ class NfdDiskVault extends VaultService {
   }
 }
 
+/** A disk that finds `projects` as `Projects`, as macOS does; a folder listing starts with the folder as the caller spelled it. */
+class CaseInsensitiveDiskVault extends VaultService {
+  override resolve(vaultRelativePath: string): string {
+    return super.resolve(vaultRelativePath.replace(/^projects(?=\/|$)/, 'Projects'));
+  }
+}
+
 describe('projectConfig helpers', () => {
   it('names a project by its title, else its note name, without the title prefix (plugin projectName)', () => {
     expect(projectName('Project - Launch', {}, 'Project - ')).toBe('Launch');
@@ -334,6 +341,7 @@ describe('ProjectService', () => {
         message: 'Projects folder "TaskChute/Projects" does not exist',
       }],
     });
+    await expect(none.showProject('Launch')).rejects.toThrow('Project not found: "Launch" (Projects folder "TaskChute/Projects" does not exist)');
 
     await writeVaultFile('TaskChute/Project/Project - Legacy.md', '---\nstatus: todo\n---\n');
     const singular = await createService({});
@@ -358,7 +366,7 @@ describe('ProjectService', () => {
     await writeVaultFile('プロジェクト/Project - 配布.md', '---\nstatus: todo\ngoal: "[[Goal - 下]]"\n---\n');
     await writeVaultFile('TaskChute/Tasks/t1.md', '---\ntaskId: tc-task-1\nproject: "[[Project - 配布]]"\n---\n');
     await writeVaultFile('TaskChute/Tasks/t2.md', '---\ntaskId: tc-task-2\nproject_path: プロジェクト/Project - 配布.md\n---\n');
-    const service = await createService({ goalFeatureEnabled: true, goalsFolder: 'ゴール', projectsFolder: 'プロジェクト' }, NfdDiskVault);
+    const { goals, projects: service } = await createServices({ goalFeatureEnabled: true, goalsFolder: 'ゴール', projectsFolder: 'プロジェクト' }, NfdDiskVault);
 
     const detail = await service.showProject('配布');
     expect(detail.project.taskCount).toBe(2);
@@ -367,6 +375,15 @@ describe('ProjectService', () => {
     expect(detail.ancestors.map(goal => goal.name)).toEqual(['上']);
     expect(detail.warnings).toEqual([]);
     expect((await service.listProjects()).projects.map(project => [project.taskCount, project.goal?.name])).toEqual([[2, '下']]);
+    expect((await goals.showGoal('下')).projects.map(project => project.path)).toEqual([detail.project.path]);
+  });
+
+  it('links tasks to projects when the projects folder setting differs in case from the disk, as macOS finds it', async () => {
+    await writeVaultFile('Projects/Project - A.md', '---\nstatus: todo\n---\n');
+    await writeVaultFile('TaskChute/Tasks/t.md', '---\ntaskId: tc-task-t\nproject: "[[Project - A]]"\n---\n');
+    const service = await createService({ projectsFolder: 'projects' }, CaseInsensitiveDiskVault);
+
+    expect((await service.listProjects()).projects.map(project => [project.path, project.taskCount])).toEqual([['Projects/Project - A.md', 1]]);
   });
 
   it('lists the projects and goals in folders that are symlinks inside the vault', async () => {
@@ -389,7 +406,7 @@ describe('ProjectService', () => {
     expect((await service.listProjects()).projects.map(project => [project.name, project.taskCount])).toEqual([['A', 0], ['B', 1]]);
   });
 
-  it('reads a task\'s id as the plugin does: trimmed, an empty one missing, taskchuteId before it was renamed', async () => {
+  it('reads a task\'s id as the other tco commands do: taskId trimmed, an empty one missing, taskchuteId not read', async () => {
     await writeVaultFile('Projects/Project - Ids.md', '---\nstatus: todo\n---\n');
     await writeVaultFile('TaskChute/Tasks/a.md', '---\ntaskId: "  tc-task-a  "\nproject: "[[Project - Ids]]"\n---\n');
     await writeVaultFile('TaskChute/Tasks/b.md', '---\ntaskId: ""\ntaskchuteId: tc-task-b\nproject: "[[Project - Ids]]"\n---\n');
@@ -398,7 +415,7 @@ describe('ProjectService', () => {
 
     expect((await service.showProject('Ids')).tasks).toEqual([
       { taskId: 'tc-task-a', path: 'TaskChute/Tasks/a.md', name: 'a' },
-      { taskId: 'tc-task-b', path: 'TaskChute/Tasks/b.md', name: 'b' },
+      { taskId: null, path: 'TaskChute/Tasks/b.md', name: 'b' },
       { taskId: null, path: 'TaskChute/Tasks/c.md', name: 'c' },
     ]);
   });
@@ -416,9 +433,7 @@ describe('ProjectService', () => {
     const missing = await createService({ goalFeatureEnabled: true, goalsFolder: 'Nowhere', projectsFolder: 'Projects' });
     expect((await missing.listProjects()).warnings.map(w => [w.code, w.path])).toEqual([
       ['goals-folder-missing', 'Nowhere'],
-      ['goal-not-found', 'Projects/Project - Broken.md'],
       ['instructions-not-found', 'Projects/Project - Broken.md'],
-      ['goal-not-found', 'Projects/Project - Launch.md'],
     ]);
     expect((await missing.showProject('Plain')).warnings).toEqual([expect.objectContaining({ code: 'goals-folder-missing', path: 'Nowhere' })]);
   });

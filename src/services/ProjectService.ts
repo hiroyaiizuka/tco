@@ -12,16 +12,13 @@ import {
 import {
   DEFAULT_PROJECT_TITLE_PREFIX,
   GOAL_LINK_KEY,
-  GOAL_TREE_ORDER_KEY,
-  compareOrder,
   inVaultSpelling,
   isProjectInstructionsFrontmatter,
   readLinkedGoalPath,
-  readOrder,
-  resolveTaskProjectPath,
 } from './goalConfig.js';
 import { ancestorsOf } from './goalShow.js';
 import { findProject } from './projectLookup.js';
+import { linkProjectTasks, type ProjectTask } from './projectTasks.js';
 import {
   countNoteNames,
   instructionsText,
@@ -30,8 +27,7 @@ import {
   readProjectStatus,
 } from './projectConfig.js';
 import { readWikilinkPath, resolveLink } from '../utils/wikilink.js';
-import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
-import { text } from '../utils/logKeys.js';
+import { taskNoteName } from '../utils/taskTitle.js';
 import { projectName } from '../utils/projectName.js';
 
 /** The note an AI run of the project's tasks gets as instructions, and that text. */
@@ -53,12 +49,6 @@ export interface ProjectSummary {
   linkValue: string;
 }
 
-export interface ProjectTask {
-  taskId: string | null;
-  path: string;
-  name: string;
-}
-
 export type ProjectWarningCode =
   | 'projects-folder-missing' |
   'invalid-frontmatter' |
@@ -76,6 +66,8 @@ export interface ProjectListResult {
   projects: ProjectSummary[];
   warnings: Array<ProjectWarning | GoalWarning>;
 }
+
+export type { ProjectTask };
 
 export interface ProjectDetail {
   project: ProjectSummary & { frontmatter: Record<string, unknown> };
@@ -110,10 +102,6 @@ interface ProjectSet extends VaultIndex {
   setupWarnings: Array<ProjectWarning | GoalWarning>;
 }
 
-interface LinkedTask extends ProjectTask {
-  order: number | null;
-}
-
 const GOAL_SETUP_WARNINGS: ReadonlySet<GoalWarningCode> = new Set(['goals-folder-unset', 'goals-folder-missing']);
 
 function byName(left: { name: string; path: string }, right: { name: string; path: string }): number {
@@ -137,7 +125,7 @@ export class ProjectService {
   /** Every project note (sub folders too, instructions notes left out), by name; `status` keeps only that status. */
   async listProjects(filter: { status?: string } = {}): Promise<ProjectListResult> {
     const set = await this.loadProjects();
-    const tasks = await this.tasksByProject(set);
+    const tasks = await this.linkTasks(set);
     const shown = set.projects.filter(project => filter.status === undefined || project.status === filter.status);
     return {
       projectsFolder: set.projectsFolder,
@@ -152,8 +140,9 @@ export class ProjectService {
    */
   async showProject(query: string): Promise<ProjectDetail> {
     const set = await this.loadProjects();
-    const project = findProject(set.projects, query);
-    const tasks = await this.tasksByProject(set);
+    const missingFolder = set.setupWarnings.find(warning => warning.code === 'projects-folder-missing');
+    const project = findProject(set.projects, query, missingFolder?.message);
+    const tasks = await this.linkTasks(set);
     const goalNote = set.goals.goals.find(goal => goal.path === project.goal?.path);
     const ancestors = goalNote ? ancestorsOf(goalNote, set.goals.goals) : [];
     const goalChain = new Set([project.goal?.path, ...ancestors.map(goal => goal.path)]);
@@ -162,7 +151,7 @@ export class ProjectService {
       body: project.body,
       goal: project.goal,
       ancestors,
-      tasks: (tasks.get(project.path) ?? []).map(({ taskId, path, name }) => ({ taskId, path, name })),
+      tasks: tasks.get(project.path) ?? [],
       instructions: project.instructions,
       warnings: [...set.setupWarnings, ...project.warnings, ...set.goals.warnings.filter(warning => goalChain.has(warning.path))],
     };
@@ -205,7 +194,7 @@ export class ProjectService {
     const prefix = this.settingsService.getSettings().projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX;
     return {
       path,
-      name: projectName(taskNoteName(path).normalize('NFC'), frontmatter, prefix),
+      name: projectName(taskNoteName(path), frontmatter, prefix),
       status: readProjectStatus(frontmatter),
       goal: this.linkedGoal(path, frontmatter, goals, vaultFiles, warnings),
       instructions: await this.readInstructions(path, frontmatter, vaultFiles, warnings),
@@ -216,7 +205,10 @@ export class ProjectService {
     };
   }
 
-  /** The goal `goal` points at while goals are on; a link that misses the goals folder is a warning. */
+  /**
+   * The goal `goal` points at while goals are on; a link that misses the goals
+   * folder is a warning, unless a setup warning already says why no goal is found.
+   */
   private linkedGoal(
     path: string,
     frontmatter: Record<string, unknown>,
@@ -225,6 +217,7 @@ export class ProjectService {
     warnings: ProjectWarning[],
   ): GoalRef | null {
     if (goals.goalFeature === 'off' || !goals.goalsFolder) return null;
+    if (goals.warnings.some(warning => GOAL_SETUP_WARNINGS.has(warning.code))) return null;
     const goalPath = readLinkedGoalPath(path, frontmatter, goals.goalsFolder, vaultFiles);
     const goal = goals.goals.find(note => note.path === goalPath);
     if (goal) return { path: goal.path, name: goal.name };
@@ -258,36 +251,23 @@ export class ProjectService {
     }
   }
 
-  /**
-   * The tasks in the task folder linked to each project (`project_path`, else
-   * the `project` link; ProjectInstructionsProvider.resolveTaskProjectFile),
-   * in `goal_order`, then by name.
-   */
-  private async tasksByProject(set: ProjectSet): Promise<Map<string, LinkedTask[]>> {
-    const byProject = new Map<string, LinkedTask[]>(set.projects.map(project => [project.path, []]));
-    for (const path of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      let frontmatter: Record<string, unknown>;
-      try {
-        frontmatter = this.frontmatterService.noteFromText(await this.vault.readFile(path)).frontmatter;
-      } catch {
-        continue;
-      }
-      const list = byProject.get(resolveTaskProjectPath(path, frontmatter, set.vaultFiles) ?? '');
-      list?.push({
-        taskId: text(frontmatter.taskId) ?? text(frontmatter.taskchuteId) ?? null,
-        path,
-        name: displayTitle({ frontmatter, name: taskNoteName(path) }),
-        order: readOrder(frontmatter[GOAL_TREE_ORDER_KEY]),
-      });
-    }
-    for (const list of byProject.values()) {
-      list.sort((left, right) => compareOrder(left.order, right.order) || byName(left, right));
-    }
-    return byProject;
+  private async linkTasks(set: ProjectSet): Promise<Map<string, ProjectTask[]>> {
+    return linkProjectTasks(
+      set.projects.map(project => project.path),
+      await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath()),
+      set.vaultFiles,
+      async path => {
+        try {
+          return this.frontmatterService.noteFromText(await this.vault.readFile(path)).frontmatter;
+        } catch {
+          return null;
+        }
+      },
+    );
   }
 }
 
-function summarize(project: LoadedProject, tasks: ReadonlyMap<string, readonly LinkedTask[]>): ProjectSummary {
+function summarize(project: LoadedProject, tasks: ReadonlyMap<string, readonly ProjectTask[]>): ProjectSummary {
   return {
     path: project.path,
     name: project.name,

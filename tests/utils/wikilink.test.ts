@@ -104,6 +104,7 @@ describe('wikilink', () => {
       expect(findVaultFile('/Projects//Project - A.md', files)).toBe('Projects/Project - A.md');
       expect(findVaultFile('ゴール/上.md', files)).toBe(files[1]);
       expect(findVaultFile('projects/project - a.md', files)).toBeNull();
+      expect(findVaultFile('projects/project - a.md', files, { anyCase: true })).toBe('Projects/Project - A.md');
       expect(findVaultFile('Projects/Project - A', files)).toBeNull();
       expect(findVaultFile('', files)).toBeNull();
     });
