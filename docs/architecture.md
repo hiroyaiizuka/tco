@@ -35,6 +35,7 @@ src/
 │   ├─ projectRoom      project add / project edit が使う AI の部屋の名前・中身・`ai_instructions`・`legacyToAgents`・`replaceBody`（プラグインの `ProjectInstructionsStore` の写し）
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
+│   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
 │   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
 └─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）
@@ -73,6 +74,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-12 実行中・実行後コメントのプロジェクトノートログ同期（LEV-479）。プラグイン `3.1.3`（`LEV-462` PR #344）の `projectNoteLogMarkdown.ts` を `src/services/projectNoteLogMarkdown.ts` に完全移植し、`ProjectNoteSyncService` から `tco comment`（実行中のみ、`--day` は除く）・`tco stop --comment`（非空のみ）・`tco review --comment`（`--focus`/`--energy` のみは触らない）でプロジェクトノートの `## ログ` 節（見出しが無ければ末尾に日本語見出し `## ログ` を追加）に書き写す。タスクからのプロジェクト解決は `resolveTaskProjectPath` を使い、見つからない・`taskchute_kind: project-instructions` のときはコマンドを落とさず `warnings`（`project-not-found`）を返す（既存 `--json` の後方互換のため、`warnings` が 0 件のときはキーを省略）。タスクノートが実行開始後に移動・削除されていたときは `findTaskByTaskId` にフォールバックする。すべての読み書きは `VaultService` を通すため、`--dry-run` の `plannedWrites` と `TCO_READONLY=1` 拒否がそのまま効く。`e2e-plugin/obsidian/paths.ts` の `PLUGIN_RELEASE` を `3.1.3` に上げ、`project-note-log.spec.ts` でプラグイン画面との共存・連動編集／削除を検証する。崩れる条件：プラグインが `projectNoteLogMarkdown.ts` の見出し・箇条書き書式（`HH:MM ` / `✓ ` / 4 スペース子箇条書き）を変えたら `project-note-log.spec.ts` が落ちる。
 
 - 2026-12-12 `tco goal add` / `tco goal edit`（LEV-470）。ゴール作成はプラグイン `GoalRepository.create`（3.1.1 / 3.1.3 同一）に合わせて `goalTitlePrefix`＋`sanitizeGoalFileName`（空なら `Goal`）、衝突採番は ` 2`, ` 3`…、`processFrontMatter` で `parent_goal` → `status: todo` → `due`（引用符なし）の順に書き、本文は日本語テンプレート `goalNoteTemplate`（`## 目的` / `## 達成ライン` / `## メモ`）を使う。`--purpose` / `--success-line` 未指定時はモーダル作成ノートとバイト単位で完全一致させ、指定時は `replaceGoalSection`（ATX/setext 見出しエスケープ＋`['', ...lines, '']`）で書くことで直後の同値 `goal edit` の冪等性（`changed: false`）を両立させた。ゴール編集は `setFrontmatterKeys` で変更行のみ更新（`due` は `WrittenAs` で引用符なし出力、`parent_goal` は解決先が同じなら表記維持）、循環親は `loaded.linkedParents` に対する `reachesNode` で自分自身と子孫を拒否（プラグイン `GoalRepository.selectableParents` と同一）、節編集はフロントマターと BOM を分離した本文側でコードフェンス内の `#` を無視する `headingLines`（プラグイン `AiProposalApplier.ts` 写し）で書き換える。`--order <n>` は `GoalRepository.move` と同じく変更後の親の下の兄弟へ `1, 2, 3...` を振り、既に同じ `order` の兄弟には書き込まず、複数ファイル更新の途中失敗時は全復元ロールバックする。崩れる条件：プラグインが `GoalRepository` の命名・採番・frontmatter 順・`move`・`AiProposalApplier` のエスケープ規則を変えたら `goal-write.spec.ts` が落ちる。
 

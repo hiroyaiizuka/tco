@@ -17,11 +17,11 @@ export const OBSIDIAN_APPIMAGE_SHA256 = 'e0d8e0a611624de8c9c7dcd8a9e648279fb0a0d
  */
 export const PLUGIN_RELEASE = {
   repo: 'hiroyaiizuka/taskchute-for-obsidian',
-  tag: '3.1.1',
+  tag: '3.1.3',
   sha256: {
-    'main.js': 'db970a1181d0754243dbfa4537712ab1d2197459fd7a452bfd7ea854e5bc5f45',
-    'manifest.json': 'e58785fbba03e82e650ebb24b19ad05b9f446bb92de2d0ac5a113f38c7c8fbbf',
-    'styles.css': 'af22ca471466f892cda208543358997e759cc70875f0f441f96d0bd45e24014e',
+    'main.js': '96321670e9535e7eed809c006e964fcda91022e0e4b0511347616cd60b103965',
+    'manifest.json': '44e6b93fc9eb4fe326ba81a48b08045539311174a34ee45fc4789bb3477b5949',
+    'styles.css': 'e2b582da4b6e0bfae695fa0e46151b5ddcbff8f77a2971d666b9c714d70211d3',
   },
 } as const;
 

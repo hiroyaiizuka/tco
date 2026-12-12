@@ -7,8 +7,13 @@ import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import {
+  resolveTaskDisplayTitle,
+  type ProjectNoteSyncService,
+  type ProjectNoteSyncWarning,
+} from './ProjectNoteSyncService.js';
 import { generateInstanceId } from '../utils/id.js';
-import { displayTitle } from '../utils/taskTitle.js';
+import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
@@ -41,6 +46,7 @@ export interface StopResult {
   energyLevel?: number;
   /** The timer's note is an AI task: stopping the timer leaves the AI run going. */
   isAiTask: boolean;
+  warnings: ProjectNoteSyncWarning[];
 }
 
 /**
@@ -63,6 +69,7 @@ export class TaskExecutionService {
     private readonly executionLogService: ExecutionLogService,
     private readonly dayStateService: DayStateService,
     private readonly sectionConfig: SectionConfigService,
+    private readonly projectNoteSyncService: ProjectNoteSyncService,
   ) {}
 
   /**
@@ -209,7 +216,9 @@ export class TaskExecutionService {
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
     const deviceId = await this.configService.getOrCreateDeviceId();
     const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
-    const { title, isAiTask: aiTask } = await this.noteOf(record, taskId);
+    const note = await this.noteOf(record, taskId);
+    const { title, isAiTask: aiTask } = note;
+    const startDateKey = formatDate(start);
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -224,10 +233,29 @@ export class TaskExecutionService {
       ...(hasReview(review) ? { ...review, isCompleted: true } : {}),
     };
 
-    // Log first, then drop the timer: if tco dies in between, the timer is
-    // still there and a second stop rewrites the same instanceId (an upsert)
-    // instead of losing the execution.
-    await this.executionLogService.appendUpsert(deviceId, formatDate(start), payload, now);
+    // Log and copy any execution comment to the project note first, then drop
+    // the timer: if writing either fails (e.g. EACCES on the project note), the
+    // timer stays in running-task.json so a retry of `tco stop` rewrites the
+    // same instanceId (an upsert) and completes the sync instead of failing as
+    // not running.
+    await this.executionLogService.appendUpsert(deviceId, startDateKey, payload, now);
+
+    let warnings: ProjectNoteSyncWarning[] = [];
+    if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
+      const synced = await this.projectNoteSyncService.syncExecutionComment({
+        taskPath: note.taskPath,
+        frontmatter: note.frontmatter,
+        dateKey: startDateKey,
+        taskTitle: resolveTaskDisplayTitle(
+          { frontmatter: note.frontmatter, name: note.name ?? '' },
+          record.taskTitle,
+        ),
+        previousText: undefined,
+        nextText: review.executionComment,
+      });
+      warnings = synced.warnings;
+    }
+
     await this.runningTaskService.removeRecords([record]);
     await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
 
@@ -244,24 +272,46 @@ export class TaskExecutionService {
       focusLevel: payload.focusLevel,
       energyLevel: payload.energyLevel,
       isAiTask: aiTask,
+      warnings,
     };
   }
 
   /**
    * The note a timer runs: its shown name (the note's title, else the
-   * record's file name) and whether it is an AI task. A note renamed or
-   * removed since the timer started keeps the record's name; it is looked up
-   * by taskId only to tell whether it is an AI task.
+   * record's file name), whether it is an AI task, and its frontmatter for
+   * project-note sync. A note renamed or removed since the timer started keeps
+   * the record's name; it is looked up by taskId for the AI warning and
+   * project-note sync.
    */
-  private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{ title: string; isAiTask: boolean }> {
+  private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{
+    title: string;
+    isAiTask: boolean;
+    taskPath: string | null;
+    name: string | null;
+    frontmatter: Record<string, unknown> | null;
+  }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch(() => null);
-    if (frontmatter) return { title: displayTitle({ frontmatter, name: record.taskTitle }), isAiTask: isAiTask(frontmatter) };
+    if (frontmatter) {
+      return {
+        title: displayTitle({ frontmatter, name: record.taskTitle }),
+        isAiTask: isAiTask(frontmatter),
+        taskPath: record.taskPath,
+        name: taskNoteName(record.taskPath),
+        frontmatter,
+      };
+    }
     const id = record.taskId || taskId;
-    // Only for the warning: a folder tco cannot read must not keep a timer from stopping.
+    // Only for the warning and project-note sync: a folder tco cannot read must not keep a timer from stopping.
     const moved = isValidTaskId(id) ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null) : null;
-    return { title: record.taskTitle, isAiTask: isAiTask(moved?.frontmatter) };
+    return {
+      title: record.taskTitle,
+      isAiTask: isAiTask(moved?.frontmatter),
+      taskPath: moved?.filePath ?? null,
+      name: moved ? taskNoteName(moved.filePath) : null,
+      frontmatter: moved?.frontmatter ?? null,
+    };
   }
 
   /** `task` is the row's note when the caller has it; else the record's note is read. */
