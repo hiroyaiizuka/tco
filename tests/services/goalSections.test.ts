@@ -1,4 +1,11 @@
-import { PURPOSE_HEADINGS, SUCCESS_LINE_HEADINGS, extractSection } from '../../src/services/goalSections';
+import {
+  PURPOSE_HEADINGS,
+  SUCCESS_LINE_HEADINGS,
+  escapeGoalSectionText,
+  extractSection,
+  replaceGoalSection,
+  validateGoalSectionInput,
+} from '../../src/services/goalSections';
 
 describe('extractSection (plugin GoalPath.extractSection)', () => {
   it('reads a section at any heading depth, up to the next heading of the same or a higher level', () => {
@@ -33,5 +40,58 @@ describe('extractSection (plugin GoalPath.extractSection)', () => {
     expect(extractSection('## 目的\n## 達成ライン\nx', PURPOSE_HEADINGS)).toBe('');
     expect(extractSection('## 目的\nfirst\n## 目的\nsecond', PURPOSE_HEADINGS)).toBe('first');
     expect(extractSection('目的\n#目的\nnot a heading', PURPOSE_HEADINGS)).toBe('');
+  });
+});
+
+describe('replaceGoalSection & escapeGoalSectionText (plugin AiProposalApplier)', () => {
+  it('escapes ATX and setext heading lines and rejects NUL bytes or leading ---', () => {
+    expect(escapeGoalSectionText('# Title\n   ## Sub\n---\n===\nnormal')).toBe('\\# Title\n   \\## Sub\n\\---\n\\===\nnormal');
+    expect(validateGoalSectionInput('--purpose', '  hello\r\nworld  ')).toBe('hello\nworld');
+    expect(() => validateGoalSectionInput('--purpose', 'a\0b')).toThrow('null bytes');
+    expect(() => validateGoalSectionInput('--purpose', '---\nfoo')).toThrow('cannot start with "---"');
+  });
+
+  it('ignores headings inside frontmatter comments and fenced code blocks (backticks and tildes), preserving BOM and CRLF', () => {
+    const raw = [
+      '\uFEFF---',
+      '# 目的',
+      'status: todo',
+      '---',
+      '~~~md',
+      '## 目的',
+      'inside tilde fence',
+      '~~~',
+      '## 目的',
+      '',
+      '旧',
+      '',
+      '## 達成ライン',
+      '',
+      '旧ライン',
+      '',
+    ].join('\r\n');
+
+    const once = replaceGoalSection(raw, PURPOSE_HEADINGS, '目的', '新');
+    expect(once).toBe([
+      '\uFEFF---',
+      '# 目的',
+      'status: todo',
+      '---',
+      '~~~md',
+      '## 目的',
+      'inside tilde fence',
+      '~~~',
+      '## 目的',
+      '',
+      '新',
+      '',
+      '## 達成ライン',
+      '',
+      '旧ライン',
+      '',
+    ].join('\r\n'));
+
+    // Second run with the same value is byte-for-byte identical.
+    expect(replaceGoalSection(once, PURPOSE_HEADINGS, '目的', '新')).toBe(once);
   });
 });

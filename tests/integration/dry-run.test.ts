@@ -216,6 +216,34 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => ['write vault/TaskChute/Task/Unlinked AI.md'],
     },
     {
+      command: 'goal add',
+      prepare: async () => {
+        await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+          locationMode: 'vaultRoot',
+          goalFeatureEnabled: true,
+          goalsFolder: 'TaskChute/Goals',
+        });
+        return ['goal', 'add', 'Planned goal', '--due', '2026-12-31'];
+      },
+      writes: () => [
+        'mkdir vault/TaskChute/Goals',
+        'create vault/TaskChute/Goals/Goal - Planned goal.md',
+      ],
+    },
+    {
+      command: 'goal edit',
+      prepare: async () => {
+        await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+          locationMode: 'vaultRoot',
+          goalFeatureEnabled: true,
+          goalsFolder: 'TaskChute/Goals',
+        });
+        await live('goal', 'add', 'Editable goal');
+        return ['goal', 'edit', 'Editable goal', '--status', 'in-progress', '--due', '2026-12-31'];
+      },
+      writes: () => ['write vault/TaskChute/Goals/Goal - Editable goal.md'],
+    },
+    {
       command: 'project add',
       prepare: async () => ['project', 'add', 'Planned'],
       writes: () => [
