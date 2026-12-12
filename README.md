@@ -1,6 +1,6 @@
 # tco - TaskChute for Obsidian CLI
 
-AIエージェント（Claude Code、Cline、Codex 等）がCLI経由で [TaskChute for Obsidian](https://github.com/hiroyaiizuka/taskchute-for-obsidian) (Obsidian プラグイン) のタスクデータを操作するためのCLIツールです。
+AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経由で [TaskChute for Obsidian](https://github.com/hiroyaiizuka/taskchute-for-obsidian) (Obsidian プラグイン) のタスクデータを操作するためのCLIツールです。
 
 完全ローカル動作。ネットワーク通信なし。Obsidian Vault 内のファイルを直接読み書きします。
 

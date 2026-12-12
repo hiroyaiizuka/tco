@@ -305,7 +305,7 @@ export function createProgram(): Command {
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
     .option('--ai', 'Make it an AI task (ai_task: true) as the plugin\'s add-task modal writes it; ' +
     'tco only writes the note, TaskChute in Obsidian runs it')
-    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex or cursor (default: claude)')
+    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex, cursor or antigravity (default: claude)')
     .option('--prompt <text>', 'AI task: the prompt')
     .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)')
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list')
@@ -506,7 +506,7 @@ export function createProgram(): Command {
     'as the plugin\'s "Change task type" writes it; tco only writes the note, TaskChute in Obsidian runs it')
     .option('--no-ai', 'Make an AI task a human task again: removes ai_task, ai_task_host, ai_task_args, ai_task_cwd and obsidian_sync; ' +
     'the body, its Prompt section included, stays')
-    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex or cursor')
+    .option('--host <host>', 'AI task: the AI CLI to run, claude, codex, cursor or antigravity')
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list (\'\' removes them)')
     .option('--cwd <path>', 'AI task: the folder to run in, a relative one read against the vault (\'\' removes it)')
     .option('--prompt <text>', 'AI task: the prompt, written between the Prompt section\'s markers (\'\' clears it)')

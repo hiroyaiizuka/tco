@@ -632,9 +632,44 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       ['ai-logs', true, 'TaskChute/AI/Logs: 1 month folder(s), 1 run note(s)'],
       ['ai-tasks', true, expect.stringMatching(/^1 AI task note\(s\): 0 linked/)],
       ['ai-prompt-markers', true, 'No AI task note has incomplete prompt markers'],
-      ['ai-host', true, 'No AI task note lacks a known ai_task_host (claude, codex, cursor)'],
+      ['ai-host', true, 'No AI task note lacks a known ai_task_host (claude, codex, cursor, antigravity)'],
     ]);
     expect(snapshot()).toEqual(before);
+  });
+
+  it('add --ai --host antigravity → show / list --ai / doctor、edit --host antigravity が動く', () => {
+    const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
+    const added = sandbox.json<{ taskId: string; filePath: string; ai: { host: string } }>(
+      'add', 'e2e antigravity ai', '--date', today, '--ai', '--host', 'antigravity', '--prompt', 'Run with antigravity');
+    expect(added.status).toBe(0);
+    expect(added.body.ai.host).toBe('antigravity');
+    const { taskId, filePath } = added.body;
+    expect(readFileSync(sandbox.path(filePath), 'utf8')).toContain('ai_task: true\nai_task_host: antigravity\n');
+
+    const shown = sandbox.json<{ ai: { host: string } }>('show', taskId);
+    expect(shown.status).toBe(0);
+    expect(shown.body.ai.host).toBe('antigravity');
+    expect(sandbox.run('show', taskId).stdout).toContain('  host       antigravity\n');
+
+    const ai = sandbox.json<{ tasks: Array<{ taskId: string; aiHost?: string }> }>('list', today, '--ai').body.tasks;
+    expect(ai).toContainEqual(expect.objectContaining({ taskId, aiHost: 'antigravity' }));
+
+    const doctor = sandbox.json<{ checks: Array<{ id: string; ok: boolean; message: string }> }>('doctor');
+    expect(doctor.status).toBe(0);
+    expect(doctor.body.checks.find(check => check.id === 'ai-host')).toEqual({
+      id: 'ai-host',
+      ok: true,
+      message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor, antigravity)',
+    });
+
+    const otherId = sandbox.json<{ taskId: string }>('add', 'e2e edit to antigravity', '--date', today, '--ai', '--host', 'claude').body.taskId;
+    const edited = sandbox.json<{ changed: string[]; ai: { host: string } }>('edit', otherId, '--host', 'antigravity');
+    expect(edited.status).toBe(0);
+    expect(edited.body).toMatchObject({ changed: ['ai_task_host'], ai: { host: 'antigravity' } });
+    expect(sandbox.json<{ ai: { host: string } }>('show', otherId).body.ai.host).toBe('antigravity');
+
+    expect(sandbox.run('add', '--help').stdout.replace(/\s+/g, ' ')).toContain('claude, codex, cursor or antigravity (default: claude)');
+    expect(sandbox.run('edit', '--help').stdout.replace(/\s+/g, ' ')).toContain('claude, codex, cursor or antigravity');
   });
 
   it('add --ai → ai schedule → show に予定時刻と今日 → もう一度で changed: false → start --timer-only → ai schedule は exit 1', () => {

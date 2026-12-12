@@ -83,6 +83,9 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         linked: { enabled: true, taskTitle: 'Inbox zero', matchType: 'contains' },
       });
       expect(await show('tc-task-daily-001')).toMatchObject({ isAiTask: false, ai: null, lastAiRun: null });
+
+      await box.write('TaskChute/Task/ai-antigravity.md', aiNote('tc-task-ai-ag', ['ai_task_host: antigravity'], ['# ai-antigravity']));
+      expect((await show('tc-task-ai-ag')).ai).toMatchObject({ host: 'antigravity' });
     });
 
     it('has lastAiRun null when the plugin has not run it', async () => {
@@ -225,6 +228,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
     }
 
     it('--ai lists only AI tasks, --human only the others, and the default all of them', async () => {
+      await box.write('TaskChute/Task/ai-antigravity.md', aiNote('tc-task-ai-ag', ['ai_task_host: antigravity'], ['# x']));
       await box.write('TaskChute/Task/ai-unknown-host.md', aiNote('tc-task-ai-unknown', ['ai_task_host: gemini'], ['# x']));
       await box.write('TaskChute/Task/ai-string.md', aiNote('tc-task-ai-string', [], ['# x']).replace('ai_task: true', 'ai_task: "true"'));
 
@@ -232,7 +236,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       const ai = await rows({ ai: true });
       const human = await rows({ human: true });
 
-      expect(ai.map(row => [row.taskId, row.aiHost])).toEqual([[AI, 'codex'], ['tc-task-ai-unknown', 'claude']]);
+      expect(ai.map(row => [row.taskId, row.aiHost])).toEqual([['tc-task-ai-ag', 'antigravity'], [AI, 'codex'], ['tc-task-ai-unknown', 'claude']]);
       expect(human.map(row => row.taskId)).toEqual(all.filter(row => row.isAiTask === false).map(row => row.taskId));
       expect(human.map(row => row.taskId)).toContain('tc-task-ai-string');
       expect(human.every(row => !('aiHost' in row))).toBe(true);
@@ -265,6 +269,8 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         ['## Prompt', START, 'x', END]));
       await box.write('TaskChute/Task/ai-linked-scheduled.md', aiNote('tc-task-ai-3', ['ai_task_host: cursor', 'scheduled_time: "09:30"',
         'obsidian_sync:', '  enabled: true', '  taskTitle: Inbox', '  matchType: exact'], ['## Prompt', START, 'x', END]));
+      await box.write('TaskChute/Task/ai-antigravity.md', aiNote('tc-task-ai-ag', ['ai_task_host: antigravity'],
+        ['## Prompt', START, 'x', END]));
       await box.write('TaskChute/Task/ai-broken.md', aiNote('tc-task-ai-4', ['ai_task_host: gemini', '開始時刻: "25:00"'],
         ['## Prompt', START, 'no end']));
       await box.write('TaskChute/Task/ai-reversed.md', aiNote('tc-task-ai-5', [], ['## Prompt', END, 'x', START]));
@@ -282,7 +288,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         {
           id: 'ai-tasks',
           ok: true,
-          message: '5 AI task note(s): 2 linked to a task by obsidian_sync, 1 with a scheduled_time and no link ' +
+          message: '6 AI task note(s): 2 linked to a task by obsidian_sync, 1 with a scheduled_time and no link ' +
             '(the plugin\'s automatic run may start these)',
         },
         {
@@ -294,7 +300,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         {
           id: 'ai-host',
           ok: true,
-          message: '2 AI task note(s) have no ai_task_host or one other than claude/codex/cursor; ' +
+          message: '2 AI task note(s) have no ai_task_host or one other than claude/codex/cursor/antigravity; ' +
             'the plugin runs them with claude: TaskChute/Task/ai-broken.md, TaskChute/Task/ai-reversed.md',
         },
       ]);

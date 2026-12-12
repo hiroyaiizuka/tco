@@ -100,7 +100,7 @@ describe('editCommand', () => {
     [{ ai: false, args: '', cwd: '', promptFile: '-' }, '--no-ai cannot be used with --args, --cwd, --prompt-file.'],
     [{ prompt: 'a', promptFile: '-' }, '--prompt and --prompt-file cannot be used together.'],
     [{ bodyFile: '-', promptFile: '-' }, '--body-file - and --prompt-file - cannot both read stdin.'],
-    [{ host: 'gpt' }, 'Invalid --host "gpt". Use one of: claude, codex, cursor.'],
+    [{ host: 'gpt' }, 'Invalid --host "gpt". Use one of: claude, codex, cursor, antigravity.'],
     [{ cwd: 'a\u0007b' }, '--cwd must not contain control characters.'],
     [{ cwd: '  ' }, '--cwd is blank; use --cwd \'\' to remove the folder.'],
     [{ args: ' \t' }, '--args is blank; use --args \'\' to remove the arguments.'],
@@ -127,6 +127,9 @@ describe('editCommand', () => {
   it('passes the AI options: --args as argv tokens, a trimmed --cwd, \'\' as a removal, --ai and --no-ai', async () => {
     expect(await run({ ai: true, host: 'codex', args: '--model "o 3" \'\'', cwd: ' ./sub ', prompt: '# P' })).toHaveBeenCalledWith(TASK_ID, {
       ai: { kind: 'set', toAi: true, host: 'codex', args: ['--model', 'o 3', ''], cwd: './sub', prompt: '# P' },
+    });
+    expect(await run({ host: 'antigravity' })).toHaveBeenCalledWith(TASK_ID, {
+      ai: { kind: 'set', toAi: false, host: 'antigravity' },
     });
     expect(await run({ args: '', cwd: '', prompt: '' })).toHaveBeenCalledWith(TASK_ID, {
       ai: { kind: 'set', toAi: false, args: null, cwd: null, prompt: '' },
