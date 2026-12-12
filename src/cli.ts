@@ -22,6 +22,8 @@ import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
+import { GoalCreateService } from './services/GoalCreateService.js';
+import { GoalEditService } from './services/GoalEditService.js';
 import { ProjectService } from './services/ProjectService.js';
 import { ProjectCreateService } from './services/ProjectCreateService.js';
 import { ProjectEditService } from './services/ProjectEditService.js';
@@ -51,6 +53,8 @@ import { aiLogsCommand } from './commands/aiLogs.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
+import { goalAddCommand } from './commands/goalAdd.js';
+import { goalEditCommand, type GoalEditOptions } from './commands/goalEdit.js';
 import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
@@ -86,6 +90,8 @@ export interface ServiceContainer {
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
   goalService: GoalService;
+  goalCreateService: GoalCreateService;
+  goalEditService: GoalEditService;
   projectService: ProjectService;
   projectCreateService: ProjectCreateService;
   projectEditService: ProjectEditService;
@@ -152,6 +158,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
     goalService,
+    goalCreateService: new GoalCreateService(vault, goalService),
+    goalEditService: new GoalEditService(vault, goalService),
     projectService,
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
@@ -578,10 +586,48 @@ export function createProgram(): Command {
       });
     });
 
-  // tco goal <subcommand>: Goals (reads only)
+  // tco goal <subcommand>: Goals
   const goal = program
     .command('goal')
-    .description('Goals: read the goal list, hierarchy, and one goal with its projects and tasks (reads only)');
+    .description('Goals: create, edit, and read goal notes, their hierarchy, projects and tasks');
+
+  // tco goal add <name>
+  goal
+    .command('add')
+    .description('Create a goal note in goalsFolder as the plugin\'s "Create goal" dialog does (status: todo, ' +
+      'standard sections), with optional parent goal, due date, purpose, and success line. Needs the goal feature on')
+    .argument('<name>', 'Goal name (goalTitlePrefix is added unless already present)')
+    .option('--parent <goal>', 'Parent goal, named by its vault path, note name or display name (as in tco goal show)')
+    .option('--due <YYYY-MM-DD>', 'Due date (valid calendar date in YYYY-MM-DD)')
+    .option('--purpose <text>', 'Initial text for the purpose section (## 目的)')
+    .option('--success-line <text>', 'Initial text for the success-line section (## 達成ライン)')
+    .action(async (name: string, cmdOpts: { parent?: string; due?: string; purpose?: string; successLine?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await goalAddCommand(services, name, { json, ...cmdOpts });
+      });
+    });
+
+  // tco goal edit <goal>
+  const goalEdit = goal
+    .command('edit')
+    .description('Edit a goal note: parent goal, status, due date, purpose, success line, and sibling order. ' +
+      'Changes only the requested frontmatter lines and sections; file name does not change. Needs the goal feature on')
+    .argument('<goal>', 'Vault path, note name, or display name (without goalTitlePrefix) of the goal')
+    .option('--parent <goal>', 'Set parent goal, named by vault path, note name or display name (refuses self/descendants)')
+    .option('--no-parent', 'Remove parent_goal (make this a top-level goal)')
+    .option('--status <status>', 'todo, in-progress or done')
+    .option('--due <YYYY-MM-DD>', 'Set due date (valid calendar date in YYYY-MM-DD)')
+    .option('--no-due', 'Remove the due date')
+    .option('--purpose <text>', 'Replace the purpose section (## 目的 / ## Purpose; \'\' clears it)')
+    .option('--success-line <text>', 'Replace the success-line section (## 達成ライン / ## Success line; \'\' clears it)')
+    .option('--order <n>', 'Position among siblings under the same parent (integer >= 1; renumbers siblings as needed)');
+  const goalEditGiven = new Set<string>();
+  for (const option of goalEdit.options) goalEdit.on(`option:${option.name()}`, () => goalEditGiven.add(option.name()));
+  goalEdit.action(async (query: string, cmdOpts: Omit<GoalEditOptions, 'json' | 'given' | 'help'>) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await goalEditCommand(services, query, { json, ...cmdOpts, given: goalEditGiven, help: goalEdit.helpInformation() });
+    });
+  });
 
   // tco goal list
   goal

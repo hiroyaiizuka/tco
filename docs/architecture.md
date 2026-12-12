@@ -26,7 +26,9 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える。ゴールは `taskGoal.ts`）
 │   ├─ AiScheduleService    ai schedule（AI タスクの scheduled_time と target_date を行単位で書く。起動はしない）
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
-│   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
+│   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`・`goalSections.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
+│   ├─ GoalCreateService    goal add（ゴールノートをプラグインの `GoalRepository.create` と同じ名前・` 2` 始まりの採番・`processFrontMatter`・テンプレートで作り、途中失敗時はロールバックする）
+│   ├─ GoalEditService      goal edit（ゴールノートの `parent_goal`・`status`・`due`・`order` を行単位で書き換え、循環親を拒否し、目的・達成ラインの節置換と `GoalRepository.move` 準拠の兄弟並び替えを行う）
 │   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値。`projectConfig.ts`）
 │   ├─ ProjectCreateService project add（プロジェクトのノートを、プラグインのボードの `createProject` と同じ名前・中身で作る。frontmatter の書き換えは `utils/obsidianFrontmatter.ts`）
 │   ├─ ProjectEditService   project edit（プロジェクトノートの status・goal・ai_instructions を行単位で書き換え、AI への指示を部屋へ書く・移行する）
@@ -71,6 +73,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-12 `tco goal add` / `tco goal edit`（LEV-470）。ゴール作成はプラグイン `GoalRepository.create`（3.1.1 / 3.1.3 同一）に合わせて `goalTitlePrefix`＋`sanitizeGoalFileName`（空なら `Goal`）、衝突採番は ` 2`, ` 3`…、`processFrontMatter` で `parent_goal` → `status: todo` → `due`（引用符なし）の順に書き、本文は日本語テンプレート `goalNoteTemplate`（`## 目的` / `## 達成ライン` / `## メモ`）を使う。`--purpose` / `--success-line` 未指定時はモーダル作成ノートとバイト単位で完全一致させ、指定時は `replaceGoalSection`（ATX/setext 見出しエスケープ＋`['', ...lines, '']`）で書くことで直後の同値 `goal edit` の冪等性（`changed: false`）を両立させた。ゴール編集は `setFrontmatterKeys` で変更行のみ更新（`due` は `WrittenAs` で引用符なし出力、`parent_goal` は解決先が同じなら表記維持）、循環親は `loaded.linkedParents` に対する `reachesNode` で自分自身と子孫を拒否（プラグイン `GoalRepository.selectableParents` と同一）、節編集はフロントマターと BOM を分離した本文側でコードフェンス内の `#` を無視する `headingLines`（プラグイン `AiProposalApplier.ts` 写し）で書き換える。`--order <n>` は `GoalRepository.move` と同じく変更後の親の下の兄弟へ `1, 2, 3...` を振り、既に同じ `order` の兄弟には書き込まず、複数ファイル更新の途中失敗時は全復元ロールバックする。崩れる条件：プラグインが `GoalRepository` の命名・採番・frontmatter 順・`move`・`AiProposalApplier` のエスケープ規則を変えたら `goal-write.spec.ts` が落ちる。
 
 - 2026-12-12 `tco project edit`（LEV-471 後半）。既存プロジェクトの編集（`--status`・`--goal`/`--no-goal`・`--instructions`/`--instructions-file`）は、`ProjectCreateService` の `processFrontMatter` 全体書き直しではなく `utils/noteText.ts` の `setFrontmatterKeys` / `editKeys` で変わるキーの行だけを書き換え、既存の独自キー・日付形式・コメント・本文を 1 バイトも変えない（`tco edit` と同じ方針）。`--instructions` はプラグイン `ProjectInstructionsStore`（`saveNow`・`migrateNow`・`legacyToAgents`・`replaceBody`）をそのまま `projectRoom.ts` と `ProjectEditService.ts` に写し、既存部屋の `AGENTS.md` は frontmatter（および先頭 BOM）を残して本文だけ差し替え、旧指示ノート（`taskchute_kind: project-instructions`）は新しい部屋へ移行して旧ノートを `.trash/` へ移し、部屋が無い時は空文字なら作らず・非空なら部屋を作って `ai_instructions` を足す。`ai_instructions` が自分自身や別のプロジェクトノートを指すノートはプロジェクト本文の破壊を防ぐため拒否する。計画（`plan`）と書き込み（`write`）を分け、途中失敗時は作った部屋ファイル・フォルダの削除と書き換え済みノートの復元でロールバックする（プロジェクトノート復元に失敗した場合だけ、リンク切れを防ぐため新しい部屋を残す）。崩れる条件：プラグインが `ProjectInstructionsStore` の `replaceBody`・`legacyToAgents`・部屋の構成（`AGENTS.md`/`CLAUDE.md`/`sources/`）を変えたら `project-edit.spec.ts` が落ちる。
 

@@ -1,6 +1,6 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）とプロジェクトのノートを作る・直すコマンド（`tco project add` `tco project edit`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
 
@@ -260,6 +260,106 @@ tco goal show "TaskChute/Goals/Goal - 新機能公開.md" --json
     { "path": "TaskChute/Goals/Goal - G.md", "name": "G" },
     { "path": "TaskChute/Goals/Other/Goal - G.md", "name": "G" }
   ]
+}
+```
+
+## `tco goal add <名前>` - ゴールを作る
+
+プラグインの「ゴールを作成」（`GoalRepository.create`）と同じ形式で、設定された `goalsFolder` に新しいゴールノートを作ります。初期状態は `status: todo`、本文は `## 目的`・`## 達成ライン`・`## メモ` です。
+
+```bash
+# 基本（トップレベルのゴール）
+tco goal add "講座で見せる" --json
+
+# 親ゴール・期限・目的・達成ラインを付けて作る
+tco goal add "講座で見せる" \
+  --parent "TaskChute を広める" \
+  --due 2026-12-31 \
+  --purpose "講座で実演する" \
+  --success-line "受講者 30 人が動かせる" \
+  --json
+
+# 書かずに試す
+tco goal add "講座で見せる" --due 2026-12-31 --dry-run --json
+```
+
+- ゴール機能（`goalFeatureEnabled`）がオフ、`goalsFolder` が未設定／Vault 外、空の名前や制御文字入り、存在しない暦日（`2026-02-31` 等）、`\0` や先頭行 `---` を含む `--purpose` / `--success-line`、親が見つからない・2 つ以上合う（`candidates`）・リンクで指せない親は exit 1 で何も書きません。
+- ファイル名は `goalTitlePrefix`（既定 `"Goal - "`）を頭に付け（既に付いていれば重ねない）、使えない文字（`\ / : | < > ? * " # ^ [ ]` と制御文字）を除いたもの（空なら `Goal`）。同じ名前のファイルがあれば `<名前> 2.md`、`<名前> 3.md`… と **2 から**採番し、あるノートは上書きしません。`goalsFolder` が無ければ自動作成します。
+- frontmatter はプラグインと同じ順（`parent_goal` → `status: todo` → `due`）で `processFrontMatter` により書きます（`due` は引用符なしの `due: YYYY-MM-DD`）。`--purpose` / `--success-line` を省いた時はプラグインのモーダルで作るノートとバイト単位で一致します。
+- `--purpose` / `--success-line` を渡すと、`#` 行や setext 見出し行（`---` / `===`）をエスケープした上で `## 目的` / `## 達成ライン` の直下に書きます。
+- 途中で書き込みに失敗したら、その回に作ったファイルとフォルダをロールバックします。
+
+**JSON出力例（`tco goal add "講座で見せる" --parent "TaskChute を広める" --due 2026-12-31 --json`）：**
+
+```json
+{
+  "success": true,
+  "action": "goal-add",
+  "goal": {
+    "path": "TaskChute/Goals/Goal - 講座で見せる.md",
+    "name": "講座で見せる",
+    "parent": { "path": "TaskChute/Goals/Goal - TaskChute を広める.md", "name": "TaskChute を広める" },
+    "status": "todo",
+    "due": "2026-12-31",
+    "order": null
+  },
+  "purpose": "",
+  "successLine": "",
+  "warnings": []
+}
+```
+
+## `tco goal edit <ゴール>` - ゴールを直す
+
+既にあるゴールの親（`--parent` / `--no-parent`）・状態（`--status`）・期限（`--due` / `--no-due`）・目的（`--purpose`）・達成ライン（`--success-line`）・兄弟の並び順（`--order`）を書き換えます。frontmatter は変わるキーの行だけを書き換え、ほかのキーやコメント・メモ欄は 1 バイトも触りません。ファイルのリネーム（`--title`）や削除には対応していません。
+
+```bash
+# 状態・期限・目的・達成ラインを直す
+tco goal edit "講座で見せる" \
+  --status in-progress \
+  --due 2027-01-15 \
+  --purpose "講座で実演する" \
+  --success-line "受講者 30 人が動かせる" \
+  --json
+
+# 親を付け替える・トップレベルに戻す・期限を消す
+tco goal edit "講座で見せる" --parent "事業成長" --json
+tco goal edit "講座で見せる" --no-parent --no-due --json
+
+# 同じ親の下での並び順を変える（1 から始まる整数。必要な兄弟の order も振り直す）
+tco goal edit "講座で見せる" --order 1 --json
+
+# 目的の節を空にする
+tco goal edit "講座で見せる" --purpose '' --json
+```
+
+- `<ゴール>` と `--parent <ゴール>` は `tco goal show` と同じくパス・ノート名（`.md` 省略可）・表示名で探します（0 件や 2 件以上一致は `candidates` 付きで exit 1）。
+- 自分自身または自分の子孫を `--parent` に指定する循環は `A goal cannot sit under itself or a goal below it.` で拒否します（exit 1、非書き込み）。
+- `--parent` で既に同じ親に解けるリンクがある時、`--due` で既に同じ日付の時、同じ `--purpose` / `--success-line` の時、並び順が既に一致している時は何も書かず `changed: false`（`TCO_READONLY=1` でも exit 0）。
+- `--purpose` / `--success-line` はコードフェンス内の `#` 行を無視して `目的` / `purpose`・`達成ライン` / `success line` 見出し（任意の `#` 深さ、大文字小文字無視）を探し、次の同レベル以下の見出しの手前までを置き換えます。見出しが無ければ非空のときだけ末尾に `## 目的` / `## 達成ライン` を追記します。`''` は既存節を空にします。
+- `--order <n>`（1 以上の整数）はプラグインの `GoalRepository.move` と同じく、新しい親（`--parent` / `--no-parent` と同時指定なら変更後の親）の下の兄弟列の `n` 番目に差し込み、先頭から `1, 2, 3...` を割り当てます。すでに同じ `order` を持つ兄弟ノートには一切書き込まず、書き換えた兄弟ノートのパスだけを `rewrittenSiblings` に返します。複数ファイルの更新途中で失敗したら、先に書き換えたノートを元に戻します。
+- 編集オプションが 1 つも無い、`--parent` と `--no-parent` または `--due` と `--no-due` の同時指定、不正な `--status` / `--due` / `--order`、ゴール機能オフ、`goalsFolder` 未設定は exit 1 で何も書きません。
+
+**JSON出力例（`tco goal edit "講座で見せる" --status in-progress --no-parent --no-due --order 1 --json`）：**
+
+```json
+{
+  "success": true,
+  "action": "goal-edit",
+  "changed": true,
+  "changedFields": ["parent", "status", "due", "order"],
+  "rewrittenSiblings": ["TaskChute/Goals/Goal - Other.md"],
+  "goal": {
+    "path": "TaskChute/Goals/Goal - 講座で見せる.md",
+    "name": "講座で見せる",
+    "parent": null,
+    "status": "in-progress",
+    "due": null,
+    "order": 1
+  },
+  "purpose": "講座で実演する",
+  "successLine": "受講者 30 人が動かせる",
+  "warnings": []
 }
 ```
 

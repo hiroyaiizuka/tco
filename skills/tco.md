@@ -68,6 +68,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco remind <taskId> --clear` | リマインダーを外す |
 | `tco ai link <aiTaskId> --to <名前>` | 既にある連動（`obsidian_sync`）を置き換える |
 | `tco ai unlink <aiTaskId>` | 連動を外す |
+| `tco goal edit <goal>` | ゴールの親（`--parent` / `--no-parent`）・状態（`--status`）・期限（`--due` / `--no-due`）・目的（`--purpose`）・達成ライン（`--success-line`）・兄弟の並び順（`--order`）を書き換える（`--order` は必要に応じて同じ親の兄弟ゴールの `order` も振り直す） |
 | `tco project edit <project>` | プロジェクトの状態（`--status`）・ゴール（`--goal` / `--no-goal`）・AI への指示（`--instructions` / `--instructions-file`）を書き換える（古い形の指示ノートがあれば AI の部屋へ移し、旧ノートを `.trash/` へ移す） |
 
 表に無いコマンドでも、今ある値を消す・置き換える時は同じに扱います。
@@ -137,6 +138,8 @@ tco add "レポート提出" --date tomorrow --json
 | `tco goal list` | ゴールの一覧 | |
 | `tco goal tree` | ゴールの親子の木 | |
 | `tco goal show <goal>` | ゴール 1 つの目的・達成ライン・つながるタスク | |
+| `tco goal add <name>` | ゴールノートを作る（`--parent` `--due` `--purpose` `--success-line`） | ○ |
+| `tco goal edit <goal>` | ゴールの親・状態・期限・目的・達成ライン・並び順を直す（`--parent`/`--no-parent` `--status` `--due`/`--no-due` `--purpose` `--success-line` `--order`） | ○ |
 | `tco project list` | プロジェクトの一覧（`--status`） | |
 | `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
 | `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |

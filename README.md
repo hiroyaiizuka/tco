@@ -9,7 +9,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 - Obsidian を開かずに、TaskChute のタスクを見る・足す・直す・動かす・消す（`tco list` `tco show` `tco add` `tco edit` `tco move` `tco delete`）。ルーチンにする、リマインダーを付ける
 - タスクを始める・止める（`tco start` `tco stop`）。実行中・完了は Obsidian の TaskChute の画面にも同じに出る
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
-- ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。プロジェクトのノートと AI の部屋を作って直す（`tco project add` `tco project edit`）
+- ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。ゴール・プロジェクトのノートを作って直す（`tco goal add` `tco goal edit` `tco project add` `tco project edit`）
 - 間違えた操作を戻す。実行を未実行に（`tco reset`）、一時削除を元に（`tco restore`）
 - AI のための安全弁。使う Vault の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）、全コマンドの JSON 出力（`--json`）
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -149,6 +149,8 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco ai logs`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-logs---ai-の実行ログを一覧する) | AI の実行ログを新しい順に出す。読むだけ |
 | [`tco goal list` / `tco goal tree`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-list--tco-goal-tree---ゴールの一覧と親子ツリーを読む) | ゴールの一覧と親子のツリーを出す。読むだけ |
 | [`tco goal show <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-show-ゴール---ゴール-1-つとつながるプロジェクトタスクを読む) | ゴール 1 つと、つながるプロジェクト・タスクを出す。読むだけ |
+| [`tco goal add <名前>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-add-名前---ゴールを作る) | ゴールノートを作る（`--parent` `--due` `--purpose` `--success-line`） |
+| [`tco goal edit <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-edit-ゴール---ゴールを直す) | ゴールの親・状態・期限・目的・達成ライン・兄弟の並び順を直す（`--parent`/`--no-parent` `--status` `--due`/`--no-due` `--purpose` `--success-line` `--order`） |
 | [`tco project list` / `tco project show`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-list--tco-project-show---プロジェクトの状態ゴールai-への指示を読む) | プロジェクトの状態・ゴール・AI への指示を出す。読むだけ |
 | [`tco project add <名前>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-add-名前---プロジェクトのノートを作りタスクをつなぐ) | プロジェクトのノートと AI の部屋（`AGENTS.md` に指示を書く）を作る（`--status` `--goal`）。タスクは `project.linkValue` を `tco edit <taskId> --project` に渡してつなぐ |
 | [`tco project edit <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-edit-プロジェクト---プロジェクトの状態ゴールai-への指示を直す) | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） |
