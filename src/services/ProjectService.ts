@@ -136,10 +136,18 @@ export class ProjectService {
    * One project named by its vault path, note name, or display name, without
    * scanning task notes. Throws ProjectLookupError when none matches or several do.
    */
-  async findProject(query: string): Promise<{ project: LoadedProject; vaultFiles: readonly string[] }> {
+  async findProject(query: string): Promise<{
+    project: LoadedProject;
+    vaultFiles: readonly string[];
+    projectPaths: ReadonlySet<string>;
+  }> {
     const set = await this.loadProjects();
     const missingFolder = set.setupWarnings.find(warning => warning.code === 'projects-folder-missing');
-    return { project: findProject(set.projects, query, missingFolder?.message), vaultFiles: set.vaultFiles };
+    return {
+      project: findProject(set.projects, query, missingFolder?.message),
+      vaultFiles: set.vaultFiles,
+      projectPaths: new Set(set.projects.map(project => project.path)),
+    };
   }
 
   /**

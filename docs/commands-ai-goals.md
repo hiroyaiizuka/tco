@@ -421,7 +421,7 @@ tco project edit "Launch" --status done --dry-run --json
   - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
   - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：新しい AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を作り、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
   - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ新しい AI の部屋を作って `ai_instructions` を足します。
-  - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` がプロジェクト自身を指している時も exit 1 で何も書きません。
+  - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。
 - 編集オプションが 1 つも無い時は exit 1 です。既に同じ値で書き込みが 0 件の時は `changed: false`・`changedFields: []` で exit 0（`TCO_READONLY=1` でも exit 0）。
 - 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。
 

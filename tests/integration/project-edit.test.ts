@@ -333,6 +333,24 @@ describe('tco project edit (LEV-471)', () => {
     expect(await box.readText(LAUNCH)).toContain('Keep body\n');
   });
 
+  it('refuses ai_instructions linking to another project note on --instructions, without overwriting it', async () => {
+    const other = `${PROJECTS}/Project - Other.md`;
+    await box.write(LAUNCH, '---\nstatus: todo\nai_instructions: "[[Project - Other]]"\n---\n');
+    await box.write(other, '---\nstatus: in-progress\n---\n## ログ\n\n大切な記録\n');
+    const before = await box.files();
+
+    const refused = await tco('project', 'edit', 'Launch', '--instructions', 'Overwrite other?');
+    expect(refused.exitCode).toBe(1);
+    expect(refused.body.success).toBe(false);
+    expect(refused.body.error).toContain(`links to another project note (${other})`);
+    expect(await box.files()).toEqual(before);
+
+    const statusOnly = await tco('project', 'edit', 'Launch', '--status', 'done');
+    expect(statusOnly.exitCode).toBeUndefined();
+    expect(statusOnly.body).toMatchObject({ changed: true, changedFields: ['status'], project: { status: 'done' } });
+    expect(await box.readText(other)).toBe('---\nstatus: in-progress\n---\n## ログ\n\n大切な記録\n');
+  });
+
   it('validates errors and writes nothing on refusal', async () => {
     await enableGoals();
     await box.write(LAUNCH, '---\nstatus: todo\n---\n');

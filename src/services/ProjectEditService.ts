@@ -80,11 +80,11 @@ export class ProjectEditService {
 
   /**
    * Decides all changes for `query` without writing anything. Throws on an
-   * unknown or ambiguous project (ProjectLookupError), a self-referencing
-   * `ai_instructions` link, or frontmatter that cannot be edited line by line.
+   * unknown or ambiguous project (ProjectLookupError), an `ai_instructions`
+   * link pointing to a project note, or frontmatter that cannot be edited line by line.
    */
   async plan(query: string, request: ProjectEditRequest): Promise<ProjectEditPlan> {
-    const { project, vaultFiles } = await this.projectService.findProject(query);
+    const { project, vaultFiles, projectPaths } = await this.projectService.findProject(query);
     const projectPath = project.path;
     const rawProject = await this.vault.readFile(projectPath);
     const before = readBeforeFrontmatter(rawProject);
@@ -95,7 +95,7 @@ export class ProjectEditService {
 
     const instructionsAction = request.instructions === undefined
       ? ({ kind: 'none' } as const)
-      : await this.planInstructions(projectPath, before, vaultFiles, request.instructions);
+      : await this.planInstructions(projectPath, before, vaultFiles, projectPaths, request.instructions);
 
     let room: ProjectRoom | null = null;
     if (instructionsAction.kind === 'create-room' || instructionsAction.kind === 'migrate-legacy') {
@@ -209,6 +209,7 @@ export class ProjectEditService {
     projectPath: string,
     before: Record<string, unknown>,
     vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
     rawInstructions: string,
   ): Promise<InstructionsWriteAction> {
     const body = rawInstructions.replace(/\r\n/g, '\n').trim();
@@ -216,8 +217,12 @@ export class ProjectEditService {
     const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
 
     if (linkedPath !== null) {
-      if (linkedPath === projectPath || this.vault.resolve(linkedPath) === this.vault.resolve(projectPath)) {
+      const resolvedLinked = this.vault.resolve(linkedPath);
+      if (linkedPath === projectPath || resolvedLinked === this.vault.resolve(projectPath)) {
         throw new Error(`ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`);
+      }
+      if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.resolve(path) === resolvedLinked)) {
+        throw new Error(`ai_instructions in ${projectPath} links to another project note (${linkedPath}); refusing to overwrite a project note. Nothing was written.`);
       }
       const current = await this.vault.readFile(linkedPath);
       if (this.isLegacyInstructionsNote(current)) {
