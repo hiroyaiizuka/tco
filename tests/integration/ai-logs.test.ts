@@ -357,18 +357,18 @@ describe('tco ai logs (reads only)', () => {
   });
 
   it.each([
-    [{ date: '2026-02-20', month: '2026-02' }, 'Give either --date or --month, not both.'],
-    [{ month: '2026-2' }, 'Invalid month format: "2026-2". Use YYYY-MM.'],
-    [{ date: '2026-02-30' }, expect.stringContaining('Invalid date format: "2026-02-30"')],
-    [{ date: '' }, 'Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".'],
-    [{ limit: '0' }, 'Invalid --limit: "0". Use a whole number of 1 or more.'],
-    [{ limit: '1.5' }, 'Invalid --limit: "1.5". Use a whole number of 1 or more.'],
-    [{ task: 'nope' }, 'Invalid taskId format: "nope". Expected "tc-task-<id>".'],
-    [{ task: 'tc-task-missing' }, 'Task not found: tc-task-missing'],
-  ])('exits 1 for %j', async (options, error) => {
+    [{ date: '2026-02-20', month: '2026-02' }, 'Give either --date or --month, not both.', 'invalid_argument'],
+    [{ month: '2026-2' }, 'Invalid month format: "2026-2". Use YYYY-MM.', 'invalid_argument'],
+    [{ date: '2026-02-30' }, expect.stringContaining('Invalid date format: "2026-02-30"'), 'invalid_argument'],
+    [{ date: '' }, 'Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".', 'invalid_argument'],
+    [{ limit: '0' }, 'Invalid --limit: "0". Use a whole number of 1 or more.', 'invalid_argument'],
+    [{ limit: '1.5' }, 'Invalid --limit: "1.5". Use a whole number of 1 or more.', 'invalid_argument'],
+    [{ task: 'nope' }, 'Invalid taskId format: "nope". Expected "tc-task-<id>", "running", or "title:<name>".', 'invalid_argument'],
+    [{ task: 'tc-task-missing' }, 'Task not found: tc-task-missing', 'not_found'],
+  ])('exits 1 for %j', async (options, error, code) => {
     const run = await box.aiLogs(NOW, options);
 
-    expect(run).toEqual({ exitCode: 1, body: { success: false, error } });
+    expect(run).toEqual({ exitCode: 1, body: { success: false, error, code } });
   });
 
   it('writes nothing to the vault, the logs or HOME', async () => {

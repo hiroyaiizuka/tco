@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import type { GoalNote, GoalWarning } from '../services/GoalService.js';
-import { GoalLookupError } from '../services/goalLookup.js';
 import { formatOutput } from '../utils/output.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 import { formatGoalWarnings } from './goalList.js';
 
 export interface GoalAddOptions {
@@ -42,7 +42,8 @@ export async function goalAddCommand(
     await services.goalCreateService.write(plan);
 
     const detail = await services.goalService.showGoal(plan.path).catch((err: unknown) => {
-      throw new Error(
+      throw new TcoError(
+        'io_error',
         `${plan.path} was made, but reading it back failed (${err instanceof Error ? err.message : String(err)}). ` +
         'Do not run tco goal add again for it; look at the note with tco goal show.',
       );
@@ -57,14 +58,7 @@ export async function goalAddCommand(
     };
     console.log(options.json ? formatOutput(result, true) : formatGoalAdded(result));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof GoalLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

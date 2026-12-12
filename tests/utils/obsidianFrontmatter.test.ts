@@ -1,4 +1,5 @@
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../../src/utils/obsidianFrontmatter';
+import { TcoError } from '../../src/utils/tcoError';
 
 describe('processFrontMatter (Obsidian FileManager.processFrontMatter)', () => {
   it('writes the keys back in the order they were read, new keys last, removed keys gone', () => {
@@ -77,9 +78,27 @@ describe('processFrontMatter (Obsidian FileManager.processFrontMatter)', () => {
     })).toBe('body\n');
   });
 
-  it('throws on frontmatter YAML cannot read, as Obsidian does', () => {
-    expect(() => processFrontMatter('---\na: 1\na: 2\n---\n', () => undefined)).toThrow();
-    expect(() => processFrontMatter('---\na: [1\n---\n', () => undefined)).toThrow();
+  it('throws TcoError(io_error) on frontmatter YAML cannot read, as Obsidian does', () => {
+    for (const bad of ['---\na: 1\na: 2\n---\n', '---\na: [1\n---\n']) {
+      let thrown: unknown;
+      try {
+        processFrontMatter(bad, () => undefined);
+      } catch (err) {
+        thrown = err;
+      }
+      expect(thrown).toBeInstanceOf(TcoError);
+      expect((thrown as TcoError).code).toBe('io_error');
+      expect((thrown as TcoError).cause).toBeInstanceOf(Error);
+
+      let readThrown: unknown;
+      try {
+        readFrontMatter(bad);
+      } catch (err) {
+        readThrown = err;
+      }
+      expect(readThrown).toBeInstanceOf(TcoError);
+      expect((readThrown as TcoError).code).toBe('io_error');
+    }
   });
 });
 

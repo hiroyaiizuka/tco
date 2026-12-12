@@ -19,6 +19,7 @@ import { hasReview } from '../utils/review.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
 import { taskNoteName } from '../utils/taskTitle.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface CommentResult {
   taskId?: string;
@@ -64,17 +65,17 @@ export class CommentService {
     const body = requireText(input);
     const record = await this.taskExecutionService.findRunningRecord(taskId, boardDate, instanceId);
     if (!record.instanceId) {
-      throw new Error(`The running record of ${taskId} has no instanceId (started in an older plugin); comment on it in Obsidian.`);
+      throw new TcoError('conflict', `The running record of ${taskId} has no instanceId (started in an older plugin); comment on it in Obsidian.`);
     }
     // canCommentWhileRunning: only a row the board shows as running, and not an AI
     // task's (its run keeps its own log). A hidden or deleted timer has no row.
     const rows = await this.taskLoaderService.loadTasksForDate(record.date, now);
     const row = rows.find(inst => inst.state === 'running' && inst.instanceId === record.instanceId);
     if (!row) {
-      throw new Error(`Task ${taskId} is not shown as running on ${record.date} (its timer is hidden or deleted there).`);
+      throw new TcoError('conflict', `Task ${taskId} is not shown as running on ${record.date} (its timer is hidden or deleted there).`);
     }
     if (isAiTask(row.task.frontmatter)) {
-      throw new Error(`Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
+      throw new TcoError('ai_task', `Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
     }
     const comment = createDayComment(body, now, record.instanceId);
     await this.appendComment(record.date, comment);
@@ -111,7 +112,7 @@ export class CommentService {
     now: Date,
     instanceId?: string,
   ): Promise<ReviewResult> {
-    if (!hasReview(review)) throw new Error('Pass at least one of --comment, --focus or --energy.');
+    if (!hasReview(review)) throw new TcoError('invalid_argument', 'Pass at least one of --comment, --focus or --energy.');
     const target = await this.findExecution(taskId, dateKey, now, instanceId);
     const previousText = typeof target.executionComment === 'string' ? target.executionComment : undefined;
 
@@ -191,7 +192,7 @@ export class CommentService {
       // null reads as no comments, as in the plugin; anything else that is not a list is left for a person.
       const existing: unknown = day.comments ?? [];
       if (!Array.isArray(existing)) {
-        throw new Error(`days.${dateKey}.comments in the state file is not a list; fix the file before adding a comment.`);
+        throw new TcoError('io_error', `days.${dateKey}.comments in the state file is not a list; fix the file before adding a comment.`);
       }
       day.comments = [...(existing as DayComment[]), comment];
     });
@@ -214,16 +215,16 @@ export class CommentService {
     if (row) {
       const { entry, sharingId } = entryOfRow(entries, row);
       // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
-      if (!entry) throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
+      if (!entry) throw new TcoError('conflict', `The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
       // The plugin merges an upsert into the first entry with its instanceId; with two, that may be the other run.
       if (sharingId > 1) {
-        throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; leave its comment in Obsidian.`);
+        throw new TcoError('ambiguous', `Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; leave its comment in Obsidian.`);
       }
       return entry;
     }
-    if (instanceId !== undefined) throw new Error(`No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
+    if (instanceId !== undefined) throw new TcoError('not_found', `No finished execution ${instanceId} of ${taskId} on ${dateKey}.`);
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    throw new Error(task
+    throw new TcoError('not_found', task
       ? `Task ${taskId} has no finished execution on ${dateKey}. Pass --date with the day it ran (a run past midnight is logged on the day it started).`
       : `Task not found: ${taskId}`);
   }
@@ -243,6 +244,6 @@ function stopMoment(row: TaskInstance): number {
 /** The plugin trims a comment and drops a blank one. */
 function requireText(input: string): string {
   const body = text(input);
-  if (!body) throw new Error('The comment is empty.');
+  if (!body) throw new TcoError('invalid_argument', 'The comment is empty.');
   return body;
 }

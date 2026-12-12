@@ -192,16 +192,16 @@ describe('tco ai link / ai unlink', () => {
     });
 
     it.each([
-      [['tc-task-daily-001', '--to', 'x'], 'daily-task is not an AI task.'],
-      [[AI, '--to', '   '], '--to must name the human task (its display name); it must not be empty.'],
-      [[AI, '--to', 'a\tb'], '--to must not contain control characters.'],
-      [[AI, '--to', 'x', '--match', 'Exact'], 'Invalid --match: "Exact". Use exact or contains.'],
-      [['tc-task-missing', '--to', 'x'], 'Task not found: tc-task-missing'],
-      [['nope', '--to', 'x'], 'Invalid taskId format: "nope". Expected "tc-task-<id>".'],
-    ])('refuses %j with exit 1 and writes nothing', async (args, error) => {
+      [['tc-task-daily-001', '--to', 'x'], 'daily-task is not an AI task.', 'ai_task'],
+      [[AI, '--to', '   '], '--to must name the human task (its display name); it must not be empty.', 'invalid_argument'],
+      [[AI, '--to', 'a\tb'], '--to must not contain control characters.', 'invalid_argument'],
+      [[AI, '--to', 'x', '--match', 'Exact'], 'Invalid --match: "Exact". Use exact or contains.', 'invalid_argument'],
+      [['tc-task-missing', '--to', 'x'], 'Task not found: tc-task-missing', 'not_found'],
+      [['nope', '--to', 'x'], 'Invalid taskId format: "nope". Expected "tc-task-<id>", "running", or "title:<name>".', 'invalid_argument'],
+    ])('refuses %j with exit 1 and writes nothing', async (args, error, code) => {
       const before = await box.files();
 
-      expect(await tco('ai', 'link', ...args)).toEqual({ exitCode: 1, body: { success: false, error } });
+      expect(await tco('ai', 'link', ...args)).toEqual({ exitCode: 1, body: { success: false, error, code } });
       expect(await box.files()).toEqual(before);
     });
 
@@ -266,14 +266,14 @@ describe('tco ai link / ai unlink', () => {
 
     it('refuses a human task with exit 1', async () => {
       expect(await tco('ai', 'unlink', 'tc-task-daily-001')).toEqual({
-        exitCode: 1, body: { success: false, error: 'daily-task is not an AI task.' },
+        exitCode: 1, body: { success: false, error: 'daily-task is not an AI task.', code: 'ai_task' },
       });
     });
   });
 
   it('tco ai --json without a subcommand names the ones there are', async () => {
     expect(await tco('ai')).toEqual({
-      exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, logs, link, unlink.' },
+      exitCode: 1, body: { success: false, error: 'Missing subcommand for "tco ai". Use one of: schedule, logs, link, unlink.', code: 'invalid_argument' },
     });
     // A vault folder named `ai` is the --vault value, not the group.
     const program = createProgram();

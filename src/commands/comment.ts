@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { commentView } from '../utils/dayComments.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 interface CommentOptions {
   json: boolean;
@@ -29,17 +30,23 @@ export async function commentCommand(
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
     let result;
     if (options.day !== undefined) {
-      if (taskId !== undefined) throw new Error('Pass either <taskId> <text> or --day <text>, not both. Quote a --day comment that has spaces.');
-      if (options.instance !== undefined) throw new Error('--instance names a running task; a --day comment has none.');
+      if (taskId !== undefined) throw new TcoError('invalid_argument', 'Pass either <taskId> <text> or --day <text>, not both. Quote a --day comment that has spaces.');
+      if (options.instance !== undefined) throw new TcoError('invalid_argument', '--instance names a running task; a --day comment has none.');
       result = await services.commentService.commentOnDay(dateKey, options.day, now);
     } else {
       if (taskId === undefined || words.length === 0) {
-        throw new Error('Usage: tco comment <taskId> <text>, or tco comment --day <text>.');
+        throw new TcoError('invalid_argument', 'Usage: tco comment <taskId> <text>, or tco comment --day <text>.');
       }
-      if (!isValidTaskId(taskId)) {
-        throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-      }
-      result = await services.commentService.commentOnRunning(taskId, dateKey, words.join(' '), now, options.instance);
+      const resolved = await resolveTaskSelector(services, taskId, {
+        dateKey,
+        explicitDate: options.date !== undefined,
+        instanceId: options.instance,
+        scope: 'running-row',
+        now,
+      });
+      const boardDate = options.date ? dateKey : (resolved.runningDate ?? dateKey);
+      const instanceId = options.instance ?? resolved.runningInstanceId;
+      result = await services.commentService.commentOnRunning(resolved.taskId, boardDate, words.join(' '), now, instanceId);
     }
 
     if (options.json) {
@@ -61,12 +68,6 @@ export async function commentCommand(
       console.log(lines.join('\n'));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

@@ -1,6 +1,8 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+
+`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
 

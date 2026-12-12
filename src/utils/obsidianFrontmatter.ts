@@ -6,6 +6,7 @@
  * plugin-e2e compares the bytes with those of the Obsidian it pins (1.13.7).
  */
 import { parse, stringify } from 'yaml';
+import { TcoError } from './tcoError.js';
 
 type Frontmatter = Record<string, unknown>;
 
@@ -33,9 +34,13 @@ function findBlock(text: string): Block | null {
   return null;
 }
 
-/** parseYaml: YAML 1.2's core schema, so an unquoted date stays a string. Throws on YAML it cannot read. */
+/** parseYaml: YAML 1.2's core schema, so an unquoted date stays a string. Throws TcoError('io_error') on YAML it cannot read. */
 function parseYaml(yaml: string): unknown {
-  return parse(yaml, { logLevel: 'error' });
+  try {
+    return parse(yaml, { logLevel: 'error' });
+  } catch (err) {
+    throw new TcoError('io_error', err instanceof Error ? err.message : String(err), { cause: err });
+  }
 }
 
 /** stringifyYaml, as processFrontMatter writes the block back. */

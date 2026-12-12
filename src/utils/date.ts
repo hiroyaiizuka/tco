@@ -1,3 +1,5 @@
+import { TcoError } from './tcoError.js';
+
 /**
  * Date utility functions
  */
@@ -76,7 +78,7 @@ export function resolveDate(input?: string, now: Date = new Date()): string {
     return input;
   }
 
-  throw new Error(`Invalid date format: "${input}". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".`);
+  throw new TcoError('invalid_argument', `Invalid date format: "${input}". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".`);
 }
 
 /** Get YYYY-MM key from Date */

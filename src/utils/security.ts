@@ -1,4 +1,5 @@
 import { parseDate, formatDate } from './date.js';
+import { TcoError } from './tcoError.js';
 
 export const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -59,8 +60,8 @@ export const MAX_REMIND_MINUTES = 1440;
 
 /** An option value that names something to look up: not blank, no control characters. */
 export function checkQuery(option: string, value: string): string {
-  if (value.trim() === '') throw new Error(`${option} must not be empty.`);
-  if (!isSafeString(value)) throw new Error(`${option} must not contain control characters.`);
+  if (value.trim() === '') throw new TcoError('invalid_argument', `${option} must not be empty.`);
+  if (!isSafeString(value)) throw new TcoError('invalid_argument', `${option} must not contain control characters.`);
   return value;
 }
 
@@ -68,7 +69,7 @@ export function checkQuery(option: string, value: string): string {
 export function checkText(option: string, value: string): string {
   checkQuery(option, value);
   if (value.length > MAX_TASK_NAME_LENGTH) {
-    throw new Error(`${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
+    throw new TcoError('invalid_argument', `${option} is too long (${value.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
   }
   return value;
 }

@@ -73,7 +73,7 @@ describe('tco comment', () => {
       const run = await box.comment(DAILY, 'nope', at(DAY, '09:10:00'));
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: `Task ${DAILY} is not running on ${DAY}.` });
+      expect(run.body).toEqual({ success: false, error: `Task ${DAILY} is not running on ${DAY}.`, code: 'conflict' });
       expect(await box.readJson(STATE)).toEqual(before);
     });
 

@@ -35,12 +35,12 @@ export function resolveRecipeReference(
   value: string,
   recipeFolderPath: string,
   exists: (vaultPath: string) => boolean,
-): { path: string } | { error: string } {
+): { path: string } | { error: string; code: 'invalid_argument' | 'not_found' } {
   const path = normalizeRecipeReference(value);
-  if (!path) return { error: '--recipe must not be empty.' };
+  if (!path) return { error: '--recipe must not be empty.', code: 'invalid_argument' };
   if (!isRecipePathInsideFolder(path, recipeFolderPath)) {
-    return { error: `--recipe "${value}" is outside the recipe folder ${recipeFolderPath}/ (${path}).` };
+    return { error: `--recipe "${value}" is outside the recipe folder ${recipeFolderPath}/ (${path}).`, code: 'invalid_argument' };
   }
-  if (!exists(path)) return { error: `--recipe "${value}": no recipe note at ${path}.` };
+  if (!exists(path)) return { error: `--recipe "${value}": no recipe note at ${path}.`, code: 'not_found' };
   return { path };
 }

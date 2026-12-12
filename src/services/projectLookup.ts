@@ -1,4 +1,5 @@
 import { matchNotes } from '../utils/noteMatch.js';
+import { TcoError, type ErrorCode } from '../utils/tcoError.js';
 
 export interface ProjectRef {
   path: string;
@@ -6,9 +7,10 @@ export interface ProjectRef {
 }
 
 /** A project query that names no project or more than one; `candidates` lists the projects it matched. */
-export class ProjectLookupError extends Error {
-  constructor(message: string, readonly candidates: ProjectRef[] = []) {
-    super(message);
+export class ProjectLookupError extends TcoError {
+  constructor(message: string, readonly candidates: ProjectRef[] = [], code?: ErrorCode) {
+    const resolvedCode: ErrorCode = code ?? (candidates.length > 0 ? 'ambiguous' : 'not_found');
+    super(resolvedCode, message, candidates.length > 0 ? { details: { candidates } } : {});
     this.name = 'ProjectLookupError';
   }
 }

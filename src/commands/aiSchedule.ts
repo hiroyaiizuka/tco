@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_WARNING } from '../utils/aiTask.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 interface AiScheduleOptions {
   json: boolean;
@@ -17,14 +18,13 @@ export async function aiScheduleCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
+    parseTaskSelector(taskId);
     const time = options.at === undefined ? undefined : normalizeReminderTime(options.at);
     if (options.at !== undefined && !time) {
-      throw new Error(`Invalid time format: "${options.at}". Use HH:mm (0-23 hours, 0-59 minutes).`);
+      throw new TcoError('invalid_argument', `Invalid time format: "${options.at}". Use HH:mm (0-23 hours, 0-59 minutes).`);
     }
-    const result = await services.aiScheduleService.schedule(taskId, time, now);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiScheduleService.schedule(resolvedTaskId, time, now);
 
     if (options.json) {
       console.log(formatOutput({
@@ -45,12 +45,6 @@ export async function aiScheduleCommand(
       console.log(`${line}${routine}\n${AI_SCHEDULE_NOTE}`);
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

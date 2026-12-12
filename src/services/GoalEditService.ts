@@ -8,6 +8,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
+import { TcoError } from '../utils/tcoError.js';
 import type { GoalNote, GoalService } from './GoalService.js';
 import { buildGoalParentLink } from './GoalCreateService.js';
 import {
@@ -100,7 +101,7 @@ export class GoalEditService {
     }
     const goalsFolder = this.goalService.getGoalsFolder();
     if (!goalsFolder) {
-      throw new Error(GOALS_FOLDER_UNSET_MESSAGE);
+      throw new TcoError('goal_feature_off', GOALS_FOLDER_UNSET_MESSAGE);
     }
     this.vault.resolve(goalsFolder);
 
@@ -112,7 +113,7 @@ export class GoalEditService {
     if (typeof request.parent === 'string') {
       parentGoal = findGoal(loaded, request.parent);
       if (parentGoal.path === goal.path || reachesNode(goal.path, parentGoal.path, loaded.linkedParents)) {
-        throw new Error(GOAL_CYCLE_ERROR_MESSAGE);
+        throw new TcoError('conflict', GOAL_CYCLE_ERROR_MESSAGE);
       }
       parentLink = buildGoalParentLink(parentGoal.path, goal.path, goalsFolder, loaded.vaultFiles);
     }
@@ -260,7 +261,7 @@ export class GoalEditService {
         await this.vault.writeFile(edit.path, edit.current).catch(() => failedRestore.push(edit.path));
       }
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(failedRestore.length === 0
+      throw new TcoError('io_error', failedRestore.length === 0
         ? `${msg} All previously updated goal notes were restored.`
         : `${msg} Could not restore these updated goal notes: ${failedRestore.join(', ')}`);
     }

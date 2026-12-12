@@ -1,9 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
-import { GoalLookupError } from '../services/goalLookup.js';
 import type { GoalShowResult, GoalShowTask } from '../services/goalShow.js';
 import { formatGoalWarnings } from './goalList.js';
 import { formatOutput } from '../utils/output.js';
 import { taskNoteName } from '../utils/taskTitle.js';
+import { failCommand } from '../utils/tcoError.js';
 
 export interface GoalShowOptions {
   json: boolean;
@@ -27,14 +27,7 @@ export async function goalShowCommand(
       console.log(formatGoalShow(result));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof GoalLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

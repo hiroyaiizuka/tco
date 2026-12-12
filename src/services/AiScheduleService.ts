@@ -5,6 +5,7 @@ import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink } from '../utils/aiTaskRead.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface AiScheduleResult {
   taskId: string;
@@ -39,29 +40,29 @@ export class AiScheduleService {
     const day = await this.taskLoaderService.loadDay(date, now);
     // The note and its rows today, as `tco show` reads them.
     const found = taskWithRows(day, taskId);
-    if (!found) throw new Error(`Task not found: ${taskId}`);
+    if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { task, rows } = found;
     const title = displayTitle(task);
 
-    if (!isAiTask(task.frontmatter)) throw new Error(`${title} is not an AI task.`);
+    if (!isAiTask(task.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);
     if (readAiTaskLink(task.frontmatter)?.enabled) {
-      throw new Error(`${title} is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.`);
+      throw new TcoError('conflict', `${title} is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.`);
     }
     if (rows.some(row => row.state !== 'idle')) {
-      throw new Error(`${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
+      throw new TcoError('conflict', `${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
     }
     const routine = task.isRoutine === true;
     // The plugin's candidate finder takes a routine only when RoutineService.isDue, which a disabled one never is.
     if (routine && (task.routineEnabled === false || !this.taskLoaderService.isDueOn(task, date, now))) {
-      throw new Error(`${title} is a routine that is not due today.`);
+      throw new TcoError('conflict', `${title} is a routine that is not due today.`);
     }
     // A routine has one scheduled_time for every day it is due: writing "now" there by default would move all of them.
     if (routine && time === undefined) {
-      throw new Error(`${title} is a routine; pass --at HH:mm because the time becomes the routine's daily time, not just today's.`);
+      throw new TcoError('invalid_argument', `${title} is a routine; pass --at HH:mm because the time becomes the routine's daily time, not just today's.`);
     }
     // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed).
     if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState)) {
-      throw new Error(`${title} was deleted or hidden from today's list, so the plugin counts it as run today. ` +
+      throw new TcoError('conflict', `${title} was deleted or hidden from today's list, so the plugin counts it as run today. ` +
         `\`tco restore ${taskId}\` brings back one deleted for the day (not a permanent deletion).`);
     }
 

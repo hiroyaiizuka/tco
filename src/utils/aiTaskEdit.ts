@@ -4,6 +4,7 @@ import {
 } from './aiTaskNote.js';
 import { extractPrompt, PROMPT_HEADING_LINE, promptSectionSpan } from './aiTaskRead.js';
 import { WrittenAs } from './noteText.js';
+import { TcoError } from './tcoError.js';
 
 /**
  * Changing the AI-task part of an existing note by the rules of the plugin's
@@ -28,9 +29,9 @@ export type AiEdit =
 export const AI_ONLY_KEYS = ['ai_task', 'ai_task_host', 'ai_task_args', 'ai_task_cwd', 'obsidian_sync'] as const;
 
 /** The plugin's AiTaskPromptMarkersError: one marker without the other, or the end before the start. */
-class AiTaskPromptMarkersError extends Error {
+class AiTaskPromptMarkersError extends TcoError {
   constructor() {
-    super(`The note's prompt markers are incomplete (${PROMPT_START_MARKER} and ${PROMPT_END_MARKER} must both be there, in that order); nothing was written.`);
+    super('conflict', `The note's prompt markers are incomplete (${PROMPT_START_MARKER} and ${PROMPT_END_MARKER} must both be there, in that order); nothing was written.`);
     this.name = 'AiTaskPromptMarkersError';
   }
 }
@@ -50,7 +51,7 @@ export function aiFrontmatterUpdates(edit: AiEdit, before: Record<string, unknow
     return isAiTask(before) ? AI_ONLY_KEYS.map(key => [key, undefined]) : [];
   }
   if (!edit.toAi && !isAiTask(before)) {
-    throw new Error('The note is not an AI task (ai_task: true); add --ai to make it one.');
+    throw new TcoError('ai_task', 'The note is not an AI task (ai_task: true); add --ai to make it one.');
   }
   const converting = changesType(edit, before);
   const updates: Array<[string, unknown]> = [];
@@ -97,21 +98,21 @@ export function writePrompt(body: string, prompt: string, eol: string): string {
   // so a marker line in the prompt would leave old text behind on the next edit.
   const promptText = prompt.split(/\r?\n/);
   if (promptText.some(line => line === PROMPT_START_MARKER || line === PROMPT_END_MARKER)) {
-    throw new Error(`The prompt must not contain a line that is a prompt marker (${PROMPT_START_MARKER} or ${PROMPT_END_MARKER}); nothing was written.`);
+    throw new TcoError('invalid_argument', `The prompt must not contain a line that is a prompt marker (${PROMPT_START_MARKER} or ${PROMPT_END_MARKER}); nothing was written.`);
   }
   // Written before a line end, the carriage return would read back as part of it.
   if (promptText.some(line => line.endsWith('\r'))) {
-    throw new Error('The prompt must not have a line ending in a lone carriage return (\\r); nothing was written.');
+    throw new TcoError('invalid_argument', 'The prompt must not have a line ending in a lone carriage return (\\r); nothing was written.');
   }
   const written = placePrompt(body, prompt, eol);
   if ((extractPrompt(written).prompt ?? '') !== storedPrompt(prompt)) {
     const lines = toLines(body).map(line => line.text);
     const section = promptSectionSpan(lines);
     if (section && lines.slice(...section).filter(line => line === PROMPT_END_MARKER).length > 1) {
-      throw new Error(`The note has more than one ${PROMPT_END_MARKER} line, so the plugin would read past the one tco replaces up to; ` +
+      throw new TcoError('conflict', `The note has more than one ${PROMPT_END_MARKER} line, so the plugin would read past the one tco replaces up to; ` +
         'rewrite the Prompt section with --body. Nothing was written.');
     }
-    throw new Error('tco could not write the prompt so that the plugin reads it back as given; nothing was written.');
+    throw new TcoError('io_error', 'tco could not write the prompt so that the plugin reads it back as given; nothing was written.');
   }
   return written;
 }
@@ -125,7 +126,7 @@ function placePrompt(body: string, prompt: string, eol: string): string {
     // Replacing between markers the reader does not see could take a heading and text with it (an empty prompt reads back the same).
     const section = promptSectionSpan(lines.map(line => line.text));
     if (!section || start < section[0] || end >= section[1]) {
-      throw new Error('The note\'s prompt markers are not both inside its "## Prompt" section, where the plugin reads them; ' +
+      throw new TcoError('conflict', 'The note\'s prompt markers are not both inside its "## Prompt" section, where the plugin reads them; ' +
         'put a "## Prompt" heading right above them, or rewrite the body with --body. Nothing was written.');
     }
     lines.splice(start + 1, end - start - 1, ...block(promptLines(prompt)));

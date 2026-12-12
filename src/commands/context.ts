@@ -1,6 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import type { TaskContext } from '../services/TaskContextService.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 import { formatProjectWarnings } from './projectList.js';
 
 export interface ContextOptions {
@@ -14,9 +16,9 @@ const PROMPT_FORMAT = 'prompt';
 function checkOptions(options: ContextOptions): void {
   if (options.format === undefined) return;
   if (options.format !== PROMPT_FORMAT) {
-    throw new Error(`Unknown --format "${options.format}". The only format is "${PROMPT_FORMAT}".`);
+    throw new TcoError('invalid_argument', `Unknown --format "${options.format}". The only format is "${PROMPT_FORMAT}".`);
   }
-  if (options.json) throw new Error(`--json and --format ${PROMPT_FORMAT} cannot be used together.`);
+  if (options.json) throw new TcoError('invalid_argument', `--json and --format ${PROMPT_FORMAT} cannot be used together.`);
 }
 
 /**
@@ -26,17 +28,23 @@ function checkOptions(options: ContextOptions): void {
  * the progress request the plugin adds when the run has no recipe. Reads only;
  * writes nothing to the vault or ~/.tcorc.
  */
-export async function contextCommand(services: ServiceContainer, taskId: string, options: ContextOptions): Promise<void> {
+export async function contextCommand(
+  services: ServiceContainer,
+  taskId: string,
+  options: ContextOptions,
+  now: Date = new Date(),
+): Promise<void> {
   try {
     checkOptions(options);
-    const { context, prompt } = await services.taskContextService.contextOf(taskId);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId);
     if (options.format === PROMPT_FORMAT) {
       console.log(prompt);
       const warned = context.warnings.length > 0
         ? ` ${context.warnings.length} warning(s): run it without --format ${PROMPT_FORMAT} to see them.`
         : '';
       if (prompt === '') {
-        console.error(`tco: ${taskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.${warned}`);
+        console.error(`tco: ${resolvedTaskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.${warned}`);
       } else if (warned) {
         console.error(`tco:${warned}`);
       }
@@ -47,13 +55,7 @@ export async function contextCommand(services: ServiceContainer, taskId: string,
       console.log(formatContext(context));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

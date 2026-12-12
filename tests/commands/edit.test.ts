@@ -256,6 +256,7 @@ describe('editCommand', () => {
     expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({
       success: false,
       error: '"T" matches 2 goals; pass one of their paths: Goals/A/Goal - T.md, Goals/B/Goal - T.md',
+      code: 'ambiguous',
       candidates: [{ path: 'Goals/A/Goal - T.md', name: 'T' }, { path: 'Goals/B/Goal - T.md', name: 'T' }],
     });
     expect(edit).not.toHaveBeenCalled();

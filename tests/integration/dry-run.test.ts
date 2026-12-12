@@ -309,7 +309,7 @@ describe('--dry-run and TCO_READONLY', () => {
     const run = await tco(args, { countWrites: true });
 
     expect(run.exitCode).toBe(1);
-    expect(run.body).toEqual({ success: false, error: 'TCO_READONLY is set; refusing to write', plannedWrites: expect.any(Array) });
+    expect(run.body).toEqual({ success: false, error: 'TCO_READONLY is set; refusing to write', code: 'readonly', plannedWrites: expect.any(Array) });
     expect(planned(run.body)).toEqual(writes());
     expect(run.diskWrites).toBe(0);
     expect(tree()).toEqual(before);
@@ -327,6 +327,7 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(run.body).toEqual({
       success: false,
       error: 'This command only reads, yet it tried to write; refused under --dry-run / TCO_READONLY',
+      code: 'internal_error',
       plannedWrites: [{ op: 'write', path: join(sandbox.vault, 'TaskChute/Task/stray.md'), bytes: 1 }],
     });
     expect(sandbox.exists('TaskChute/Task/stray.md')).toBe(false);
@@ -434,8 +435,8 @@ describe('--dry-run and TCO_READONLY', () => {
       process.env.TCO_READONLY = '1';
       const refused = await tco(['stop', stopped]);
 
-      expect(trash.body).toEqual({ success: false, error: expect.stringContaining('EACCES') });
-      expect(stop.body).toEqual({ success: false, error: expect.stringContaining(`EACCES: permission denied, '${join(sandbox.home, '.tcorc')}'`) });
+      expect(trash.body).toEqual({ success: false, error: expect.stringContaining('EACCES'), code: 'io_error' });
+      expect(stop.body).toEqual({ success: false, error: expect.stringContaining(`EACCES: permission denied, '${join(sandbox.home, '.tcorc')}'`), code: 'io_error' });
       expect(refused.body.error).toBe('TCO_READONLY is set; refusing to write');
     } finally {
       fs.chmodSync(sandbox.path('TaskChute/Task'), 0o755);

@@ -2,6 +2,7 @@ import type { DeletedInstance } from '../types/index.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface RestoreResult {
   taskId: string;
@@ -41,10 +42,10 @@ export class TaskRestoreService {
     const trashed = deleted.find(entry => entry.deletionType === 'permanent');
     if (trashed && !task) {
       const name = trashed.path?.split('/').pop() ?? `${taskId}.md`;
-      throw new Error(`Task ${taskId} was deleted permanently on ${dateKey}; its note "${name}" went to the trash (.trash/ in the vault, perhaps with a number added, or the system trash). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
+      throw new TcoError('conflict', `Task ${taskId} was deleted permanently on ${dateKey}; its note "${name}" went to the trash (.trash/ in the vault, perhaps with a number added, or the system trash). Move it back to ${trashed.path ?? 'the task folder'} by hand, then run "tco restore ${taskId} --date ${dateKey}" again.`);
     }
     // Without its note nothing would come back on the board, whatever the tombstones say.
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
 
     const restored = { deletedInstances: 0, hiddenRoutines: 0 };
     // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.

@@ -21,6 +21,7 @@ import {
 import { readGoalLinks, resolveEffectiveGoalPath, type GoalLinks } from './goalLinks.js';
 import { buildGoalShow, type GoalShowResult } from './goalShow.js';
 import { findGoal } from './goalLookup.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface GoalRef {
   path: string;
@@ -105,7 +106,7 @@ interface RawGoalEntry {
 
 /** Once a goal is found, goals are on and `goalsFolder` is set. */
 export function goalsFolderOf(loaded: GoalNotesResult): string {
-  if (!loaded.goalsFolder) throw new Error('goalsFolder is not set');
+  if (!loaded.goalsFolder) throw new TcoError('goal_feature_off', 'goalsFolder is not set');
   return loaded.goalsFolder;
 }
 

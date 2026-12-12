@@ -217,13 +217,13 @@ describe('tco add --ai', () => {
       expect(run.body.ai).toMatchObject({ promptLength: 'line one\n\nline two'.length });
     });
 
-    it.each<[string, { prompt?: string; promptFile?: string }, string, RegExp]>([
-      ['an empty file', { promptFile: 'EMPTY' }, '', /--prompt-file ".*empty\.md" is empty; leave out --prompt-file/],
-      ['an empty stdin', { promptFile: '-' }, '', /--prompt-file got nothing on stdin/],
-      ['a missing file', { promptFile: 'MISSING' }, '', /Cannot read --prompt-file ".*missing\.md"/],
-      ['--prompt and --prompt-file together', { prompt: 'a', promptFile: '-' }, 'b', /--prompt and --prompt-file cannot be used together/],
-      ['a null byte', { prompt: 'a\0b' }, '', /The prompt must not contain null bytes/],
-    ])('refuses %s with exit 1 and writes nothing', async (_label, options, stdin, error) => {
+    it.each<[string, { prompt?: string; promptFile?: string }, string, RegExp, string]>([
+      ['an empty file', { promptFile: 'EMPTY' }, '', /--prompt-file ".*empty\.md" is empty; leave out --prompt-file/, 'invalid_argument'],
+      ['an empty stdin', { promptFile: '-' }, '', /--prompt-file got nothing on stdin/, 'invalid_argument'],
+      ['a missing file', { promptFile: 'MISSING' }, '', /Cannot read --prompt-file ".*missing\.md"/, 'not_found'],
+      ['--prompt and --prompt-file together', { prompt: 'a', promptFile: '-' }, 'b', /--prompt and --prompt-file cannot be used together/, 'invalid_argument'],
+      ['a null byte', { prompt: 'a\0b' }, '', /The prompt must not contain null bytes/, 'invalid_argument'],
+    ])('refuses %s with exit 1 and writes nothing', async (_label, options, stdin, error, code) => {
       await writeFile(join(box.workDir, 'empty.md'), '');
       const promptFile = options.promptFile?.replace('EMPTY', join(box.workDir, 'empty.md')).replace('MISSING', join(box.workDir, 'missing.md'));
       const before = await box.files();
@@ -231,7 +231,7 @@ describe('tco add --ai', () => {
       const run = await add('Refused', { ai: true, ...options, promptFile }, true, stdin);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: expect.stringMatching(error) });
+      expect(run.body).toEqual({ success: false, error: expect.stringMatching(error), code });
       expect(await box.files()).toEqual(before);
     });
   });
@@ -250,34 +250,34 @@ describe('tco add --ai', () => {
       const run = await add('No ai', options);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: `${option} requires --ai.` });
+      expect(run.body).toEqual({ success: false, error: `${option} requires --ai.`, code: 'invalid_argument' });
       expect(await box.files()).toEqual(before);
     });
 
     it.each([
-      ['an unknown --host', { host: 'gemini' }, 'Invalid --host "gemini". Use one of: claude, codex, cursor, antigravity.'],
-      ['an upper-case --host', { host: 'Claude' }, 'Invalid --host "Claude". Use one of: claude, codex, cursor, antigravity.'],
-      ['a blank --cwd', { cwd: '  ' }, '--cwd must not be empty.'],
-      ['a --cwd with a line break', { cwd: '/a\nb' }, '--cwd must not contain control characters.'],
+      ['an unknown --host', { host: 'gemini' }, 'Invalid --host "gemini". Use one of: claude, codex, cursor, antigravity.', 'invalid_argument'],
+      ['an upper-case --host', { host: 'Claude' }, 'Invalid --host "Claude". Use one of: claude, codex, cursor, antigravity.', 'invalid_argument'],
+      ['a blank --cwd', { cwd: '  ' }, '--cwd must not be empty.', 'invalid_argument'],
+      ['a --cwd with a line break', { cwd: '/a\nb' }, '--cwd must not contain control characters.', 'invalid_argument'],
       ['a --recipe that is not there', { recipe: 'TaskChute/Recipes/Nope' },
-        '--recipe "TaskChute/Recipes/Nope": no recipe note at TaskChute/Recipes/Nope.md.'],
+        '--recipe "TaskChute/Recipes/Nope": no recipe note at TaskChute/Recipes/Nope.md.', 'not_found'],
       ['a --recipe outside the recipe folder', { recipe: 'TaskChute/Task/Weekly review' },
-        '--recipe "TaskChute/Task/Weekly review" is outside the recipe folder TaskChute/Recipes/ (TaskChute/Task/Weekly review.md).'],
+        '--recipe "TaskChute/Task/Weekly review" is outside the recipe folder TaskChute/Recipes/ (TaskChute/Task/Weekly review.md).', 'invalid_argument'],
       ['a --recipe that climbs out of it', { recipe: 'TaskChute/Recipes/../Task/x' },
-        '--recipe "TaskChute/Recipes/../Task/x" is outside the recipe folder TaskChute/Recipes/ (TaskChute/Recipes/../Task/x.md).'],
-      ['a blank --recipe', { recipe: ' ' }, '--recipe must not be empty.'],
+        '--recipe "TaskChute/Recipes/../Task/x" is outside the recipe folder TaskChute/Recipes/ (TaskChute/Recipes/../Task/x.md).', 'invalid_argument'],
+      ['a blank --recipe', { recipe: ' ' }, '--recipe must not be empty.', 'invalid_argument'],
       ['a --recipe in another letter case (macOS would find the file)', { recipe: 'TaskChute/Recipes/weekly Review' },
-        '--recipe "TaskChute/Recipes/weekly Review": no recipe note at TaskChute/Recipes/weekly Review.md.'],
+        '--recipe "TaskChute/Recipes/weekly Review": no recipe note at TaskChute/Recipes/weekly Review.md.', 'not_found'],
       ['a --recipe that is a folder', { recipe: 'TaskChute/Recipes/Folder.md' },
-        '--recipe "TaskChute/Recipes/Folder.md": no recipe note at TaskChute/Recipes/Folder.md.'],
-    ])('%s', async (_label, options, error) => {
+        '--recipe "TaskChute/Recipes/Folder.md": no recipe note at TaskChute/Recipes/Folder.md.', 'not_found'],
+    ])('%s', async (_label, options, error, code) => {
       await mkdir(box.path('TaskChute/Recipes/Folder.md'), { recursive: true });
       const before = await box.files();
 
       const run = await add('Bad ai', { ai: true, ...options });
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error });
+      expect(run.body).toEqual({ success: false, error, code });
       expect(await box.files()).toEqual(before);
     });
   });

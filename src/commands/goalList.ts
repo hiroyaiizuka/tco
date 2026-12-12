@@ -3,6 +3,7 @@ import type { GoalListResult, GoalWarning } from '../services/GoalService.js';
 import { GOAL_FEATURE_OFF_MESSAGE } from '../services/goalConfig.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural } from '../utils/table.js';
+import { failCommand } from '../utils/tcoError.js';
 
 export interface GoalListOptions {
   json: boolean;
@@ -24,13 +25,7 @@ export async function goalListCommand(
       console.log(formatGoalList(result));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

@@ -296,7 +296,7 @@ describe('tco log', () => {
       const forMonth = await month('2026-02');
 
       expect(forDay.exitCode).toBe(1);
-      expect(forDay.body).toEqual({ success: false, error: expect.stringContaining(`Execution log snapshot is broken: ${SNAPSHOT}`) as string });
+      expect(forDay.body).toEqual({ success: false, error: expect.stringContaining(`Execution log snapshot is broken: ${SNAPSHOT}`) as string, code: 'io_error' });
       expect(forMonth.exitCode).toBe(1);
       expect(forMonth.body.success).toBe(false);
       expect((forMonth.body as unknown as { error: string }).error).toContain(SNAPSHOT);
@@ -309,7 +309,7 @@ describe('tco log', () => {
       const run = await day();
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: expect.stringContaining(`Execution log inbox cannot be read: ${INBOX}`) as string });
+      expect(run.body).toEqual({ success: false, error: expect.stringContaining(`Execution log inbox cannot be read: ${INBOX}`) as string, code: 'io_error' });
     });
 
     it.each([
@@ -321,7 +321,7 @@ describe('tco log', () => {
       const run = await box.log(date, NOW, monthKey);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: expect.stringContaining(error) as string });
+      expect(run.body).toEqual({ success: false, error: expect.stringContaining(error) as string, code: 'invalid_argument' });
     });
   });
 

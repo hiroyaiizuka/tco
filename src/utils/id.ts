@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { TcoError } from './tcoError.js';
 
 /** Generate a unique task ID in the format tc-task-<uuid> */
 export function generateTaskId(): string {
@@ -24,6 +25,6 @@ export function generateDuplicateInstanceId(taskId: string, dateKey: string, now
 /** `--instance <instanceId>`: the ID with surrounding spaces taken off; an empty one is refused. */
 export function parseInstanceIdOption(value: string): string {
   const id = value.trim();
-  if (!id) throw new Error('An instanceId cannot be empty.');
+  if (!id) throw new TcoError('invalid_argument', 'An instanceId cannot be empty.');
   return id;
 }

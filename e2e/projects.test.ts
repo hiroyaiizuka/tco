@@ -266,6 +266,7 @@ describe('tco project list / show（LEV-466）', () => {
     expect(ambiguous.body).toEqual({
       success: false,
       error: '"配布" matches 2 projects; pass one of their paths: TaskChute/Projects/Project - 配布.md, TaskChute/Projects/別件/配布.md',
+      code: 'ambiguous',
       candidates: [
         { path: 'TaskChute/Projects/Project - 配布.md', name: '配布' },
         { path: 'TaskChute/Projects/別件/配布.md', name: '配布' },
@@ -282,7 +283,7 @@ describe('tco project list / show（LEV-466）', () => {
 
     const missing = sandbox.json<{ success: boolean; error: string }>('project', 'show', '無いプロジェクト');
     expect(missing.status).toBe(1);
-    expect(missing.body).toEqual({ success: false, error: 'Project not found: "無いプロジェクト"' });
+    expect(missing.body).toEqual({ success: false, error: 'Project not found: "無いプロジェクト"', code: 'not_found' });
 
     const human = sandbox.run('project', 'show', '配布');
     expect(human.status).toBe(1);

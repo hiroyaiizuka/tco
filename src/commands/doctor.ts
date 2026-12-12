@@ -1,6 +1,13 @@
-import { diagnose, FATAL_CHECKS, type DoctorReport } from '../services/DoctorService.js';
+import { diagnose, FATAL_CHECKS, type DoctorCheckId, type DoctorReport } from '../services/DoctorService.js';
 import { formatOutput } from '../utils/output.js';
+import { exitCli, type ErrorCode } from '../utils/tcoError.js';
 import { TCO_VERSION } from '../utils/version.js';
+
+const FATAL_ERROR_CODES: Partial<Record<DoctorCheckId, ErrorCode>> = {
+  'vault-exists': 'not_found',
+  'obsidian-vault': 'invalid_argument',
+  'paths-inside-vault': 'invalid_argument',
+};
 
 interface DoctorOptions {
   json: boolean;
@@ -42,10 +49,11 @@ export async function doctorCommand(options: DoctorOptions, now: Date = new Date
   const report = await diagnose({ vault: options.vault, version: TCO_VERSION, readonlyEnv: process.env.TCO_READONLY, now });
   const fatal = report.checks.find(c => !c.ok && FATAL_CHECKS.has(c.id));
   if (options.json) {
-    console.log(formatOutput(fatal ? { success: false, error: fatal.message, ...report } : { success: true, ...report }, true));
+    const code: ErrorCode = fatal ? (FATAL_ERROR_CODES[fatal.id] ?? 'internal_error') : 'internal_error';
+    console.log(formatOutput(fatal ? { success: false, error: fatal.message, code, ...report } : { success: true, ...report }, true));
   } else {
     console.log(formatDoctor(report));
     if (fatal) console.error(`Error: ${fatal.message}`);
   }
-  if (fatal) process.exit(1);
+  if (fatal) exitCli(1);
 }

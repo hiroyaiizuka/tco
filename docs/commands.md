@@ -3,7 +3,7 @@
 tco の全体のオプションと、タスクを扱うコマンドの使い方・出力例です。入れ方と最初の操作は [README](../README.md)、AI タスク・ゴール・プロジェクト・手引きのコマンド（`tco ai` `tco goal` `tco project` `tco context` `tco skills`）は [commands-ai-goals.md](commands-ai-goals.md) にあります。
 
 - [Setup](#setup)：Vault の指定と、その優先順位
-- [Global Options](#global-options)：`--vault` `--json` `--dry-run`。[書かずに試す：`--dry-run` と `TCO_READONLY=1`](#書かずに試す--dry-run-と-tco_readonly1)
+- [Global Options](#global-options)：`--vault` `--json` `--dry-run`。[書かずに試す：`--dry-run` と `TCO_READONLY=1`](#書かずに試す--dry-run-と-tco_readonly1)、[タスクの指し方とエラーコード](#タスクの指し方とエラーコード)
 - [Commands](#commands)：`list` `show` `log` `add` `edit` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `reset` `restore` `doctor` `duplicate`
 - [AI Agent Integration](#ai-agent-integration)：JSON モード・環境変数・ワークフローの例
 - [Data Structure](#data-structure)：tco が読み書きする Vault のファイル
@@ -55,7 +55,38 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 # }
 ```
 
-環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
+環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "code": "readonly", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
+
+### タスクの指し方とエラーコード
+
+`<taskId>`（または `tco ai logs --task`）を受け取る全 18 コマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink`）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
+
+- **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。
+- **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。まず対象日（`--date` / `--from`、無ければ今日）のボード行から探し（同日に複製された同一 `taskId` の複数行は 1 タスクに重複排除）、0 件のときだけタスクフォルダ内の全タスクノートから探します（一時削除済みタスクの `restore` や別日タスクの `edit` も解決）。異なる `taskId` が 2 件以上一致すると `code: "ambiguous"`（`candidates` 付き）、0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。
+
+```bash
+# 実行中タスクをそのまま止める・メモを残す
+tco comment running "ここまで完了" --json
+tco stop running --focus 4 --energy 3 --json
+
+# 表示名でタスクを操作する
+tco show "title:朝のメールチェック" --json
+tco edit "title:朝のメールチェック" --estimate 20 --json
+```
+
+全コマンドの `--json` 失敗時は、既存の `success: false`・`error`・追加フィールド（`reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` 等）に加えて、機械判別用の **`code`** を返します。
+
+| `code` | 主な発生条件 |
+| --- | --- |
+| `not_found` | タスク・ゴール・プロジェクト・スキル・レシピ・入力ファイル・Vault が見つからない、`running` が 0 件 |
+| `ambiguous` | `running` / `title:` / ゴール / プロジェクトが 2 件以上一致（`candidates` 付き）、複数タイマー／複製で `--instance` 指定が必要 |
+| `readonly` | `TCO_READONLY=1` により書き込みを拒否（`plannedWrites` 付き） |
+| `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
+| `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink`・`--ai` 無し AI オプション編集 |
+| `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 |
+| `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合等） |
+| `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
+| `internal_error` | 読み取り専用コマンドによる想定外の書き込み計画、その他未分類の内部エラー |
 
 ## Commands
 

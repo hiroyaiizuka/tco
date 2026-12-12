@@ -1,11 +1,19 @@
-import { GOAL_FEATURE_OFF_MESSAGE } from './goalConfig.js';
+import { GOAL_FEATURE_OFF_MESSAGE, GOALS_FOLDER_UNSET_MESSAGE } from './goalConfig.js';
 import { matchNotes } from '../utils/noteMatch.js';
+import { TcoError, type ErrorCode } from '../utils/tcoError.js';
 import type { GoalNote, GoalNotesResult, GoalRef } from './GoalService.js';
 
 /** A goal query that names no goal or more than one; `candidates` lists the goals it matched. */
-export class GoalLookupError extends Error {
-  constructor(message: string, readonly candidates: GoalRef[] = []) {
-    super(message);
+export class GoalLookupError extends TcoError {
+  constructor(message: string, readonly candidates: GoalRef[] = [], code?: ErrorCode) {
+    const resolvedCode: ErrorCode = code ?? (
+      candidates.length > 0
+        ? 'ambiguous'
+        : message === GOAL_FEATURE_OFF_MESSAGE || message === GOALS_FOLDER_UNSET_MESSAGE
+          ? 'goal_feature_off'
+          : 'not_found'
+    );
+    super(resolvedCode, message, candidates.length > 0 ? { details: { candidates } } : {});
     this.name = 'GoalLookupError';
   }
 }

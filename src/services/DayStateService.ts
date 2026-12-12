@@ -4,6 +4,7 @@ import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
 import { formatDate } from '../utils/date.js';
 import { generateInstanceId } from '../utils/id.js';
+import { TcoError } from '../utils/tcoError.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -60,7 +61,7 @@ export class DayStateService {
   /** `<log>/YYYY-MM-state.json`. */
   getStatePath(monthKey: string): string {
     if (!isValidMonthKey(monthKey)) {
-      throw new Error(`Invalid month key format: "${monthKey}". Expected YYYY-MM.`);
+      throw new TcoError('invalid_argument', `Invalid month key format: "${monthKey}". Expected YYYY-MM.`);
     }
     return `${this.pathService.getLogDataPath()}/${monthKey}-state.json`;
   }
@@ -241,7 +242,7 @@ export class DayStateService {
         parsed = JSON.parse(raw) as unknown;
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
-        throw new Error(`Failed to parse day state file: ${path}. ${reason}`);
+        throw new TcoError('io_error', `Failed to parse day state file: ${path}. ${reason}`);
       }
       monthly = this.normalizeMonthlyState(parsed);
     } else {

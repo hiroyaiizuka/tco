@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 interface RemindOptions {
   json: boolean;
@@ -13,80 +14,56 @@ export async function remindCommand(
   services: ServiceContainer,
   taskId: string,
   options: RemindOptions = { json: false, clear: false },
+  now: Date = new Date(),
 ): Promise<void> {
-  if (!isValidTaskId(taskId)) {
-    const msg = `Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`;
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
-    }
-    process.exit(1);
-    return;
-  }
+  try {
+    parseTaskSelector(taskId);
 
-  if (!options.time && !options.clear) {
-    const msg = 'Specify --time <HH:mm> to set or --clear to remove a reminder.';
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
+    if (!options.time && !options.clear) {
+      throw new TcoError('invalid_argument', 'Specify --time <HH:mm> to set or --clear to remove a reminder.');
     }
-    process.exit(1);
-    return;
-  }
 
-  const task = await services.taskMutationService.findTaskByTaskId(taskId);
-  if (!task) {
-    const msg = `Task not found: ${taskId}`;
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const task = await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
+    if (!task) {
+      throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     }
-    process.exit(1);
-    return;
-  }
 
-  if (options.clear) {
+    if (options.clear) {
+      await services.frontmatterService.updateFrontmatter(task.filePath, {
+        reminder_time: undefined,
+      });
+
+      if (options.json) {
+        console.log(formatOutput({ success: true, taskId: resolvedTaskId, action: 'clear_reminder', filePath: task.filePath }, true));
+      } else {
+        console.log(`Cleared reminder for task ${resolvedTaskId}`);
+      }
+      return;
+    }
+
+    // Validate and normalize time
+    const normalized = normalizeReminderTime(options.time);
+    if (!normalized) {
+      throw new TcoError('invalid_argument', `Invalid time format: "${options.time}". Use HH:mm.`);
+    }
+
     await services.frontmatterService.updateFrontmatter(task.filePath, {
-      reminder_time: undefined,
+      reminder_time: normalized,
     });
 
     if (options.json) {
-      console.log(formatOutput({ success: true, taskId, action: 'clear_reminder', filePath: task.filePath }, true));
+      console.log(formatOutput({
+        success: true,
+        taskId: resolvedTaskId,
+        action: 'set_reminder',
+        reminderTime: normalized,
+        filePath: task.filePath,
+      }, true));
     } else {
-      console.log(`Cleared reminder for task ${taskId}`);
+      console.log(`Set reminder for task ${resolvedTaskId} at ${normalized}`);
     }
-    return;
-  }
-
-  // Validate and normalize time
-  const normalized = normalizeReminderTime(options.time);
-  if (!normalized) {
-    const msg = `Invalid time format: "${options.time}". Use HH:mm.`;
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
-    }
-    process.exit(1);
-    return;
-  }
-
-  await services.frontmatterService.updateFrontmatter(task.filePath, {
-    reminder_time: normalized,
-  });
-
-  if (options.json) {
-    console.log(formatOutput({
-      success: true,
-      taskId,
-      action: 'set_reminder',
-      reminderTime: normalized,
-      filePath: task.filePath,
-    }, true));
-  } else {
-    console.log(`Set reminder for task ${taskId} at ${normalized}`);
+  } catch (err) {
+    failCommand(err, { json: options.json });
   }
 }

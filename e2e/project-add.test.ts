@@ -246,7 +246,7 @@ describe('tco project add（LEV-471）', () => {
 
     const refused = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'project', 'add', 'Launch', '--json');
     expect(refused.status).toBe(1);
-    expect(JSON.parse(refused.stdout)).toEqual({ success: false, error: 'TCO_READONLY is set; refusing to write', plannedWrites: planned });
+    expect(JSON.parse(refused.stdout)).toEqual({ success: false, error: 'TCO_READONLY is set; refusing to write', code: 'readonly', plannedWrites: planned });
 
     expect(snapshot()).toEqual(before);
     expect([existsSync(sandbox.path('TaskChute/Projects')), existsSync(sandbox.path('TaskChute/AI'))]).toEqual([false, false]);

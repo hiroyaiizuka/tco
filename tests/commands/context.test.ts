@@ -170,7 +170,7 @@ describe('contextCommand', () => {
     await run('tc-task-write', options);
 
     expect(exit).toHaveBeenCalledWith(1);
-    expect(JSON.parse(printed())).toEqual({ success: false, error: message });
+    expect(JSON.parse(printed())).toEqual({ success: false, error: message, code: 'invalid_argument' });
   });
 
   it('says an unknown --format on stderr without --json', async () => {
@@ -185,6 +185,6 @@ describe('contextCommand', () => {
     await run('tc-task-none', { json: true });
 
     expect(exit).toHaveBeenCalledWith(1);
-    expect(JSON.parse(printed())).toEqual({ success: false, error: 'Task not found: tc-task-none' });
+    expect(JSON.parse(printed())).toEqual({ success: false, error: 'Task not found: tc-task-none', code: 'not_found' });
   });
 });

@@ -1,16 +1,16 @@
 import type { Command } from 'commander';
 import { formatOutput } from './output.js';
+import { classifyError, errorJsonPayload } from './tcoError.js';
 
 export function isJsonModeFromArgv(argv: readonly string[]): boolean {
   return argv.includes('--json');
 }
 
 export function formatCliFatalError(error: unknown, json: boolean): string {
-  const message = error instanceof Error ? error.message : String(error);
   if (json) {
-    return formatOutput({ success: false, error: message }, true);
+    return formatOutput(errorJsonPayload(error), true);
   }
-  return `Error: ${message}`;
+  return `Error: ${classifyError(error).message}`;
 }
 
 /**

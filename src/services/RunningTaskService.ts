@@ -1,6 +1,7 @@
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /** Same shape check as the plugin's RunningTasksService.isRunningTaskRecord. */
 export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord {
@@ -85,10 +86,10 @@ export class RunningTaskService {
       parsed = JSON.parse(raw);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Failed to parse ${this.dataPath}: ${reason}. Fix or remove the file, then retry.`);
+      throw new TcoError('io_error', `Failed to parse ${this.dataPath}: ${reason}. Fix or remove the file, then retry.`);
     }
     if (!Array.isArray(parsed)) {
-      throw new Error(`${this.dataPath} must contain a JSON array.`);
+      throw new TcoError('io_error', `${this.dataPath} must contain a JSON array.`);
     }
     return parsed as unknown[];
   }

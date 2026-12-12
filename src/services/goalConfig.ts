@@ -4,6 +4,7 @@
  */
 import type { TaskChuteSettings } from '../types/index.js';
 import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export const GOAL_PARENT_KEY = 'parent_goal';
 export const GOAL_STATUS_KEY = 'status';
@@ -127,7 +128,7 @@ export function readDue(value: unknown): string | null {
 export function validateGoalDue(value: string): string {
   const parsed = readDue(value);
   if (!parsed) {
-    throw new Error(`--due must be a valid calendar date in YYYY-MM-DD format (got "${value}").`);
+    throw new TcoError('invalid_argument', `--due must be a valid calendar date in YYYY-MM-DD format (got "${value}").`);
   }
   return parsed;
 }

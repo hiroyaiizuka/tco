@@ -3,6 +3,7 @@ import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
@@ -75,7 +76,7 @@ export class FrontmatterService {
     await this.vault.writeFile(vaultRelativePath, next);
     return async () => {
       if (await this.vault.readFile(vaultRelativePath) !== next) {
-        throw new Error('the note changed after tco wrote it, so tco left it as it is');
+        throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
       }
       await this.vault.writeFile(vaultRelativePath, raw);
     };
@@ -96,10 +97,10 @@ export class FrontmatterService {
     const { lines: keyLines } = editKeys([], {}, Object.entries(frontmatter), '\n');
     const extraLines = verbatimLines.map(line => `${line}\n`);
     const twice = Object.keys(loadFrontmatter(extraLines)).filter(key => Object.hasOwn(frontmatter, key));
-    if (twice.length > 0) throw new Error(`${twice.join(', ')} would be written twice; nothing was written.`);
+    if (twice.length > 0) throw new TcoError('invalid_argument', `${twice.join(', ')} would be written twice; nothing was written.`);
     const lines = [...keyLines, ...extraLines];
     const created = await this.vault.createFile(vaultRelativePath, joinNote({ open: '---\n', lines, close: '---\n', body, eol: '\n' }));
-    if (!created) throw new Error(`${vaultRelativePath} already exists; nothing was written.`);
+    if (!created) throw new TcoError('conflict', `${vaultRelativePath} already exists; nothing was written.`);
   }
 }
 

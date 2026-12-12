@@ -79,7 +79,7 @@ tco list
 tco list tomorrow
 ```
 
-その日のタスク（ルーチン込み）が、予定時刻・時間帯・状態（`idle` 未着手、`running` 実行中、`done` 終了）と `TaskId` つきで出ます。ほかのコマンドは、この `TaskId` でタスクを指します。`--json` を付けると、AI が読む JSON で出ます。
+その日のタスク（ルーチン込み）が、予定時刻・時間帯・状態（`idle` 未着手、`running` 実行中、`done` 終了）と `TaskId` つきで出ます。ほかのコマンドは、この `TaskId`（`tc-task-<id>`）のほか、実行中タスクを指す `running` や表示名で指す `title:<表示名>` でも指定できます。`--json` を付けると、AI が読む JSON で出ます。
 
 ```
 Tasks for 2026-02-27 (3 tasks):
@@ -123,6 +123,10 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 ## コマンド早見表
 
 全コマンドに `--json`（JSON で出す）・`--vault <path>`（使う Vault を指す）・`--dry-run`（書かずに、書く予定を出す）があります。環境変数 `TCO_READONLY=1` を立てると、書くコマンドは何も書かずに止まります（[書かずに試す](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#書かずに試す--dry-run-と-tco_readonly1)）。コマンド名から、使い方と出力例に飛べます。
+
+`<taskId>`（または `tco ai logs --task`）を取る全コマンドは、`tc-task-<id>` に加えて **`running`**（実行中のタスクが 1 件のとき解決）と **`title:<表示名>`**（対象日のボード行 → 全タスクノートの 2 段で完全一致解決）を受け付けます（[タスクの指し方とエラーコード](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#タスクの指し方とエラーコード)）。
+
+`--json` で失敗した時は `{ "success": false, "error": "...", "code": "<種類>" }`（候補がある曖昧一致時は `candidates` 付き）を返して exit 1 になります。`code` は次の 9 種類です：`not_found`・`ambiguous`・`readonly`・`invalid_argument`・`ai_task`・`goal_feature_off`・`conflict`・`io_error`・`internal_error`。
 
 | コマンド | 何をするか |
 | --- | --- |

@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand } from '../utils/tcoError.js';
 
 interface DuplicateOptions {
   json: boolean;
@@ -17,11 +18,14 @@ export async function duplicateCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskDuplicateService.duplicate(taskId, dateKey, now, {
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+      dateKey,
+      explicitDate: options.date !== undefined,
+      scope: 'task',
+      now,
+    });
+    const result = await services.taskDuplicateService.duplicate(resolvedTaskId, dateKey, now, {
       time: options.time,
       slot: options.slot,
     });
@@ -40,15 +44,9 @@ export async function duplicateCommand(
       }, true));
     } else {
       console.log(`Duplicated ${result.title} on ${result.date}: ${result.instanceId}`);
-      if (result.date === formatDate(now)) console.log(`Start it with: tco start ${taskId} --instance ${result.instanceId}`);
+      if (result.date === formatDate(now)) console.log(`Start it with: tco start ${resolvedTaskId} --instance ${result.instanceId}`);
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

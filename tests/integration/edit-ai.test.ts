@@ -104,13 +104,13 @@ describe('tco edit, AI-task options, through the command line', () => {
     const taskId = await addHuman();
     const before = await box.readText(NOTE);
 
-    const cases: Array<[string[], string]> = [
-      [['--host', 'codex'], 'The note is not an AI task (ai_task: true); add --ai to make it one.'],
-      [['--ai', '--no-ai'], '--ai and --no-ai cannot be used together.'],
-      [['--no-ai', '--cwd', 'x'], '--no-ai cannot be used with --cwd.'],
+    const cases: Array<[string[], string, string]> = [
+      [['--host', 'codex'], 'The note is not an AI task (ai_task: true); add --ai to make it one.', 'ai_task'],
+      [['--ai', '--no-ai'], '--ai and --no-ai cannot be used together.', 'invalid_argument'],
+      [['--no-ai', '--cwd', 'x'], '--no-ai cannot be used with --cwd.', 'invalid_argument'],
     ];
-    for (const [args, error] of cases) {
-      expect(await tco('edit', taskId, ...args)).toEqual({ exitCode: 1, body: { success: false, error } });
+    for (const [args, error, code] of cases) {
+      expect(await tco('edit', taskId, ...args)).toEqual({ exitCode: 1, body: { success: false, error, code } });
     }
     expect(await box.readText(NOTE)).toBe(before);
   });

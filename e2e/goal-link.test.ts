@@ -129,9 +129,9 @@ describe('tco add / edit --goal, --no-goal（LEV-468）', () => {
     const before = snapshot();
 
     const missing = sandbox.json<{ success: boolean; error: string }>('add', 'x', '--goal', '無いゴール');
-    expect(missing).toEqual({ status: 1, body: { success: false, error: 'Goal not found: "無いゴール"' } });
+    expect(missing).toEqual({ status: 1, body: { success: false, error: 'Goal not found: "無いゴール"', code: 'not_found' } });
     const missingEdit = sandbox.json<{ success: boolean; error: string }>('edit', target.taskId, '--goal', '無いゴール');
-    expect(missingEdit).toEqual({ status: 1, body: { success: false, error: 'Goal not found: "無いゴール"' } });
+    expect(missingEdit).toEqual({ status: 1, body: { success: false, error: 'Goal not found: "無いゴール"', code: 'not_found' } });
 
     const twins = sandbox.json<{ candidates: unknown }>('edit', target.taskId, '--goal', '双子');
     expect(twins.status).toBe(1);
@@ -143,7 +143,7 @@ describe('tco add / edit --goal, --no-goal（LEV-468）', () => {
 
     write('.obsidian/plugins/taskchute-plus/data.json', JSON.stringify({ locationMode: 'vaultRoot', goalsFolder: 'TaskChute/Goals' }));
     const offSnapshot = snapshot();
-    const off = { success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' };
+    const off = { success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).', code: 'goal_feature_off' };
     expect(sandbox.json('add', 'x', '--goal', 'Alpha')).toEqual({ status: 1, body: off });
     expect(sandbox.json('edit', target.taskId, '--no-goal')).toEqual({ status: 1, body: off });
     expect(snapshot()).toEqual(offSnapshot);

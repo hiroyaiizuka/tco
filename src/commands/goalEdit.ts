@@ -2,14 +2,12 @@ import type { ServiceContainer } from '../cli.js';
 import type { GoalNote, GoalWarning } from '../services/GoalService.js';
 import type { GoalEditField, GoalEditRequest } from '../services/GoalEditService.js';
 import { GOAL_STATUSES, isGoalStatus, validateGoalDue } from '../services/goalConfig.js';
-import { GoalLookupError } from '../services/goalLookup.js';
 import { validateGoalSectionInput } from '../services/goalSections.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { checkQuery } from '../utils/security.js';
+import { failCommand, TcoError, UsageError } from '../utils/tcoError.js';
 import { formatGoalWarnings } from './goalList.js';
-
-class UsageError extends Error {}
 
 export interface GoalEditOptions {
   json: boolean;
@@ -54,7 +52,8 @@ export async function goalEditCommand(
     await services.goalEditService.write(plan);
 
     const detail = await services.goalService.showGoal(plan.goalPath).catch((err: unknown) => {
-      throw new Error(
+      throw new TcoError(
+        'io_error',
         `${plan.goalPath} was updated, but reading it back failed (${err instanceof Error ? err.message : String(err)}). ` +
         'Look at the note with tco goal show.',
       );
@@ -72,15 +71,7 @@ export async function goalEditCommand(
     };
     console.log(options.json ? formatOutput(result, true) : formatGoalEdited(result));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof GoalLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-      if (err instanceof UsageError && options.help) console.error(`\n${options.help}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json, help: options.help });
   }
 }
 
@@ -102,7 +93,7 @@ function buildRequest(options: GoalEditOptions): GoalEditRequest {
 
   if (options.status !== undefined) {
     if (!isGoalStatus(options.status)) {
-      throw new Error(`--status must be one of ${GOAL_STATUSES.join(', ')} (got "${options.status}").`);
+      throw new TcoError('invalid_argument', `--status must be one of ${GOAL_STATUSES.join(', ')} (got "${options.status}").`);
     }
     request.status = options.status;
   }
@@ -124,7 +115,7 @@ function buildRequest(options: GoalEditOptions): GoalEditRequest {
   if (options.order !== undefined) {
     const order = parseStrictInteger(options.order);
     if (!Number.isSafeInteger(order) || order < 1) {
-      throw new Error(`--order must be an integer >= 1 (got "${options.order}").`);
+      throw new TcoError('invalid_argument', `--order must be an integer >= 1 (got "${options.order}").`);
     }
     request.order = order;
   }

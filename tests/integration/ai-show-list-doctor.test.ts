@@ -252,7 +252,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
 
       expect(jest.mocked(process.exit)).toHaveBeenCalledWith(1);
       expect(JSON.parse(log.mock.calls[0][0] as string)).toEqual({
-        success: false, error: 'option \'--ai\' cannot be used with option \'--human\'',
+        success: false, error: 'option \'--ai\' cannot be used with option \'--human\'', code: 'invalid_argument',
       });
     });
   });

@@ -8,6 +8,7 @@ import { withDuplicateOverrides } from './TaskStateService.js';
 import { generateDuplicateInstanceId } from '../utils/id.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { isValidTime } from '../utils/date.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface DuplicateOptions {
   /** HH:mm; the duplicate's own scheduled time (the plugin's scheduledTime override). */
@@ -57,7 +58,7 @@ export class TaskDuplicateService {
 
   async duplicate(taskId: string, dateKey: string, now: Date, options: DuplicateOptions = {}): Promise<DuplicateResult> {
     if (options.time !== undefined && !isValidTime(options.time)) {
-      throw new Error(`Invalid time: "${options.time}". Expected HH:mm.`);
+      throw new TcoError('invalid_argument', `Invalid time: "${options.time}". Expected HH:mm.`);
     }
     if (options.slot !== undefined) this.sectionConfig.requireValidSlotKey(options.slot);
 
@@ -65,9 +66,10 @@ export class TaskDuplicateService {
     const source = pickSource(instances.filter(inst => inst.task.taskId === taskId));
     if (!source) {
       const exists = await this.taskMutationService.findTaskByTaskId(taskId);
-      throw new Error(exists
-        ? `Task ${taskId} is not on the list for ${dateKey}. Pass --date with the day it is listed on.`
-        : `Task not found: ${taskId}`);
+      if (exists) {
+        throw new TcoError('conflict', `Task ${taskId} is not on the list for ${dateKey}. Pass --date with the day it is listed on.`);
+      }
+      throw new TcoError('not_found', `Task not found: ${taskId}`);
     }
 
     const sourceEntry = source.isDuplicate === true
