@@ -181,6 +181,7 @@ describe('tco project add (LEV-471)', () => {
 
     expect(refused.exitCode).toBe(1);
     expect(refused.body.success).toBe(false);
+    expect(refused.body.code).toBe('io_error');
     nothingMade();
   });
 

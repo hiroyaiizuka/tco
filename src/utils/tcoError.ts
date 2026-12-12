@@ -48,7 +48,11 @@ export class UsageError extends TcoError {
 
 /** Internal exit signal caught by writeGuard so buffered stdout is flushed before process.exit. */
 export class CliExit {
-  constructor(readonly exitCode: number) {}
+  readonly errorReported: boolean;
+
+  constructor(readonly exitCode: number, options: { errorReported?: boolean } = {}) {
+    this.errorReported = options.errorReported ?? false;
+  }
 }
 
 const exitBoundary = new AsyncLocalStorage<boolean>();
@@ -58,9 +62,9 @@ export function runInExitBoundary<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 /** Exit immediately, or unwind cleanly through writeGuard when running inside a write-guard boundary. */
-export function exitCli(exitCode: number): void {
+export function exitCli(exitCode: number, options?: { errorReported?: boolean }): void {
   if (exitBoundary.getStore() === true) {
-    throw new CliExit(exitCode);
+    throw new CliExit(exitCode, options);
   }
   process.exit(exitCode);
 }
@@ -140,5 +144,5 @@ export function failCommand(error: unknown, options: FailCommandOptions): void {
       console.error(`\n${options.help}`);
     }
   }
-  exitCli(info.exitCode);
+  exitCli(info.exitCode, { errorReported: true });
 }

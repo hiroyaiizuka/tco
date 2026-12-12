@@ -186,8 +186,8 @@ describe('writeGuard exit boundary and buffer preservation', () => {
     },
   );
 
-  it.each<WriteMode>(['dry-run', 'readonly', 'read-only-command'])(
-    '%s: flushes held stdout buffer when exiting with exitCode 2 in human and JSON modes',
+  it.each<WriteMode>(['readonly', 'read-only-command'])(
+    '%s: flushes held stdout buffer when exiting with exitCode 2 and no writes in human and JSON modes',
     async mode => {
       const originalLog = console.log;
 
@@ -220,6 +220,73 @@ describe('writeGuard exit boundary and buffer preservation', () => {
       });
     },
   );
+
+  it('enforces readonly refusal and dry-run formatting when a write command plans writes and calls exitCli(2)', async () => {
+    // readonly + planned write + exitCli(2) => refused with code: readonly and exit 1
+    await runWriting('readonly', true, async plan => {
+      plan!.record('write', '/tmp/planned.md', 'body');
+      console.log(JSON.stringify({ success: true, needsConfirmation: true }));
+      exitCli(2);
+    });
+
+    expect(exitSpy).toHaveBeenCalledWith(1);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(logSpy.mock.calls[0][0] as string)).toEqual({
+      success: false,
+      error: 'TCO_READONLY is set; refusing to write',
+      code: 'readonly',
+      plannedWrites: [{ op: 'write', path: '/tmp/planned.md', bytes: 4 }],
+    });
+
+    logSpy.mockClear();
+    errorSpy.mockClear();
+    exitSpy.mockClear();
+
+    // dry-run + planned write + exitCli(2) in JSON => adds dryRun & plannedWrites and exits 2
+    await runWriting('dry-run', true, async plan => {
+      plan!.record('write', '/tmp/planned.md', 'body');
+      console.log(JSON.stringify({ success: true, needsConfirmation: true }));
+      exitCli(2);
+    });
+
+    expect(exitSpy).toHaveBeenCalledWith(2);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(logSpy.mock.calls[0][0] as string)).toEqual({
+      success: true,
+      needsConfirmation: true,
+      dryRun: true,
+      plannedWrites: [{ op: 'write', path: '/tmp/planned.md', bytes: 4 }],
+    });
+
+    logSpy.mockClear();
+    exitSpy.mockClear();
+
+    // dry-run + planned write + exitCli(2) in human mode => adds [dry-run] prefix & Planned writes and exits 2
+    await runWriting('dry-run', false, async plan => {
+      plan!.record('write', '/tmp/planned.md', 'body');
+      console.log('Preview line 1');
+      exitCli(2);
+    });
+
+    expect(exitSpy).toHaveBeenCalledWith(2);
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(logSpy.mock.calls[0][0]).toBe([
+      '[dry-run] Preview line 1',
+      '[dry-run] Planned writes (1):',
+      '[dry-run]   write  /tmp/planned.md (4 bytes)',
+    ].join('\n'));
+
+    logSpy.mockClear();
+    exitSpy.mockClear();
+
+    // dry-run + no output + no writes + exitCli(2) => still exits 2
+    await runWriting('dry-run', true, async () => {
+      exitCli(2);
+    });
+
+    expect(exitSpy).toHaveBeenCalledWith(2);
+    expect(logSpy).not.toHaveBeenCalled();
+  });
 
   it('includes code: readonly and code: internal_error on writeGuard refusals', async () => {
     await runWriting('readonly', true, async plan => {

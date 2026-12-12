@@ -103,7 +103,7 @@ export async function runWriting(
     console.log = print;
   }
 
-  if (exited !== null) {
+  if (exited?.errorReported) {
     for (const line of held) print(line);
     process.exit(exited.exitCode);
     return;
@@ -125,10 +125,11 @@ export async function runWriting(
   if (refuses) {
     for (const line of held) print(line);
   } else if (held.length === 0) {
-    if (plan.writes.length === 0) return;
-    print(json
-      ? formatOutput({ success: true, dryRun: true, plannedWrites: plan.writes }, true)
-      : formatPlannedWrites(plan.writes).map(line => `[dry-run] ${line}`).join('\n'));
+    if (plan.writes.length > 0) {
+      print(json
+        ? formatOutput({ success: true, dryRun: true, plannedWrites: plan.writes }, true)
+        : formatPlannedWrites(plan.writes).map(line => `[dry-run] ${line}`).join('\n'));
+    }
   } else if (json) {
     for (const line of held) {
       print(formatOutput({ ...successObject(line), dryRun: true, plannedWrites: plan.writes }, true));
@@ -136,5 +137,9 @@ export async function runWriting(
   } else {
     const lines = [...held.map(String).join('\n').split('\n'), ...formatPlannedWrites(plan.writes)];
     print(lines.map(line => `[dry-run] ${line}`).join('\n'));
+  }
+
+  if (exited !== null) {
+    process.exit(exited.exitCode);
   }
 }
