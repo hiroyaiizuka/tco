@@ -9,7 +9,7 @@ import { loadFrontmatter } from './noteText.js';
  */
 
 /** The AI CLIs a task can run (the plugin's AI_TASK_HOSTS), the `ai_task_host` values. */
-export const AI_TASK_HOSTS = ['claude', 'codex', 'cursor'] as const;
+export const AI_TASK_HOSTS = ['claude', 'codex', 'cursor', 'antigravity'] as const;
 export type AiTaskHost = (typeof AI_TASK_HOSTS)[number];
 
 export function isAiTaskHost(value: string): value is AiTaskHost {

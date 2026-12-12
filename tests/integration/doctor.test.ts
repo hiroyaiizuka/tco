@@ -111,7 +111,7 @@ describe('tco doctor', () => {
             '(the plugin\'s automatic run may start these)',
         },
         { id: 'ai-prompt-markers', ok: true, message: 'No AI task note has incomplete prompt markers' },
-        { id: 'ai-host', ok: true, message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor)' },
+        { id: 'ai-host', ok: true, message: 'No AI task note lacks a known ai_task_host (claude, codex, cursor, antigravity)' },
         { id: 'goals', ok: true, message: 'goalFeatureEnabled is off; goalsFolder is not set' },
       ],
       tco: { version: VERSION, node: process.version, readonly: false },

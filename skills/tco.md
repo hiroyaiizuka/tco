@@ -95,6 +95,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
 - AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`reason: "ai-task"`）です。AI を動かすのは Obsidian の TaskChute の ▶ か `tco ai schedule <taskId> --at 14:30` の予約で、tco は AI を起動しません。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
+- AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 
 タスクを足すとき：
 
@@ -115,8 +116,8 @@ tco add "レポート提出" --date tomorrow --json
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・その日の状態、`--date`） | |
 | `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示、`--format prompt`） | |
 | `tco log [date]` | その日の実行記録とサマリー（`--month <YYYY-MM>` で月） | |
-| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--remind`、`--ai`） | ○ |
-| `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・本文・AI の設定を直す | ○ |
+| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--remind`、`--ai` `--host`） | ○ |
+| `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・本文・AI の設定を直す（`--ai` `--no-ai` `--host` など） | ○ |
 | `tco move <taskId>` | 別の日・時間帯へ動かす（`--date` `--slot` `--from`） | ○ |
 | `tco delete <taskId>` | その日から外す（`--permanent` でノートごと） | ○ |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`） | ○ |

@@ -139,7 +139,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`・`antigravity`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
 
 ---
 
@@ -315,7 +315,7 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 
 **AI タスク（`--ai`）：** プラグインの「タスクを追加」の AI モードと同じ形のノート（frontmatter に `ai_task: true`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`recipe`、本文に `## Prompt` とマーカーで囲んだプロンプト）を作ります。tco はノートを書くだけで、AI は起動しません。動かすのは Obsidian の TaskChute（Pro 設定で AI タスクを有効化）の ▶ か、`--time` の時刻にプラグインが行う自動実行です。
 
-- `--host <claude|codex|cursor>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
+- `--host <claude|codex|cursor|antigravity>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
 - これらを `--ai` 無しで付けると exit 1。
 - `--json` の出力に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }` が足されます。
 
@@ -403,7 +403,7 @@ tco edit tc-task-abc12345 --args '' --cwd ''   # 外す
 tco edit tc-task-abc12345 --no-ai
 ```
 
-- `--host <claude|codex|cursor>`・`--args <text>`（シェル風の 1 本。`''` で外す。空白だけは exit 1）・`--cwd <path>`（`''` で外す。空白だけは exit 1）・`--prompt <text>`（`''` で空にする）・`--prompt-file <path|->`（ファイルの最後の改行 1 つは含めない。空のファイルは exit 1）は、そのキーの行かマーカーの間だけを書き換えます。人間タスクには `--ai` と一緒の時だけ使えます。
+- `--host <claude|codex|cursor|antigravity>`・`--args <text>`（シェル風の 1 本。`''` で外す。空白だけは exit 1）・`--cwd <path>`（`''` で外す。空白だけは exit 1）・`--prompt <text>`（`''` で空にする）・`--prompt-file <path|->`（ファイルの最後の改行 1 つは含めない。空のファイルは exit 1）は、そのキーの行かマーカーの間だけを書き換えます。人間タスクには `--ai` と一緒の時だけ使えます。
 - `--prompt` は、マーカーが無く `## Prompt` 見出しだけのノートなら見出しのすぐ下にマーカー付きで入れ、前からの文はその下に残します（プラグインと同じ）。マーカーが片方だけ・順が逆、終了マーカーが 2 つ以上ある（`--body` で Prompt 節を書き直してください）、マーカーが `## Prompt` 節の外にあってプラグインが読めない、プロンプトにマーカーと同じ行がある、はどれも exit 1 で何も書きません。`--prompt-file` の中身が空白と改行だけでも exit 1（空にするのは `--prompt ''`）。
 - `--ai` はすでに AI タスクなら何もしません。`--no-ai` は `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync` だけを外し、すでに人間タスクなら何もしません。
 - `--ai` と `--no-ai` の両方、`--no-ai` と AI のオプションの両方は exit 1。計測中のタスクの種類を変える（`--ai` / `--no-ai`）のも exit 1（プラグインも実行中は種類を変えません）。

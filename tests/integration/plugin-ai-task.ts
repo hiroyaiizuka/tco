@@ -8,7 +8,7 @@
  * - extractPromptSection: PromptExtractor.extractPromptSection (no heading cache, the regex path)
  */
 
-const AI_TASK_HOSTS = ['claude', 'codex', 'cursor'] as const;
+const AI_TASK_HOSTS = ['claude', 'codex', 'cursor', 'antigravity'] as const;
 type AiTaskHost = (typeof AI_TASK_HOSTS)[number];
 
 const EXACT_PROMPT_START_MARKER = '<!-- taskchute-ai-prompt:start -->';
