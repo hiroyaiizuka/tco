@@ -49,11 +49,16 @@ export async function commentCommand(
         ...(result.taskId ? { taskId: result.taskId, instanceId: result.instanceId } : {}),
         date: result.date,
         comment: commentView(result.comment),
+        ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
     } else {
-      console.log(result.taskId
-        ? `Commented on ${result.taskId} (${result.date})`
-        : `Added a comment for ${result.date}`);
+      const lines = [
+        result.taskId
+          ? `Commented on ${result.taskId} (${result.date})`
+          : `Added a comment for ${result.date}`,
+        ...result.warnings.map(warning => `Warning: ${warning.message}`),
+      ];
+      console.log(lines.join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

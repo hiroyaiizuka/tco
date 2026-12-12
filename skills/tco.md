@@ -95,6 +95,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示）を出します。読み方は `tco skills get goals`。
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
+- タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
 - AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`reason: "ai-task"`）です。AI を動かすのは Obsidian の TaskChute の ▶ か `tco ai schedule <taskId> --at 14:30` の予約で、tco は AI を起動しません。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
 - AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 

@@ -25,10 +25,20 @@ export async function reviewCommand(
     const result = await services.commentService.review(taskId, dateKey, review, now, options.instance);
 
     if (options.json) {
-      console.log(formatOutput({ success: true, action: 'review', ...result }, true));
+      const { warnings, ...rest } = result;
+      console.log(formatOutput({
+        success: true,
+        action: 'review',
+        ...rest,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      }, true));
     } else {
       const levels = `focus ${result.focusLevel ?? '-'}, energy ${result.energyLevel ?? '-'}`;
-      console.log(`Reviewed ${taskId} on ${result.date} (${levels})`);
+      const lines = [
+        `Reviewed ${taskId} on ${result.date} (${levels})`,
+        ...result.warnings.map(warning => `Warning: ${warning.message}`),
+      ];
+      console.log(lines.join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);

@@ -14,6 +14,7 @@ import { RunningTaskService } from './services/RunningTaskService.js';
 import { ExecutionLogService } from './services/ExecutionLogService.js';
 import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { CommentService } from './services/CommentService.js';
+import { ProjectNoteSyncService } from './services/ProjectNoteSyncService.js';
 import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
@@ -78,6 +79,7 @@ export interface ServiceContainer {
   executionLogService: ExecutionLogService;
   taskExecutionService: TaskExecutionService;
   commentService: CommentService;
+  projectNoteSyncService: ProjectNoteSyncService;
   taskDuplicateService: TaskDuplicateService;
   taskResetService: TaskResetService;
   taskRestoreService: TaskRestoreService;
@@ -109,6 +111,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   );
   const taskMutationService = new TaskMutationService(vault, pathService, frontmatterService, dayStateService);
   const sectionConfig = new SectionConfigService(settingsService.getSettings().customSections);
+  const projectNoteSyncService = new ProjectNoteSyncService(vault, frontmatterService);
   const taskExecutionService = new TaskExecutionService(
     configService,
     taskLoaderService,
@@ -118,9 +121,17 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     executionLogService,
     dayStateService,
     sectionConfig,
+    projectNoteSyncService,
   );
   const commentService = new CommentService(
-    configService, dayStateService, executionLogService, taskExecutionService, taskMutationService, taskLoaderService,
+    configService,
+    dayStateService,
+    executionLogService,
+    taskExecutionService,
+    taskMutationService,
+    taskLoaderService,
+    frontmatterService,
+    projectNoteSyncService,
   );
   const taskDuplicateService = new TaskDuplicateService(taskLoaderService, dayStateService, taskMutationService, sectionConfig);
   const taskResetService = new TaskResetService(
@@ -144,6 +155,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     executionLogService,
     taskExecutionService,
     commentService,
+    projectNoteSyncService,
     taskDuplicateService,
     taskResetService,
     taskRestoreService,

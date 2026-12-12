@@ -2,21 +2,30 @@ import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '..
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
+import {
+  resolveTaskDisplayTitle,
+  type ProjectNoteSyncService,
+  type ProjectNoteSyncWarning,
+} from './ProjectNoteSyncService.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { reviewOf } from './TaskStateService.js';
 import { createDayComment } from '../utils/dayComments.js';
-import { timeToSeconds } from '../utils/date.js';
+import { formatDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { hasReview } from '../utils/review.js';
 import { isAiTask } from '../utils/aiTask.js';
+import { isValidTaskId } from '../utils/security.js';
+import { taskNoteName } from '../utils/taskTitle.js';
 
 export interface CommentResult {
   taskId?: string;
   instanceId?: string;
   date: string;
   comment: DayComment;
+  warnings: ProjectNoteSyncWarning[];
 }
 
 export interface ReviewResult {
@@ -26,6 +35,7 @@ export interface ReviewResult {
   executionComment: string | null;
   focusLevel: number | null;
   energyLevel: number | null;
+  warnings: ProjectNoteSyncWarning[];
 }
 
 /**
@@ -45,6 +55,8 @@ export class CommentService {
     private readonly taskExecutionService: TaskExecutionService,
     private readonly taskMutationService: TaskMutationService,
     private readonly taskLoaderService: TaskLoaderService,
+    private readonly frontmatterService: FrontmatterService,
+    private readonly projectNoteSyncService: ProjectNoteSyncService,
   ) {}
 
   /** Comment on the timer `taskId` runs on `boardDate` (the plugin's leave-running-comment). */
@@ -66,14 +78,25 @@ export class CommentService {
     }
     const comment = createDayComment(body, now, record.instanceId);
     await this.appendComment(record.date, comment);
-    return { taskId, instanceId: record.instanceId, date: record.date, comment };
+
+    const parsedStart = new Date(record.startTime);
+    const logDate = !Number.isNaN(parsedStart.getTime()) ? formatDate(parsedStart) : record.date;
+    const synced = await this.projectNoteSyncService.syncRunningComment({
+      taskPath: row.task.filePath,
+      frontmatter: row.task.frontmatter,
+      dateKey: logDate,
+      taskTitle: resolveTaskDisplayTitle(row.task, record.taskTitle),
+      at: comment.at,
+      text: comment.text,
+    });
+    return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: synced.warnings };
   }
 
   /** The day's comment ("today's comments"), kept on `dateKey`. */
   async commentOnDay(dateKey: string, input: string, now: Date): Promise<CommentResult> {
     const comment = createDayComment(requireText(input), now);
     await this.appendComment(dateKey, comment);
-    return { date: dateKey, comment };
+    return { date: dateKey, comment, warnings: [] };
   }
 
   /**
@@ -90,6 +113,7 @@ export class CommentService {
   ): Promise<ReviewResult> {
     if (!hasReview(review)) throw new Error('Pass at least one of --comment, --focus or --energy.');
     const target = await this.findExecution(taskId, dateKey, now, instanceId);
+    const previousText = typeof target.executionComment === 'string' ? target.executionComment : undefined;
 
     // The whole entry goes back so the plugin's merge keeps every field; only the
     // line's own id and time are new, so it wins over the entry it replaces.
@@ -106,6 +130,25 @@ export class CommentService {
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
+    let warnings: ProjectNoteSyncWarning[] = [];
+    if (review.executionComment !== undefined) {
+      const note = await this.taskNoteFor(target, taskId);
+      if (note) {
+        const synced = await this.projectNoteSyncService.syncExecutionComment({
+          taskPath: note.filePath,
+          frontmatter: note.frontmatter,
+          dateKey,
+          taskTitle: resolveTaskDisplayTitle(
+            { frontmatter: note.frontmatter, name: note.name },
+            text(target.taskTitle) ?? text(target.taskName),
+          ),
+          previousText,
+          nextText: review.executionComment,
+        });
+        warnings = synced.warnings;
+      }
+    }
+
     const shown = reviewOf(payload);
     return {
       taskId,
@@ -114,7 +157,33 @@ export class CommentService {
       executionComment: shown.executionComment ?? null,
       focusLevel: shown.focusLevel ?? null,
       energyLevel: shown.energyLevel ?? null,
+      warnings,
     };
+  }
+
+  /**
+   * Resolves the task note's frontmatter for project-note sync: reads `entry.taskPath`
+   * first, then falls back to `findTaskByTaskId` when the note was moved or deleted.
+   */
+  private async taskNoteFor(
+    entry: TaskLogEntry,
+    taskId: string,
+  ): Promise<{ filePath: string; name: string; frontmatter: Record<string, unknown> } | null> {
+    const taskPath = text(entry.taskPath);
+    if (taskPath) {
+      const parsed = await this.frontmatterService.parseFrontmatter(taskPath)
+        .then(note => note.data)
+        .catch(() => null);
+      if (parsed) {
+        return { filePath: taskPath, name: taskNoteName(taskPath), frontmatter: parsed };
+      }
+    }
+    const id = text(entry.taskId) ?? taskId;
+    const moved = isValidTaskId(id)
+      ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)
+      : null;
+    if (!moved) return null;
+    return { filePath: moved.filePath, name: taskNoteName(moved.filePath), frontmatter: moved.frontmatter };
   }
 
   private async appendComment(dateKey: string, comment: DayComment): Promise<void> {

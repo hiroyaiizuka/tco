@@ -41,10 +41,13 @@ export async function stopCommand(
         focusLevel: result.focusLevel ?? null,
         energyLevel: result.energyLevel ?? null,
         ...(result.isAiTask ? { warning: AI_TASK_STOP_WARNING } : {}),
+        ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
     } else {
-      const line = `Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`;
-      console.log(result.isAiTask ? `${line}\nWarning: ${AI_TASK_STOP_WARNING}` : line);
+      const lines = [`Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`];
+      if (result.isAiTask) lines.push(`Warning: ${AI_TASK_STOP_WARNING}`);
+      for (const warning of result.warnings) lines.push(`Warning: ${warning.message}`);
+      console.log(lines.join('\n'));
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
