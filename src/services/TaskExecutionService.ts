@@ -233,12 +233,12 @@ export class TaskExecutionService {
       ...(hasReview(review) ? { ...review, isCompleted: true } : {}),
     };
 
-    // Log first, then drop the timer: if tco dies in between, the timer is
-    // still there and a second stop rewrites the same instanceId (an upsert)
-    // instead of losing the execution.
+    // Log and copy any execution comment to the project note first, then drop
+    // the timer: if writing either fails (e.g. EACCES on the project note), the
+    // timer stays in running-task.json so a retry of `tco stop` rewrites the
+    // same instanceId (an upsert) and completes the sync instead of failing as
+    // not running.
     await this.executionLogService.appendUpsert(deviceId, startDateKey, payload, now);
-    await this.runningTaskService.removeRecords([record]);
-    await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
 
     let warnings: ProjectNoteSyncWarning[] = [];
     if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
@@ -255,6 +255,9 @@ export class TaskExecutionService {
       });
       warnings = synced.warnings;
     }
+
+    await this.runningTaskService.removeRecords([record]);
+    await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
 
     return {
       taskId,

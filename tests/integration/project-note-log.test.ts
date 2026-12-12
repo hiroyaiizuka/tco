@@ -426,4 +426,39 @@ describe('project note log sync (LEV-479)', () => {
       message: 'Project note for "MissingAIProject" was not found; the comment was not copied to a project note.',
     }]);
   });
+
+  it('keeps the running timer when writing the project note fails on stop so retrying stop succeeds', async () => {
+    await seedProject();
+    await seedTask();
+    await box.start(TASK_ID, at(DAY, '09:00:00'));
+
+    const realWriteFile = VaultService.prototype.writeFile;
+    let failedOnce = false;
+    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFile').mockImplementation(async function (
+      this: VaultService,
+      vaultRelativePath: string,
+      content: string,
+    ) {
+      if (!failedOnce && vaultRelativePath === PROJECT_PATH) {
+        failedOnce = true;
+        throw Object.assign(new Error(`EACCES: permission denied, '${vaultRelativePath}'`), { code: 'EACCES' });
+      }
+      return realWriteFile.call(this, vaultRelativePath, content);
+    });
+
+    const failed = await box.stop(TASK_ID, at(DAY, '09:30:00'), undefined, { comment: '再試行で書かれるコメント' });
+    writeSpy.mockRestore();
+
+    expect(failed.exitCode).toBe(1);
+    expect(String(failed.body.error)).toContain('EACCES');
+    const runningAfterFailure = await box.readJson<Array<{ taskId?: string }>>(`${LOG}/running-task.json`);
+    expect(runningAfterFailure).toHaveLength(1);
+    expect(runningAfterFailure[0].taskId).toBe(TASK_ID);
+
+    const retried = await box.stop(TASK_ID, at(DAY, '09:30:00'), undefined, { comment: '再試行で書かれるコメント' });
+    expect(retried.exitCode).toBeUndefined();
+    expect(retried.body).toMatchObject({ success: true, executionComment: '再試行で書かれるコメント' });
+    expect(await box.readJson<unknown[]>(`${LOG}/running-task.json`)).toEqual([]);
+    expect(await box.readText(PROJECT_PATH)).toContain('        - ✓ 再試行で書かれるコメント\n');
+  });
 });
