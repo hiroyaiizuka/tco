@@ -107,9 +107,10 @@ tco delete tc-task-xxx --dry-run --json
 
 ## 5. 一日の流れの型
 
-今日のタスクを読み、1 つ選んで、始めて、途中のメモを残し、止める。
+朝や作業開始時は、まず `tco today --json` で今日の全体像（効くゴール → プロジェクト別の今日のタスク・ゴールの達成ライン要約・実行中タスク・今日予約の AI タスクと最新結果・前日のやり残し候補）を 1 回で掴みます。そこから 1 つ選んで、始めて、途中のメモを残し、止める。
 
 ```sh
+tco today --json
 tco list --json
 tco show <taskId> --json
 tco context <taskId> --json
@@ -118,6 +119,7 @@ tco comment <taskId> "ここまでで半分" --json
 tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --energy 3 --json
 ```
 
+- `tco today --json` は読むだけで、ゴール機能がオフの Vault でもプロジェクト単位にまとめて返します。
 - `tco list --json` の各行の `state` は `idle`（未実行）・`running`（実行中）・`done`（終えた）です。日付を付けると別の日（`tco list tomorrow --json`）。
 - `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示）を出します。読み方は `tco skills get goals`。
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
@@ -141,6 +143,7 @@ tco add "レポート提出" --date tomorrow --json
 | --- | --- | --- |
 | `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、おかしな所（`checks`。`--skill-file <path>` で手引きの版も確認） | |
 | `tco init <vaultPath>` | 使う Vault のパスを `~/.tcorc` に保存する | ○ |
+| `tco today` | 今日の全体像（ゴール → プロジェクト別のタスク・実行中・予約 AI・昨日のやり残し） | |
 | `tco list [date]` | その日のタスク（`--slot`、`--ai` / `--human`） | |
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・その日の状態、`--date`） | |
 | `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示、`--format prompt`） | |

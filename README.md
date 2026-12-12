@@ -6,7 +6,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 
 ## 何ができるか
 
-- Obsidian を開かずに、TaskChute のタスクを見る・足す・直す・動かす・消す（`tco list` `tco show` `tco add` `tco edit` `tco move` `tco delete`）。ルーチンにする、リマインダーを付ける
+- Obsidian を開かずに、TaskChute のタスクを見る・足す・直す・動かす・消す（`tco today` `tco list` `tco show` `tco add` `tco edit` `tco move` `tco delete`）。ルーチンにする、リマインダーを付ける
 - タスクを始める・止める（`tco start` `tco stop`）。実行中・完了は Obsidian の TaskChute の画面にも同じに出る
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
 - ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。ゴール・プロジェクトのノートを作って直す（`tco goal add` `tco goal edit` `tco project add` `tco project edit`）
@@ -119,7 +119,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 
 ## ゴール機能を使うには
 
-ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
 
 ## コマンド早見表
 
@@ -133,6 +133,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | --- | --- |
 | [`tco init <Vault>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#vault-の初期化) | 使う Vault のパスを `~/.tcorc` に保存する |
 | [`tco doctor`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-doctor---使う-vault-と書き先の確認) | 使う Vault・プラグインのフォルダ・書き先と手引きの版（`--skill-file`）を確かめる。読むだけ |
+| [`tco today`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-today---今日の全体像) | 今日のタスク（効くゴール → プロジェクト別）・実行中・予約 AI・昨日のやり残しを 1 回で出す。読むだけ |
 | [`tco list [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-list---タスク一覧) | その日のタスクを時間帯と順番つきで出す |
 | [`tco show <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-show---タスク-1-つの全容) | タスク 1 つの全容（frontmatter・本文・ルーチン・その日の状態）を出す |
 | [`tco log [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-log---実行ログと日次サマリー) | その日の実行記録と日次サマリーを出す（`--month` で 1 か月） |

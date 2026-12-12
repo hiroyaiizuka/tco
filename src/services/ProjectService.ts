@@ -184,6 +184,27 @@ export class ProjectService {
     return path ? this.loadProject(path, index) : null;
   }
 
+  /**
+   * Cached version of `projectOfTask` for commands that resolve many tasks at once:
+   * scans the vault once and loads each distinct project note at most once.
+   */
+  async loadTaskProjectResolver(
+    goals: GoalNotesResult,
+  ): Promise<(taskPath: string, frontmatter: Record<string, unknown>) => Promise<LoadedProject | null>> {
+    const index = await this.vaultIndex(goals);
+    const cache = new Map<string, Promise<LoadedProject | null>>();
+    return (taskPath, frontmatter) => {
+      const path = resolveTaskProjectPath(taskPath, frontmatter, index.vaultFiles);
+      if (!path) return Promise.resolve(null);
+      let loaded = cache.get(path);
+      if (!loaded) {
+        loaded = this.loadProject(path, index);
+        cache.set(path, loaded);
+      }
+      return loaded;
+    };
+  }
+
   private async vaultIndex(goals: GoalNotesResult): Promise<VaultIndex> {
     // loadGoalNotes lists the vault only while goals are on and their folder exists.
     const vaultFiles = goals.vaultFiles.length > 0 ? goals.vaultFiles : (await this.vault.listMarkdownFiles('')).sort();

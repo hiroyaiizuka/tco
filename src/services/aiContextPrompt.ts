@@ -19,7 +19,7 @@ export const PROJECT_INSTRUCTIONS_LIMIT = 4000;
 /** Longest goal path passed inline; past it, the top goals are shortened first. */
 export const GOAL_PATH_LIMIT = 3000;
 /** What a shortened purpose or success line keeps. */
-const GOAL_FIELD_SHORT = 160;
+export const GOAL_FIELD_SHORT = 160;
 const BLOCK_SEPARATOR = '\n\n---\n\n';
 
 /** goals.pathPrompt in ja.ts. */
@@ -117,10 +117,16 @@ export function buildGoalPathBlock(
   return render(false);
 }
 
+/** Trims and shortens a goal section field to GOAL_FIELD_SHORT characters with an ellipsis. */
+export function shortenGoalField(value: string): string {
+  const trimmed = value.trim();
+  const chars = Array.from(trimmed);
+  return chars.length > GOAL_FIELD_SHORT ? `${chars.slice(0, GOAL_FIELD_SHORT).join('')}…` : trimmed;
+}
+
 function shorten(value: string, step: 'short' | 'none'): string {
   if (step === 'none') return '';
-  const chars = Array.from(value);
-  return chars.length > GOAL_FIELD_SHORT ? `${chars.slice(0, GOAL_FIELD_SHORT).join('')}…` : value;
+  return shortenGoalField(value);
 }
 
 /** What the plugin puts ahead of the task's own request: the goal path, then the project instructions. '' when neither. */

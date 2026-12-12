@@ -29,7 +29,9 @@ import { ProjectService } from './services/ProjectService.js';
 import { ProjectCreateService } from './services/ProjectCreateService.js';
 import { ProjectEditService } from './services/ProjectEditService.js';
 import { TaskContextService } from './services/TaskContextService.js';
+import { TodayService } from './services/TodayService.js';
 import { initCommand } from './commands/init.js';
+import { todayCommand } from './commands/today.js';
 import { listCommand } from './commands/list.js';
 import { showCommand } from './commands/show.js';
 import { logCommand } from './commands/log.js';
@@ -99,6 +101,7 @@ export interface ServiceContainer {
   projectCreateService: ProjectCreateService;
   projectEditService: ProjectEditService;
   taskContextService: TaskContextService;
+  todayService: TodayService;
 }
 
 /** With a plan, every write to the vault and ~/.tcorc is recorded in it instead of made. */
@@ -149,6 +152,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService, goalService);
   const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
 
+  const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
+
   return {
     configService,
     vault,
@@ -167,7 +172,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskResetService,
     taskRestoreService,
     taskEditService,
-    aiRunLogService: new AiRunLogService(vault, pathService, frontmatterService),
+    aiRunLogService,
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
     goalService,
@@ -177,6 +182,9 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
+    todayService: new TodayService(
+      vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, aiRunLogService, goalService, projectService,
+    ),
   };
 }
 
@@ -258,6 +266,16 @@ export function createProgram(): Command {
     .action(async (cmdOpts: { skillFile?: string }) => {
       const opts = program.opts<GlobalOptions>();
       await doctorCommand({ json: opts.json, vault: opts.vault, skillFile: cmdOpts.skillFile });
+    });
+
+  // tco today
+  program
+    .command('today')
+    .description('Show today\'s overview: tasks grouped by effective goal and project, goal success lines, running timers, scheduled AI tasks, and yesterday\'s unfinished tasks (reads only)')
+    .action(async () => {
+      await withServices(program, async (services, { json }) => {
+        await todayCommand(services, { json });
+      });
     });
 
   // tco list [date]

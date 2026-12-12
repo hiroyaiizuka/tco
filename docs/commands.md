@@ -4,7 +4,7 @@ tco の全体のオプションと、タスクを扱うコマンドの使い方�
 
 - [Setup](#setup)：Vault の指定と、その優先順位
 - [Global Options](#global-options)：`--vault` `--json` `--dry-run`。[書かずに試す：`--dry-run` と `TCO_READONLY=1`](#書かずに試す--dry-run-と-tco_readonly1)、[タスクの指し方とエラーコード](#タスクの指し方とエラーコード)
-- [Commands](#commands)：`list` `show` `log` `add` `edit` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `reset` `restore` `doctor` `duplicate`
+- [Commands](#commands)：`today` `list` `show` `log` `add` `edit` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `reset` `restore` `doctor` `duplicate`
 - [AI Agent Integration](#ai-agent-integration)：JSON モード・環境変数・ワークフローの例
 - [Data Structure](#data-structure)：tco が読み書きする Vault のファイル
 
@@ -55,7 +55,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 # }
 ```
 
-環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "code": "readonly", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
+環境変数 `TCO_READONLY=1` が立っていると、書くコマンドは読みまで行ってから、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "code": "readonly", "plannedWrites": [...] }` を出して exit 1 で止まります（書く物が 1 つも無い時、たとえば既に実行中の `start` は、いつもどおり成功します）。`--dry-run` と両方なら `--dry-run` の出力（exit 0）です。値は `1` を使ってください。綴りの違い（`true` など）で書きが通ってしまわないよう、空と `0` 以外の値はすべて `1` と同じに扱います。読むだけのコマンド（`today` `list` `show` `log` `doctor`）は、どちらでもいつもどおり動きます（`TCO_READONLY=1` の下では、読むだけのコマンドも書きを止める側の Vault で動くので、万一書こうとしても拒否されます）。
 
 ### タスクの指し方とエラーコード
 
@@ -89,6 +89,119 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `internal_error` | 読み取り専用コマンドによる想定外の書き込み計画、その他未分類の内部エラー |
 
 ## Commands
+
+### `tco today` - 今日の全体像
+
+今日のタスク（効くゴール → プロジェクト別の組み分け）、各ゴールの達成ライン要約、実行中のタスク、今日予約されている AI タスクと最新実行結果、前日のやり残し候補タスクを 1 回でまとめて返します。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 今日の全体像を人向け表示で出す
+tco today
+
+# AI エージェント向けに JSON で出す
+tco today --json
+```
+
+- 今日のタスク行は `tco list --json` と同じフィールド・同じ並び順（各プロジェクト組の中）で返ります。
+- ゴール機能がオンのときは効くゴール（タスク自身の `goal`、無ければプロジェクトの `goal`）ごとに `compareGoals` 順で並び、ゴールなしの組が末尾に付きます。各ゴールの `purpose` / `successLine` は 160 文字超のとき先頭 160 文字＋`…` に短縮されます。
+- ゴール機能がオフ（`goalFeatureEnabled` がオフ）の Vault でもエラーにせず exit 0（`goalFeature: "off"`）でプロジェクト単位にまとめて返します（人向け表示ではゴール見出しを省きます）。
+- `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と最新実行ログ（`lastRun`）を時刻順に返します。
+- `yesterdayUnfinished` は前日 1 日分の非ルーチン単発タスク（`target_date` が前日）のうち、前日の一時削除・前日の完了ログ・現在の実行中タイマーのいずれも無いものを返します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "date": "2026-12-10",
+  "yesterdayDate": "2026-12-09",
+  "goalFeature": "on",
+  "taskCount": 2,
+  "dayComments": [],
+  "groups": [
+    {
+      "goal": {
+        "path": "TaskChute/Goals/Goal - 公開する.md",
+        "name": "公開する",
+        "status": "in-progress",
+        "due": "2026-12-31",
+        "purpose": "新コマンドを届ける",
+        "successLine": "E2E まで全部通る"
+      },
+      "projects": [
+        {
+          "project": {
+            "path": "TaskChute/Projects/Project - CLI.md",
+            "name": "CLI 整備",
+            "status": "in-progress"
+          },
+          "tasks": [
+            {
+              "taskId": "tc-task-abc12345",
+              "name": "今日の作業",
+              "title": "今日の作業",
+              "scheduledTime": "09:00",
+              "slotKey": "8:00-12:00",
+              "instanceId": "tc-task-abc12345::2026-12-10",
+              "state": "running",
+              "isAiTask": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "runningTasks": [
+    {
+      "taskId": "tc-task-abc12345",
+      "title": "今日の作業",
+      "taskTitle": "今日の作業",
+      "taskPath": "TaskChute/Task/今日の作業.md",
+      "date": "2026-12-10",
+      "startTime": "2026-12-10T00:05:00.000Z",
+      "instanceId": "tc-task-abc12345::2026-12-10",
+      "slotKey": "8:00-12:00",
+      "isAiTask": false
+    }
+  ],
+  "scheduledAiTasks": [
+    {
+      "taskId": "tc-task-ai-001",
+      "name": "AI定時チェック",
+      "title": "AI 定時チェック",
+      "filePath": "TaskChute/Task/AI定時チェック.md",
+      "scheduledTime": "18:00",
+      "aiHost": "claude",
+      "state": "idle",
+      "lastRun": {
+        "logPath": "TaskChute/AI/Logs/2026-12/20261209-180000-AI定時チェック.md",
+        "status": "succeeded",
+        "mode": "headless",
+        "startedAt": "2026-12-09T09:00:00.000Z",
+        "endedAt": "2026-12-09T09:01:00.000Z",
+        "exitCode": 0,
+        "costUsd": 0.05,
+        "numTurns": 3,
+        "error": null
+      }
+    }
+  ],
+  "yesterdayUnfinished": [
+    {
+      "taskId": "tc-task-y-001",
+      "name": "昨日の残り",
+      "title": "昨日の残り",
+      "filePath": "TaskChute/Task/昨日の残り.md",
+      "targetDate": "2026-12-09",
+      "scheduledTime": "15:00",
+      "estimatedMinutes": 30,
+      "project": null,
+      "isAiTask": false
+    }
+  ],
+  "warnings": []
+}
+```
 
 ### `tco list` - タスク一覧
 
