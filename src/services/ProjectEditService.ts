@@ -1,0 +1,259 @@
+/**
+ * tco project edit: edits a project note's status, goal and AI instructions.
+ * Frontmatter is edited line by line (utils/noteText.ts), leaving every other
+ * line and the body untouched byte for byte. AI instructions follow the plugin's
+ * ProjectInstructionsStore (replaceBody on an existing room, migration of an old
+ * `taskchute_kind: project-instructions` note into a new room, or creating a new
+ * room when instructions are non-empty). Everything is planned before writing,
+ * and partial writes are rolled back on failure.
+ */
+import { isDeepStrictEqual } from 'node:util';
+import type { VaultService } from './VaultService.js';
+import type { PathService } from './PathService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
+import type { ProjectService } from './ProjectService.js';
+import type { ProjectStatus } from './ProjectCreateService.js';
+import { GOAL_LINK_KEY, isProjectInstructionsFrontmatter } from './goalConfig.js';
+import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
+import {
+  legacyToAgents,
+  projectRoom,
+  replaceBody,
+  roomFiles,
+  roomLinkValue,
+  type ProjectRoom,
+} from './projectRoom.js';
+import { ownGoalUpdates, type FrontmatterUpdate, type TaskGoalChoice } from './taskGoal.js';
+import { toYamlQuoted } from '../utils/aiTaskNote.js';
+import { loadFrontmatter, setFrontmatterKeys, splitNote, WrittenAs } from '../utils/noteText.js';
+import { resolveLink } from '../utils/wikilink.js';
+
+export type ProjectEditField = 'status' | 'goal' | 'instructions';
+
+export interface ProjectEditRequest {
+  status?: ProjectStatus;
+  /** The project's goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
+  goal?: TaskGoalChoice;
+  /** Raw text from --instructions or --instructions-file ('' or whitespace clears). */
+  instructions?: string;
+}
+
+export type InstructionsWriteAction =
+  | { kind: 'none' } |
+  { kind: 'update-existing'; path: string; current: string; next: string } |
+  { kind: 'create-room'; room: ProjectRoom; agentsContent: string } |
+  { kind: 'migrate-legacy'; legacyPath: string; room: ProjectRoom; agentsContent: string };
+
+/** Every edit and write decided whole before anything on disk is touched. */
+export interface ProjectEditPlan {
+  projectPath: string;
+  rawProject: string;
+  nextProject: string;
+  instructionsAction: InstructionsWriteAction;
+  changed: boolean;
+  changedFields: ProjectEditField[];
+  /** Non-null only when this edit creates a new AI room (create-room or migrate-legacy). */
+  room: ProjectRoom | null;
+}
+
+const FRONTMATTER_OPEN = /^\uFEFF?---[ \t]*\r?\n/;
+
+function readBeforeFrontmatter(raw: string): Record<string, unknown> {
+  return FRONTMATTER_OPEN.test(raw) ? loadFrontmatter(splitNote(raw).lines) : {};
+}
+
+function aiInstructionsUpdate(room: ProjectRoom): FrontmatterUpdate {
+  const link = roomLinkValue(room);
+  return [
+    PROJECT_INSTRUCTIONS_LINK_KEY,
+    new WrittenAs(link, [`${PROJECT_INSTRUCTIONS_LINK_KEY}: ${toYamlQuoted(link)}`]),
+  ];
+}
+
+export class ProjectEditService {
+  constructor(
+    private readonly vault: VaultService,
+    private readonly pathService: PathService,
+    private readonly frontmatterService: FrontmatterService,
+    private readonly projectService: ProjectService,
+  ) {}
+
+  /**
+   * Decides all changes for `query` without writing anything. Throws on an
+   * unknown or ambiguous project (ProjectLookupError), an `ai_instructions`
+   * link pointing to a project note, or frontmatter that cannot be edited line by line.
+   */
+  async plan(query: string, request: ProjectEditRequest): Promise<ProjectEditPlan> {
+    const { project, vaultFiles, projectPaths } = await this.projectService.findProject(query);
+    const projectPath = project.path;
+    const rawProject = await this.vault.readFile(projectPath);
+    const before = readBeforeFrontmatter(rawProject);
+
+    const updates: FrontmatterUpdate[] = [];
+    if (request.status !== undefined) updates.push(['status', request.status]);
+    if (request.goal !== undefined) updates.push(...ownGoalUpdates(request.goal, projectPath, before));
+
+    const instructionsAction = request.instructions === undefined
+      ? ({ kind: 'none' } as const)
+      : await this.planInstructions(projectPath, before, vaultFiles, projectPaths, request.instructions);
+
+    let room: ProjectRoom | null = null;
+    if (instructionsAction.kind === 'create-room' || instructionsAction.kind === 'migrate-legacy') {
+      room = instructionsAction.room;
+      updates.push(aiInstructionsUpdate(room));
+    }
+
+    const nextProject = updates.length === 0 ? rawProject : setFrontmatterKeys(rawProject, updates);
+    const after = updates.length === 0 ? before : readBeforeFrontmatter(nextProject);
+
+    const changedFields: ProjectEditField[] = [];
+    if (request.status !== undefined && !isDeepStrictEqual(before.status, after.status)) {
+      changedFields.push('status');
+    }
+    if (
+      request.goal !== undefined &&
+      (Object.hasOwn(before, GOAL_LINK_KEY) !== Object.hasOwn(after, GOAL_LINK_KEY) ||
+        !isDeepStrictEqual(before[GOAL_LINK_KEY], after[GOAL_LINK_KEY]))
+    ) {
+      changedFields.push('goal');
+    }
+    if (instructionsAction.kind !== 'none') {
+      changedFields.push('instructions');
+    }
+
+    const changed = nextProject !== rawProject || instructionsAction.kind !== 'none';
+    return {
+      projectPath,
+      rawProject,
+      nextProject,
+      instructionsAction,
+      changed,
+      changedFields,
+      room,
+    };
+  }
+
+  /**
+   * Applies `plan`. Writes nothing when `plan.changed` is false. On a failure
+   * partway through, removes any room files/folders made in this run and
+   * restores any overwritten note.
+   */
+  async write(plan: ProjectEditPlan): Promise<void> {
+    if (!plan.changed) return;
+    const action = plan.instructionsAction;
+
+    if (action.kind === 'none') {
+      if (plan.nextProject !== plan.rawProject) {
+        await this.vault.writeFile(plan.projectPath, plan.nextProject);
+      }
+      return;
+    }
+
+    if (action.kind === 'update-existing') {
+      await this.vault.writeFile(action.path, action.next);
+      if (plan.nextProject !== plan.rawProject) {
+        try {
+          await this.vault.writeFile(plan.projectPath, plan.nextProject);
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          const restored = await this.vault.writeFile(action.path, action.current).then(() => true, () => false);
+          throw new Error(restored
+            ? `${msg} ${action.path} was restored.`
+            : `${msg} ${action.path} was already updated and could not be restored.`);
+        }
+      }
+      return;
+    }
+
+    // create-room or migrate-legacy: create room -> write project note -> (trash legacy note)
+    const files: string[] = [];
+    const folders: string[] = [];
+    let projectNoteWritten = false;
+    const create = async (path: string, content: string): Promise<void> => {
+      if (!(await this.vault.createFile(path, content))) {
+        throw new Error(`${path} appeared while the AI room was being made; run the command again.`);
+      }
+      files.push(path);
+    };
+
+    try {
+      await this.vault.ensureVaultDir(action.room.path, folders);
+      for (const [path, content] of roomFiles(action.room, action.agentsContent)) {
+        await create(path, content);
+      }
+      await this.vault.ensureVaultDir(action.room.sources, folders);
+      await this.vault.writeFile(plan.projectPath, plan.nextProject);
+      projectNoteWritten = true;
+      if (action.kind === 'migrate-legacy') {
+        await this.vault.moveToTrash(action.legacyPath);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (projectNoteWritten) {
+        const restored = await this.vault.writeFile(plan.projectPath, plan.rawProject).then(() => true, () => false);
+        if (!restored) {
+          throw new Error(`${msg} Could not restore ${plan.projectPath}; the new AI room ${action.room.path} was kept so ai_instructions stays valid.`);
+        }
+      }
+      if (files.length === 0 && folders.length === 0) throw err;
+      const left: string[] = [];
+      for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
+      for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
+      throw new Error(left.length === 0
+        ? `${msg} Nothing this run made is left.`
+        : `${msg} What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
+    }
+  }
+
+  private async planInstructions(
+    projectPath: string,
+    before: Record<string, unknown>,
+    vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
+    rawInstructions: string,
+  ): Promise<InstructionsWriteAction> {
+    const body = rawInstructions.replace(/\r\n/g, '\n').trim();
+    const link = readProjectInstructionsLink(before);
+    const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
+
+    if (linkedPath !== null) {
+      const resolvedLinked = this.vault.resolve(linkedPath);
+      if (linkedPath === projectPath || resolvedLinked === this.vault.resolve(projectPath)) {
+        throw new Error(`ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`);
+      }
+      if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.resolve(path) === resolvedLinked)) {
+        throw new Error(`ai_instructions in ${projectPath} links to another project note (${linkedPath}); refusing to overwrite a project note. Nothing was written.`);
+      }
+      const current = await this.vault.readFile(linkedPath);
+      if (this.isLegacyInstructionsNote(current)) {
+        const room = this.allocateRoom(projectPath);
+        const agentsContent = replaceBody(legacyToAgents(current), body);
+        return { kind: 'migrate-legacy', legacyPath: linkedPath, room, agentsContent };
+      }
+      const next = replaceBody(current, body);
+      if (next === current) return { kind: 'none' };
+      return { kind: 'update-existing', path: linkedPath, current, next };
+    }
+
+    // No room yet (ai_instructions unset or target does not exist):
+    // empty text makes nothing (ProjectInstructionsStore.saveNow).
+    if (!body) return { kind: 'none' };
+    const room = this.allocateRoom(projectPath);
+    return { kind: 'create-room', room, agentsContent: `${body}\n` };
+  }
+
+  private allocateRoom(projectPath: string): ProjectRoom {
+    const roomsRoot = this.pathService.getAiProjectsPath();
+    this.vault.resolve(roomsRoot);
+    const basename = projectPath.slice(projectPath.lastIndexOf('/') + 1, -'.md'.length);
+    return projectRoom(roomsRoot, basename, taken => this.vault.fileExists(taken));
+  }
+
+  private isLegacyInstructionsNote(content: string): boolean {
+    try {
+      return isProjectInstructionsFrontmatter(this.frontmatterService.noteFromText(content).frontmatter);
+    } catch {
+      return false;
+    }
+  }
+}

@@ -1,6 +1,6 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）とプロジェクトのノートを作るコマンド（`tco project add`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読むコマンド（`tco goal` `tco project` `tco context`）とプロジェクトのノートを作る・直すコマンド（`tco project add` `tco project edit`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco project`・`tco context` はオフでも動き、ゴールの欄が空になります。
 
@@ -393,6 +393,65 @@ tco context tc-task-1 --json                           # goal.source が "projec
 - 別のプロジェクトのタスクを移すときは、そのタスクを名前で挙げ、持ち主に確かめてからにします。
 - タスク自身の `goal` は書き換えません。効くゴールはタスク自身の `goal`、無ければプロジェクトの `goal` です。どちらかは `tco context --json` の `goal.source`（`task` / `project`）でわかります。
 - 同じノート名がほかにあると、`linkValue` は `[[TaskChute/Projects/Project - Launch]]` のようなパスになります。そのまま渡してください。
+
+## `tco project edit <プロジェクト>` - プロジェクトの状態・ゴール・AI への指示を直す
+
+既にあるプロジェクトの状態（`--status`）・ゴール（`--goal` / `--no-goal`）・AI への指示（`--instructions` / `--instructions-file`）を書き換えます。プロジェクトのノートは変わるキーの行だけを書き換え、ほかの frontmatter 行（`start`・`goal_order`・独自キー・コメント等）や本文は 1 バイトも触りません。ファイルのリネーム（`--title`）や削除には対応していません。
+
+```bash
+# 状態とゴールを直す
+tco project edit "Launch" --status in-progress --goal "新機能公開" --json
+
+# ゴールを外す
+tco project edit "Launch" --no-goal --json
+
+# AI への指示を書く・ファイルや stdin から読む・消す
+tco project edit "Launch" --instructions "日本語で答える。" --json
+cat instructions.md | tco project edit "Launch" --instructions-file - --json
+tco project edit "Launch" --instructions '' --json
+
+# 何を書くかだけ見る
+tco project edit "Launch" --status done --dry-run --json
+```
+
+- `<プロジェクト>` は `tco project show` と同じく Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名で探します（`taskchute_kind: project-instructions` の旧指示ノートは対象外）。0 件または 2 件以上一致（`candidates` 付き）なら exit 1 で何も書きません。
+- `--status <status>` は `todo`・`in-progress`・`done` のいずれか。既に同じ文字列なら書き換えません。
+- `--goal <goal>` / `--no-goal` は `tco edit` と同じ規則で、`goal: "[[<linktext>]]"` を書く／`goal` 行を消します。ゴール機能がオフ・ゴールが見つからない・2 件以上合う（`candidates`）・`--goal` と `--no-goal` の同時指定は exit 1 で何も書きません。既に同じゴールに解けるリンクがある時は表記が違っても書き換えません。
+- `--instructions <text>` / `--instructions-file <path|->` はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
+  - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
+  - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：新しい AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を作り、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
+  - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ新しい AI の部屋を作って `ai_instructions` を足します。
+  - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。
+- 編集オプションが 1 つも無い時は exit 1 です。既に同じ値で書き込みが 0 件の時は `changed: false`・`changedFields: []` で exit 0（`TCO_READONLY=1` でも exit 0）。
+- 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。
+
+**JSON出力例（`tco project edit "Launch" --status in-progress --goal "新機能公開" --instructions "日本語で答える。" --json`）：**
+
+```json
+{
+  "success": true,
+  "action": "project-edit",
+  "changed": true,
+  "changedFields": ["status", "goal", "instructions"],
+  "project": {
+    "path": "TaskChute/Projects/Project - Launch.md",
+    "name": "Launch",
+    "status": "in-progress",
+    "goal": { "path": "TaskChute/Goals/Goal - 新機能公開.md", "name": "新機能公開" },
+    "hasInstructions": true,
+    "taskCount": 0,
+    "linkValue": "[[Project - Launch]]"
+  },
+  "instructions": {
+    "path": "TaskChute/AI/Projects/Project - Launch/AGENTS.md",
+    "body": "日本語で答える。"
+  },
+  "room": null,
+  "warnings": []
+}
+```
+
+`room` は部屋を新しく作った時（部屋なしからの作成・旧指示ノートからの移行）だけ `{ path, agents, claude, memory, sources }` になり、既存の部屋を更新しただけ・変更なしの時は `null` です。
 
 ## `tco context <taskId>` - このタスクは何のため？（ゴールの道筋と AI への指示）
 

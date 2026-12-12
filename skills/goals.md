@@ -111,7 +111,25 @@ tco context <taskId> --json
 - 別のプロジェクトにつながっているタスクを移すのは、本人がそのタスクを名前で挙げた時だけです。移す前に、持ち主に確かめます。
 - タスク自身の `goal` は書き換えません。効くゴールはタスク自身の `goal`、無ければプロジェクトの `goal` です。どちらが効いているかは `tco context <taskId> --json` の `goal.source`（`task` / `project`）で確かめます。
 - つないだ後、`tco project show` の `tasks` にそのタスクが出ることを確かめます。
-- AI への指示は、出力の `room.agents`（`<部屋>/AGENTS.md`）に書くか、Obsidian のプロジェクトの編集画面から書きます。`AGENTS.md` が空のうちは指示なしです（`tco project show` の `instructions` は `null`）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入るので、本人が中身を頼んだ時だけ書きます。
+- AI への指示は、`tco project edit <project> --instructions "..."`（または `--instructions-file <path>`）で書くか、Obsidian のプロジェクトの編集画面から書きます。`AGENTS.md` が空のうちは指示なしです（`tco project show` の `instructions` は `null`）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入るので、本人が中身を頼んだ時だけ書きます。
+
+### プロジェクトの状態・ゴール・AI への指示を直す
+
+既にあるプロジェクトの状態を変える・ゴールを付け替える／外す・AI への指示を書く／消す時は `tco project edit` を使います（どれも今の値を置き換えるので、本人の指示がある時だけ打ち、先に `--dry-run --json` で確かめます）。
+
+```sh
+tco project edit "LP を作る" --status in-progress --goal "集客する" --dry-run --json
+tco project edit "LP を作る" --status in-progress --goal "集客する" --json
+tco project edit "LP を作る" --no-goal --json
+tco project edit "LP を作る" --instructions "日本語で答える。" --json
+cat instructions.md | tco project edit "LP を作る" --instructions-file - --json
+tco project edit "LP を作る" --instructions '' --json
+```
+
+- `<プロジェクト>` は `tco project show` と同じくパス・ノート名・表示名で指定します。2 件以上合えば exit 1 で `candidates` が出ます。
+- ノートの frontmatter は変わるキーの行だけを書き換え、ほかのキーや本文は触りません。
+- `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を新しく作り、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
+- 名前変更（ファイルのリネーム）やプロジェクト削除には対応していません。Obsidian 側で行います。
 
 ## 5. 周りを見る
 
@@ -146,7 +164,7 @@ tco project show "配布" --json
 | --- | --- |
 | `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
 | `tco goal show <goal> --json` | exit 1。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
-| `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
+| `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal`、`tco project add <name> --goal <goal>`、`tco project edit <project> --goal <goal>`、`tco project edit <project> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
 
 効くゴールが無い時は、次のどちらかで進めます。
 

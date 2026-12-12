@@ -24,6 +24,7 @@ import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
 import { ProjectService } from './services/ProjectService.js';
 import { ProjectCreateService } from './services/ProjectCreateService.js';
+import { ProjectEditService } from './services/ProjectEditService.js';
 import { TaskContextService } from './services/TaskContextService.js';
 import { initCommand } from './commands/init.js';
 import { listCommand } from './commands/list.js';
@@ -54,6 +55,7 @@ import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
 import { projectAddCommand } from './commands/projectAdd.js';
+import { projectEditCommand, type ProjectEditOptions } from './commands/projectEdit.js';
 import { projectListCommand } from './commands/projectList.js';
 import { projectShowCommand } from './commands/projectShow.js';
 import { contextCommand } from './commands/context.js';
@@ -86,6 +88,7 @@ export interface ServiceContainer {
   goalService: GoalService;
   projectService: ProjectService;
   projectCreateService: ProjectCreateService;
+  projectEditService: ProjectEditService;
   taskContextService: TaskContextService;
 }
 
@@ -151,6 +154,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     goalService,
     projectService,
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
+    projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
   };
 }
@@ -613,7 +617,7 @@ export function createProgram(): Command {
   // tco project <subcommand>: Projects
   const project = program
     .command('project')
-    .description('Projects: make a project note, and read project notes, their goal, AI instructions and tasks');
+    .description('Projects: make, edit, and read project notes, their goal, AI instructions and tasks');
 
   // tco project add <name>
   project
@@ -632,6 +636,27 @@ export function createProgram(): Command {
         await projectAddCommand(services, name, { json, ...cmdOpts });
       });
     });
+
+  // tco project edit <project>
+  const projectEdit = project
+    .command('edit')
+    .description('Edit a project note: status, goal, and AI instructions. ' +
+      'Changes only the requested frontmatter lines; instructions go in the project\'s AI room AGENTS.md ' +
+      '(creating a room or migrating an old instructions note when needed). File name does not change')
+    .argument('<project>', 'Vault path, note name, or display name of the project')
+    .option('--status <status>', 'todo, in-progress or done')
+    .option('--goal <goal>', 'Link the project to a goal, named by its note\'s vault path, note name or ' +
+    'display name (as in tco goal show). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
+    .option('--no-goal', 'Remove the project\'s goal. Needs the goal feature on')
+    .option('--instructions <text>', 'Set the project\'s AI instructions in its AI room AGENTS.md (\'\' clears them)')
+    .option('--instructions-file <path>', 'Set the project\'s AI instructions from a file ("-" reads stdin)');
+  const projectEditGiven = new Set<string>();
+  for (const option of projectEdit.options) projectEdit.on(`option:${option.name()}`, () => projectEditGiven.add(option.name()));
+  projectEdit.action(async (query: string, cmdOpts: Omit<ProjectEditOptions, 'json' | 'given' | 'help'>) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await projectEditCommand(services, query, { json, ...cmdOpts, given: projectEditGiven, help: projectEdit.helpInformation() });
+    });
+  });
 
   // tco project list
   project

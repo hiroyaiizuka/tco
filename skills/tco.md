@@ -68,6 +68,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco remind <taskId> --clear` | リマインダーを外す |
 | `tco ai link <aiTaskId> --to <名前>` | 既にある連動（`obsidian_sync`）を置き換える |
 | `tco ai unlink <aiTaskId>` | 連動を外す |
+| `tco project edit <project>` | プロジェクトの状態（`--status`）・ゴール（`--goal` / `--no-goal`）・AI への指示（`--instructions` / `--instructions-file`）を書き換える（古い形の指示ノートがあれば AI の部屋へ移し、旧ノートを `.trash/` へ移す） |
 
 表に無いコマンドでも、今ある値を消す・置き換える時は同じに扱います。
 
@@ -139,6 +140,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco project list` | プロジェクトの一覧（`--status`） | |
 | `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
 | `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |
+| `tco project edit <project>` | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） | ○ |
 | `tco skills list` | tco に同梱の手引きの一覧 | |
 | `tco skills get <name>` | 手引きを 1 つ出す | |
 
