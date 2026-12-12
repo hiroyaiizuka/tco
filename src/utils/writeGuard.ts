@@ -2,6 +2,7 @@ import { WritePlan, type PlannedWrite } from './writePlan.js';
 import { format } from 'node:util';
 import { formatOutput } from './output.js';
 import { isObject } from './object.js';
+import { CliExit, runInExitBoundary, type ErrorCode } from './tcoError.js';
 
 /**
  * live writes; dry-run records and reports; readonly records and refuses with
@@ -89,16 +90,31 @@ export async function runWriting(
     }
     held.push(json ? args[0] : format(...args));
   };
+  let exited: CliExit | null = null;
   try {
-    await run(plan);
+    await runInExitBoundary(() => run(plan));
+  } catch (err) {
+    if (err instanceof CliExit) {
+      exited = err;
+    } else {
+      throw err;
+    }
   } finally {
     console.log = print;
   }
+
+  if (exited !== null) {
+    for (const line of held) print(line);
+    process.exit(exited.exitCode);
+    return;
+  }
+
   const refuses = mode === 'readonly' || mode === 'read-only-command';
   if (refuses && plan.writes.length > 0) {
     const error = mode === 'readonly' ? READONLY_ERROR : READ_COMMAND_WROTE_ERROR;
+    const code: ErrorCode = mode === 'readonly' ? 'readonly' : 'internal_error';
     if (json) {
-      print(formatOutput({ success: false, error, plannedWrites: plan.writes }, true));
+      print(formatOutput({ success: false, error, code, plannedWrites: plan.writes }, true));
     } else {
       console.error([`Error: ${error}`, ...formatPlannedWrites(plan.writes)].join('\n'));
     }

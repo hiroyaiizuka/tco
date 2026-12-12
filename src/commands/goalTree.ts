@@ -4,6 +4,7 @@ import { formatGoalWarnings } from './goalList.js';
 import { GOAL_FEATURE_OFF_MESSAGE } from '../services/goalConfig.js';
 import { formatOutput } from '../utils/output.js';
 import { plural } from '../utils/table.js';
+import { failCommand } from '../utils/tcoError.js';
 
 export interface GoalTreeOptions {
   json: boolean;
@@ -25,13 +26,7 @@ export async function goalTreeCommand(
       console.log(formatGoalTree(result));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

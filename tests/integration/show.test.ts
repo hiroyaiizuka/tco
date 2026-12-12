@@ -208,7 +208,7 @@ describe('tco show', () => {
     const missing = await show('tc-task-nope');
     const malformed = await show('../etc');
 
-    expect(missing).toEqual({ exitCode: 1, body: { success: false, error: 'Task not found: tc-task-nope' } });
+    expect(missing).toEqual({ exitCode: 1, body: { success: false, error: 'Task not found: tc-task-nope', code: 'not_found' } });
     expect(malformed.exitCode).toBe(1);
     expect(malformed.body.success).toBe(false);
   });

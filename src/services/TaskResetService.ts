@@ -8,6 +8,7 @@ import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
 import { isInstanceVisible } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export type ResetState = 'running' | 'done';
 
@@ -58,7 +59,7 @@ export class TaskResetService {
     const targets = await this.pickTargets(taskId, dateKey, rows, taskPath, instanceId);
 
     if (targets.length === 0) {
-      if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
+      if (rows.length === 0 && !taskPath) throw new TcoError('not_found', `Task not found: ${taskId}`);
       // An instance named on this day is answered for this day.
       if (instanceId === undefined) await this.assertNotRunningElsewhere(taskId, dateKey, taskPath);
       const idle = instanceId !== undefined
@@ -106,13 +107,13 @@ export class TaskResetService {
       const named = rows.filter(candidate => candidate.instanceId === wanted);
       if (named.length > 1) {
         // A legacy execution without an instanceId gets the same `taskId::date` as a tco run; tco cannot tell which one is meant.
-        throw new Error(`Task ${taskId} has ${named.length} instances named ${wanted} on ${dateKey}; reset the one you mean in Obsidian.`);
+        throw new TcoError('ambiguous', `Task ${taskId} has ${named.length} instances named ${wanted} on ${dateKey}; reset the one you mean in Obsidian.`);
       }
       const [row] = named;
       if (row) return row.state === 'idle' ? [] : [row];
-      if (rows.length === 0 && !taskPath) throw new Error(`Task not found: ${taskId}`);
+      if (rows.length === 0 && !taskPath) throw new TcoError('not_found', `Task not found: ${taskId}`);
       await this.assertOnTheDay(taskId, dateKey, taskPath, wanted);
-      throw new Error(`No instance ${wanted} of ${taskId} on ${dateKey}. ${describeCandidates(rows)}`);
+      throw new TcoError('not_found', `No instance ${wanted} of ${taskId} on ${dateKey}. ${describeCandidates(rows)}`);
     }
 
     // As start and stop: without --instance, the task's own rows, not its duplicates' (tco duplicate).
@@ -120,10 +121,10 @@ export class TaskResetService {
     const running = own.filter(row => row.state === 'running');
     const done = own.filter(row => row.state === 'done');
     if (running.length + done.length === 0 && rows.some(row => row.isDuplicate === true && row.state !== 'idle')) {
-      throw new Error(`Only duplicates of ${taskId} ran on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
+      throw new TcoError('ambiguous', `Only duplicates of ${taskId} ran on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
     }
     if (running.length > 1 || done.length > 1) {
-      throw new Error(`Task ${taskId} has ${running.length + done.length} runs on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
+      throw new TcoError('ambiguous', `Task ${taskId} has ${running.length + done.length} runs on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
     }
     if (own.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
     return [...running, ...done];
@@ -134,13 +135,13 @@ export class TaskResetService {
     const day = await this.dayStateService.loadDay(dateKey);
     if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId, dateKey)) {
       if (instanceId !== generateInstanceId(taskId, dateKey)) {
-        throw new Error(`${instanceId} of ${taskId} is deleted on ${dateKey}; nothing there to reset. tco restore brings back only the task's own row.`);
+        throw new TcoError('conflict', `${instanceId} of ${taskId} is deleted on ${dateKey}; nothing there to reset. tco restore brings back only the task's own row.`);
       }
-      throw new Error(`Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
+      throw new TcoError('conflict', `Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
     }
     if (!isInstanceVisible(instanceId, taskPath ?? '', taskId, day)) {
       // tco restore leaves a hide alone: a routine moved to another day, or one instance hidden in Obsidian.
-      throw new Error(`Task ${taskId} is hidden on ${dateKey} (moved to another day, or hidden in Obsidian); nothing there to reset.`);
+      throw new TcoError('conflict', `Task ${taskId} is hidden on ${dateKey} (moved to another day, or hidden in Obsidian); nothing there to reset.`);
     }
   }
 
@@ -151,7 +152,7 @@ export class TaskResetService {
       .filter(record => record.date !== dateKey && (record.taskId === taskId || (!record.taskId && !!taskPath && record.taskPath === taskPath)))
       .map(record => record.date))];
     if (dates.length > 0) {
-      throw new Error(`Task ${taskId} is idle on ${dateKey} but running on ${dates.join(', ')}. Pass --date ${dates[0]}.`);
+      throw new TcoError('conflict', `Task ${taskId} is idle on ${dateKey} but running on ${dates.join(', ')}. Pass --date ${dates[0]}.`);
     }
   }
 }
@@ -166,11 +167,11 @@ function planReset(taskId: string, dateKey: string, row: TaskInstance, execution
   const { entry, sharingId } = entryOfRow(executions, row);
   if (row.state === 'done' && !entry) {
     // A legacy entry without an instanceId: the plugin's reconciler applies a delete by instanceId only.
-    throw new Error(`The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);
+    throw new TcoError('conflict', `The execution of ${taskId} on ${dateKey} has no instanceId; reset it in Obsidian.`);
   }
   if (sharingId > 1) {
     // One delete line removes the first entry with its instanceId, which may be the other one.
-    throw new Error(`Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
+    throw new TcoError('ambiguous', `Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
   }
   // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer).
   const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId);

@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import yaml from 'js-yaml';
 import { asWrittenSchema } from './yamlAsWritten.js';
 import { isObject } from './object.js';
+import { TcoError } from './tcoError.js';
 
 /**
  * A note split at its frontmatter, byte for byte: joinNote(splitNote(raw)) === raw.
@@ -26,7 +27,7 @@ const CLOSE_RE = /^---[ \t]*\r?\n?$/;
 
 export function splitNote(raw: string): NoteParts {
   const open = raw.match(OPEN_RE);
-  if (!open) throw new Error('The note does not start with a frontmatter block ("---").');
+  if (!open) throw new TcoError('io_error', 'The note does not start with a frontmatter block ("---").');
   const lines: string[] = [];
   let pos = open[0].length;
   while (pos < raw.length) {
@@ -39,7 +40,7 @@ export function splitNote(raw: string): NoteParts {
     lines.push(line);
     pos = end;
   }
-  throw new Error('The note\'s frontmatter block has no closing "---".');
+  throw new TcoError('io_error', 'The note\'s frontmatter block has no closing "---".');
 }
 
 /** A body after a closing line that ends the file starts on a line of its own. */
@@ -183,9 +184,14 @@ export function setTopLevelKeys(
 
 /** The frontmatter as written (see asWrittenSchema): an unquoted date or HH:mm stays the string in the file. */
 export function loadFrontmatter(lines: string[]): Record<string, unknown> {
-  const loaded: unknown = yaml.safeLoad(lines.join(''), { schema: asWrittenSchema() });
+  let loaded: unknown;
+  try {
+    loaded = yaml.safeLoad(lines.join(''), { schema: asWrittenSchema() });
+  } catch (err) {
+    throw new TcoError('io_error', err instanceof Error ? err.message : String(err), { cause: err });
+  }
   if (loaded === undefined || loaded === null) return {};
-  if (typeof loaded !== 'object' || Array.isArray(loaded)) throw new Error('The note\'s frontmatter is not a key: value map.');
+  if (typeof loaded !== 'object' || Array.isArray(loaded)) throw new TcoError('io_error', 'The note\'s frontmatter is not a key: value map.');
   return loaded as Record<string, unknown>;
 }
 
@@ -211,14 +217,14 @@ export function editKeys(
   try {
     after = loadFrontmatter(next);
   } catch {
-    throw new Error(NOT_WRITTEN);
+    throw new TcoError('io_error', NOT_WRITTEN);
   }
   const requested = new Map(changes.map(([key, value]) => [key, plain(value)]));
   const kept = Object.keys(before).filter(key => !requested.has(key) || requested.get(key) !== undefined);
   const added = changes.filter(([key, value]) => value !== undefined && !Object.hasOwn(before, key)).map(([key]) => key);
   const ok = isDeepStrictEqual(Object.keys(after), [...kept, ...added]) &&
     Object.keys(after).every(key => isDeepStrictEqual(after[key], requested.has(key) ? requested.get(key) : before[key]));
-  if (!ok) throw new Error(NOT_WRITTEN);
+  if (!ok) throw new TcoError('io_error', NOT_WRITTEN);
   return { lines: next, after };
 }
 

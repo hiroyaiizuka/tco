@@ -6,7 +6,9 @@ import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, reso
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural } from '../utils/table.js';
-import { isValidMonthKey, isValidTaskId } from '../utils/security.js';
+import { isValidMonthKey } from '../utils/security.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 export interface AiLogsOptions {
   json: boolean;
@@ -46,21 +48,29 @@ export async function aiLogsCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (options.date !== undefined && options.month !== undefined) throw new Error('Give either --date or --month, not both.');
-    if (options.date === '') throw new Error('Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".');
+    if (options.date !== undefined && options.month !== undefined) throw new TcoError('invalid_argument', 'Give either --date or --month, not both.');
+    if (options.date === '') throw new TcoError('invalid_argument', 'Invalid date format: "". Use YYYY-MM-DD, "today", "tomorrow", or "yesterday".');
     if (options.month !== undefined && !isValidMonthKey(options.month)) {
-      throw new Error(`Invalid month format: "${options.month}". Use YYYY-MM.`);
+      throw new TcoError('invalid_argument', `Invalid month format: "${options.month}". Use YYYY-MM.`);
     }
-    if (options.task !== undefined && !isValidTaskId(options.task)) {
-      throw new Error(`Invalid taskId format: "${options.task}". Expected "tc-task-<id>".`);
+    if (options.task !== undefined) {
+      parseTaskSelector(options.task);
     }
     const limit = parseLimit(options.limit);
     const date = options.date === undefined ? undefined : resolveDate(options.date, now);
     const month = options.month ?? (date === undefined ? getMonthKeyFromDate(now) : getMonthKey(date));
 
-    const taskId = options.task;
+    const resolvedTask = options.task === undefined
+      ? undefined
+      : await resolveTaskSelector(services, options.task, {
+          dateKey: date ?? formatDate(now),
+          explicitDate: date !== undefined,
+          scope: 'task',
+          now,
+        });
+    const taskId = resolvedTask?.taskId;
     const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
-    if (taskId !== undefined && !found) throw new Error(`Task not found: ${taskId}`);
+    if (taskId !== undefined && !found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const note = found && { filePath: found.filePath, name: taskNoteName(found.filePath) };
 
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note?.name);
@@ -86,20 +96,14 @@ export async function aiLogsCommand(
       console.log(formatTable(where, shown, total));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 
 function parseLimit(value: string | undefined): number {
   if (value === undefined) return DEFAULT_LIMIT;
   const limit = parseStrictInteger(value);
-  if (!(limit >= 1)) throw new Error(`Invalid --limit: "${value}". Use a whole number of 1 or more.`);
+  if (!(limit >= 1)) throw new TcoError('invalid_argument', `Invalid --limit: "${value}". Use a whole number of 1 or more.`);
   return limit;
 }
 

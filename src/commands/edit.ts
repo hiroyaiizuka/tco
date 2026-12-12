@@ -1,16 +1,17 @@
 import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
-import { GoalLookupError } from '../services/goalLookup.js';
 import type { GoalService } from '../services/GoalService.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
 import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { checkQuery, checkText, isSafeString, isValidTaskId, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
+import { checkQuery, checkText, isSafeString, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
+import { failCommand, TcoError, UsageError } from '../utils/tcoError.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
 const BODY_FILE = { option: '--body-file', noun: 'body' };
@@ -42,8 +43,6 @@ export interface EditOptions {
   help?: string;
 }
 
-class UsageError extends Error {}
-
 const PAIRS = ['time', 'estimate', 'project', 'goal', 'ai'] as const;
 
 const AI_OPTIONS = { host: '--host', args: '--args', cwd: '--cwd', prompt: '--prompt', promptFile: '--prompt-file' } as const;
@@ -60,11 +59,10 @@ export async function editCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
+    parseTaskSelector(taskId);
     const request = await editRequest(options, readStdin, services.goalService);
-    const result = await services.taskEditService.edit(taskId, request);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.taskEditService.edit(resolvedTaskId, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
       console.log(formatOutput({ success: true, action: 'edit', ...result, ...(warning ? { warning } : {}) }, true));
@@ -73,15 +71,7 @@ export async function editCommand(
       console.log([describe(result), ...warnings.map(w => `Warning: ${w}`)].join('\n'));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof GoalLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-      if (err instanceof UsageError && options.help) console.error(`\n${options.help}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json, help: options.help });
   }
 }
 
@@ -141,7 +131,7 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.scheduledTime = null;
   } else if (options.time !== undefined) {
     const time = normalizeReminderTime(options.time);
-    if (!time) throw new Error(`Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
+    if (!time) throw new TcoError('invalid_argument', `Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
     request.scheduledTime = time;
   }
   if (options.estimate === false) {
@@ -149,7 +139,7 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   } else if (options.estimate !== undefined) {
     const minutes = parseStrictInteger(options.estimate);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > MAX_ESTIMATE_MINUTES) {
-      throw new Error(`Invalid estimate value: "${options.estimate}". Must be a whole number of minutes from 1 to ${MAX_ESTIMATE_MINUTES}.`);
+      throw new TcoError('invalid_argument', `Invalid estimate value: "${options.estimate}". Must be a whole number of minutes from 1 to ${MAX_ESTIMATE_MINUTES}.`);
     }
     request.estimatedMinutes = minutes;
   }
@@ -166,10 +156,10 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   const ai = await aiEdit(options, readStdin);
   const body = options.bodyFile === undefined ? options.body : await readTextInput(BODY_FILE, options.bodyFile, readStdin);
   if (body !== undefined) {
-    if (body.includes('\0')) throw new Error('The body must not contain null bytes.');
+    if (body.includes('\0')) throw new TcoError('invalid_argument', 'The body must not contain null bytes.');
     // Clearing the body is spelled out (--body ''); an empty file or pipe is more likely a mistake.
     if (body === '' && options.bodyFile !== undefined) {
-      throw new Error(`--body-file ${options.bodyFile === '-' ? 'got nothing on stdin' : `"${options.bodyFile}" is empty`}; use --body '' to clear the body.`);
+      throw new TcoError('invalid_argument', `--body-file ${options.bodyFile === '-' ? 'got nothing on stdin' : `"${options.bodyFile}" is empty`}; use --body '' to clear the body.`);
     }
     request.body = body === '' || body.endsWith('\n') ? body : `${body}\n`;
   }
@@ -201,15 +191,15 @@ async function aiEdit(options: EditOptions, readStdin: () => Promise<string>): P
   if (options.host !== undefined) edit.host = parseAiTaskHost(options.host);
   // Only '' removes: a blank value is more likely an unset shell variable ("$DIR") than a request to remove.
   if (options.args !== undefined) {
-    if (options.args.includes('\0')) throw new Error('--args must not contain null bytes.');
+    if (options.args.includes('\0')) throw new TcoError('invalid_argument', '--args must not contain null bytes.');
     const args = tokenizeArgString(options.args);
-    if (options.args !== '' && args.length === 0) throw new Error('--args is blank; use --args \'\' to remove the arguments.');
+    if (options.args !== '' && args.length === 0) throw new TcoError('invalid_argument', '--args is blank; use --args \'\' to remove the arguments.');
     edit.args = args.length > 0 ? args : null;
   }
   if (options.cwd !== undefined) {
     const cwd = options.cwd.trim();
-    if (options.cwd !== '' && cwd === '') throw new Error('--cwd is blank; use --cwd \'\' to remove the folder.');
-    if (!isSafeString(cwd)) throw new Error('--cwd must not contain control characters.');
+    if (options.cwd !== '' && cwd === '') throw new TcoError('invalid_argument', '--cwd is blank; use --cwd \'\' to remove the folder.');
+    if (!isSafeString(cwd)) throw new TcoError('invalid_argument', '--cwd must not contain control characters.');
     edit.cwd = cwd === '' ? null : cwd;
   }
   const prompt = await promptOf(options, readStdin);
@@ -224,7 +214,7 @@ async function promptOf(options: EditOptions, readStdin: () => Promise<string>):
   // Clearing the prompt is spelled out (--prompt ''); a file or pipe with no text is more likely a mistake.
   if (text.trim() === '') {
     const source = options.promptFile === '-' ? 'got no text on stdin' : `"${options.promptFile}" has no text`;
-    throw new Error(`--prompt-file ${source}; use --prompt '' to clear the prompt.`);
+    throw new TcoError('invalid_argument', `--prompt-file ${source}; use --prompt '' to clear the prompt.`);
   }
   return checkPrompt(text.replace(/\r?\n$/, ''));
 }

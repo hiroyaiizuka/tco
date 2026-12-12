@@ -1,21 +1,21 @@
 import type { ServiceContainer } from '../cli.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand } from '../utils/tcoError.js';
 
 /** Remove an AI task's link to a human task (its whole obsidian_sync); a task without one is left as it is. */
 export async function aiUnlinkCommand(
   services: ServiceContainer,
   taskId: string,
   options: { json: boolean } = { json: false },
+  now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
-    const result = await services.aiLinkService.unlink(taskId);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiLinkService.unlink(resolvedTaskId);
     if (options.json) {
       console.log(formatOutput({
-        success: true, action: 'ai-unlink', taskId, linked: null, matchedHumanTasks: [], changed: result.changed,
+        success: true, action: 'ai-unlink', taskId: resolvedTaskId, linked: null, matchedHumanTasks: [], changed: result.changed,
         ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
       }, true));
     } else if (!result.changed) {
@@ -29,12 +29,6 @@ export async function aiUnlinkCommand(
       ].join('\n'));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

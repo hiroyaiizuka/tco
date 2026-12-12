@@ -49,13 +49,13 @@ describe('tco ai schedule', () => {
     await box.tearDown();
   });
 
-  async function refused(taskId: string, error: string, now = at(DAY, '09:30:00'), time?: string): Promise<void> {
+  async function refused(taskId: string, error: string, code: string, now = at(DAY, '09:30:00'), time?: string): Promise<void> {
     const before = await box.files();
 
     const run = await box.aiSchedule(taskId, now, time);
 
     expect(run.exitCode).toBe(1);
-    expect(run.body).toEqual({ success: false, error });
+    expect(run.body).toEqual({ success: false, error, code });
     expect(await box.files()).toEqual(before);
   }
 
@@ -158,19 +158,19 @@ describe('tco ai schedule', () => {
 
   describe('refuses, writing nothing', () => {
     it('a task that is not an AI task', async () => {
-      await refused('tc-task-daily-001', 'daily-task is not an AI task.');
+      await refused('tc-task-daily-001', 'daily-task is not an AI task.', 'ai_task');
     });
 
     it('a note whose ai_task is the string "true" (a human task to the plugin)', async () => {
       await box.write(AI_PATH, aiNote().replace('ai_task: true', 'ai_task: "true"'));
 
-      await refused(AI, 'Inbox digest is not an AI task.');
+      await refused(AI, 'Inbox digest is not an AI task.', 'ai_task');
     });
 
     it('an AI task linked to a human task (obsidian_sync enabled)', async () => {
       await box.write(AI_PATH, aiNote(['obsidian_sync:', '  enabled: true', '  taskTitle: Write', '  matchType: exact']));
 
-      await refused(AI, 'Inbox digest is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.');
+      await refused(AI, 'Inbox digest is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.', 'conflict');
     });
 
     it('but schedules one whose link is turned off', async () => {
@@ -185,7 +185,7 @@ describe('tco ai schedule', () => {
       await box.write(AI_PATH, aiNote([`target_date: ${DAY}`]));
       await box.start(AI, at(DAY, '09:00:00'), undefined, undefined, true);
 
-      await refused(AI, 'Inbox digest already has a run today; the plugin starts a scheduled AI task once a day.');
+      await refused(AI, 'Inbox digest already has a run today; the plugin starts a scheduled AI task once a day.', 'conflict');
     });
 
     it('a task that is done today', async () => {
@@ -193,21 +193,21 @@ describe('tco ai schedule', () => {
       await box.start(AI, at(DAY, '09:00:00'), undefined, undefined, true);
       await box.stop(AI, at(DAY, '09:10:00'));
 
-      await refused(AI, 'Inbox digest already has a run today; the plugin starts a scheduled AI task once a day.', at(DAY, '09:30:00'));
+      await refused(AI, 'Inbox digest already has a run today; the plugin starts a scheduled AI task once a day.', 'conflict', at(DAY, '09:30:00'));
     });
 
     it('a routine without --at: its time would change on every day it is due', async () => {
       await box.write(AI_PATH, aiNote(ROUTINE));
 
-      await refused(AI, 'Inbox digest is a routine; pass --at HH:mm because the time becomes the routine\'s daily time, not just today\'s.');
+      await refused(AI, 'Inbox digest is a routine; pass --at HH:mm because the time becomes the routine\'s daily time, not just today\'s.', 'invalid_argument');
     });
 
     it('a routine that is not due today, or a disabled one', async () => {
       await box.write(AI_PATH, aiNote(['isRoutine: true', 'routine_type: "weekly"', 'routine_weekday: 4', 'routine_start: "2026-01-01"']));
-      await refused(AI, 'Inbox digest is a routine that is not due today.', at('2026-02-25', '09:30:00'));
+      await refused(AI, 'Inbox digest is a routine that is not due today.', 'conflict', at('2026-02-25', '09:30:00'));
 
       await box.write(AI_PATH, aiNote(['isRoutine: true', 'routine_type: "daily"', 'routine_enabled: false', `target_date: ${DAY}`]));
-      await refused(AI, 'Inbox digest is a routine that is not due today.');
+      await refused(AI, 'Inbox digest is a routine that is not due today.', 'conflict');
     });
 
     it('a task taken off today\'s list (the plugin counts it as run)', async () => {
@@ -215,17 +215,17 @@ describe('tco ai schedule', () => {
       await box.delete(AI, DAY);
 
       await refused(AI, 'Inbox digest was deleted or hidden from today\'s list, so the plugin counts it as run today. ' +
-      `\`tco restore ${AI}\` brings back one deleted for the day (not a permanent deletion).`);
+      `\`tco restore ${AI}\` brings back one deleted for the day (not a permanent deletion).`, 'conflict');
     });
 
     it.each(['25:00', '10:60', '1015', 'now', ''])('--at %j', async time => {
       await box.write(AI_PATH, aiNote());
 
-      await refused(AI, `Invalid time format: "${time}". Use HH:mm (0-23 hours, 0-59 minutes).`, at(DAY, '09:30:00'), time);
+      await refused(AI, `Invalid time format: "${time}". Use HH:mm (0-23 hours, 0-59 minutes).`, 'invalid_argument', at(DAY, '09:30:00'), time);
     });
 
     it('a taskId that is not there', async () => {
-      await refused('tc-task-nope', 'Task not found: tc-task-nope');
+      await refused('tc-task-nope', 'Task not found: tc-task-nope', 'not_found');
     });
   });
 

@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
 import { SectionConfigService } from '../services/SectionConfigService.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 interface MoveOptions {
   json: boolean;
@@ -15,50 +16,43 @@ export async function moveCommand(
   services: ServiceContainer,
   taskId: string,
   options: MoveOptions = { json: false },
+  now: Date = new Date(),
 ): Promise<void> {
-  if (!isValidTaskId(taskId)) {
-    const msg = `Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`;
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
-    }
-    process.exit(1);
-    return;
-  }
-
-  if (!options.date && !options.slot) {
-    const msg = 'Specify --date or --slot for the move operation.';
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(msg);
-    }
-    process.exit(1);
-  }
-
-  const fromDate = resolveDate(options.from);
-  const result: Record<string, unknown> = { success: true, taskId };
-  const messages: string[] = [];
-
   try {
+    parseTaskSelector(taskId);
+
+    if (!options.date && !options.slot) {
+      throw new TcoError('invalid_argument', 'Specify --date or --slot for the move operation.');
+    }
+
+    const fromDate = resolveDate(options.from, now);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+      dateKey: fromDate,
+      explicitDate: options.from !== undefined,
+      scope: 'task',
+      now,
+    });
+
+    const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
+    const messages: string[] = [];
+
     if (options.slot) {
       const settings = services.settingsService.getSettings();
       new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
 
     if (options.date) {
-      const toDate = resolveDate(options.date);
-      await services.taskMutationService.moveToDate(taskId, fromDate, toDate);
+      const toDate = resolveDate(options.date, now);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate);
       result.movedDate = { from: fromDate, to: toDate };
-      messages.push(`Moved task ${taskId} from ${fromDate} to ${toDate}`);
+      messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }
 
     if (options.slot) {
-      const dateKey = options.date ? resolveDate(options.date) : fromDate;
-      await services.taskMutationService.moveToSlot(taskId, dateKey, options.slot);
+      const dateKey = options.date ? resolveDate(options.date, now) : fromDate;
+      await services.taskMutationService.moveToSlot(resolvedTaskId, dateKey, options.slot);
       result.movedSlot = { date: dateKey, slot: options.slot };
-      messages.push(`Moved task ${taskId} to slot "${options.slot}" on ${dateKey}`);
+      messages.push(`Moved task ${resolvedTaskId} to slot "${options.slot}" on ${dateKey}`);
     }
 
     if (options.json) {
@@ -67,12 +61,6 @@ export async function moveCommand(
       messages.forEach(m => console.log(m));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

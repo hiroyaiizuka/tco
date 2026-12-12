@@ -1,3 +1,5 @@
+import { TcoError } from './tcoError.js';
+
 /**
  * Parse a decimal integer string strictly.
  * Returns NaN for malformed input (e.g. "2abc", "1.5").
@@ -21,7 +23,7 @@ export function toFiveScale(value: number): number {
 export function parseLevel(value: string, option: string): number {
   const level = parseStrictInteger(value);
   if (!Number.isInteger(level) || level < 0 || level > 5) {
-    throw new Error(`${option} must be an integer from 0 to 5 (got "${value}").`);
+    throw new TcoError('invalid_argument', `${option} must be an integer from 0 to 5 (got "${value}").`);
   }
   return level;
 }

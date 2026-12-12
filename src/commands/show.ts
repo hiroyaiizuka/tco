@@ -2,7 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
-import { isValidTaskId } from '../utils/security.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, formatLocalDateTime, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
@@ -10,6 +10,7 @@ import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
 import type { AiRunSummary } from '../services/AiRunLogService.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 const BODY_PREVIEW_LINES = 20;
 const PROMPT_PREVIEW_LINES = 5;
@@ -25,12 +26,15 @@ export async function showCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const found = taskWithRows(await services.taskLoaderService.loadDay(dateKey, now), taskId);
-    if (!found) throw new Error(`Task not found: ${taskId}`);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+      dateKey,
+      explicitDate: options.date !== undefined,
+      scope: 'task',
+      now,
+    });
+    const found = taskWithRows(await services.taskLoaderService.loadDay(dateKey, now), resolvedTaskId);
+    if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const { task, rows: instances } = found;
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
@@ -42,7 +46,7 @@ export async function showCommand(
     if (options.json) {
       console.log(formatOutput({
         success: true,
-        taskId,
+        taskId: resolvedTaskId,
         name: task.name,
         title: displayTitle(task),
         filePath: task.filePath,
@@ -64,16 +68,10 @@ export async function showCommand(
         lastAiRun,
       }, true));
     } else {
-      console.log(formatDetail({ taskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun }));
+      console.log(formatDetail({ taskId: resolvedTaskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun }));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

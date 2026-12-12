@@ -6,6 +6,7 @@ import { join, dirname, resolve } from 'node:path';
 import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from '../utils/writePlan.js';
 import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
+import { TcoError } from '../utils/tcoError.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
@@ -81,7 +82,7 @@ export class ConfigService {
     const raw = await this.readRaw();
     if (raw.deviceId === undefined) return null;
     if (!isValidDeviceId(raw.deviceId)) {
-      throw new Error(`Invalid deviceId in ${this.configPath}: expected letters, digits, "-" or "_" (max 64).`);
+      throw new TcoError('io_error', `Invalid deviceId in ${this.configPath}: expected letters, digits, "-" or "_" (max 64).`);
     }
     return raw.deviceId;
   }
@@ -103,10 +104,10 @@ export class ConfigService {
     try {
       parsed = JSON.parse(content);
     } catch {
-      throw new Error(`${this.configPath} is not valid JSON. Fix or remove it, then retry.`);
+      throw new TcoError('io_error', `${this.configPath} is not valid JSON. Fix or remove it, then retry.`);
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error(`${this.configPath} must contain a JSON object.`);
+      throw new TcoError('io_error', `${this.configPath} must contain a JSON object.`);
     }
     return parsed as Record<string, unknown>;
   }
@@ -132,7 +133,7 @@ export class ConfigService {
   async resolveVaultPath(cliOption?: string): Promise<string> {
     const found = await this.findVaultPath(cliOption);
     if (found) return found.path;
-    throw new Error(VAULT_NOT_CONFIGURED);
+    throw new TcoError('not_found', VAULT_NOT_CONFIGURED);
   }
 
   /** The vault path and where it came from, by the same priority as resolveVaultPath; null when none is set. */
@@ -152,7 +153,9 @@ export class ConfigService {
   validateObsidianVaultPath(vaultPath: string): string {
     const resolved = resolve(vaultPath);
     const problem = vaultPathProblem(resolved);
-    if (problem) throw new Error(problem.message);
+    if (problem) {
+      throw new TcoError(problem.kind === 'missing' ? 'not_found' : 'invalid_argument', problem.message);
+    }
     return resolved;
   }
 }

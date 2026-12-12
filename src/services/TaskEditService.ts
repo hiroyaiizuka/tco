@@ -10,6 +10,7 @@ import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
 import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /** What to change; `null` removes the field, a missing key leaves it alone. Values are already validated. */
 export interface EditRequest {
@@ -143,7 +144,7 @@ export class TaskEditService {
   /** Writes only when something changes. */
   async edit(taskId: string, request: EditRequest): Promise<EditResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
@@ -159,7 +160,7 @@ export class TaskEditService {
     const next = joinNote({ ...note, lines, body });
 
     if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
-      throw new Error('After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
+      throw new TcoError('conflict', 'After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }
 
     const changed: string[] = KEYS.filter(key => !isDeepStrictEqual(before[key], after[key]));
@@ -182,6 +183,6 @@ export class TaskEditService {
   private async assertNotRunning(taskId: string, filePath: string): Promise<void> {
     const running = (await this.runningTaskService.listAll())
       .some(record => record.taskId === taskId || (!record.taskId && record.taskPath === filePath));
-    if (running) throw new Error(`Task ${taskId} is running; stop it before changing its type (human or AI). Nothing was written.`);
+    if (running) throw new TcoError('conflict', `Task ${taskId} is running; stop it before changing its type (human or AI). Nothing was written.`);
   }
 }

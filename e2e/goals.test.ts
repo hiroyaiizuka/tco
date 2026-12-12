@@ -398,6 +398,7 @@ describe('tco goal list / tree（LEV-464）', () => {
       expect(ambiguous.body).toEqual({
         success: false,
         error: '"G" matches 2 goals; pass one of their paths: TaskChute/Goals/Goal - G.md, TaskChute/Goals/Other/Goal - G.md',
+        code: 'ambiguous',
         candidates: [
           { path: 'TaskChute/Goals/Goal - G.md', name: 'G' },
           { path: 'TaskChute/Goals/Other/Goal - G.md', name: 'G' },
@@ -412,7 +413,7 @@ describe('tco goal list / tree（LEV-464）', () => {
 
       const missing = sandbox.json<ErrorBody>('goal', 'show', '存在しない');
       expect(missing.status).toBe(1);
-      expect(missing.body).toEqual({ success: false, error: 'Goal not found: "存在しない"' });
+      expect(missing.body).toEqual({ success: false, error: 'Goal not found: "存在しない"', code: 'not_found' });
 
       setPluginSettings({ goalFeatureEnabled: false, goalsFolder: 'TaskChute/Goals' });
       const off = sandbox.json<ErrorBody>('goal', 'show', 'G2');
@@ -420,6 +421,7 @@ describe('tco goal list / tree（LEV-464）', () => {
       expect(off.body).toEqual({
         success: false,
         error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).',
+        code: 'goal_feature_off',
       });
     });
   });

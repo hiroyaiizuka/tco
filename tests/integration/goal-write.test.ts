@@ -224,7 +224,7 @@ describe('tco goal add / edit (LEV-470)', () => {
       await box.write(`${GOALS}/Goal - Bad#Name.md`, '---\nstatus: todo\n---\n');
       const before = await box.files();
 
-      expect((await tco('goal', 'add', '   ')).body).toEqual({ success: false, error: 'The goal name must not be empty.' });
+      expect((await tco('goal', 'add', '   ')).body).toEqual({ success: false, error: 'The goal name must not be empty.', code: 'invalid_argument' });
       expect((await tco('goal', 'add', 'Bad\0Name')).exitCode).toBe(1);
       expect((await tco('goal', 'add', 'Bad\nName')).exitCode).toBe(1);
       expect((await tco('goal', 'add', 'X', '--due', '2026-02-31')).exitCode).toBe(1);
@@ -500,6 +500,7 @@ describe('tco goal add / edit (LEV-470)', () => {
         expect(res.body).toEqual({
           success: false,
           error: 'A goal cannot sit under itself or a goal below it.',
+          code: 'conflict',
         });
       }
       expect(await box.files()).toEqual(before);

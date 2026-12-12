@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import type { ProjectDetail } from '../services/ProjectService.js';
-import { ProjectLookupError } from '../services/projectLookup.js';
 import { formatOutput } from '../utils/output.js';
+import { failCommand } from '../utils/tcoError.js';
 import { formatProjectWarnings } from './projectList.js';
 
 const PREVIEW_LINES = 20;
@@ -23,14 +23,7 @@ export async function projectShowCommand(
       console.log(formatProjectDetail(detail));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof ProjectLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

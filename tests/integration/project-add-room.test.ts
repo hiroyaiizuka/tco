@@ -104,6 +104,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect(refused.body).toEqual({
       success: false,
       error: `ENOTDIR: not a directory, mkdir '${box.path('TaskChute/AI')}' Nothing this run made is left.`,
+      code: 'io_error',
     });
     expect(await tree()).toEqual(before);
   });

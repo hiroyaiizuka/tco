@@ -18,6 +18,7 @@ import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -92,7 +93,7 @@ export class TaskExecutionService {
   private async startTimer(taskId: string, boardDate: string, now: Date, instanceId: string | undefined, timerOnly: boolean): Promise<StartResult> {
     const todayKey = formatDate(now);
     if (boardDate > todayKey) {
-      throw new Error(`Cannot start a task on a future date (${boardDate}). Start it on ${todayKey} or earlier.`);
+      throw new TcoError('invalid_argument', `Cannot start a task on a future date (${boardDate}). Start it on ${todayKey} or earlier.`);
     }
     if (instanceId !== undefined && instanceId !== generateInstanceId(taskId, boardDate)) {
       return this.startDuplicate(taskId, boardDate, now, instanceId, timerOnly);
@@ -125,18 +126,18 @@ export class TaskExecutionService {
     const rows = (await this.taskLoaderService.loadTasksForDate(boardDate, now)).filter(inst => inst.task.taskId === taskId);
     const target = rows.find(inst => inst.instanceId === instanceId);
     if (!target) {
-      throw new Error(`Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
+      throw new TcoError('not_found', `Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
     }
     if (target.state === 'done') {
-      throw new Error(`${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
+      throw new TcoError('conflict', `${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
     }
     if (target.state !== 'idle') {
       const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
       if (running) return await this.alreadyRunning(taskId, running, target.task);
-      throw new Error(`${instanceId} of ${taskId} is already running on ${boardDate}.`);
+      throw new TcoError('conflict', `${instanceId} of ${taskId} is already running on ${boardDate}.`);
     }
     if (boardDate !== formatDate(now)) {
-      throw new Error(`${instanceId} is a row of ${boardDate}; a duplicate starts on its own day only. Duplicate the task on today's list instead.`);
+      throw new TcoError('invalid_argument', `${instanceId} is a row of ${boardDate}; a duplicate starts on its own day only. Duplicate the task on today's list instead.`);
     }
     return this.startRow(target, taskId, instanceId, false, now, timerOnly);
   }
@@ -175,7 +176,7 @@ export class TaskExecutionService {
         try {
           await undoMove();
         } catch (undoError) {
-          throw new Error(`${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
+          throw new TcoError('io_error', `${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
         }
         throw err;
       }
@@ -210,7 +211,7 @@ export class TaskExecutionService {
     const record = await this.findRunningRecord(taskId, boardDate, instanceId);
     const start = new Date(record.startTime);
     if (Number.isNaN(start.getTime())) {
-      throw new Error(`The running record of ${taskId} has an invalid startTime: "${record.startTime}"`);
+      throw new TcoError('io_error', `The running record of ${taskId} has an invalid startTime: "${record.startTime}"`);
     }
 
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
@@ -344,11 +345,11 @@ export class TaskExecutionService {
   private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
     const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
-      throw new Error(`Task ${taskId} is already running on ${todayKey}.`);
+      throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
     }
     const executions = await this.executionLogService.loadExecutionsForDate(todayKey);
     if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
-      throw new Error(`Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey)}`);
+      throw new TcoError('conflict', `Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey)}`);
     }
   }
 
@@ -364,19 +365,20 @@ export class TaskExecutionService {
       const next = idleDuplicates.length > 0 && boardDate === formatDate(now)
         ? `Start the duplicate waiting there: tco start ${taskId} --instance ${idleDuplicates[0]}`
         : runOnceMore(taskId, boardDate, formatDate(now));
-      throw new Error(`Task ${taskId} is already done on ${boardDate}. ${next}`);
+      throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${next}`);
     }
     if (rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true)) {
-      throw new Error(`Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
+      throw new TcoError('conflict', `Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
     }
     const duplicates = rows.filter(inst => inst.isDuplicate === true).map(inst => inst.instanceId);
     if (duplicates.length > 0) {
-      throw new Error(`Task ${taskId} has only duplicates on ${boardDate}; pass --instance with one of: ${duplicates.join(', ')}.`);
+      throw new TcoError('ambiguous', `Task ${taskId} has only duplicates on ${boardDate}; pass --instance with one of: ${duplicates.join(', ')}.`);
     }
     const exists = await this.taskMutationService.findTaskByTaskId(taskId);
-    throw new Error(exists
-      ? `Task ${taskId} is not on the list for ${boardDate}. Pass --date with the day it is listed on.`
-      : `Task not found: ${taskId}`);
+    if (exists) {
+      throw new TcoError('conflict', `Task ${taskId} is not on the list for ${boardDate}. Pass --date with the day it is listed on.`);
+    }
+    throw new TcoError('not_found', `Task not found: ${taskId}`);
   }
 
   /**
@@ -391,9 +393,9 @@ export class TaskExecutionService {
       // A record without a taskId (an older plugin's) is the task's when it runs the task's note.
       const ownerPath = named && !named.taskId ? (await this.taskMutationService.findTaskByTaskId(taskId))?.filePath : undefined;
       if (named && (named.taskId === taskId || (!named.taskId && named.taskPath === ownerPath))) return named;
-      if (named) throw new Error(`${instanceId} is not a timer of ${taskId}.`);
+      if (named) throw new TcoError('conflict', `${instanceId} is not a timer of ${taskId}.`);
       const other = (await this.runningTaskService.listAll()).find(record => record.instanceId === instanceId);
-      throw new Error(other
+      throw new TcoError('conflict', other
         ? `${instanceId} of ${taskId} is not running on ${boardDate}; it is running on ${other.date}. Pass --date ${other.date}.`
         : `${instanceId} of ${taskId} is not running on ${boardDate}.`);
     }
@@ -405,24 +407,24 @@ export class TaskExecutionService {
     const byTaskId = records.filter(record => record.taskId === taskId);
     if (byTaskId.length === 1) return byTaskId[0];
     if (byTaskId.length > 1) {
-      throw new Error(`Task ${taskId} has ${byTaskId.length} running timers on ${boardDate}; stop them in Obsidian.`);
+      throw new TcoError('ambiguous', `Task ${taskId} has ${byTaskId.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
 
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const byPath = task ? records.filter(record => record.taskPath === task.filePath) : [];
     if (byPath.length === 1) return byPath[0];
     if (byPath.length > 1) {
-      throw new Error(`Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
+      throw new TcoError('ambiguous', `Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
     const duplicates = all.filter(record => !records.includes(record) &&
       (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
     if (duplicates.length > 0) {
-      throw new Error(`Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
+      throw new TcoError('ambiguous', `Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
     }
     const elsewhere = [...new Set((await this.withoutDuplicates(await this.runningTaskService.listAll()))
       .filter(record => record.taskId === taskId || (!!task && record.taskPath === task.filePath))
       .map(record => record.date))];
-    throw new Error(elsewhere.length > 0
+    throw new TcoError('conflict', elsewhere.length > 0
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);
   }

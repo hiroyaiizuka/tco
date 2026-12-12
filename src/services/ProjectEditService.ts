@@ -9,6 +9,7 @@
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { ProjectService } from './ProjectService.js';
@@ -157,7 +158,7 @@ export class ProjectEditService {
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           const restored = await this.vault.writeFile(action.path, action.current).then(() => true, () => false);
-          throw new Error(restored
+          throw new TcoError('io_error', restored
             ? `${msg} ${action.path} was restored.`
             : `${msg} ${action.path} was already updated and could not be restored.`);
         }
@@ -171,7 +172,7 @@ export class ProjectEditService {
     let projectNoteWritten = false;
     const create = async (path: string, content: string): Promise<void> => {
       if (!(await this.vault.createFile(path, content))) {
-        throw new Error(`${path} appeared while the AI room was being made; run the command again.`);
+        throw new TcoError('conflict', `${path} appeared while the AI room was being made; run the command again.`);
       }
       files.push(path);
     };
@@ -192,14 +193,15 @@ export class ProjectEditService {
       if (projectNoteWritten) {
         const restored = await this.vault.writeFile(plan.projectPath, plan.rawProject).then(() => true, () => false);
         if (!restored) {
-          throw new Error(`${msg} Could not restore ${plan.projectPath}; the new AI room ${action.room.path} was kept so ai_instructions stays valid.`);
+          throw new TcoError('io_error', `${msg} Could not restore ${plan.projectPath}; the new AI room ${action.room.path} was kept so ai_instructions stays valid.`);
         }
       }
       if (files.length === 0 && folders.length === 0) throw err;
       const left: string[] = [];
       for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
       for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
-      throw new Error(left.length === 0
+      const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
+      throw new TcoError(code, left.length === 0
         ? `${msg} Nothing this run made is left.`
         : `${msg} What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
     }
@@ -219,10 +221,10 @@ export class ProjectEditService {
     if (linkedPath !== null) {
       const resolvedLinked = this.vault.resolve(linkedPath);
       if (linkedPath === projectPath || resolvedLinked === this.vault.resolve(projectPath)) {
-        throw new Error(`ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`);
+        throw new TcoError('conflict', `ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`);
       }
       if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.resolve(path) === resolvedLinked)) {
-        throw new Error(`ai_instructions in ${projectPath} links to another project note (${linkedPath}); refusing to overwrite a project note. Nothing was written.`);
+        throw new TcoError('conflict', `ai_instructions in ${projectPath} links to another project note (${linkedPath}); refusing to overwrite a project note. Nothing was written.`);
       }
       const current = await this.vault.readFile(linkedPath);
       if (this.isLegacyInstructionsNote(current)) {

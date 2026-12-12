@@ -11,6 +11,7 @@ import { frontmatterDate } from '../utils/date.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readRecipe } from '../utils/aiTaskRead.js';
 import { instructionsProjectName } from '../utils/projectName.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export interface GoalPathEntry {
   name: string;
@@ -56,7 +57,7 @@ export class TaskContextService {
   /** The context of the first note with `taskId`; throws when there is none. */
   async contextOf(taskId: string): Promise<TaskContextResult> {
     const found = await this.taskMutationService.findTaskByTaskId(taskId);
-    if (!found) throw new Error(`Task not found: ${taskId}`);
+    if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { filePath, frontmatter } = found;
     const goals = await this.goalService.loadGoalNotes();
     const resolved = await this.goalService.resolveTaskGoal(filePath, frontmatter, goals);

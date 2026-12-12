@@ -266,7 +266,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const badLevel = sandbox.json<{ success: boolean; error: string }>('review', taskId, '--focus', '6');
     expect(badLevel.status).toBe(1);
-    expect(badLevel.body).toEqual({ success: false, error: '--focus must be an integer from 0 to 5 (got "6").' });
+    expect(badLevel.body).toEqual({ success: false, error: '--focus must be an integer from 0 to 5 (got "6").', code: 'invalid_argument' });
 
     const day = sandbox.json<Record<string, unknown>>('comment', '--day', '今日のふりかえり');
     expect(day.status).toBe(0);
@@ -322,7 +322,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(human.stdout).toMatch(/running \d{2}:\d{2}.*💬1/);
 
     const missing = sandbox.json<{ success: boolean; error: string }>('show', 'tc-task-missing');
-    expect(missing).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-missing' } });
+    expect(missing).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-missing', code: 'not_found' } });
   });
 
   it('add → edit で表示名・時刻・見積・プロジェクト → show に出る → edit --body で本文だけ変わる → edit --no-time で時刻が消える', () => {
@@ -365,7 +365,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(again).toMatchObject({ status: 0, body: { changed: [] } });
 
     const both = sandbox.json<{ success: boolean; error: string }>('edit', taskId, '--time', '10:00', '--no-time');
-    expect(both).toEqual({ status: 1, body: { success: false, error: '--time and --no-time cannot be used together.' } });
+    expect(both).toEqual({ status: 1, body: { success: false, error: '--time and --no-time cannot be used together.', code: 'invalid_argument' } });
     const none = sandbox.run('edit', taskId);
     expect(none.status).toBe(1);
     expect(none.stderr).toContain('Nothing to edit');
@@ -420,7 +420,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(existsSync(sandbox.path('TaskChute', 'Log', `${month}-tasks.json`))).toBe(false);
 
     const both = sandbox.json<{ success: boolean; error: string }>('log', today, '--month', month);
-    expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.' } });
+    expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.', code: 'invalid_argument' } });
   });
 
   it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done（元の行はプラグインと同じく出ない）→ reset --instance → 両方 idle', () => {
@@ -587,7 +587,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const notes = readdirSync(sandbox.path('TaskChute', 'Task')).sort();
     const refused = sandbox.json<{ success: boolean; error: string }>('add', 'e2e no ai', '--prompt', 'x', '--recipe', 'r');
-    expect(refused).toEqual({ status: 1, body: { success: false, error: '--prompt, --recipe require --ai.' } });
+    expect(refused).toEqual({ status: 1, body: { success: false, error: '--prompt, --recipe require --ai.', code: 'invalid_argument' } });
     expect(readdirSync(sandbox.path('TaskChute', 'Task')).sort()).toEqual(notes);
   });
 
@@ -623,7 +623,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const human = sandbox.json<{ tasks: Array<{ taskId: string }> }>('list', today, '--human').body.tasks;
     expect(human.map(task => task.taskId)).not.toContain(taskId);
     const both = sandbox.json<{ success: boolean }>('list', today, '--ai', '--human');
-    expect(both).toEqual({ status: 1, body: { success: false, error: 'option \'--ai\' cannot be used with option \'--human\'' } });
+    expect(both).toEqual({ status: 1, body: { success: false, error: 'option \'--ai\' cannot be used with option \'--human\'', code: 'invalid_argument' } });
 
     const doctor = sandbox.json<{ checks: Array<{ id: string; ok: boolean; message: string }> }>('doctor');
     expect(doctor.status).toBe(0);
@@ -700,7 +700,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(sandbox.json('start', taskId, '--timer-only').status).toBe(0);
     const refused = sandbox.json<Record<string, unknown>>('ai', 'schedule', taskId);
     expect(refused).toEqual({ status: 1, body: {
-      success: false, error: 'e2e schedule ai already has a run today; the plugin starts a scheduled AI task once a day.',
+      success: false, error: 'e2e schedule ai already has a run today; the plugin starts a scheduled AI task once a day.', code: 'conflict',
     } });
     expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
   });
@@ -738,7 +738,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(sandbox.json<{ count: number }>('ai', 'logs', '--month', month, '--task', taskId).body.count).toBe(1);
     expect(sandbox.json<{ date: string; count: number }>('ai', 'logs', '--date', `${month}-21`).body).toMatchObject({ month, date: `${month}-21`, count: 1 });
     expect(sandbox.json('ai', 'logs', '--date', `${month}-21`, '--month', month)).toEqual({
-      status: 1, body: { success: false, error: 'Give either --date or --month, not both.' },
+      status: 1, body: { success: false, error: 'Give either --date or --month, not both.', code: 'invalid_argument' },
     });
     const table = sandbox.run('ai', 'logs', '--month', month, '--limit', '1').stdout;
     expect(table).toContain('AI runs in 2026-11 (1 of 2, newest first):');
@@ -777,7 +777,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(readFileSync(notePath, 'utf8')).not.toContain('ai_task');
 
     const refused = sandbox.json('edit', taskId, '--prompt', 'x');
-    expect(refused).toEqual({ status: 1, body: { success: false, error: 'The note is not an AI task (ai_task: true); add --ai to make it one.' } });
+    expect(refused).toEqual({ status: 1, body: { success: false, error: 'The note is not an AI task (ai_task: true); add --ai to make it one.', code: 'ai_task' } });
 
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
     const dueId = sandbox.json<{ taskId: string }>('add', 'e2e edit ai due', '--date', today, '--time', '00:00').body.taskId;
@@ -813,7 +813,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(sandbox.json('ai', 'link', taskId, '--to', 'daily-task').body).toMatchObject({ success: true, changed: false });
     expect(readFileSync(sandbox.path(filePath), 'utf8')).toBe(written);
     expect(sandbox.json('ai', 'link', 'tc-task-daily-001', '--to', 'x')).toEqual({
-      status: 1, body: { success: false, error: 'daily-task is not an AI task.' },
+      status: 1, body: { success: false, error: 'daily-task is not an AI task.', code: 'ai_task' },
     });
 
     const unlink = sandbox.json<Record<string, unknown>>('ai', 'unlink', taskId);

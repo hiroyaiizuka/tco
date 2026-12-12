@@ -7,6 +7,7 @@ import { text } from '../utils/logKeys.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural, truncate } from '../utils/table.js';
 import { isValidMonthKey } from '../utils/security.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 /**
  * The execution log of a day (its executions and summary), or with `--month`
@@ -20,8 +21,8 @@ export async function logCommand(
 ): Promise<void> {
   try {
     if (options.month !== undefined) {
-      if (dateArg !== undefined) throw new Error('Give either a date or --month, not both.');
-      if (!isValidMonthKey(options.month)) throw new Error(`Invalid month format: "${options.month}". Use YYYY-MM.`);
+      if (dateArg !== undefined) throw new TcoError('invalid_argument', 'Give either a date or --month, not both.');
+      if (!isValidMonthKey(options.month)) throw new TcoError('invalid_argument', `Invalid month format: "${options.month}". Use YYYY-MM.`);
       const days = monthDays(await services.executionLogService.loadMonth(options.month, { strict: true }), options.month);
       printMonth(options.month, days, options.json);
       return;
@@ -30,13 +31,7 @@ export async function logCommand(
     const day = dayLog(await services.executionLogService.loadMonth(dateKey.slice(0, 7), { strict: true }), dateKey);
     printDay(day, options.json);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

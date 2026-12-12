@@ -5,6 +5,7 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
+import { TcoError } from '../utils/tcoError.js';
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -24,7 +25,7 @@ export class TaskMutationService {
 
   private validateTaskId(taskId: string): void {
     if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
+      throw new TcoError('invalid_argument', `Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
     }
   }
 
@@ -55,7 +56,7 @@ export class TaskMutationService {
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = await this.findTaskByTaskId(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     if (fromDate === toDate) return;
 
     const { filePath, frontmatter } = task;
@@ -118,7 +119,7 @@ export class TaskMutationService {
 
       // Transfer slot overrides from source to target
       if (sourceState.slotOverrides[taskId]) {
-        if (!isSafeKey(taskId)) throw new Error(`Unsafe key rejected: "${taskId}".`);
+        if (!isSafeKey(taskId)) throw new TcoError('invalid_argument', `Unsafe key rejected: "${taskId}".`);
         const slotKey = sourceState.slotOverrides[taskId];
         await updateDay(toDate, state => {
           state.slotOverrides[taskId] = slotKey;
@@ -210,9 +211,9 @@ export class TaskMutationService {
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = await this.findTaskByTaskId(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
 
-    if (!isSafeKey(taskId)) throw new Error(`Unsafe key rejected: "${taskId}".`);
+    if (!isSafeKey(taskId)) throw new TcoError('invalid_argument', `Unsafe key rejected: "${taskId}".`);
     await this.dayStateService.updateDay(dateKey, state => {
       state.slotOverrides[taskId] = slotKey;
       if (!state.slotOverridesMeta) state.slotOverridesMeta = {};
@@ -228,7 +229,7 @@ export class TaskMutationService {
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = await this.findTaskByTaskId(taskId);
-    if (!task) throw new Error(`Task not found: ${taskId}`);
+    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
 
     const { filePath, frontmatter } = task;
     const isRoutine = frontmatter.isRoutine === true;
@@ -272,7 +273,8 @@ export class TaskMutationService {
         } catch (rollbackError) {
           const original = error instanceof Error ? error.message : String(error);
           const rollback = rollbackError instanceof Error ? rollbackError.message : String(rollbackError);
-          throw new Error(
+          throw new TcoError(
+            'io_error',
             `Failed to update DayState after moving task to trash: ${original}. ` +
             `Rollback failed while restoring file: ${rollback}`,
           );

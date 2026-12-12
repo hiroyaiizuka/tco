@@ -1,9 +1,10 @@
 import type { ServiceContainer } from '../cli.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
 import { AI_TASK_STOP_WARNING } from '../utils/aiTask.js';
 import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
+import { failCommand } from '../utils/tcoError.js';
 
 interface StopOptions extends ReviewFlags {
   json: boolean;
@@ -18,12 +19,18 @@ export async function stopCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
     const review = parseReviewFlags(options);
-    const boardDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskExecutionService.stop(taskId, boardDate, now, review, options.instance);
+    const requestedDate = options.date ? resolveDate(options.date) : formatDate(now);
+    const resolved = await resolveTaskSelector(services, taskId, {
+      dateKey: requestedDate,
+      explicitDate: options.date !== undefined,
+      instanceId: options.instance,
+      scope: 'running-row',
+      now,
+    });
+    const boardDate = options.date ? requestedDate : (resolved.runningDate ?? requestedDate);
+    const instanceId = options.instance ?? resolved.runningInstanceId;
+    const result = await services.taskExecutionService.stop(resolved.taskId, boardDate, now, review, instanceId);
 
     if (options.json) {
       console.log(formatOutput({
@@ -50,12 +57,6 @@ export async function stopCommand(
       console.log(lines.join('\n'));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

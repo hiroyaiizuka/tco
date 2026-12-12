@@ -93,7 +93,7 @@ describe('tco skills', () => {
     await tco('skills', 'get', 'nope', '--json');
 
     expect(exit).toHaveBeenCalledWith(1);
-    expect(JSON.parse(printed())).toEqual({ success: false, error: 'unknown skill: nope', skills: NAMES });
+    expect(JSON.parse(printed())).toEqual({ success: false, error: 'unknown skill: nope', code: 'not_found', skills: NAMES });
   });
 
   it('tells people about an unknown name on stderr, with the list', async () => {

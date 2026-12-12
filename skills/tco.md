@@ -20,13 +20,39 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "..." }` です。成否は exit code で判断します。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。
 - 例外は 2 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` は文面だけを出します。
 
 ```sh
 tco move tc-task-xxx --date tomorrow --json
-# => exit 1、{ "success": false, "error": "Task not found: tc-task-xxx" }
+# => exit 1、{ "success": false, "error": "Task not found: tc-task-xxx", "code": "not_found" }
+```
+
+### 失敗 JSON の `code`（9 種類）と次の手
+
+| `code` | 意味 | AI の次の手 |
+| --- | --- | --- |
+| `not_found` | 対象タスク・ゴール・プロジェクト・ファイル・Vault 等が見つからない | `tco list --json` / `tco goal list --json` / `tco project list --json` / `tco doctor --json` で実在を確かめる |
+| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定） |
+| `readonly` | `TCO_READONLY=1` で書き込みが拒否された（`plannedWrites` 付き） | 書き込みを諦め、読み取りだけで進めるか本人に確認する |
+| `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
+| `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
+| `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
+| `conflict` | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
+| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
+| `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
+
+### タスクの短い呼び名（`running`・`title:<表示名>`）
+
+`<taskId>`（および `tco ai logs --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
+
+- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）です。
+- `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。
+
+```sh
+tco stop running --comment "完了" --json
+tco show "title:議事録を書く" --json
 ```
 
 ## 3. 試し方の安全弁
@@ -34,7 +60,7 @@ tco move tc-task-xxx --date tomorrow --json
 本人の Vault は毎日使われている本物のデータです。試しに書くことはしません。
 
 - `--dry-run`：書くコマンドを、読みまで行って書く直前で止めます。exit 0 で、いつもの成功の出力に `dryRun: true` と `plannedWrites`（書く予定の `{ op, path, bytes }` の配列）が足されます。何も書きません。
-- 環境変数 `TCO_READONLY=1`：書くコマンドは、書く物があれば何も書かずに exit 1 で止まり、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "plannedWrites": [...] }` を出します。書く物が無い時（既に同じ値・既に実行中など）は、いつもどおり成功します。読むだけのコマンドもいつもどおり動きます。
+- 環境変数 `TCO_READONLY=1`：書くコマンドは、書く物があれば何も書かずに exit 1 で止まり、`{ "success": false, "error": "TCO_READONLY is set; refusing to write", "code": "readonly", "plannedWrites": [...] }` を出します。書く物が無い時（既に同じ値・既に実行中など）は、いつもどおり成功します。読むだけのコマンドもいつもどおり動きます。
 
 ```sh
 tco add "企画書を書く" --time 10:00 --dry-run --json
@@ -97,7 +123,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
 - タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
-- AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`reason: "ai-task"`）です。AI を動かすのは Obsidian の TaskChute の ▶ か `tco ai schedule <taskId> --at 14:30` の予約で、tco は AI を起動しません。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
+- AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。AI を動かすのは Obsidian の TaskChute の ▶ か `tco ai schedule <taskId> --at 14:30` の予約で、tco は AI を起動しません。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
 - AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 
 タスクを足すとき：

@@ -1,5 +1,4 @@
 import type { ServiceContainer } from '../cli.js';
-import { GoalLookupError } from '../services/goalLookup.js';
 import type { ProjectSummary } from '../services/ProjectService.js';
 import { isProjectStatus, PROJECT_STATUSES, type ProjectCreateWarning } from '../services/ProjectCreateService.js';
 import type { GoalWarning } from '../services/GoalService.js';
@@ -7,6 +6,7 @@ import type { ProjectRoom } from '../services/projectRoom.js';
 import type { ProjectWarning } from '../services/ProjectService.js';
 import { today } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 import { formatProjectWarnings } from './projectList.js';
 
 export interface ProjectAddOptions {
@@ -45,14 +45,17 @@ export async function projectAddCommand(
   try {
     const status = options.status ?? 'todo';
     if (!isProjectStatus(status)) {
-      throw new Error(`--status must be one of ${PROJECT_STATUSES.join(', ')} (got "${status}").`);
+      throw new TcoError('invalid_argument', `--status must be one of ${PROJECT_STATUSES.join(', ')} (got "${status}").`);
     }
     const plan = await services.projectCreateService.plan({ title: name, status, goal: options.goal ?? null }, today());
     await services.projectCreateService.write(plan);
 
     const detail = await services.projectService.showProject(plan.path).catch((err: unknown) => {
-      throw new Error(`${plan.path} was made, but reading it back failed (${err instanceof Error ? err.message : String(err)}). ` +
-        'Do not run tco project add again for it; look at the note with tco project show.');
+      throw new TcoError(
+        'io_error',
+        `${plan.path} was made, but reading it back failed (${err instanceof Error ? err.message : String(err)}). ` +
+        'Do not run tco project add again for it; look at the note with tco project show.',
+      );
     });
     const { path, name: shownName, status: shownStatus, goal, hasInstructions, taskCount, linkValue } = detail.project;
     const result: ProjectAddResult = {
@@ -65,14 +68,7 @@ export async function projectAddCommand(
     };
     console.log(options.json ? formatOutput(result, true) : formatProjectAdded(result));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    const candidates = err instanceof GoalLookupError ? err.candidates : [];
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg, ...(candidates.length > 0 ? { candidates } : {}) }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

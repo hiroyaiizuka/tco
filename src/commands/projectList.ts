@@ -2,6 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import type { ProjectListResult } from '../services/ProjectService.js';
 import { formatOutput } from '../utils/output.js';
 import { padRow, plural } from '../utils/table.js';
+import { failCommand } from '../utils/tcoError.js';
 
 export interface ProjectListOptions {
   json: boolean;
@@ -25,13 +26,7 @@ export async function projectListCommand(
       console.log(formatProjectList(result, options.status));
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }
 

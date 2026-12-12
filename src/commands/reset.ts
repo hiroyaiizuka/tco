@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
+import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
-import { isValidTaskId } from '../utils/security.js';
+import { failCommand } from '../utils/tcoError.js';
 
 interface ResetOptions {
   json: boolean;
@@ -16,11 +17,17 @@ export async function resetCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
-    const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const result = await services.taskResetService.reset(taskId, dateKey, now, options.instance);
+    const requestedDate = options.date ? resolveDate(options.date) : formatDate(now);
+    const resolved = await resolveTaskSelector(services, taskId, {
+      dateKey: requestedDate,
+      explicitDate: options.date !== undefined,
+      instanceId: options.instance,
+      scope: 'running-row',
+      now,
+    });
+    const dateKey = options.date ? requestedDate : (resolved.runningDate ?? requestedDate);
+    const instanceId = options.instance ?? resolved.runningInstanceId;
+    const result = await services.taskResetService.reset(resolved.taskId, dateKey, now, instanceId);
 
     if (options.json) {
       console.log(formatOutput({
@@ -33,18 +40,12 @@ export async function resetCommand(
         resetInstances: result.resetInstances,
       }, true));
     } else if (result.resetInstances.length === 0) {
-      console.log(`Nothing to reset: ${taskId} is idle on ${result.date}`);
+      console.log(`Nothing to reset: ${resolved.taskId} is idle on ${result.date}`);
     } else {
       const what = result.resetInstances.map(instance => instance.was).join(' and ');
-      console.log(`Reset ${taskId} to idle on ${result.date} (was ${what})`);
+      console.log(`Reset ${resolved.taskId} to idle on ${result.date} (was ${what})`);
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

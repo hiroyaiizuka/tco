@@ -9,6 +9,7 @@ import { goalsFolderOf, type GoalNote, type GoalNotesResult, type GoalRef, type 
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { WrittenAs } from '../utils/noteText.js';
 import { countNoteNames, shortestLinktext } from '../utils/wikilink.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export type FrontmatterUpdate = readonly [string, unknown];
 
@@ -54,8 +55,11 @@ export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalCh
     return await chooseTaskGoal(goals, choice.goal.path);
   } catch (err) {
     if (!(err instanceof GoalLookupError)) throw err;
-    throw new GoalLookupError(`The goal ${choice.goal.path} changed while stdin was read (${err.message}); nothing was written.`,
-      err.candidates);
+    throw new GoalLookupError(
+      `The goal ${choice.goal.path} changed while stdin was read (${err.message}); nothing was written.`,
+      err.candidates,
+      err.code,
+    );
   }
 }
 
@@ -78,7 +82,7 @@ function linkedGoalPath(choice: GoalChosen, taskPath: string, frontmatter: Recor
 export function goalLink(choice: GoalChosen, notePath: string): string {
   const link = `[[${shortestLinktext(choice.goal.path, countNoteNames(filesWith(choice, notePath)))}]]`;
   if (linkedGoalPath(choice, notePath, { [GOAL_LINK_KEY]: link }) !== choice.goal.path) {
-    throw new Error(`A link to ${choice.goal.path} would not lead back to it ` +
+    throw new TcoError('conflict', `A link to ${choice.goal.path} would not lead back to it ` +
       '(a [[link]] cannot hold its name as it is, for example # | ^ [ ] or a space at either end); nothing was written.');
   }
   return link;

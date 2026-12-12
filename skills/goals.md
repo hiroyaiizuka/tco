@@ -83,7 +83,8 @@ tco edit <taskId> --no-goal --json
   - ノート名：`Goal - 講座を出す`
   - 表示名：`講座を出す`（ノート名の頭の `Goal - ` を外した名前）
 - `[[...]]` のリンクの形では渡しません。tco が、プラグインと同じ形 `goal: "[[Goal - 講座を出す]]"` でタスクのノートに書きます。
-- 無いゴールは exit 1 で、何も書きません。2 つ以上のゴールに合うと exit 1 で `candidates` に候補が出るので、候補のパスで指し直します。
+- `<taskId>` には `tc-task-<id>` のほか、`running`（実行中タスク 1 件）や `title:<表示名>` も渡せます。
+- 無いゴールは exit 1（`code: "not_found"`）で、何も書きません。2 つ以上のゴールに合うと exit 1（`code: "ambiguous"`）で `candidates` に候補が出るので、候補のパスで指し直します。ゴール機能がオフの時は `code: "goal_feature_off"` です。
 - 既にあるタスクの `--goal` と `--no-goal` は今の値を置き換えます。本人の指示がある時だけ打ち、先に `--dry-run --json` で確かめます。
 
 ### プロジェクトから受け継ぐゴール
@@ -179,7 +180,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
-| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json` | exit 1。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
 | `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal`、`tco project add <name> --goal <goal>`、`tco project edit <project> --goal <goal>`、`tco project edit <project> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
 
 効くゴールが無い時は、次のどちらかで進めます。

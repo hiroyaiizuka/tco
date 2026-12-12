@@ -1,3 +1,5 @@
+import { TcoError } from './tcoError.js';
+
 /**
  * An AI task is a note whose frontmatter `ai_task` is the boolean true, as the
  * plugin reads it (AiTaskFrontmatterReader.readAiTaskConfig): the string "true"
@@ -37,12 +39,16 @@ export const AI_SCHEDULE_ROUTINE_ONLY_TODAY = 'There is no way to run a routine 
 export const AI_TASK_STOP_WARNING = 'The AI run (the terminal in the pane) is still running. Stop it with ■ or the tab\'s × in Obsidian.';
 
 /** `tco start` on an AI task without --timer-only: refused before anything is written. */
-export class AiTaskStartRefused extends Error {
+export class AiTaskStartRefused extends TcoError {
   readonly reason = 'ai-task';
 
   constructor(title: string) {
-    super(`${title} is an AI task. ${TIMER_ONLY_EFFECT} Run the AI with ▶ in Obsidian or schedule it with ` +
-      '`tco ai schedule <taskId>`. Use --timer-only to start the timer anyway.');
+    super(
+      'ai_task',
+      `${title} is an AI task. ${TIMER_ONLY_EFFECT} Run the AI with ▶ in Obsidian or schedule it with ` +
+      '`tco ai schedule <taskId>`. Use --timer-only to start the timer anyway.',
+      { details: { reason: 'ai-task', isAiTask: true } },
+    );
     this.name = 'AiTaskStartRefused';
   }
 }

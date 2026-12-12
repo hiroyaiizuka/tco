@@ -5,6 +5,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
+import { TcoError } from '../utils/tcoError.js';
 import { isValidDeviceId } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
 
@@ -99,7 +100,7 @@ export function recordedAfter(stored: string | undefined, now: Date): Date {
   const parsed = Date.parse(stored);
   const next = new Date(Math.floor(parsed / 1000) * 1000 + 1000);
   if (!Number.isFinite(parsed) || next.toISOString() <= stored) {
-    throw new Error(`The execution's recordedAt "${stored}" sorts after now; the change would not take effect. Make it in Obsidian.`);
+    throw new TcoError('conflict', `The execution's recordedAt "${stored}" sorts after now; the change would not take effect. Make it in Obsidian.`);
   }
   return next;
 }
@@ -160,7 +161,7 @@ export class ExecutionLogService {
    * throws an error naming the file instead of counting as empty.
    */
   async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
-    if (!isValidMonthKey(monthKey)) throw new Error(`Invalid month key: "${monthKey}"`);
+    if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
     const snapshot = await this.readSnapshot(monthKey, options.strict === true);
     const deviceId = await this.loadDeviceId();
     if (!deviceId) return { snapshot, unfolded: [] };
@@ -218,8 +219,8 @@ export class ExecutionLogService {
     payload: TaskLogEntry,
     now: Date,
   ): Promise<ExecutionLogDeltaRecord> {
-    if (!isValidDeviceId(deviceId)) throw new Error(`Invalid deviceId: "${deviceId}"`);
-    if (!isValidDayKey(dateKey)) throw new Error(`Invalid date key: "${dateKey}"`);
+    if (!isValidDeviceId(deviceId)) throw new TcoError('invalid_argument', `Invalid deviceId: "${deviceId}"`);
+    if (!isValidDayKey(dateKey)) throw new TcoError('invalid_argument', `Invalid date key: "${dateKey}"`);
     const monthKey = dateKey.slice(0, 7);
     const record: ExecutionLogDeltaRecord = {
       schemaVersion: DELTA_SCHEMA_VERSION,
@@ -240,8 +241,8 @@ export class ExecutionLogService {
   }
 
   getDeltaPath(deviceId: string, monthKey: string): string {
-    if (!isValidDeviceId(deviceId)) throw new Error(`Invalid deviceId: "${deviceId}"`);
-    if (!isValidMonthKey(monthKey)) throw new Error(`Invalid month key: "${monthKey}"`);
+    if (!isValidDeviceId(deviceId)) throw new TcoError('invalid_argument', `Invalid deviceId: "${deviceId}"`);
+    if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
     return `${this.pathService.getLogDataPath()}/${INBOX_FOLDER}/${deviceId}/${monthKey}.jsonl`;
   }
 
@@ -261,7 +262,7 @@ export class ExecutionLogService {
     } catch (err) {
       if (!strict) return null;
       const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Execution log snapshot is broken: ${path} (${reason})`);
+      throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${reason})`);
     }
   }
 
@@ -290,7 +291,7 @@ export class ExecutionLogService {
     } catch (err) {
       if (!strict) return [];
       const reason = err instanceof Error ? err.message : String(err);
-      throw new Error(`Execution log inbox cannot be read: ${path} (${reason})`);
+      throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (${reason})`);
     }
   }
 }

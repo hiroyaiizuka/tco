@@ -276,7 +276,7 @@ describe('tco restore', () => {
     const run = await box.restore('tc-task-gone', at(DAY, '12:00:00'));
 
     expect(run.exitCode).toBe(1);
-    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-gone' });
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-gone', code: 'not_found' });
     expect(await box.readText(STATE)).toBe(before);
   });
 
@@ -284,6 +284,6 @@ describe('tco restore', () => {
     const run = await box.restore('tc-task-nope', at(DAY, '12:00:00'));
 
     expect(run.exitCode).toBe(1);
-    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope' });
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope', code: 'not_found' });
   });
 });

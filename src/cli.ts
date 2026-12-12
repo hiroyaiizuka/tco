@@ -69,6 +69,7 @@ import { skillsGetCommand } from './commands/skillsGet.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
+import { classifyError, CliExit, TcoError } from './utils/tcoError.js';
 
 export interface ServiceContainer {
   configService: ConfigService;
@@ -276,7 +277,7 @@ export function createProgram(): Command {
   program
     .command('show')
     .description('Show one task: its note, routine rule, and rows on a date (reads only)')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date to show the task\'s rows for (default: today)')
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
       await withServices(program, async (services, { json }) => {
@@ -291,7 +292,7 @@ export function createProgram(): Command {
       'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, in ' +
       'Japanese as the plugin writes them when Obsidian is in Japanese, without the progress request it adds when ' +
       'the run has no recipe (reads only)')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--format <format>', 'prompt: print only that text (not with --json)')
     .action(async (taskId: string, cmdOpts: { format?: string }) => {
       await withServices(program, async (services, { json }) => {
@@ -341,7 +342,7 @@ export function createProgram(): Command {
   program
     .command('move')
     .description('Move a task to a different date or slot')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'New target date (YYYY-MM-DD)')
     .option('--slot <key>', 'New slot key')
     .option('--from <date>', 'Source date for the move (default: today)')
@@ -355,7 +356,7 @@ export function createProgram(): Command {
   program
     .command('delete')
     .description('Delete a task')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--permanent', 'Permanently delete the task', false)
     .option('--date <date>', 'Date for the deletion (default: today)')
     .action(async (taskId: string, cmdOpts: { permanent: boolean; date?: string }) => {
@@ -368,7 +369,7 @@ export function createProgram(): Command {
   program
     .command('routinize')
     .description('Convert a task to a routine')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--type <type>', 'Routine type (daily, weekly, monthly, monthly_date)', 'daily')
     .option('--interval <n>', 'Interval between occurrences', parseStrictInteger, 1)
     .option('--weekday <n>', 'Weekday (0=Sun, 6=Sat)')
@@ -389,7 +390,7 @@ export function createProgram(): Command {
   program
     .command('remind')
     .description('Set or clear a reminder for a task')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--time <time>', 'Reminder time (HH:mm)')
     .option('--clear', 'Clear the reminder', false)
     .action(async (taskId: string, cmdOpts: { time?: string; clear: boolean }) => {
@@ -402,7 +403,7 @@ export function createProgram(): Command {
   program
     .command('start')
     .description('Start a task (records a running timer the plugin shows)')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date the task is listed on (default: today; a past date moves it to today)')
     .option('--instance <instanceId>', 'Row to start, such as a duplicate (default: the task\'s own row)', parseInstanceIdOption)
     .option('--timer-only', 'Start only the timer of an AI task (ai_task: true); the AI itself runs from Obsidian\'s ▶', false)
@@ -416,7 +417,7 @@ export function createProgram(): Command {
   program
     .command('stop')
     .description('Stop a running task and log the execution')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date the timer runs on (default: today)')
     .option('--instance <instanceId>', 'Timer to stop, such as a duplicate\'s (default: the task\'s own)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution (as the plugin\'s "Leave a comment")')
@@ -434,7 +435,7 @@ export function createProgram(): Command {
   program
     .command('comment')
     .description('Comment on a running task, or with --day on the day')
-    .argument('[taskId]', 'Task ID of the running task')
+    .argument('[taskId]', 'Running task selector: tc-task-<id>, "running", or "title:<name>"')
     .argument('[text...]', 'Comment text (words are joined with spaces)')
     .option('--day <text>', 'Comment on the day instead of a task (the plugin\'s "Today\'s comments")')
     .option('--date <date>', 'Date the timer runs on, or the day for --day (default: today)')
@@ -449,7 +450,7 @@ export function createProgram(): Command {
   program
     .command('review')
     .description('Leave a comment and focus/energy levels on a finished execution')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date the task ran (default: today)')
     .option('--instance <instanceId>', 'Execution to review (default: the one that stopped last)', parseInstanceIdOption)
     .option('--comment <text>', 'Comment on the execution')
@@ -467,7 +468,7 @@ export function createProgram(): Command {
   program
     .command('duplicate')
     .description('Add one more instance of a task on a day (as the plugin\'s "Duplicate selected task")')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date the task is listed on (default: today)')
     .option('--time <HH:mm>', 'Scheduled time of the duplicate (default: the task\'s)')
     .option('--slot <key>', 'Slot of the duplicate (default: the task\'s, or --time\'s)')
@@ -481,7 +482,7 @@ export function createProgram(): Command {
   program
     .command('reset')
     .description('Put a running or done task back to idle (as the plugin\'s "Reset selected task")')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date the task is listed on (default: today)')
     .option('--instance <instanceId>', 'Instance to reset, when the task ran more than once that day', parseInstanceIdOption)
     .action(async (taskId: string, cmdOpts: { date?: string; instance?: string }) => {
@@ -494,7 +495,7 @@ export function createProgram(): Command {
   program
     .command('restore')
     .description('Bring back a task deleted from a day (not a permanent deletion)')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--date <date>', 'Date it was deleted from (default: today)')
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
@@ -508,7 +509,7 @@ export function createProgram(): Command {
     .description('Edit a task note: display title, scheduled time, estimate, project, goal, body. ' +
       'The display name is the frontmatter title; the file name does not change (renaming is not supported yet). ' +
       'With --ai/--no-ai, --host, --args, --cwd and --prompt, the settings of an AI task')
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--title <text>', 'Display name (frontmatter title)')
     .option('--time <HH:mm>', 'Scheduled time')
     .option('--no-time', 'Remove the scheduled time (the reminder stays, as in the plugin)')
@@ -550,7 +551,7 @@ export function createProgram(): Command {
     .command('schedule')
     .description(`Schedule an AI task for today at a time, for the plugin's automatic run. ${AI_SCHEDULE_NOTE} ` +
       `A routine needs --at: the time becomes its time on every day it is due. ${AI_SCHEDULE_ROUTINE_ONLY_TODAY}`)
-    .argument('<taskId>', 'Task ID')
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--at <HH:mm>', 'Time to run it today (default: now; required for a routine)')
     .action(async (taskId: string, cmdOpts: { at?: string }) => {
       await withWritingServices(program, async (services, { json }) => {
@@ -563,7 +564,7 @@ export function createProgram(): Command {
     .command('logs')
     .description('List the AI run logs the plugin wrote (TaskChute/AI/Logs), newest first, for a month or a day, ' +
       'with their totals (reads only)')
-    .option('--task <taskId>', 'Only the runs of this task, in the month read')
+    .option('--task <taskId>', 'Only the runs of this task (tc-task-<id>, "running", or "title:<name>"), in the month read')
     .option('--date <date>', 'Only the runs that started on this day (YYYY-MM-DD, "today", "yesterday")')
     .option('--month <YYYY-MM>', 'The month to list (default: this month)')
     .option('--limit <n>', `How many runs to list (default: 50)`)
@@ -578,7 +579,7 @@ export function createProgram(): Command {
     .command('link')
     .description('Link an AI routine to a human task by its display name (obsidian_sync): the plugin starts the AI ' +
       'when that task starts and keeps the two in step. A linked note is left out of the plugin\'s automatic run')
-    .argument('<aiTaskId>', 'Task ID of the AI task')
+    .argument('<aiTaskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
     .requiredOption('--to <text>', 'Display name of the human task (its title, else its file name)')
     .option('--match <type>', 'exact (the whole name, case-sensitive; the default) or contains (the name holds the text)')
     .action(async (taskId: string, cmdOpts: { to: string; match?: string }) => {
@@ -591,7 +592,7 @@ export function createProgram(): Command {
   ai
     .command('unlink')
     .description('Remove an AI task\'s link to a human task (obsidian_sync); nothing changes when it has none')
-    .argument('<aiTaskId>', 'Task ID of the AI task')
+    .argument('<aiTaskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
     .action(async (taskId: string) => {
       await withWritingServices(program, async (services, { json }) => {
         await aiUnlinkCommand(services, taskId, { json });
@@ -791,6 +792,11 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
   try {
     await program.parseAsync(argv);
   } catch (err: unknown) {
+    if (err instanceof CliExit) {
+      process.exit(err.exitCode);
+      return;
+    }
+
     const json = isJsonModeFromArgv(argv);
 
     if (err instanceof CommanderError) {
@@ -798,20 +804,21 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
 
       if (json) {
         const message = err.code === 'commander.help' ? missingSubcommandMessage(program, argv) : normalizeCommanderErrorMessage(err.message);
-        const commanderOutput = formatCliFatalError(new Error(message), true);
+        const commanderOutput = formatCliFatalError(new TcoError('invalid_argument', message), true);
         console.log(commanderOutput);
       }
       process.exit(err.exitCode > 0 ? err.exitCode : 1);
       return;
     }
 
+    const info = classifyError(err);
     const output = formatCliFatalError(err, json);
     if (json) {
       console.log(output);
     } else {
       console.error(output);
     }
-    process.exit(1);
+    process.exit(info.exitCode);
   }
 }
 

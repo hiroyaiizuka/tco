@@ -111,7 +111,7 @@ describe('tco project add (LEV-471)', () => {
 
     const refused = await tco('project', 'add', 'Bad', '--status', 'completed');
     expect(refused.exitCode).toBe(1);
-    expect(refused.body).toEqual({ success: false, error: '--status must be one of todo, in-progress, done (got "completed").' });
+    expect(refused.body).toEqual({ success: false, error: '--status must be one of todo, in-progress, done (got "completed").', code: 'invalid_argument' });
     expect(await projectNotes()).toEqual(['Project - Doing.md']);
     expect(await readdir(box.path(ROOMS))).toEqual(['Project - Doing']);
   });
@@ -120,7 +120,7 @@ describe('tco project add (LEV-471)', () => {
     const refused = await tco('project', 'add', '   ');
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.body).toEqual({ success: false, error: 'The project name must not be empty.' });
+    expect(refused.body).toEqual({ success: false, error: 'The project name must not be empty.', code: 'invalid_argument' });
     nothingMade();
   });
 
@@ -207,8 +207,8 @@ describe('tco project add (LEV-471)', () => {
     });
 
     it.each([
-      ['two goals', 'Twin', { candidates: [{ path: 'TaskChute/Goals/Twins/A/Goal - Twin.md', name: 'Twin' }, { path: 'TaskChute/Goals/Twins/B/Goal - Twin.md', name: 'Twin' }] }],
-      ['no goal', 'Nowhere', {}],
+      ['two goals', 'Twin', { code: 'ambiguous', candidates: [{ path: 'TaskChute/Goals/Twins/A/Goal - Twin.md', name: 'Twin' }, { path: 'TaskChute/Goals/Twins/B/Goal - Twin.md', name: 'Twin' }] }],
+      ['no goal', 'Nowhere', { code: 'not_found' }],
     ])('refuses a name that names %s, writing nothing', async (_label, query, extra) => {
       const refused = await tco('project', 'add', 'Launch', '--goal', query);
 
@@ -252,7 +252,7 @@ describe('tco project add (LEV-471)', () => {
       const refused = await tco('project', 'add', 'Launch', '--goal', 'Ship');
 
       expect(refused.exitCode).toBe(1);
-      expect(refused.body).toEqual({ success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' });
+      expect(refused.body).toEqual({ success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).', code: 'goal_feature_off' });
       nothingMade();
     });
   });
@@ -283,7 +283,7 @@ describe('tco project add (LEV-471)', () => {
     const refused = await tco('project', 'add', 'Launch');
 
     expect(refused.exitCode).toBe(1);
-    expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions') });
+    expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions'), code: 'conflict' });
     nothingMade();
   });
 
@@ -366,6 +366,7 @@ describe('tco project add (LEV-471)', () => {
     expect(refused.body).toEqual({
       success: false,
       error: 'TCO_READONLY is set; refusing to write',
+      code: 'readonly',
       plannedWrites: [
         { op: 'mkdir', path: join(box.vault, ROOMS, 'Project - Launch') },
         ...['AGENTS.md', 'CLAUDE.md', 'MEMORY.md'].map(file => ({ op: 'create', path: join(box.vault, ROOMS, 'Project - Launch', file), bytes: expect.any(Number) })),

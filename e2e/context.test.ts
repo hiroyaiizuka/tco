@@ -197,13 +197,13 @@ describe('tco context（LEV-467）', () => {
 
   it('refuses --json with --format prompt, another format, and a taskId no note has', () => {
     const both = sandbox.json<{ success: boolean; error: string }>('context', 'tc-task-e2e-c1', '--format', 'prompt');
-    expect(both).toEqual({ status: 1, body: { success: false, error: '--json and --format prompt cannot be used together.' } });
+    expect(both).toEqual({ status: 1, body: { success: false, error: '--json and --format prompt cannot be used together.', code: 'invalid_argument' } });
 
     const other = sandbox.run('context', 'tc-task-e2e-c1', '--format', 'markdown');
     expect(other.status).toBe(1);
     expect(other.stderr).toContain('Unknown --format "markdown"');
 
-    expect(sandbox.json('context', 'tc-task-e2e-none')).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-e2e-none' } });
+    expect(sandbox.json('context', 'tc-task-e2e-none')).toEqual({ status: 1, body: { success: false, error: 'Task not found: tc-task-e2e-none', code: 'not_found' } });
   });
 
   it('writes nothing to the vault or HOME, and runs as it does under --dry-run and TCO_READONLY=1', () => {

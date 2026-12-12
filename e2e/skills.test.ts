@@ -91,7 +91,7 @@ describe('tco skills（LEV-469。Vault を使わない）', () => {
 
     const json = run(CLI, ['skills', 'get', 'nope', '--json']);
     expect(json.status).toBe(1);
-    expect(JSON.parse(json.stdout)).toEqual({ success: false, error: 'unknown skill: nope', skills: ['tco', 'goals'] });
+    expect(JSON.parse(json.stdout)).toEqual({ success: false, error: 'unknown skill: nope', code: 'not_found', skills: ['tco', 'goals'] });
   });
 
   it('ignores --dry-run and TCO_READONLY=1: it only reads', () => {

@@ -1,7 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
 import type { AiLinkMatchType } from '../services/AiLinkService.js';
+import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
+import { isSafeString, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
+import { failCommand, TcoError } from '../utils/tcoError.js';
 
 const AI_LINK_MATCH_TYPES: readonly AiLinkMatchType[] = ['exact', 'contains'];
 
@@ -14,14 +16,14 @@ interface AiLinkOptions {
 /** --to trimmed, as the plugin keeps the title, and NFC, as Obsidian names files; --match exact (the default) or contains. Checked before the vault is read. */
 function linkRequest(options: AiLinkOptions): { taskTitle: string; matchType: AiLinkMatchType } {
   const taskTitle = options.to?.normalize('NFC').trim() ?? '';
-  if (taskTitle === '') throw new Error('--to must name the human task (its display name); it must not be empty.');
-  if (!isSafeString(taskTitle)) throw new Error('--to must not contain control characters.');
+  if (taskTitle === '') throw new TcoError('invalid_argument', '--to must name the human task (its display name); it must not be empty.');
+  if (!isSafeString(taskTitle)) throw new TcoError('invalid_argument', '--to must not contain control characters.');
   if (taskTitle.length > MAX_TASK_NAME_LENGTH) {
-    throw new Error(`--to is too long (${taskTitle.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
+    throw new TcoError('invalid_argument', `--to is too long (${taskTitle.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
   }
   const match = options.match ?? 'exact';
   const matchType = AI_LINK_MATCH_TYPES.find(type => type === match);
-  if (!matchType) throw new Error(`Invalid --match: "${match}". Use ${AI_LINK_MATCH_TYPES.join(' or ')}.`);
+  if (!matchType) throw new TcoError('invalid_argument', `Invalid --match: "${match}". Use ${AI_LINK_MATCH_TYPES.join(' or ')}.`);
   return { taskTitle, matchType };
 }
 
@@ -30,18 +32,18 @@ export async function aiLinkCommand(
   services: ServiceContainer,
   taskId: string,
   options: AiLinkOptions = { json: false },
+  now: Date = new Date(),
 ): Promise<void> {
   try {
-    if (!isValidTaskId(taskId)) {
-      throw new Error(`Invalid taskId format: "${taskId}". Expected "tc-task-<id>".`);
-    }
+    parseTaskSelector(taskId);
     const { taskTitle, matchType } = linkRequest(options);
-    const result = await services.aiLinkService.link(taskId, taskTitle, matchType);
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiLinkService.link(resolvedTaskId, taskTitle, matchType);
     if (options.json) {
       console.log(formatOutput({
         success: true,
         action: 'ai-link',
-        taskId,
+        taskId: resolvedTaskId,
         linked: result.linked,
         matchedHumanTasks: result.matchedHumanTasks,
         changed: result.changed,
@@ -59,12 +61,6 @@ export async function aiLinkCommand(
     for (const warning of result.warnings) lines.push(`Warning: ${warning}`);
     console.log(lines.join('\n'));
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (options.json) {
-      console.log(formatOutput({ success: false, error: msg }, true));
-    } else {
-      console.error(`Error: ${msg}`);
-    }
-    process.exit(1);
+    failCommand(err, { json: options.json });
   }
 }

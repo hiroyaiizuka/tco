@@ -1,4 +1,5 @@
 import type { DayState, TaskInstance } from '../types/index.js';
+import { TcoError } from '../utils/tcoError.js';
 import { timeToSeconds } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
 
@@ -161,7 +162,7 @@ export function duplicateOrders(
 ): Record<string, number> {
   const rows: Row[] = instances.map(inst => ({ inst, order: savedOrderOf(dayState, orderKeyOf(inst)) }));
   const sourceRow = rows.find(row => row.inst === source);
-  if (!sourceRow) throw new Error('The source row is not on the board.');
+  if (!sourceRow) throw new TcoError('conflict', 'The source row is not on the board.');
   const sourceSaved = sourceRow.order;
 
   const bySlot = new Map<string, Row[]>();

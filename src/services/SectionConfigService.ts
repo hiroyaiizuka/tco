@@ -1,4 +1,5 @@
 import type { SectionBoundary } from '../types/index.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /**
  * SectionConfigService - Ported from TaskChute Plus plugin.
@@ -87,7 +88,7 @@ export class SectionConfigService {
   /** A slot key given on the command line, or an error naming the ones there are. */
   requireValidSlotKey(slotKey: string): string {
     if (this.isValidSlotKey(slotKey)) return slotKey;
-    throw new Error(`Invalid slot key: "${slotKey}". Use one of: ${[...this.slotKeysCache, 'none'].join(', ')}`);
+    throw new TcoError('invalid_argument', `Invalid slot key: "${slotKey}". Use one of: ${[...this.slotKeysCache, 'none'].join(', ')}`);
   }
 
   private getSlotIndex(totalMinutes: number): number {

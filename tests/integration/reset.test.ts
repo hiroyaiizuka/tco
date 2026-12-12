@@ -261,7 +261,7 @@ describe('tco reset', () => {
     const run = await box.reset('tc-task-nope', at(DAY, '10:00:00'));
 
     expect(run.exitCode).toBe(1);
-    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope' });
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope', code: 'not_found' });
   });
 
   it('a timer the board matches by taskId (record without instanceId, old path) is the one removed', async () => {
@@ -376,7 +376,7 @@ describe('tco reset', () => {
   it('an unknown task with --instance is "Task not found", not "no such instance"', async () => {
     const run = await box.reset('tc-task-nope', at(DAY, '10:00:00'), { instance: 'x' });
 
-    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope' });
+    expect(run.body).toEqual({ success: false, error: 'Task not found: tc-task-nope', code: 'not_found' });
   });
 
   it('a running-task.json it cannot read is reported, not taken as idle', async () => {

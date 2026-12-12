@@ -64,7 +64,7 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       const run = await box.start(AI, at(DAY, '10:00:00'));
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: REFUSAL, reason: 'ai-task', isAiTask: true });
+      expect(run.body).toEqual({ success: false, error: REFUSAL, code: 'ai_task', reason: 'ai-task', isAiTask: true });
       expect(await box.files()).toEqual(before);
       expect(box.exists(RUNNING)).toBe(false);
     });
@@ -364,7 +364,7 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       const run = await tco(args);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toEqual({ success: false, error: REFUSAL, reason: 'ai-task', isAiTask: true });
+      expect(run.body).toEqual({ success: false, error: REFUSAL, code: 'ai_task', reason: 'ai-task', isAiTask: true });
       expect(await box.files()).toEqual(before);
     });
 

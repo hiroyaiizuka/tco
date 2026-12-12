@@ -9,6 +9,7 @@ import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteTex
 import { isObject } from '../utils/object.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { displayTitle } from '../utils/taskTitle.js';
+import { TcoError } from '../utils/tcoError.js';
 
 export type AiLinkMatchType = AiTaskLink['matchType'];
 
@@ -195,8 +196,8 @@ export class AiLinkService {
 
   private aiNote(notes: TaskNote[], taskId: string): TaskNote {
     const note = notes.find(candidate => candidate.frontmatter.taskId === taskId);
-    if (!note) throw new Error(`Task not found: ${taskId}`);
-    if (!isAiTask(note.frontmatter)) throw new Error(`${note.title} is not an AI task.`);
+    if (!note) throw new TcoError('not_found', `Task not found: ${taskId}`);
+    if (!isAiTask(note.frontmatter)) throw new TcoError('ai_task', `${note.title} is not an AI task.`);
     return note;
   }
 
@@ -211,7 +212,7 @@ export class AiLinkService {
     const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
     if (value !== undefined && !isDeepStrictEqual(linked, value)) {
-      throw new Error(`tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
+      throw new TcoError('io_error', `tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
     const changed = next !== raw;

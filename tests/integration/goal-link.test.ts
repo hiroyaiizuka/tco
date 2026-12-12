@@ -88,7 +88,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     const notes = await taskNotes();
 
     const missing = await tco('add', 'x', '--goal', 'Nope');
-    expect(missing).toEqual({ exitCode: 1, body: { success: false, error: 'Goal not found: "Nope"' } });
+    expect(missing).toEqual({ exitCode: 1, body: { success: false, error: 'Goal not found: "Nope"', code: 'not_found' } });
 
     const twice = await tco('add', 'x', '--goal', 'Twin');
     expect(twice.exitCode).toBe(1);
@@ -101,7 +101,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     expect(hash.exitCode).toBe(1);
     expect(hash.body.error).toMatch(/^A link to TaskChute\/Goals\/Goal - C#\.md would not lead back to it/);
 
-    expect(await tco('add', 'x', '--goal', ' ')).toEqual({ exitCode: 1, body: { success: false, error: '--goal must not be empty.' } });
+    expect(await tco('add', 'x', '--goal', ' ')).toEqual({ exitCode: 1, body: { success: false, error: '--goal must not be empty.', code: 'invalid_argument' } });
 
     expect(await taskNotes()).toEqual(notes);
   });
@@ -177,7 +177,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     const before = await box.readText(path);
     await box.write(SETTINGS, JSON.stringify({ locationMode: 'vaultRoot' }));
     const notes = await taskNotes();
-    const off = { success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).' };
+    const off = { success: false, error: 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).', code: 'goal_feature_off' };
 
     expect(await tco('add', 'x', '--goal', 'Beta')).toEqual({ exitCode: 1, body: off });
     expect(await tco('edit', taskId, '--goal', 'Beta')).toEqual({ exitCode: 1, body: off });
@@ -278,7 +278,7 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
     const { taskId } = await add('Both');
 
     expect(await tco('edit', taskId, '--goal', 'Beta', '--no-goal')).toEqual({
-      exitCode: 1, body: { success: false, error: '--goal and --no-goal cannot be used together.' },
+      exitCode: 1, body: { success: false, error: '--goal and --no-goal cannot be used together.', code: 'invalid_argument' },
     });
   });
 });

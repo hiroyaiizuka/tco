@@ -3,6 +3,7 @@
  */
 
 import { joinNote, splitNote } from '../utils/noteText.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /** Heading names of the goal template's sections, in every language the plugin writes. */
 export const PURPOSE_HEADINGS = ['目的', 'purpose'];
@@ -67,11 +68,11 @@ export function collectGoalChain<T>(goal: T, parentOf: (goal: T) => T | null, ma
  */
 export function validateGoalSectionInput(option: string, raw: string): string {
   if (raw.includes('\0')) {
-    throw new Error(`${option} must not contain null bytes.`);
+    throw new TcoError('invalid_argument', `${option} must not contain null bytes.`);
   }
   const trimmed = raw.replace(/\r\n/g, '\n').trim();
   if (trimmed !== '' && /^---\s*$/.test(trimmed.split('\n', 1)[0])) {
-    throw new Error(`${option} cannot start with "---".`);
+    throw new TcoError('invalid_argument', `${option} cannot start with "---".`);
   }
   return trimmed;
 }

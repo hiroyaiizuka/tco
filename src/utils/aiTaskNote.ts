@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { loadFrontmatter } from './noteText.js';
+import { TcoError } from './tcoError.js';
 
 /**
  * The AI-task part of a task note, written exactly as the plugin's add-task
@@ -18,7 +19,7 @@ export function isAiTaskHost(value: string): value is AiTaskHost {
 
 /** `--host` checked: one of AI_TASK_HOSTS, as written. */
 export function parseAiTaskHost(value: string): AiTaskHost {
-  if (!isAiTaskHost(value)) throw new Error(`Invalid --host "${value}". Use one of: ${AI_TASK_HOSTS.join(', ')}.`);
+  if (!isAiTaskHost(value)) throw new TcoError('invalid_argument', `Invalid --host "${value}". Use one of: ${AI_TASK_HOSTS.join(', ')}.`);
   return value;
 }
 
@@ -111,7 +112,7 @@ export function checkedAiTaskFrontmatter(spec: AiTaskSpec): { lines: string[]; f
   if (spec.recipePath !== undefined) expected.recipe = createRecipeReferenceLink(spec.recipePath);
   const frontmatter = loadFrontmatter(lines.map(line => `${line}\n`));
   if (!isDeepStrictEqual(frontmatter, expected)) {
-    throw new Error('tco could not write these AI task fields so that they read back as given; nothing was written.');
+    throw new TcoError('io_error', 'tco could not write these AI task fields so that they read back as given; nothing was written.');
   }
   return { lines, frontmatter };
 }
@@ -142,7 +143,7 @@ export function promptLines(prompt: string): string[] {
 }
 
 export function checkPrompt(prompt: string): string {
-  if (prompt.includes('\0')) throw new Error('The prompt must not contain null bytes.');
+  if (prompt.includes('\0')) throw new TcoError('invalid_argument', 'The prompt must not contain null bytes.');
   return prompt;
 }
 

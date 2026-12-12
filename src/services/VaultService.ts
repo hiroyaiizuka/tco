@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 import type { FolderState } from './folderNames.js';
+import { TcoError } from '../utils/tcoError.js';
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -50,7 +51,7 @@ export class VaultService {
     const rel = relative(this.vaultPath, resolved);
     const isOutside = rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
     if (isOutside) {
-      throw new Error(`Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
+      throw new TcoError('invalid_argument', `Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
     }
     if (this.enforceRealpathBoundary) {
       const nearestExisting = nearestExistingAncestor(resolved);
@@ -58,7 +59,7 @@ export class VaultService {
       const realRel = relative(this.vaultRealPath, nearestRealPath);
       const realOutside = realRel === '..' || realRel.startsWith(`..${sep}`) || isAbsolute(realRel);
       if (realOutside) {
-        throw new Error(`Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
+        throw new TcoError('invalid_argument', `Path traversal detected: "${vaultRelativePath}" resolves outside vault`);
       }
     }
     return resolved;

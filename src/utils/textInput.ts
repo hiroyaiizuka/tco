@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
+import { nodeErrnoOf, TcoError } from './tcoError.js';
 
 /** Text handed over by a file or stdin larger than this is surely a wrong file or pipe. */
 export const MAX_TEXT_INPUT_BYTES = 1024 * 1024;
@@ -10,8 +11,8 @@ export interface TextInputOption {
   noun: string;
 }
 
-function tooLarge({ noun }: TextInputOption): Error {
-  return new Error(`The ${noun} is larger than ${MAX_TEXT_INPUT_BYTES} bytes.`);
+function tooLarge({ noun }: TextInputOption): TcoError {
+  return new TcoError('invalid_argument', `The ${noun} is larger than ${MAX_TEXT_INPUT_BYTES} bytes.`);
 }
 
 /**
@@ -29,11 +30,13 @@ export async function readTextInput(
   let handle;
   try {
     handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK);
-    if (!(await handle.stat()).isFile()) throw new Error('not a regular file');
+    if (!(await handle.stat()).isFile()) throw new TcoError('io_error', 'not a regular file');
   } catch (err) {
     await handle?.close();
     const reason = err instanceof Error ? err.message : String(err);
-    throw new Error(`Cannot read ${input.option} "${path}": ${reason}`);
+    const errno = nodeErrnoOf(err);
+    const code = errno === 'ENOENT' ? 'not_found' : 'io_error';
+    throw new TcoError(code, `Cannot read ${input.option} "${path}": ${reason}`, { cause: err });
   }
   try {
     const buffer = Buffer.allocUnsafe(MAX_TEXT_INPUT_BYTES + 1);
@@ -53,7 +56,7 @@ export async function readTextInput(
 /** Reads all of stdin for `<option> -`; a terminal on stdin is refused rather than waited on. */
 export function stdinReader(input: TextInputOption): () => Promise<string> {
   return async () => {
-    if (process.stdin.isTTY) throw new Error(`${input.option} - reads the ${input.noun} from stdin; pipe it in.`);
+    if (process.stdin.isTTY) throw new TcoError('invalid_argument', `${input.option} - reads the ${input.noun} from stdin; pipe it in.`);
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of process.stdin) {
@@ -74,6 +77,6 @@ function decodeText(bytes: Uint8Array, source: string): string {
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   } catch {
-    throw new Error(`${source} is not UTF-8 text.`);
+    throw new TcoError('invalid_argument', `${source} is not UTF-8 text.`);
   }
 }

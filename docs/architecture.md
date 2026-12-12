@@ -36,9 +36,10 @@ src/
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
+│   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
 │   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・CLI のエラー・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）
+└─ utils/        日付・ID・出力・パスの安全確認・共通エラー基盤（tcoError・cli-error）・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -74,6 +75,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-12 タスクセレクタ（`running`・`title:<表示名>`）と共通エラー基盤（`code`）（LEV-475）。`src/utils/tcoError.ts` に 9 種類の `ErrorCode`（`not_found`・`ambiguous`・`readonly`・`invalid_argument`・`ai_task`・`goal_feature_off`・`conflict`・`io_error`・`internal_error`）と `TcoError`（`code`・`exitCode`・`details`）・`UsageError`・`classifyError`・`failCommand`・`AsyncLocalStorage` ベースの `exitCli` / `CliExit` を集約した。`AiTaskStartRefused`・`GoalLookupError`・`ProjectLookupError` は `TcoError` を継承し、既存の `reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` を一切変えず・消さずに `code` を追加（additive）した。`writeGuard.ts` は `runInExitBoundary` でコマンドを実行して `CliExit` を捕まえ、`console.log` 復元と保留バッファ `held` のフラッシュ後に `process.exit(exitCode)` を呼ぶことで、`--dry-run` / `TCO_READONLY=1` / `read-only-command` 下でも exit 1 / 将来の exit 2 時に stdout が消失・二重出力しないようにした。タスクセレクタは `src/services/taskSelector.ts` に集約し、全 18 コマンドで `tc-task-<id>`（Vault 追加走査なし）・`running`（`stop` / `comment` / `reset` の行単位コマンドでは未指定の `date`/`instance` へ解決結果を補完して複製行 1 件や前日開始の日付跨ぎ 1 件も直接操作可能、2 タイマー以上は `ambiguous`＋`candidates`。ノート単位コマンドは同一 `taskId` に重複排除）・`title:<表示名>`（`displayTitle` の NFC 完全一致で対象日ボード行 `day.instances` → 0 件なら全タスクノート `day.tasks` の 2 段解決、`taskId` 重複排除）を提供する。`classifyError` と `textInput.ts` は Jest VM 等のクロスレルム `ErrnoException` でも `ENOENT` を `not_found`・その他 FS エラーを `io_error` に分類できるよう `instanceof Error` に依存せず `code` プロパティを読む。
 
 - 2026-12-12 実行中・実行後コメントのプロジェクトノートログ同期（LEV-479）。プラグイン `3.1.3`（`LEV-462` PR #344）の `projectNoteLogMarkdown.ts` を `src/services/projectNoteLogMarkdown.ts` に完全移植し、`ProjectNoteSyncService` から `tco comment`（実行中のみ、`--day` は除く）・`tco stop --comment`（非空のみ）・`tco review --comment`（`--focus`/`--energy` のみは触らない）でプロジェクトノートの `## ログ` 節（見出しが無ければ末尾に日本語見出し `## ログ` を追加）に書き写す。タスクからのプロジェクト解決は `resolveTaskProjectPath` を使い、見つからない・`taskchute_kind: project-instructions` のときはコマンドを落とさず `warnings`（`project-not-found`）を返す（既存 `--json` の後方互換のため、`warnings` が 0 件のときはキーを省略）。タスクノートが実行開始後に移動・削除されていたときは `findTaskByTaskId` にフォールバックする。すべての読み書きは `VaultService` を通すため、`--dry-run` の `plannedWrites` と `TCO_READONLY=1` 拒否がそのまま効く。`e2e-plugin/obsidian/paths.ts` の `PLUGIN_RELEASE` を `3.1.3` に上げ、`project-note-log.spec.ts` でプラグイン画面との共存・連動編集／削除を検証する。崩れる条件：プラグインが `projectNoteLogMarkdown.ts` の見出し・箇条書き書式（`HH:MM ` / `✓ ` / 4 スペース子箇条書き）を変えたら `project-note-log.spec.ts` が落ちる。
 

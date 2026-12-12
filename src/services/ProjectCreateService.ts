@@ -17,6 +17,7 @@ import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } fr
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { countNoteNames, findVaultFile } from '../utils/wikilink.js';
 import { projectRoom, roomFiles, withRoomLink, type ProjectRoom } from './projectRoom.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 
 /** The plugin's ProjectBoardStatus. */
 export const PROJECT_STATUSES = ['todo', 'in-progress', 'done'] as const;
@@ -116,7 +117,7 @@ export class ProjectCreateService {
    * makes an instructions note.
    */
   async plan(request: ProjectCreateRequest, today: string): Promise<ProjectNotePlan> {
-    if (!request.title.trim()) throw new Error('The project name must not be empty.');
+    if (!request.title.trim()) throw new TcoError('invalid_argument', 'The project name must not be empty.');
     const settings = this.settingsService.getSettings();
     const folder = this.pathService.getProjectFolderPath();
     this.vault.resolve(folder);
@@ -130,7 +131,7 @@ export class ProjectCreateService {
     const template = await this.readTemplate(settings.projectTemplatePath, files, warnings);
     let content = newProjectNoteText(template ? template.text : null, request.status, today);
     if (isProjectInstructionsFrontmatter(readFrontMatter(content))) {
-      throw new Error(`The template ${template?.path ?? ''} makes an AI instructions note (taskchute_kind: project-instructions), ` +
+      throw new TcoError('conflict', `The template ${template?.path ?? ''} makes an AI instructions note (taskchute_kind: project-instructions), ` +
         'which no project list shows, not a project; nothing was written.');
     }
     if (choice?.goal) content = withGoal(content, choice, path);
@@ -166,7 +167,7 @@ export class ProjectCreateService {
     const folders: string[] = [];
     const create = async (path: string, content: string): Promise<void> => {
       if (!(await this.vault.createFile(path, content))) {
-        throw new Error(`${path} appeared while the project was being made; run the command again.`);
+        throw new TcoError('conflict', `${path} appeared while the project was being made; run the command again.`);
       }
       files.push(path);
     };
@@ -182,7 +183,8 @@ export class ProjectCreateService {
       for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
       for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
       const msg = err instanceof Error ? err.message : String(err);
-      throw new Error(left.length === 0
+      const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
+      throw new TcoError(code, left.length === 0
         ? `${msg} Nothing this run made is left.`
         : `${msg} What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
     }
