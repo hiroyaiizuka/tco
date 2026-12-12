@@ -229,6 +229,17 @@ describe('--dry-run and TCO_READONLY', () => {
       ],
     },
     {
+      command: 'project edit',
+      prepare: async () => {
+        await live('project', 'add', 'Editable');
+        return ['project', 'edit', 'Editable', '--status', 'in-progress', '--instructions', 'Follow rules.'];
+      },
+      writes: () => [
+        'write vault/TaskChute/AI/Projects/Project - Editable/AGENTS.md',
+        'write vault/TaskChute/Projects/Project - Editable.md',
+      ],
+    },
+    {
       command: 'init',
       prepare: async () => ['init', sandbox.vault],
       writes: () => ['write home/.tcorc'],
