@@ -68,7 +68,7 @@ tco init "C:\Users\あなた\Documents\MyVault"
 tco doctor
 ```
 
-`tco doctor` は何も書かずに、使う Vault と TaskChute プラグインの状態を表で出します。`Status` が `NG` の行（表の先頭に並びます）があれば、その `Message` を読んでください（`--json` では `checks` の `ok: false` の `message`）。
+`tco doctor` は何も書かずに、使う Vault と TaskChute プラグインの状態を表で出します。`Status` が `NG` の行（表の先頭に並びます）があれば、その `Message` を読んでください（`--json` では `checks` の `ok: false` の `message`）。`~/.claude/skills/tco/SKILL.md`（または `~/.agents/skills/tco/SKILL.md`）を置いてある場合は、手引きの版（`skill-version`）も合わせて確かめます（`CLAUDE.md` など別のファイルを見る時は `tco doctor --skill-file <path>`）。
 
 ## 最初の操作
 
@@ -102,6 +102,7 @@ tco には、AI 向けの使い方の手引き（使えるコマンド、出力�
 name: tco
 description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
 ---
+<!-- tco-skill 0.1.0 -->
 
 tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
 
@@ -131,7 +132,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | コマンド | 何をするか |
 | --- | --- |
 | [`tco init <Vault>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#vault-の初期化) | 使う Vault のパスを `~/.tcorc` に保存する |
-| [`tco doctor`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-doctor---使う-vault-と書き先の確認) | 使う Vault・プラグインのフォルダ・書き先を確かめる。読むだけ |
+| [`tco doctor`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-doctor---使う-vault-と書き先の確認) | 使う Vault・プラグインのフォルダ・書き先と手引きの版（`--skill-file`）を確かめる。読むだけ |
 | [`tco list [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-list---タスク一覧) | その日のタスクを時間帯と順番つきで出す |
 | [`tco show <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-show---タスク-1-つの全容) | タスク 1 つの全容（frontmatter・本文・ルーチン・その日の状態）を出す |
 | [`tco log [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-log---実行ログと日次サマリー) | その日の実行記録と日次サマリーを出す（`--month` で 1 か月） |

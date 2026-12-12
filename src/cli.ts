@@ -254,9 +254,10 @@ export function createProgram(): Command {
   program
     .command('doctor')
     .description('Show which vault, plugin folders and log files tco would use, and what looks wrong (reads only)')
-    .action(async () => {
+    .option('--skill-file <path>', 'Check the tco-skill version marker in a skill or instruction file')
+    .action(async (cmdOpts: { skillFile?: string }) => {
       const opts = program.opts<GlobalOptions>();
-      await doctorCommand({ json: opts.json, vault: opts.vault });
+      await doctorCommand({ json: opts.json, vault: opts.vault, skillFile: cmdOpts.skillFile });
     });
 
   // tco list [date]

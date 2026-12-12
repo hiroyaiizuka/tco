@@ -1,6 +1,7 @@
 import { diagnose, FATAL_CHECKS, type DoctorCheckId, type DoctorReport } from '../services/DoctorService.js';
+import { resolveSkillFilePath } from '../services/doctorSkillCheck.js';
 import { formatOutput } from '../utils/output.js';
-import { exitCli, type ErrorCode } from '../utils/tcoError.js';
+import { exitCli, failCommand, TcoError, type ErrorCode } from '../utils/tcoError.js';
 import { TCO_VERSION } from '../utils/version.js';
 
 const FATAL_ERROR_CODES: Partial<Record<DoctorCheckId, ErrorCode>> = {
@@ -12,6 +13,7 @@ const FATAL_ERROR_CODES: Partial<Record<DoctorCheckId, ErrorCode>> = {
 interface DoctorOptions {
   json: boolean;
   vault?: string;
+  skillFile?: string;
 }
 
 function formatDoctor(report: DoctorReport): string {
@@ -46,7 +48,25 @@ function formatDoctor(report: DoctorReport): string {
 
 /** Show which vault tco would use, where it reads and writes, and what looks wrong. Writes nothing. */
 export async function doctorCommand(options: DoctorOptions, now: Date = new Date()): Promise<void> {
-  const report = await diagnose({ vault: options.vault, version: TCO_VERSION, readonlyEnv: process.env.TCO_READONLY, now });
+  let resolvedSkillFile: string | undefined;
+  if (options.skillFile !== undefined) {
+    try {
+      resolvedSkillFile = resolveSkillFilePath(options.skillFile);
+    } catch (err) {
+      if (err instanceof TcoError) {
+        failCommand(err, { json: options.json });
+        return;
+      }
+      throw err;
+    }
+  }
+  const report = await diagnose({
+    vault: options.vault,
+    skillFile: resolvedSkillFile,
+    version: TCO_VERSION,
+    readonlyEnv: process.env.TCO_READONLY,
+    now,
+  });
   const fatal = report.checks.find(c => !c.ok && FATAL_CHECKS.has(c.id));
   if (options.json) {
     const code: ErrorCode = fatal ? (FATAL_ERROR_CODES[fatal.id] ?? 'internal_error') : 'internal_error';
