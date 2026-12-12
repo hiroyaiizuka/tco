@@ -306,6 +306,7 @@ export class TodayService {
     onAiLogError?: (message: string) => void,
   ): Promise<TodayScheduledAiTask[]> {
     const notePaths = new Set(tasks.map(task => task.filePath));
+    const seen = new Set<string>();
     let warnedAiLogs = false;
     const scheduled: TodayScheduledAiTask[] = [];
 
@@ -317,6 +318,11 @@ export class TodayService {
       if (task.isRoutine === true && task.routineEnabled === false) continue;
       if (!this.taskLoaderService.isDueOn(task, todayKey, now)) continue;
       if (this.taskLoaderService.isTakenOffOn(task, todayKey, dayState)) continue;
+
+      // Mirror plugin AiTaskAmbientCandidateFinder: deduplicate duplicate notes sharing the same taskId.
+      const identity = task.taskId || task.filePath;
+      if (seen.has(identity)) continue;
+      seen.add(identity);
 
       const rows = instances.filter(inst =>
         inst.task.filePath === task.filePath ||

@@ -743,4 +743,39 @@ describe('tco today (LEV-473)', () => {
     expect(body.scheduledAiTasks[0].lastRun).toBeNull();
     expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('cannot read the AI run logs'));
   });
+
+  it('deduplicates scheduled AI tasks that share the same taskId across duplicate note files', async () => {
+    await enableGoals();
+    await sandbox.write('TaskChute/Task/AI重複A.md', [
+      '---',
+      'taskId: tc-task-ai-dup-1',
+      'title: AI 重複タスク A',
+      `target_date: ${TODAY}`,
+      'scheduled_time: "10:00"',
+      'ai_task: true',
+      'tags:',
+      '  - task',
+      '---',
+      '',
+    ].join('\n'));
+    await sandbox.write('TaskChute/Task/AI重複B.md', [
+      '---',
+      'taskId: tc-task-ai-dup-1',
+      'title: AI 重複タスク B',
+      `target_date: ${TODAY}`,
+      'scheduled_time: "10:00"',
+      'ai_task: true',
+      'tags:',
+      '  - task',
+      '---',
+      '',
+    ].join('\n'));
+
+    const { exitCode, body } = await runTodayJson(NOW);
+
+    expect(exitCode).toBeUndefined();
+    expect(body.success).toBe(true);
+    expect(body.scheduledAiTasks).toHaveLength(1);
+    expect(body.scheduledAiTasks[0].taskId).toBe('tc-task-ai-dup-1');
+  });
 });

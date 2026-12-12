@@ -1,13 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { Sandbox } from './tco';
-
-function formatYmd(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+import { Sandbox, TCO_TZ } from './tco';
 
 interface TodayE2eBody {
   success: boolean;
@@ -54,10 +47,15 @@ describe('tco today E2E (LEV-473)', () => {
   }
 
   function todayAndYesterday(): { today: string; yesterday: string; month: string } {
-    // Match TCO_TZ (Asia/Tokyo) used by e2e/tco.ts
-    const now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }));
-    const today = formatYmd(now);
-    const yesterday = formatYmd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: TCO_TZ,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    const y = new Date(`${today}T00:00:00Z`);
+    y.setUTCDate(y.getUTCDate() - 1);
+    const yesterday = y.toISOString().slice(0, 10);
     return { today, yesterday, month: today.slice(0, 7) };
   }
 
