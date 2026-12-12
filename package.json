@@ -34,6 +34,7 @@
     "format": "eslint . --fix",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json && tsc -p e2e-plugin/tsconfig.json",
     "check": "npm run lint && npm run typecheck && npm test && npm run build",
+    "version": "node scripts/sync-skill-version.mjs && git add skills/SKILL.md README.md",
     "prepublishOnly": "npm run check",
     "hooks:install": "git config core.hooksPath .githooks"
   },

@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { CLI, TCO_TZ, assertBuilt, type RunResult } from './tco';
+import { CLI, Sandbox, TCO_TZ, assertBuilt, type RunResult } from './tco';
 
 const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
 
@@ -112,5 +112,91 @@ describe('tco skills（LEV-469。Vault を使わない）', () => {
     expect(readdirSync(alone)).toEqual(['tco.js']);
     expect(result.status).toBe(0);
     expect(result.stdout).toBe(printedGuide('tco'));
+  });
+});
+
+describe('tco doctor skill-version（LEV-476）', () => {
+  let sandbox: Sandbox;
+
+  beforeEach(() => {
+    sandbox = new Sandbox();
+  });
+
+  afterEach(() => {
+    sandbox.dispose();
+  });
+
+  function findCheck(body: Record<string, unknown>, id: string): { id: string; ok: boolean; message: string } | undefined {
+    return (body.checks as { id: string; ok: boolean; message: string }[]).find(c => c.id === id);
+  }
+
+  it('checks --skill-file for match, stale, missing marker, missing path, and invalid empty argument', () => {
+    const guide = sandbox.run('skills', 'get', 'tco');
+    expect(guide.status).toBe(0);
+
+    const saved = join(sandbox.root, 'tco-guide.md');
+    writeFileSync(saved, guide.stdout, 'utf8');
+    const okRes = sandbox.json('doctor', '--skill-file', saved);
+    expect(okRes.status).toBe(0);
+    expect(okRes.body.success).toBe(true);
+    expect(findCheck(okRes.body, 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: true,
+      message: `${saved} matches tco ${VERSION}`,
+    });
+
+    const stale = join(sandbox.root, 'stale.md');
+    writeFileSync(stale, '---\nname: tco\n---\n<!-- tco-skill 0.0.1 -->\n', 'utf8');
+    const staleRes = sandbox.json('doctor', '--skill-file', stale);
+    expect(staleRes.status).toBe(0);
+    expect(staleRes.body.success).toBe(true);
+    expect(findCheck(staleRes.body, 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: false,
+      message: expect.stringContaining('tco skills get tco'),
+    });
+
+    const noMarker = join(sandbox.root, 'plain.md');
+    writeFileSync(noMarker, '# No marker\n', 'utf8');
+    const noMarkerRes = sandbox.json('doctor', '--skill-file', noMarker);
+    expect(noMarkerRes.status).toBe(0);
+    expect(findCheck(noMarkerRes.body, 'skill-version')?.ok).toBe(false);
+
+    const missing = join(sandbox.root, 'missing.md');
+    const missingRes = sandbox.json('doctor', '--skill-file', missing);
+    expect(missingRes.status).toBe(0);
+    expect(findCheck(missingRes.body, 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: false,
+      message: expect.stringContaining('not found'),
+    });
+
+    const invalid = sandbox.json('doctor', '--skill-file', '');
+    expect(invalid.status).toBe(1);
+    expect(invalid.body).toEqual(expect.objectContaining({ success: false, code: 'invalid_argument' }));
+  });
+
+  it('auto-detects HOME/.claude/skills/tco/SKILL.md when --skill-file is omitted', () => {
+    const initial = sandbox.json('doctor');
+    expect(initial.status).toBe(0);
+    expect(findCheck(initial.body, 'skill-version')).toBeUndefined();
+
+    const skillDir = join(sandbox.home, '.claude', 'skills', 'tco');
+    const skillPath = join(skillDir, 'SKILL.md');
+    mkdirSync(skillDir, { recursive: true });
+    writeFileSync(skillPath, readFileSync(resolve(__dirname, '..', 'skills', 'SKILL.md'), 'utf8'), 'utf8');
+
+    const okRes = sandbox.json('doctor');
+    expect(okRes.status).toBe(0);
+    expect(findCheck(okRes.body, 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: true,
+      message: `${skillPath} matches tco ${VERSION}`,
+    });
+
+    writeFileSync(skillPath, '---\nname: tco\n---\n<!-- tco-skill 0.0.1 -->\n', 'utf8');
+    const staleRes = sandbox.json('doctor');
+    expect(staleRes.status).toBe(0);
+    expect(findCheck(staleRes.body, 'skill-version')?.ok).toBe(false);
   });
 });

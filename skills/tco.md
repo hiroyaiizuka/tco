@@ -15,7 +15,7 @@ tco doctor --json
 - `vault.path` が使う Vault、`vault.source` がその出どころです。`--vault`（その場の指定）・`TCO_VAULT_PATH`（環境変数）・`~/.tcorc`（`tco init` で保存した物）の順に優先します。
 - 本人が使うつもりの Vault か、`vault.path` を本人に見せて確かめます。違う Vault なら、その先は打ちません。
 - `success: false` で `error` が `Vault path not configured` で始まるなら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
-- `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。
+- `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。`~/.claude/skills/tco/SKILL.md` 等がある時は手引きの版（`skill-version`）も検査します（別のファイルを見る時は `tco doctor --skill-file <path> --json`）。`skill-version` が `ok: false` なら `tco skills get tco` で最新の手引きを取り直します。
 
 ## 2. 出力の読み方
 
@@ -141,7 +141,7 @@ tco add "レポート提出" --date tomorrow --json
 
 | コマンド | 何をするか | 書く |
 | --- | --- | --- |
-| `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、おかしな所（`checks`） | |
+| `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、おかしな所（`checks`。`--skill-file <path>` で手引きの版も確認） | |
 | `tco init <vaultPath>` | 使う Vault のパスを `~/.tcorc` に保存する | ○ |
 | `tco today` | 今日の全体像（ゴール → プロジェクト別のタスク・実行中・予約 AI・昨日のやり残し） | |
 | `tco list [date]` | その日のタスク（`--slot`、`--ai` / `--human`） | |

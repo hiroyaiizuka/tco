@@ -889,6 +889,7 @@ tco がどの Vault を使い、どこを読み書きするかを、何も書か
 ```bash
 tco doctor
 tco doctor --json
+tco doctor --skill-file ./CLAUDE.md --json
 ```
 
 出す物：
@@ -899,10 +900,10 @@ tco doctor --json
 | `plugin` | `installed`、`manifest.json` の `version`（無ければ `null`）、`data.json` の `locationMode` / `specifiedFolder`、タスクのフォルダ `taskFolder` とログのフォルダ `logDataPath`（それぞれ `{ path, exists }`） |
 | `device` | `~/.tcorc` の `deviceId`（無ければ `null`）と、その `inbox`（`{ path, exists, monthFile, lines }`。今月のファイルの行数） |
 | `log` | 今月 `month` の `stateJson` / `tasksJson` / `runningTaskJson`（それぞれ `{ path, exists }`）、`runningRecords`（`running-task.json` の記録の数）、`processedCursor`（スナップショットの `meta.processedCursor[自分の deviceId]`）、`unfoldedLines`（プラグインがまだ畳んでいない行の数） |
-| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）、ゴール機能の `goals`（`goalFeatureEnabled` の on/off、`goalsFolder` の有無、ゴール数、親が見つからない・不正・循環の数）。`frontmatter-dates` と `ai-tasks` `ai-prompt-markers` `ai-host` はタスクのフォルダがある時だけ（読めなければ `frontmatter-dates` だけが NG）。AI の check はライセンスを見ず、AI も起動しません |
+| `checks` | `[{ id, ok, message }]`。`vault-exists` `obsidian-vault` `paths-inside-vault` `plugin-installed` `plugin-settings` `task-folder` `frontmatter-dates`（`target_date`・`routine_start`・`routine_end` が `YYYY-MM-DDT…` の日時になっているノートの数。読むだけ） `log-writable` `running-task-json` `state-json` `tasks-json` `device-id` `inbox`（deviceId がある時だけ） `readonly`、AI タスクの `ai-setting`（`aiTaskEnabled` の値。情報） `ai-logs`（`TaskChute/AI/Logs` の月とノートの数） `ai-tasks`（AI タスク・連動・自動実行の候補の数） `ai-prompt-markers`（プラグインがプロンプトを書き換えられないマーカーの壊れたノートの数。0 でなければ ok: false） `ai-host`（`ai_task_host` が無い・知らない値のノートの数。情報）、ゴール機能の `goals`（`goalFeatureEnabled` の on/off、`goalsFolder` の有無、ゴール数、親が見つからない・不正・循環の数）、手引きの版の `skill-version`（`--skill-file <path>` で指定したファイル、または既定の `~/.claude/skills/tco/SKILL.md`・`~/.agents/skills/tco/SKILL.md` が存在する時だけ。単独行の `<!-- tco-skill <版> -->` / `<!-- tco-skill <名前> <版> -->` が今の tco の版と全て一致するか。版ズレ・目印欠落・ファイル不在・読取不可は `ok: false` で `tco skills get tco` を案内）。`frontmatter-dates` と `ai-tasks` `ai-prompt-markers` `ai-host` はタスクのフォルダがある時だけ（読めなければ `frontmatter-dates` だけが NG）。AI の check はライセンスを見ず、AI も起動しません |
 | `tco` | `version`、`node`（Node.js の版）、`readonly`（`TCO_READONLY=1` か） |
 
-人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です。
+人向けの出力は、上の要約と、ok でない check を先頭にした表です。Vault が無い・Obsidian の Vault でない・プラグインの設定やフォルダが Vault の外を指す（どのコマンドも動かない）時、または `--skill-file` に空文字・制御文字を渡した時は `success: false` と `error` を付けて exit 1、それ以外（プラグインが無い、ログのフォルダに書けない、JSON が壊れている、`skill-version` が古い・見つからない等）は check に出して exit 0 です。Vault が無い時は `plugin` と `log` が `null` です（`skill-version` は `tco init` 前でも `checks` に出ます）。
 
 ---
 
