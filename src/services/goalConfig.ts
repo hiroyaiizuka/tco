@@ -14,15 +14,27 @@ export const GOAL_TREE_ORDER_KEY = 'goal_order';
 export const PARENT_TASK_KEY = 'parent_task';
 
 export const GOAL_FEATURE_OFF_MESSAGE = 'Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).';
+export const GOALS_FOLDER_UNSET_MESSAGE = 'Goals folder is not configured (goalsFolder is not set in .obsidian/plugins/taskchute-plus/data.json).';
+export const GOAL_CYCLE_ERROR_MESSAGE = 'A goal cannot sit under itself or a goal below it.';
 
 export const DEFAULT_GOAL_TITLE_PREFIX = 'Goal - ';
 export const DEFAULT_PROJECT_TITLE_PREFIX = 'Project - ';
+
+export const GOAL_TEMPLATE_HEADINGS = {
+  purpose: '目的',
+  successLine: '達成ライン',
+  notes: 'メモ',
+} as const;
 
 export const TASKCHUTE_KIND_KEY = 'taskchute_kind';
 export const PROJECT_INSTRUCTIONS_KIND = 'project-instructions';
 
 export const GOAL_STATUSES = ['todo', 'in-progress', 'done'] as const;
 export type GoalStatus = (typeof GOAL_STATUSES)[number];
+
+export function isGoalStatus(value: string): value is GoalStatus {
+  return (GOAL_STATUSES as readonly string[]).includes(value);
+}
 
 export interface GoalFields {
   /** Link path of the parent goal, or null for a top-level goal. */
@@ -112,6 +124,23 @@ export function readDue(value: unknown): string | null {
     : null;
 }
 
+export function validateGoalDue(value: string): string {
+  const parsed = readDue(value);
+  if (!parsed) {
+    throw new Error(`--due must be a valid calendar date in YYYY-MM-DD format (got "${value}").`);
+  }
+  return parsed;
+}
+
+/** The body a new goal note starts with (matches plugin's goalNoteTemplate). */
+export function goalNoteTemplate(headings: {
+  purpose: string;
+  successLine: string;
+  notes: string;
+} = GOAL_TEMPLATE_HEADINGS): string {
+  return [`## ${headings.purpose}`, '', '', `## ${headings.successLine}`, '', '', `## ${headings.notes}`, '', ''].join('\n');
+}
+
 /** A goal note's file name as it can be saved (matches plugin's sanitizeGoalFileName). */
 export function sanitizeGoalFileName(name: string): string {
   return name
@@ -128,6 +157,14 @@ export function sanitizeGoalFileName(name: string): string {
 export function normalizeGoalTitlePrefix(prefix: string | null | undefined): string {
   const sample = sanitizeGoalFileName(`${prefix ?? ''}x`);
   return sample.endsWith('x') ? sample.slice(0, -1) : '';
+}
+
+/** The file name for a new goal called `name`: the prefix put in front, once (matches plugin's goalFileName). */
+export function goalFileName(name: string, prefix: string = DEFAULT_GOAL_TITLE_PREFIX): string {
+  const trimmed = name.trim();
+  const normalizedPrefix = normalizeGoalTitlePrefix(prefix);
+  if (!normalizedPrefix || sanitizeGoalFileName(trimmed).startsWith(normalizedPrefix)) return trimmed;
+  return `${normalizedPrefix}${trimmed}`;
 }
 
 /** The display name of a goal note: its file basename without the configured prefix. */

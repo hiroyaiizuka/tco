@@ -2,11 +2,21 @@
  * The sections of a goal note an AI reads, as the TaskChute plugin's GoalPath.ts (v3.1.1) reads them.
  */
 
+import { joinNote, splitNote } from '../utils/noteText.js';
+
 /** Heading names of the goal template's sections, in every language the plugin writes. */
 export const PURPOSE_HEADINGS = ['目的', 'purpose'];
 export const SUCCESS_LINE_HEADINGS = ['達成ライン', 'success line'];
 
 const HEADING_RE = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
+const FRONTMATTER_OPEN = /^\uFEFF?---[ \t]*\r?\n/;
+const FENCE_RE = /^ {0,3}(`{3,}|~{3,})/;
+
+export interface GoalHeadingLine {
+  index: number;
+  level: number;
+  text: string;
+}
 
 /**
  * The text under the first heading named one of `names` (any level, case
@@ -49,4 +59,105 @@ export function collectGoalChain<T>(goal: T, parentOf: (goal: T) => T | null, ma
     current = parentOf(current);
   }
   return chain;
+}
+
+/**
+ * Validates and normalizes `--purpose` / `--success-line` text.
+ * Rejects NUL bytes and a leading `---` line (matching plugin AiProposal.ts).
+ */
+export function validateGoalSectionInput(option: string, raw: string): string {
+  if (raw.includes('\0')) {
+    throw new Error(`${option} must not contain null bytes.`);
+  }
+  const trimmed = raw.replace(/\r\n/g, '\n').trim();
+  if (trimmed !== '' && /^---\s*$/.test(trimmed.split('\n', 1)[0])) {
+    throw new Error(`${option} cannot start with "---".`);
+  }
+  return trimmed;
+}
+
+/**
+ * Escapes lines that would read as ATX or setext headings so section text cannot
+ * terminate its own section (matches plugin AiProposalApplier.sectionText).
+ */
+export function escapeGoalSectionText(value: string): string {
+  return value.replace(/^( {0,3})#/gm, '$1\\#').replace(/^( {0,3})(=+|-+)[ \t]*$/gm, '$1\\$2');
+}
+
+/**
+ * ATX headings in `lines`, ignoring headings inside fenced code blocks
+ * (matches plugin AiProposalApplier.headingLines).
+ */
+export function headingLines(lines: readonly string[]): GoalHeadingLine[] {
+  const found: GoalHeadingLine[] = [];
+  let fence: string | null = null;
+  for (const [index, line] of lines.entries()) {
+    const marker = FENCE_RE.exec(line)?.[1];
+    if (fence) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length) fence = null;
+      continue;
+    }
+    if (marker) {
+      fence = marker;
+      continue;
+    }
+    const heading = HEADING_RE.exec(line);
+    if (heading) found.push({ index, level: heading[1].length, text: heading[2].trim() });
+  }
+  return found;
+}
+
+function replaceBodySection(
+  body: string,
+  names: readonly string[],
+  fallback: string,
+  normalizedValue: string,
+  eol: string,
+): string {
+  const wanted = names.map(name => name.toLowerCase());
+  const lines = body.split(/\r?\n/);
+  const headings = headingLines(lines);
+  const start = headings.find(heading => wanted.includes(heading.text.toLowerCase()));
+
+  if (!start) {
+    if (normalizedValue === '') return body;
+    const text = escapeGoalSectionText(normalizedValue).replace(/\n/g, eol);
+    if (body === '') return `## ${fallback}${eol}${eol}${text}${eol}`;
+    const trimmedTail = body.replace(/(?:\r?\n)*$/, eol);
+    return `${trimmedTail}${eol}## ${fallback}${eol}${eol}${text}${eol}`;
+  }
+
+  const end = headings.find(heading => heading.index > start.index && heading.level <= start.level);
+  const deleteCount = (end?.index ?? lines.length) - start.index - 1;
+  const replacement = normalizedValue === ''
+    ? ['', '']
+    : ['', ...escapeGoalSectionText(normalizedValue).split('\n'), ''];
+  lines.splice(start.index + 1, deleteCount, ...replacement);
+  return lines.join(eol);
+}
+
+/**
+ * Replaces the first section headed by one of `names` (any `#` level, case ignored)
+ * in a goal note's body, keeping frontmatter and BOM untouched byte for byte.
+ * Empty `normalizedValue` clears an existing section (to match goalNoteTemplate's
+ * blank lines) and does nothing when the section is absent.
+ */
+export function replaceGoalSection(
+  raw: string,
+  names: readonly string[],
+  fallback: string,
+  normalizedValue: string,
+): string {
+  if (FRONTMATTER_OPEN.test(raw)) {
+    const parts = splitNote(raw);
+    const nextBody = replaceBodySection(parts.body, names, fallback, normalizedValue, parts.eol);
+    if (nextBody === parts.body) return raw;
+    return joinNote({ ...parts, body: nextBody });
+  }
+  const bom = raw.startsWith('\uFEFF') ? '\uFEFF' : '';
+  const body = raw.slice(bom.length);
+  const eol = body.includes('\r\n') ? '\r\n' : '\n';
+  const nextBody = replaceBodySection(body, names, fallback, normalizedValue, eol);
+  if (nextBody === body) return raw;
+  return bom + nextBody;
 }
