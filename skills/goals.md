@@ -69,7 +69,7 @@ Standing instructions for the project "配布". Follow them throughout this task
 2. 何を先にやるか、どこまでやるかは、このタスクのゴールの達成ラインに近づくかで決めます。達成ラインに関係の無い作業は広げません。
 3. `instructions.body`（プロジェクトの指示）は、作業の間ずっと守ります。指示とタスクの本文が食い違ったら、手を止めて本人に聞きます。
 4. 目的や達成ラインの続きを知りたい時は、`notePath` のノートを読むか、`tco goal show "<ゴール>" --json` を打ちます。
-5. 終わったら、本人への報告の終わりに、この作業で達成ラインにどこまで近づいたか（できたこと・残り）を書きます。タスクの実行を tco で計っているなら、同じ 1 行を `tco stop <taskId> --comment "..." --json` にも残します（プロジェクトにつながっていれば、実行中の `tco comment` や完了後のコメントはプロジェクトノートの `## ログ` 節にも自動で書き写されます）。
+5. 終わったら、本人への報告の終わりに、この作業で達成ラインにどこまで近づいたか（できたこと・残り）を書きます。タスクの実行を tco で計っているなら、同じ 1 行を `tco stop <taskId> --comment "..." --json` にも残します（プロジェクトにつながっていれば、実行中の `tco comment` や完了後のコメントはプロジェクトノートの `## ログ` 節にも自動で書き写されます）。さらに、ゴールの進捗として残すべき実績が出たときは `tco goal log <goal> "<1行>" --task <taskId> --json` でゴールのノート末尾に日付つきで還流します。
 
 ## 3. タスクをゴールにつなぐ
 
@@ -151,6 +151,18 @@ tco goal edit "講座で見せる" --purpose "新しい目的" --success-line ""
 - `tco goal edit <goal>` は、`<goal>`（パス・ノート名・表示名）の変わる frontmatter の行と目的・達成ラインの節だけを書き換えます。自分自身や自分の子孫を `--parent` にする循環は拒否されます。`--purpose ''` / `--success-line ''` は節の中身を空にします。
 - 名前変更（ファイルのリネーム）やゴール削除には対応していません。Obsidian 側で行います。
 
+### ゴールの記録に実績を残す
+
+作業を終えた後に「このゴールのためにいつ何を進めたか」をゴールノート末尾へ日付つきで追記する時は `tco goal log` を使います（既存の内容は消さず末尾に 1 行足すだけです）。
+
+```sh
+tco goal log "講座で見せる" "スライド初稿を作成した" --task <taskId> --json
+tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" --json
+```
+
+- プラグインの AI 提案適用と同じ `- YYYY-MM-DD <1行>` 形式でゴールノート末尾に追記します（`## ログ` 見出しは作りません）。ノートが `## 目的` や `## 達成ライン` で終わっている時だけ先に `## メモ`（英語見出しなら `## Notes`）を補うので、後から `tco goal edit --success-line` で書き換えても記録が消えません。
+- `--task <taskId>`（`running` や `title:<表示名>` も可）を付けると行末に `（[[...]]）` の wikilink が添えられます。並列更新で別プロセスが先にノートを書き換えていた場合は `code: "conflict"` で止まるので、読み直して再実行します。
+
 ## 6. 周りを見る
 
 どれも読むだけです。
@@ -183,7 +195,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
-| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json`、`tco goal log <goal> "記録" --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
 | `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal`、`tco project add <name> --goal <goal>`、`tco project edit <project> --goal <goal>`、`tco project edit <project> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
 
 効くゴールが無い時は、次のどちらかで進めます。

@@ -1,10 +1,26 @@
 import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
 import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
+
+/** Snapshot of a file read from the vault, used for CAS optimistic-lock writes. */
+export interface VaultFileSnapshot {
+  content: string;
+  mtimeMs: number;
+  sha256: string;
+}
+
+/** SHA-256 hex digest of UTF-8 text. */
+export function sha256Hex(content: string): string {
+  return createHash('sha256').update(content, 'utf-8').digest('hex');
+}
+
+function casConflict(vaultRelativePath: string): TcoError {
+  return new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it; retry the command.`);
+}
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
@@ -76,6 +92,25 @@ export class VaultService {
   }
 
   /**
+   * Read file content together with its mtimeMs and SHA-256 hash so a later
+   * writeFileIfUnchanged can detect concurrent edits or deletions.
+   */
+  async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    const absPath = this.resolve(vaultRelativePath);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const before = await stat(absPath);
+      const content = await readFile(absPath, 'utf-8');
+      const after = await stat(absPath);
+      if (before.mtimeMs === after.mtimeMs && before.size === after.size) {
+        return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
+      }
+    }
+    const content = await readFile(absPath, 'utf-8');
+    const after = await stat(absPath);
+    return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
+  }
+
+  /**
    * Create a file that is not there yet, whole or not at all: the content goes
    * to a temp file that is then hard-linked to the target, which fails if
    * anything already sits there. Where link() fails otherwise (exFAT, network
@@ -124,6 +159,56 @@ export class VaultService {
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
       if (existingMode !== undefined) await chmod(tmpPath, existingMode);
+      await rename(tmpPath, targetPath);
+    } catch (err) {
+      await unlink(tmpPath).catch(() => undefined);
+      throw err;
+    }
+  }
+
+  /**
+   * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
+   * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
+   * modified or deleted since the snapshot was taken.
+   */
+  async writeFileIfUnchanged(
+    vaultRelativePath: string,
+    content: string,
+    expected: VaultFileSnapshot,
+  ): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    let targetPath: string;
+    try {
+      targetPath = realpathSync(absPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
+      throw err;
+    }
+
+    const assertMatches = async (): Promise<number> => {
+      let currentStat;
+      let currentContent: string;
+      try {
+        currentStat = await stat(targetPath);
+        currentContent = await readFile(targetPath, 'utf-8');
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
+        throw err;
+      }
+      if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
+        throw casConflict(vaultRelativePath);
+      }
+      return currentStat.mode & 0o7777;
+    };
+
+    const existingMode = await assertMatches();
+    await access(targetPath, constants.W_OK);
+
+    const tmpPath = tempPathFor(targetPath);
+    try {
+      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      await chmod(tmpPath, existingMode);
+      await assertMatches();
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);

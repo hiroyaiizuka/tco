@@ -25,6 +25,7 @@ import { AiLinkService } from './services/AiLinkService.js';
 import { GoalService } from './services/GoalService.js';
 import { GoalCreateService } from './services/GoalCreateService.js';
 import { GoalEditService } from './services/GoalEditService.js';
+import { GoalLogService } from './services/GoalLogService.js';
 import { ProjectService } from './services/ProjectService.js';
 import { ProjectCreateService } from './services/ProjectCreateService.js';
 import { ProjectEditService } from './services/ProjectEditService.js';
@@ -58,6 +59,7 @@ import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
 import { goalAddCommand } from './commands/goalAdd.js';
 import { goalEditCommand, type GoalEditOptions } from './commands/goalEdit.js';
+import { goalLogCommand } from './commands/goalLog.js';
 import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
@@ -97,6 +99,7 @@ export interface ServiceContainer {
   goalService: GoalService;
   goalCreateService: GoalCreateService;
   goalEditService: GoalEditService;
+  goalLogService: GoalLogService;
   projectService: ProjectService;
   projectCreateService: ProjectCreateService;
   projectEditService: ProjectEditService;
@@ -178,6 +181,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     goalService,
     goalCreateService: new GoalCreateService(vault, goalService),
     goalEditService: new GoalEditService(vault, goalService),
+    goalLogService: new GoalLogService(vault, goalService, taskMutationService),
     projectService,
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
@@ -621,7 +625,7 @@ export function createProgram(): Command {
   // tco goal <subcommand>: Goals
   const goal = program
     .command('goal')
-    .description('Goals: create, edit, and read goal notes, their hierarchy, projects and tasks');
+    .description('Goals: create, edit, log, and read goal notes, their hierarchy, projects and tasks');
 
   // tco goal add <name>
   goal
@@ -660,6 +664,20 @@ export function createProgram(): Command {
       await goalEditCommand(services, query, { json, ...cmdOpts, given: goalEditGiven, help: goalEdit.helpInformation() });
     });
   });
+
+  // tco goal log <goal> <text>
+  goal
+    .command('log')
+    .description('Append a dated log line to the end of a goal note, matching the plugin\'s AI proposal log format ' +
+      '(adds a Notes/メモ heading first if the note ends in Purpose/目的 or Success line/達成ライン). Needs the goal feature on')
+    .argument('<goal>', 'Vault path, note name, or display name (without goalTitlePrefix) of the goal')
+    .argument('<text>', 'Log text to append (newlines are collapsed into single spaces)')
+    .option('--task <taskId>', 'Related task selector: tc-task-<id>, "running", or "title:<name>" (appends （[[wikilink]]）)')
+    .action(async (query: string, text: string, cmdOpts: { task?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await goalLogCommand(services, query, text, { json, task: cmdOpts.task });
+      });
+    });
 
   // tco goal list
   goal

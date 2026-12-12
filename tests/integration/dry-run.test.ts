@@ -13,7 +13,7 @@ const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', '
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
 /** Commands that write nothing; --dry-run and TCO_READONLY leave them as they are. */
 const READ_ONLY_COMMANDS = ['today', 'list', 'show', 'log', 'doctor', 'ai logs', 'goal list', 'goal tree', 'goal show', 'project list', 'project show', 'context', 'skills list', 'skills get'];
-const VAULT_WRITES = ['writeFile', 'appendFile', 'createFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
+const VAULT_WRITES = ['writeFile', 'writeFileIfUnchanged', 'appendFile', 'createFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
 
 interface Run {
   exitCode: number | undefined;
@@ -242,6 +242,19 @@ describe('--dry-run and TCO_READONLY', () => {
         return ['goal', 'edit', 'Editable goal', '--status', 'in-progress', '--due', '2026-12-31'];
       },
       writes: () => ['write vault/TaskChute/Goals/Goal - Editable goal.md'],
+    },
+    {
+      command: 'goal log',
+      prepare: async () => {
+        await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+          locationMode: 'vaultRoot',
+          goalFeatureEnabled: true,
+          goalsFolder: 'TaskChute/Goals',
+        });
+        await live('goal', 'add', 'Logged goal');
+        return ['goal', 'log', 'Logged goal', '初稿をまとめた'];
+      },
+      writes: () => ['write vault/TaskChute/Goals/Goal - Logged goal.md'],
     },
     {
       command: 'project add',
