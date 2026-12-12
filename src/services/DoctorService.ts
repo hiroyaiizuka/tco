@@ -11,6 +11,7 @@ import { ExecutionLogService } from './ExecutionLogService.js';
 import { DATE_KEYS, errorMessage, fileStatus, firstPaths, jsonObjectProblem, pluginVersion, scanTaskNotes, type FileStatus } from './doctorProbes.js';
 import { checkAiNotes, checkAiSettingAndLogs } from './doctorAiChecks.js';
 import { checkGoals } from './doctorGoalCheck.js';
+import { checkSkillVersion } from './doctorSkillCheck.js';
 import { getMonthKeyFromDate } from '../utils/date.js';
 import { isReadonlyEnv } from '../utils/writeGuard.js';
 
@@ -36,6 +37,7 @@ export const DOCTOR_CHECKS = [
   'ai-prompt-markers',
   'ai-host',
   'goals',
+  'skill-version',
 ] as const;
 
 export type DoctorCheckId = typeof DOCTOR_CHECKS[number];
@@ -90,6 +92,7 @@ export async function diagnose(options: DiagnoseOptions): Promise<DoctorReport> 
 
 interface DiagnoseOptions {
   vault?: string;
+  skillFile?: string;
   version: string;
   /** The value of TCO_READONLY, as utils/writeGuard.ts reads it. */
   readonlyEnv: string | undefined;
@@ -97,11 +100,14 @@ interface DiagnoseOptions {
 }
 
 async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
-  const configService = new ConfigService();
   const checks: DoctorCheck[] = [];
   const check = (id: DoctorCheckId, ok: boolean, message: string): void => {
     checks.push({ id, ok, message });
   };
+
+  await checkSkillVersion({ skillFile: options.skillFile, version: options.version, check });
+
+  const configService = new ConfigService();
 
   const found = await configService.findVaultPath(options.vault);
   const vaultPath = found ? resolve(found.path) : null;

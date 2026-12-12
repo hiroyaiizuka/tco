@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { Command } from 'commander';
 import { createProgram } from '../../src/cli';
 import { SKILLS } from '../../src/services/skills';
+import { TCO_VERSION } from '../../src/utils/version';
 
 /** What a guide may write after `tco`: each command's options (with the ones above it) and its subcommands. */
 interface CommandSpec {
@@ -139,10 +140,11 @@ describe('the bundled guides', () => {
     expect(leafCommands(PROGRAM).filter(path => !named.has(path))).toEqual([]);
   });
 
-  it('the sample SKILL.md for Claude Code only points at the guides, with a name and a description', () => {
-    const sample = readFileSync(resolve(__dirname, '../../skills/SKILL.md'), 'utf-8');
+  it('the sample SKILL.md for Claude Code only points at the guides, with a name, description and version marker', () => {
+    const sample = readFileSync(resolve(__dirname, '../../skills/SKILL.md'), 'utf-8').replace(/\r\n/g, '\n');
 
     expect(sample).toMatch(/^---\nname: tco\ndescription: \S.*\n---\n/);
+    expect(sample).toContain(`---\n<!-- tco-skill ${TCO_VERSION} -->\n`);
     expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals']]);
     expect(problemsInGuide(sample)).toEqual([]);
   });

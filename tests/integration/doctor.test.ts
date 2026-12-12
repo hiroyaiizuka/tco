@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { chmod, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
+import { findSkill } from '../../src/services/skills';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
@@ -32,12 +33,15 @@ describe('tco doctor', () => {
   });
 
   /** `null` runs without --vault. */
-  async function doctor(vault: string | null = sandbox.vault): Promise<{ exitCode: number | undefined; body: Record<string, unknown> }> {
+  async function doctor(
+    vault: string | null = sandbox.vault,
+    skillFile?: string,
+  ): Promise<{ exitCode: number | undefined; body: Record<string, unknown> }> {
     const log = jest.mocked(console.log);
     const exit = jest.mocked(process.exit);
     log.mockClear();
     exit.mockClear();
-    await doctorCommand({ json: true, vault: vault ?? undefined }, NOW);
+    await doctorCommand({ json: true, vault: vault ?? undefined, skillFile }, NOW);
     return {
       exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0],
       body: JSON.parse(log.mock.calls.at(-1)?.[0] as string) as Record<string, unknown>,
@@ -475,5 +479,108 @@ describe('tco doctor', () => {
       ok: false,
       message: 'goalFeatureEnabled is on; TaskChute/Goals found: 3 goal(s), 1 missing/invalid parent(s): TaskChute/Goals/Goal - Orphan.md',
     });
+  });
+
+  it('automatically checks ~/.claude/skills/tco/SKILL.md when present, and skips when absent', async () => {
+    const withoutFile = await doctor();
+    expect((withoutFile.body.checks as Check[]).find(c => c.id === 'skill-version')).toBeUndefined();
+
+    const skillDir = join(sandbox.home, '.claude', 'skills', 'tco');
+    const skillPath = join(skillDir, 'SKILL.md');
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(skillPath, `---\nname: tco\n---\n<!-- tco-skill ${VERSION} -->\n`, 'utf-8');
+
+    const okRes = await doctor();
+    expect(okRes.exitCode).toBeUndefined();
+    expect(okRes.body.success).toBe(true);
+    expect((okRes.body.checks as Check[]).find(c => c.id === 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: true,
+      message: `${skillPath} matches tco ${VERSION}`,
+    });
+
+    await writeFile(skillPath, '---\nname: tco\n---\n<!-- tco-skill 0.0.1 -->\n', 'utf-8');
+    const staleRes = await doctor();
+    expect(staleRes.exitCode).toBeUndefined();
+    expect(staleRes.body.success).toBe(true);
+    expect((staleRes.body.checks as Check[]).find(c => c.id === 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: false,
+      message: expect.stringContaining('tco skills get tco'),
+    });
+
+    const log = jest.mocked(console.log);
+    log.mockClear();
+    await doctorCommand({ json: false, vault: sandbox.vault }, NOW);
+    const text = log.mock.calls.at(-1)?.[0] as string;
+    const rows = text.split('\n').filter(line => /^(ok|NG) /.test(line));
+    expect(rows[0]).toMatch(/^NG\s+skill-version\s+/);
+  });
+
+  it('checks --skill-file across match, stale, missing marker, missing path, directory, and invalid values', async () => {
+    const file = join(sandbox.workDir, 'CLAUDE.md');
+
+    await writeFile(file, `<!-- tco-skill tco ${VERSION} -->\n`, 'utf-8');
+    const matchRes = await doctor(sandbox.vault, file);
+    expect(matchRes.exitCode).toBeUndefined();
+    expect(checks(matchRes.body)['skill-version']).toBe(true);
+
+    await writeFile(file, '<!-- tco-skill tco 0.0.1 -->\n', 'utf-8');
+    const staleRes = await doctor(sandbox.vault, file);
+    expect(staleRes.exitCode).toBeUndefined();
+    expect(staleRes.body.success).toBe(true);
+    expect((staleRes.body.checks as Check[]).find(c => c.id === 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: false,
+      message: expect.stringContaining('0.0.1'),
+    });
+
+    await writeFile(file, '# No marker here\n', 'utf-8');
+    const noMarkerRes = await doctor(sandbox.vault, file);
+    expect(noMarkerRes.exitCode).toBeUndefined();
+    expect(checks(noMarkerRes.body)['skill-version']).toBe(false);
+
+    const missingPath = join(sandbox.workDir, 'does-not-exist.md');
+    const missingRes = await doctor(sandbox.vault, missingPath);
+    expect(missingRes.exitCode).toBeUndefined();
+    expect((missingRes.body.checks as Check[]).find(c => c.id === 'skill-version')).toEqual({
+      id: 'skill-version',
+      ok: false,
+      message: expect.stringContaining('not found'),
+    });
+
+    const dirRes = await doctor(sandbox.vault, sandbox.workDir);
+    expect(dirRes.exitCode).toBeUndefined();
+    expect(checks(dirRes.body)['skill-version']).toBe(false);
+
+    const emptyRes = await doctor(sandbox.vault, '');
+    expect(emptyRes.exitCode).toBe(1);
+    expect(emptyRes.body).toEqual(expect.objectContaining({ success: false, code: 'invalid_argument' }));
+
+    const ctrlRes = await doctor(sandbox.vault, 'bad\x00path');
+    expect(ctrlRes.exitCode).toBe(1);
+    expect(ctrlRes.body).toEqual(expect.objectContaining({ success: false, code: 'invalid_argument' }));
+
+    // Even when no vault is configured, skill-version still appears in checks.
+    const noVaultRes = await doctor(null, file);
+    expect(noVaultRes.exitCode).toBe(1);
+    expect(checks(noVaultRes.body)).toEqual(expect.objectContaining({ 'vault-exists': false, 'skill-version': false }));
+  });
+
+  it('passes for saved `tco skills get tco` output and the repository skills/SKILL.md, writing nothing', async () => {
+    const savedGuide = join(sandbox.workDir, 'saved-tco-guide.md');
+    await writeFile(savedGuide, `${findSkill('tco')!.body}\n`, 'utf-8');
+    const before = await sandbox.files();
+
+    const guideRes = await doctor(sandbox.vault, savedGuide);
+    expect(guideRes.exitCode).toBeUndefined();
+    expect(checks(guideRes.body)['skill-version']).toBe(true);
+
+    const repoSample = resolve(__dirname, '../../skills/SKILL.md');
+    const sampleRes = await doctor(sandbox.vault, repoSample);
+    expect(sampleRes.exitCode).toBeUndefined();
+    expect(checks(sampleRes.body)['skill-version']).toBe(true);
+
+    expect(await sandbox.files()).toEqual(before);
   });
 });
