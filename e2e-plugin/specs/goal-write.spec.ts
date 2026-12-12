@@ -179,6 +179,31 @@ test('tco goal add matches plugin modal bytes, and goal add/edit updates GoalTre
 
     const progress = '終わったら、最後の報告の終わりに、この作業で「子ゴールTCO」の達成ラインにどこまで近づいたかを書いてください。';
     await expect.poll(() => pluginPrompt(page, taskPath)).toBe(`${goalBlock}\n\n${progress}\n\n---\n\nスライドを作る。`);
+
+    // 4. LEV-486: `tco goal log` appends a dated entry with a resolvable task wikilink,
+    //    leaves frontmatter / GoalTreeView / AI task prompt intact, and survives a later goal edit.
+    const logged = tco.json<{
+      action: string;
+      line: string;
+      task: { wikilink: string } | null;
+      addedNotesHeading: boolean;
+    }>('goal', 'log', '子ゴールTCO', 'スライド初稿を作成した', '--task', 'tc-task-e2e-gwrite-1');
+    expect(logged.action).toBe('goal-log');
+    expect(logged.addedNotesHeading).toBe(false);
+    expect(logged.task?.wikilink).toBe('[[講座スライド]]');
+    expect(read(tcoChild.goal.path)).toContain(`\n${logged.line}\n`);
+
+    await expect.poll(() => page.evaluate(([gPath, tPath]) => {
+      const app = window.app as unknown as {
+        metadataCache: { getFirstLinkpathDest(linkpath: string, sourcePath: string): { path: string } | null };
+      };
+      return app.metadataCache.getFirstLinkpathDest('講座スライド', gPath)?.path === tPath;
+    }, [tcoChild.goal.path, taskPath] as const)).toBe(true);
+
+    // Editing --success-line after logging keeps the logged line intact and updates pluginPrompt.
+    expect(tco.json<{ changed: boolean }>('goal', 'edit', '子ゴールTCO', '--success-line', '受講者 40 人が動かせる').changed).toBe(true);
+    expect(read(tcoChild.goal.path)).toContain(`\n${logged.line}\n`);
+    await expect.poll(() => pluginPrompt(page, taskPath)).toContain('達成ライン：受講者 40 人が動かせる');
   } finally {
     fs.rmSync(claudeDir, { recursive: true, force: true });
   }

@@ -2,6 +2,7 @@
  * The sections of a goal note an AI reads, as the TaskChute plugin's GoalPath.ts (v3.1.1) reads them.
  */
 
+import { GOAL_TEMPLATE_HEADINGS } from './goalConfig.js';
 import { joinNote, splitNote } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -161,4 +162,67 @@ export function replaceGoalSection(
   const nextBody = replaceBodySection(body, names, fallback, normalizedValue, eol);
   if (nextBody === body) return raw;
   return bom + nextBody;
+}
+
+// Reject NUL bytes and control characters other than \t, \n, \r.
+// eslint-disable-next-line no-control-regex
+const GOAL_LOG_CONTROL_RE = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+const LOG_PROTECTED_SECTIONS = new Set(
+  [...PURPOSE_HEADINGS, ...SUCCESS_LINE_HEADINGS].map(name => name.toLowerCase()),
+);
+const ENGLISH_PROTECTED_SECTIONS = new Set(['purpose', 'success line']);
+
+/**
+ * Validates and normalizes goal log text, collapsing internal newlines to
+ * single spaces to match plugin AiProposalApplier.logLines.
+ */
+export function normalizeGoalLogText(raw: string): string {
+  if (GOAL_LOG_CONTROL_RE.test(raw)) {
+    throw new TcoError('invalid_argument', 'Log text must not contain control characters.');
+  }
+  const trimmed = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+  if (trimmed === '') {
+    throw new TcoError('invalid_argument', 'Log text must not be empty.');
+  }
+  return trimmed.replace(/\s*\n\s*/g, ' ');
+}
+
+/** Formats one dated bullet line, optionally ending with a full-width parenthesized task wikilink. */
+export function formatGoalLogLine(dateKey: string, normalizedText: string, taskWikilink?: string | null): string {
+  return taskWikilink
+    ? `- ${dateKey} ${normalizedText}（${taskWikilink}）`
+    : `- ${dateKey} ${normalizedText}`;
+}
+
+export interface AppendGoalLogResult {
+  content: string;
+  addedNotesHeading: boolean;
+}
+
+/**
+ * Appends `entryLine` to the end of a goal note, matching plugin
+ * AiProposalApplier.appendLog byte for byte. If the note ends in a purpose or
+ * success-line section, inserts a `## メモ` (or `## Notes` for English headings)
+ * heading first so later section rewrites cannot erase the log entry.
+ */
+export function appendGoalLog(raw: string, entryLine: string): AppendGoalLogResult {
+  let body: string;
+  let eol: string;
+  if (FRONTMATTER_OPEN.test(raw)) {
+    const parts = splitNote(raw);
+    body = parts.body;
+    eol = parts.eol;
+  } else {
+    body = raw.replace(/^\uFEFF/, '');
+    eol = body.includes('\r\n') ? '\r\n' : '\n';
+  }
+
+  const last = headingLines(body.split(/\r?\n/)).pop()?.text.toLowerCase();
+  const addedNotesHeading = last !== undefined && LOG_PROTECTED_SECTIONS.has(last);
+  const notesHeading = last !== undefined && ENGLISH_PROTECTED_SECTIONS.has(last)
+    ? 'Notes'
+    : GOAL_TEMPLATE_HEADINGS.notes;
+  const headingBlock = addedNotesHeading ? `${eol}## ${notesHeading}${eol}` : '';
+  const content = `${raw.replace(/(?:\r?\n)*$/, eol)}${headingBlock}${eol}${entryLine}${eol}`;
+  return { content, addedNotesHeading };
 }

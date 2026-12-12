@@ -2,7 +2,7 @@
 
 AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
-`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
+`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
 
@@ -361,6 +361,53 @@ tco goal edit "講座で見せる" --purpose '' --json
   },
   "purpose": "講座で実演する",
   "successLine": "受講者 30 人が動かせる",
+  "warnings": []
+}
+```
+
+## `tco goal log <ゴール> <内容>` - ゴールの記録に日付つきで追記する
+
+タスクや AI 作業で進めた実績を、ゴールノートの末尾に日付つき（`- YYYY-MM-DD <1行>`）で追記します。書式はプラグインの AI 提案適用（`AiProposalApplier.appendLog`）と 1 バイト単位で一致し、プロジェクトノートの `## ログ` とは別にログ専用見出しを作りません。CAS（読取スナップショットの `mtimeMs`＋`sha256` 照合）つきのアトミック書き込みで、並列更新による上書きロストを防ぎます。
+
+```bash
+# 基本（今日の日付つきで 1 行追記）
+tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" --json
+
+# 関連するタスクへ wikilink を添えて追記（tc-task-<id> / running / title:<表示名> に対応）
+tco goal log "講座で見せる" "初稿を作成した" --task tc-task-abc12345 --json
+tco goal log "講座で見せる" "デモを録画した" --task running --json
+
+# 書かずに試す
+tco goal log "講座で見せる" "確認済み" --dry-run --json
+```
+
+- `<ゴール>` は `tco goal show` と同じく Vault 相対パス・ノート名（`.md` 省略可）・表示名で探します（0 件は `not_found`、2 件以上は `ambiguous`＋`candidates`）。
+- `<内容>` は前後空白を除き、途中の改行（と改行前後の空白）を半角空白 1 つに正規化します。空文字・NUL バイト・タブ／改行以外の制御文字は `code: "invalid_argument"` で exit 1。
+- ノート本文の最後の見出し（frontmatter 内の `#` コメントとコードフェンス内は除く）が `目的` / `purpose` / `達成ライン` / `success line` のいずれかで終わっている時だけ、先に `## メモ`（英語見出しのノートは `## Notes`）を補ってから追記します（`addedNotesHeading: true`）。これにより、後から `tco goal edit --purpose` / `--success-line` で書き換えても記録が消えません。`## メモ` / その他見出し / 見出し無しのノートには見出しを足しません。
+- `--task <taskId>` を付けると、プラグインの最短リンク規則（`shortestLinktext`）でタスクノートへの wikilink を作り、行末に全角括弧で `（[[<linktext>]]）`（frontmatter `title` がファイル名と異なる場合や同名ノート重複でパス付きになった場合は `（[[<linktext>|<表示名>]]）`）を添えます。タスクファイル名に `#` 等がありリンクが解決できない場合は何も書かず `code: "conflict"` で exit 1。
+- 書き込み直前にファイルが別プロセスで変更・削除されていた場合は `code: "conflict"` で拒否し、他の変更を上書きしません。
+- ゴール機能オフ・`goalsFolder` 未設定時は何も書かず `code: "goal_feature_off"` で exit 1。`--dry-run` と `TCO_READONLY=1` に従います。
+
+**JSON出力例（`tco goal log "講座で見せる" "初稿を作成した" --task tc-task-abc12345 --json`）：**
+
+```json
+{
+  "success": true,
+  "action": "goal-log",
+  "goal": {
+    "path": "TaskChute/Goals/Goal - 講座で見せる.md",
+    "name": "講座で見せる"
+  },
+  "date": "2026-12-12",
+  "text": "初稿を作成した",
+  "line": "- 2026-12-12 初稿を作成した（[[スライドを作る]]）",
+  "task": {
+    "taskId": "tc-task-abc12345",
+    "path": "TaskChute/Task/スライドを作る.md",
+    "title": "スライドを作る",
+    "wikilink": "[[スライドを作る]]"
+  },
+  "addedNotesHeading": false,
   "warnings": []
 }
 ```

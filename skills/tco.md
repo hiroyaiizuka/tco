@@ -45,7 +45,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 
-`<taskId>`（および `tco ai logs --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
+`<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
 - `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）です。
 - `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。
@@ -170,6 +170,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco goal show <goal>` | ゴール 1 つの目的・達成ライン・つながるタスク | |
 | `tco goal add <name>` | ゴールノートを作る（`--parent` `--due` `--purpose` `--success-line`） | ○ |
 | `tco goal edit <goal>` | ゴールの親・状態・期限・目的・達成ライン・並び順を直す（`--parent`/`--no-parent` `--status` `--due`/`--no-due` `--purpose` `--success-line` `--order`） | ○ |
+| `tco goal log <goal> <text>` | ゴールの記録末尾に日付つきで 1 行追記する（`--task <taskId>` でタスクへリンク） | ○ |
 | `tco project list` | プロジェクトの一覧（`--status`） | |
 | `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
 | `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |

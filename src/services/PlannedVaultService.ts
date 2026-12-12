@@ -1,8 +1,9 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { VaultService } from './VaultService.js';
+import { sha256Hex, VaultService, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
+import { TcoError } from '../utils/tcoError.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
   const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, '${absPath}'`);
@@ -48,6 +49,12 @@ export class PlannedVaultService extends VaultService {
     const content = this.overlay.get(absPath);
     if (content === null || content === undefined) throw notFound(absPath);
     return content;
+  }
+
+  override async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    const content = await this.readFile(vaultRelativePath);
+    const info = await this.stat(vaultRelativePath);
+    return { content, mtimeMs: info.mtime, sha256: sha256Hex(content) };
   }
 
   override fileExists(vaultRelativePath: string): boolean {
@@ -122,6 +129,36 @@ export class PlannedVaultService extends VaultService {
     await this.assertWritable(vaultRelativePath);
     this.plan.record('write', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), content);
+  }
+
+  override async writeFileIfUnchanged(
+    vaultRelativePath: string,
+    content: string,
+    expected: VaultFileSnapshot,
+  ): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    const conflict = (): TcoError =>
+      new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it; retry the command.`);
+    if (this.overlay.has(absPath)) {
+      const current = this.overlay.get(absPath);
+      if (current === null || current === undefined || sha256Hex(current) !== expected.sha256) {
+        throw conflict();
+      }
+    } else {
+      let currentStat: { ctime: number; mtime: number; size: number };
+      let currentContent: string;
+      try {
+        currentStat = await super.stat(vaultRelativePath);
+        currentContent = await super.readFile(vaultRelativePath);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw conflict();
+        throw err;
+      }
+      if (currentStat.mtime !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
+        throw conflict();
+      }
+    }
+    await this.writeFile(vaultRelativePath, content);
   }
 
   override async appendFile(vaultRelativePath: string, content: string): Promise<void> {
