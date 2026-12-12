@@ -100,7 +100,7 @@ describe('tco add --ai', () => {
       expect(run.body.ai).toMatchObject({ promptLength: (readBackAs ?? '').length });
     });
 
-    const combos = (['claude', 'codex', 'cursor'] as const).flatMap(host =>
+    const combos = (['claude', 'codex', 'cursor', 'antigravity'] as const).flatMap(host =>
       [false, true].flatMap(args => [false, true].flatMap(cwd => [false, true].map(recipe => ({ host, args, cwd, recipe })))));
 
     it.each(combos)('host $host, args $args, cwd $cwd, recipe $recipe', async ({ host, args, cwd, recipe }) => {
@@ -255,8 +255,8 @@ describe('tco add --ai', () => {
     });
 
     it.each([
-      ['an unknown --host', { host: 'gemini' }, 'Invalid --host "gemini". Use one of: claude, codex, cursor.'],
-      ['an upper-case --host', { host: 'Claude' }, 'Invalid --host "Claude". Use one of: claude, codex, cursor.'],
+      ['an unknown --host', { host: 'gemini' }, 'Invalid --host "gemini". Use one of: claude, codex, cursor, antigravity.'],
+      ['an upper-case --host', { host: 'Claude' }, 'Invalid --host "Claude". Use one of: claude, codex, cursor, antigravity.'],
       ['a blank --cwd', { cwd: '  ' }, '--cwd must not be empty.'],
       ['a --cwd with a line break', { cwd: '/a\nb' }, '--cwd must not contain control characters.'],
       ['a --recipe that is not there', { recipe: 'TaskChute/Recipes/Nope' },

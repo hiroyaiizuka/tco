@@ -75,6 +75,17 @@ describe('TaskEditService.edit, AI-task settings', () => {
       expect(readBack(read()).config).toEqual({ host: 'codex', args: ['--model', 'o 3', ''], cwd: './sub dir' });
     });
 
+    it('rewrites ai_task_host to antigravity and the plugin reads it back as antigravity', async () => {
+      const { edit, read } = setUp(AI_NOTE);
+
+      const result = await edit(set({ host: 'antigravity' }));
+
+      expect(read()).toBe(AI_NOTE.replace('ai_task_host: claude', 'ai_task_host: antigravity'));
+      expect(result.changed).toEqual(['ai_task_host']);
+      expect(result.ai?.host).toBe('antigravity');
+      expect(readBack(read()).config).toEqual({ host: 'antigravity', args: ['--model', 'sonnet'], cwd: '~/work' });
+    });
+
     it('removes ai_task_args and ai_task_cwd with null, leaving the lines around them', async () => {
       const { edit, read } = setUp(AI_NOTE);
 

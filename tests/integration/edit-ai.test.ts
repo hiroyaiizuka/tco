@@ -48,6 +48,18 @@ describe('tco edit, AI-task options, through the command line', () => {
     expect((await tco('show', taskId, '--date', DAY)).body).toMatchObject({
       isAiTask: true, ai: { host: 'codex', args: ['--model', 'o 3'], cwd: null, recipe: null, prompt: '# Goal\nDo it', promptMarkers: true },
     });
+
+    const toAntigravity = await tco('edit', taskId, '--host', 'antigravity');
+    expect(toAntigravity.exitCode).toBeUndefined();
+    expect(toAntigravity.body).toMatchObject({
+      success: true,
+      changed: ['ai_task_host'],
+      ai: { host: 'antigravity', args: ['--model', 'o 3'], cwd: null, recipe: null, promptLength: 12 },
+    });
+    expect(readAiTaskConfig(matter(await box.readText(NOTE)).data)).toEqual({ host: 'antigravity', args: ['--model', 'o 3'], cwd: undefined });
+    expect((await tco('show', taskId, '--date', DAY)).body).toMatchObject({
+      isAiTask: true, ai: { host: 'antigravity' },
+    });
   });
 
   it('--prompt-file reads the prompt from a file', async () => {
