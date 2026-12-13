@@ -1,8 +1,9 @@
-import { rm } from 'node:fs/promises';
+import { chmod, mkdir, rm, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createProgram, createServices, runCli } from '../../src/cli';
 import { addCommand } from '../../src/commands/add';
 import { editCommand } from '../../src/commands/edit';
+import { itWithPosixPermissions } from '../permissions';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -414,9 +415,9 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     await box.write('TaskChute/Task/Grand.md', [
       '---', 'taskId: tc-task-grand', `target_date: ${DAY}`, 'tags: [task]', 'parent_task: "[[SubOrder1]]"', '---', '',
     ].join('\n'));
-    // Non-task note in task folder (no #task, no tags: [task], no estimatedMinutes) must be ignored
+    // Plain memo note in task folder (no taskId, no #task, no tags: [task], no estimatedMinutes, no goal) must be ignored
     await box.write('TaskChute/Task/NotATask.md', [
-      '---', 'taskId: tc-task-nontask', 'parent_task: "[[Root]]"', '---', 'Just a memo', '',
+      '---', 'title: Plain Memo', 'parent_task: "[[Root]]"', '---', 'Just a memo', '',
     ].join('\n'));
 
     const rootShown = await tco('show', rootId, '--date', DAY);
@@ -458,5 +459,328 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
       delete process.env.TCO_READONLY;
     }
     expect(await box.files()).toEqual(beforeDry);
+  });
+
+  it('P1-1: rejects add --parent when parent already links to planned child path (before/after stdin), and allows __tco_probe_child__ parent', async () => {
+    await box.write('TaskChute/Task/P.md', [
+      '---', 'taskId: tc-task-future-parent', `target_date: ${DAY}`, 'tags: [task]', 'parent_task: "[[Future]]"', '---', '',
+    ].join('\n'));
+    const before = await box.files();
+    const services = await createServices(box.vault);
+    const readStdin = jest.fn(async () => 'prompt\n');
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+
+    // Pre-stdin rejection: P -> [[Future]] would cycle with new Future.md
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(services, 'Future', { json: true, date: DAY, ai: true, promptFile: '-', parent: 'title:P' }, readStdin);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toMatchObject({
+      success: false,
+      code: 'conflict',
+      error: 'A task cannot sit under itself or a subtask below it.',
+    });
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(await box.files()).toEqual(before);
+
+    // Post-stdin rejection: while reading stdin, parent changes to point at numbered candidate [[Next (1)]]
+    await box.write('TaskChute/Task/Next.md', '---\ntaskId: tc-task-next-0\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/P2.md', '---\ntaskId: tc-task-p2\ntags: [task]\n---\n');
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(services, 'Next', { json: true, date: DAY, ai: true, promptFile: '-', parent: 'tc-task-p2' }, async () => {
+      await box.write('TaskChute/Task/P2.md', '---\ntaskId: tc-task-p2\ntags: [task]\nparent_task: "[[Next (1)]]"\n---\n');
+      return 'prompt\n';
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toMatchObject({
+      success: false,
+      code: 'conflict',
+      error: 'A task cannot sit under itself or a subtask below it.',
+    });
+
+    // Parent literally named __tco_probe_child__.md must NOT trigger false self-reference
+    await box.write('TaskChute/Task/__tco_probe_child__.md', '---\ntaskId: tc-task-probe\ntags: [task]\n---\n');
+    const underProbe = await tco('add', 'NormalChild', '--date', DAY, '--parent', 'tc-task-probe');
+    expect(underProbe.exitCode).toBeUndefined();
+    expect(await box.readText(underProbe.body.filePath as string)).toContain('parent_task: "[[__tco_probe_child__]]"');
+  });
+
+  it('P1-2: refuses edit --parent and --no-parent with not_found (without draining stdin) when child taskId comes only from <<: *base', async () => {
+    const parent = await tco('add', 'RealParent', '--date', DAY);
+    const fakeChildPath = 'TaskChute/Task/FakeChild.md';
+    const fakeRaw = [
+      '---',
+      'base: &base',
+      '  taskId: tc-task-fake-child',
+      '<<: *base',
+      'tags: [task]',
+      'parent_task: "[[RealParent]]"',
+      '---',
+      '# FakeChild',
+      '',
+    ].join('\n');
+    await box.write(fakeChildPath, fakeRaw);
+
+    const services = await createServices(box.vault);
+    const readStdin = jest.fn(async () => 'body\n');
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+
+    // --parent
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(services, 'tc-task-fake-child', { json: true, parent: parent.body.taskId as string, bodyFile: '-' }, readStdin);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toEqual({
+      success: false,
+      code: 'not_found',
+      error: 'Task not found: tc-task-fake-child',
+    });
+    expect(readStdin).not.toHaveBeenCalled();
+
+    // --no-parent
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(services, 'tc-task-fake-child', { json: true, noParent: true, bodyFile: '-' }, readStdin);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toEqual({
+      success: false,
+      code: 'not_found',
+      error: 'Task not found: tc-task-fake-child',
+    });
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(await box.readText(fakeChildPath)).toBe(fakeRaw);
+  });
+
+  it('P2-2: refuses add/edit --parent to parent filenames containing ^ or [ or ]', async () => {
+    await box.write('TaskChute/Task/A^B.md', '---\ntaskId: tc-task-caret\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/A[B].md', '---\ntaskId: tc-task-bracket\ntags: [task]\n---\n');
+    const before = await box.files();
+
+    const r1 = await tco('add', 'ChildCaret', '--date', DAY, '--parent', 'tc-task-caret');
+    expect(r1.exitCode).toBe(1);
+    expect(r1.body.code).toBe('conflict');
+
+    const r2 = await tco('add', 'ChildBracket', '--date', DAY, '--parent', 'tc-task-bracket');
+    expect(r2.exitCode).toBe(1);
+    expect(r2.body.code).toBe('conflict');
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('P2-3: edit --parent and --no-parent succeed cleanly on notes containing YAML 1.1 <<: *base with parent_task', async () => {
+    const realParent = await tco('add', 'RealParentM', '--date', DAY);
+    const notePath = 'TaskChute/Task/MergeChild.md';
+    await box.write(notePath, [
+      '---',
+      'base: &base',
+      '  parent_task: "[[Fake]]"',
+      '<<: *base',
+      'taskId: tc-task-merge-child',
+      'tags: [task]',
+      '---',
+      '# MergeChild',
+      '',
+    ].join('\n'));
+
+    // Adding explicit parent_task succeeds under YAML 1.2 even though js-yaml expands <<: *base earlier
+    const linked = await tco('edit', 'tc-task-merge-child', '--parent', realParent.body.taskId as string);
+    expect(linked.exitCode).toBeUndefined();
+    expect(linked.body).toMatchObject({
+      success: true,
+      changed: ['parent_task'],
+      before: { parentTask: null },
+      after: { parentTask: '[[RealParentM]]' },
+    });
+    expect(await box.readText(notePath)).toContain('\nparent_task: "[[RealParentM]]"\n---\n');
+
+    // Removing explicit parent_task with --no-parent succeeds even though <<: *base still defines parent_task in YAML 1.1
+    const unlinked = await tco('edit', 'tc-task-merge-child', '--no-parent');
+    expect(unlinked.exitCode).toBeUndefined();
+    expect(unlinked.body).toMatchObject({
+      success: true,
+      changed: ['parent_task'],
+      before: { parentTask: '[[RealParentM]]' },
+      after: { parentTask: null },
+      parent: null,
+    });
+    expect(await box.readText(notePath)).not.toContain('\nparent_task:');
+  });
+
+  it('P2-4: show subtasks isToday ordering matches GoalTreeData.isScheduledFor (disabled routines & creation date)', async () => {
+    const parent = await tco('add', 'SchedParent', '--date', DAY);
+    const parentId = parent.body.taskId as string;
+
+    // A: future target_date -> isToday = false
+    await box.write('TaskChute/Task/A.md', [
+      '---', 'taskId: tc-task-sched-a', 'target_date: 2026-02-27', 'tags: [task]', 'parent_task: "[[SchedParent]]"', '---', '',
+    ].join('\n'));
+    // B: disabled routine with routine_disabled_without_target_date: true -> isToday = false
+    await box.write('TaskChute/Task/B.md', [
+      '---', 'taskId: tc-task-sched-b', 'isRoutine: true', 'routine_type: daily', 'routine_enabled: false',
+      'routine_disabled_without_target_date: true', 'tags: [task]', 'parent_task: "[[SchedParent]]"', '---', '',
+    ].join('\n'));
+    // Z: undated, created today (DAY) -> isToday = true!
+    const zPath = 'TaskChute/Task/Z.md';
+    await box.write(zPath, [
+      '---', 'taskId: tc-task-sched-z', 'tags: [task]', 'parent_task: "[[SchedParent]]"', '---', '',
+    ].join('\n'));
+    // Use Z's actual creation/mtime date as show's --date so Z is guaranteed created-on-dateKey across OS filesystems
+    const todayDate = new Date();
+    const todayKey = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`;
+    await utimes(join(box.vault, zPath), todayDate, todayDate);
+    // Ensure A's target_date is strictly after todayKey so A is never scheduled for todayKey
+    await box.write('TaskChute/Task/A.md', [
+      '---', 'taskId: tc-task-sched-a', 'target_date: 2099-01-01', 'tags: [task]', 'parent_task: "[[SchedParent]]"', '---', '',
+    ].join('\n'));
+
+    const shown = await tco('show', parentId, '--date', todayKey);
+    expect(shown.exitCode).toBeUndefined();
+    expect((shown.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['Z', 'A', 'B']);
+  });
+
+  it('P2-5: show parent and subtasks are symmetric for task notes with taskId/goal even without tags: [task]', async () => {
+    await box.write('TaskChute/Task/UntaggedParent.md', [
+      '---', 'taskId: tc-task-untagged-p', 'goal: "[[Goal - Alpha]]"', '---', '# UntaggedParent', '',
+    ].join('\n'));
+    const child = await tco('add', 'ChildOfUntagged', '--date', DAY, '--parent', 'tc-task-untagged-p');
+    expect(child.exitCode).toBeUndefined();
+
+    const parentShow = await tco('show', 'tc-task-untagged-p', '--date', DAY);
+    const childShow = await tco('show', child.body.taskId as string, '--date', DAY);
+    expect(parentShow.body.subtasks).toEqual([
+      { taskId: child.body.taskId, title: 'ChildOfUntagged', filePath: child.body.filePath },
+    ]);
+    expect(childShow.body.parent).toEqual({
+      taskId: 'tc-task-untagged-p',
+      title: 'UntaggedParent',
+      filePath: 'TaskChute/Task/UntaggedParent.md',
+    });
+  });
+
+  itWithPosixPermissions('P2-1 & P2-6: unreadable ancestor fails edit with io_error, and unreadable unrelated folder does not drop Root.md in show', async () => {
+    // P2-1: P -> M -> C with unreadable M -> edit C --parent P fails with io_error
+    await box.write('TaskChute/Task/CycC.md', '---\ntaskId: tc-task-cycc\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/CycM.md', '---\ntaskId: tc-task-cycm\ntags: [task]\nparent_task: "[[CycC]]"\n---\n');
+    await box.write('TaskChute/Task/CycP.md', '---\ntaskId: tc-task-cycp\ntags: [task]\nparent_task: "[[CycM]]"\n---\n');
+    const absM = join(box.vault, 'TaskChute/Task/CycM.md');
+
+    // P2-6: Vault-root Root.md shadows TaskChute/Task/Root.md even when Secret/ is unreadable
+    await box.write('Root.md', '# vault root note\n');
+    await box.write('TaskChute/Task/Root.md', '---\ntaskId: tc-task-root-in-task\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/RootChild.md', '---\ntaskId: tc-task-root-child\ntags: [task]\nparent_task: "[[Root]]"\n---\n');
+    const secretDir = join(box.vault, 'Secret');
+    await mkdir(secretDir, { recursive: true });
+
+    await chmod(absM, 0o000);
+    await chmod(secretDir, 0o000);
+    try {
+      const cycleErr = await tco('edit', 'tc-task-cycc', '--parent', 'tc-task-cycp');
+      expect(cycleErr.exitCode).toBe(1);
+      expect(cycleErr.body.code).toBe('io_error');
+
+      const shown = await tco('show', 'tc-task-root-child', '--date', DAY);
+      expect(shown.exitCode).toBeUndefined();
+      expect(shown.body.parent).toBeNull();
+    } finally {
+      await chmod(absM, 0o644);
+      await chmod(secretDir, 0o755);
+    }
+  });
+
+  it('P2-7: does not leak --parent or other options across repeated add calls on the same createProgram()', async () => {
+    const parent = await tco('add', 'AddReuseParent', '--date', DAY, '--project', '[[Project - Launch]]');
+    const program = createProgram();
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+
+    log.mockClear();
+    exit.mockClear();
+    await program.parseAsync([
+      'node', 'tco', 'add', 'One', '--date', DAY, '--parent', parent.body.taskId as string, '--vault', box.vault, '--json',
+    ]);
+    expect(exit).not.toHaveBeenCalled();
+
+    log.mockClear();
+    exit.mockClear();
+    await program.parseAsync(['node', 'tco', 'add', 'Two', '--date', DAY, '--vault', box.vault, '--json']);
+    expect(exit).not.toHaveBeenCalled();
+    const twoOut = JSON.parse(log.mock.calls.at(-1)![0] as string) as { filePath: string; parent?: unknown };
+    expect(twoOut.parent).toBeUndefined();
+    const twoRaw = await box.readText(twoOut.filePath);
+    expect(twoRaw).not.toContain('parent_task:');
+    expect(twoRaw).not.toContain('project:');
+    expect(twoRaw).not.toContain('goal:');
+  });
+
+  it('P2-8: add --parent rejects a new child filename that would hijack parent project or goal links', async () => {
+    await box.write('TaskChute/Projects/Launch.md', '---\nstatus: in-progress\ngoal: "[[Goal - Beta]]"\n---\n');
+    const pjParent = await tco('add', 'PjHijackParent', '--date', DAY, '--project', '[[Launch]]');
+    const gParent = await tco('add', 'GoalHijackParent', '--date', DAY, '--goal', 'Alpha');
+    const before = await box.files();
+
+    const hijackPj = await tco('add', 'Launch', '--date', DAY, '--parent', pjParent.body.taskId as string);
+    expect(hijackPj.exitCode).toBe(1);
+    expect(hijackPj.body.code).toBe('conflict');
+    expect(hijackPj.body.error).toContain('hijack the project link');
+
+    const hijackGoal = await tco('add', 'Goal - Alpha', '--date', DAY, '--parent', gParent.body.taskId as string);
+    expect(hijackGoal.exitCode).toBe(1);
+    expect(hijackGoal.body.code).toBe('conflict');
+    expect(hijackGoal.body.error).toContain('hijack the goal link');
+
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('P2-9: add --parent preserves project_path when parent resolves to an unlinkable project filename (C#.md)', async () => {
+    await box.write('TaskChute/Projects/C#.md', '---\nstatus: in-progress\ngoal: "[[Goal - Beta]]"\n---\n');
+    await box.write('TaskChute/Task/CSharpParent.md', [
+      '---',
+      'taskId: tc-task-csharp-parent',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'project: "[[StaleOther]]"',
+      'project_path: TaskChute/Projects/C#.md',
+      '---',
+      '',
+    ].join('\n'));
+
+    const child = await tco('add', 'CSharpChild', '--date', DAY, '--parent', 'tc-task-csharp-parent');
+    expect(child.exitCode).toBeUndefined();
+    const raw = await box.readText(child.body.filePath as string);
+    expect(raw).toContain('project_path: TaskChute/Projects/C#.md');
+    expect(raw).not.toContain('StaleOther');
+    expect(raw).not.toContain('project:');
+
+    const ctx = await tco('context', child.body.taskId as string);
+    expect(ctx.exitCode).toBeUndefined();
+    expect(ctx.body.goal).toEqual({ path: BETA, name: 'Beta', source: 'project' });
+  });
+
+  it('P2-10: add --parent keeps explicit direct goal even when it matches parent project goal (source === task)', async () => {
+    // Parent has project Launch (whose goal is Beta) AND explicit own goal: [[Goal - Beta]]
+    await box.write('TaskChute/Task/DirectSameGoalParent.md', [
+      '---',
+      'taskId: tc-task-direct-same-goal',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'project: "[[Project - Launch]]"',
+      'goal: "[[Goal - Beta]]"',
+      '---',
+      '',
+    ].join('\n'));
+
+    const child = await tco('add', 'DirectSameGoalChild', '--date', DAY, '--parent', 'tc-task-direct-same-goal');
+    expect(child.exitCode).toBeUndefined();
+    const raw = await box.readText(child.body.filePath as string);
+    expect(raw).toContain('project: \'[[Project - Launch]]\'');
+    expect(raw).toContain('goal: "[[Goal - Beta]]"');
+    expect(child.body.goal).toEqual({ path: BETA, name: 'Beta' });
+
+    // Contrast: explicit --project + matching --goal STILL omits redundant goal line (LEV-468 parity)
+    const explicit = await tco('add', 'ExplicitSameGoal', '--date', DAY, '--project', '[[Project - Launch]]', '--goal', 'Beta');
+    expect(explicit.exitCode).toBeUndefined();
+    expect(await box.readText(explicit.body.filePath as string)).not.toContain('goal:');
   });
 });

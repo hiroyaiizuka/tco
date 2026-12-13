@@ -1,13 +1,13 @@
 import {
+  assertNewChildDoesNotBreakAncestorLinks,
   assertNoParentTaskCycle,
+  assertObsidianEditTarget,
   inheritedParentProject,
-  nestTaskHierarchy,
   parentTaskLink,
   parentTaskUpdates,
   parentTaskValue,
   readParentTaskPath,
   type ResolvedParentTask,
-  type TaskHierarchyNodeInput,
 } from '../../src/services/taskParent';
 
 describe('taskParent', () => {
@@ -50,7 +50,6 @@ describe('taskParent', () => {
         ['TaskChute/Task/Parent.md', 'TaskChute/Task/Child.md', 'Archive/parent.md'],
       )).toBe('[[TaskChute/Task/Parent]]');
 
-      // New child not yet on disk shares parent's basename in another folder:
       expect(parentTaskLink(
         'TaskChute/Task/Sub/Same.md',
         'TaskChute/Task/Same.md',
@@ -66,12 +65,28 @@ describe('taskParent', () => {
     it.each([
       ['TaskChute/Task/C#.md', '#'],
       ['TaskChute/Task/A|B.md', '|'],
+      ['TaskChute/Task/A^B.md', '^'],
+      ['TaskChute/Task/A[B].md', '[ and ]'],
+      ['TaskChute/Task/X].md', ']'],
+      ['TaskChute/Task/[Y.md', '['],
       ['TaskChute/Task/ Lead.md', 'leading space'],
       ['TaskChute/Task/Trail .md', 'trailing space'],
-    ])('rejects unlinkable parent filename (%s) with conflict', parentPath => {
+    ])('rejects unlinkable parent filename (%s: %s) with conflict', parentPath => {
       const vaultFiles = [parentPath, 'TaskChute/Task/Child.md'];
       expect(() => parentTaskLink(parentPath, 'TaskChute/Task/Child.md', vaultFiles))
         .toThrow(/A link to .* would not lead back to it/);
+    });
+  });
+
+  describe('assertObsidianEditTarget', () => {
+    it('accepts valid Obsidian YAML 1.2 taskId, rejects merge-key-only with not_found, and rejects bad delimiters with io_error', () => {
+      expect(() => assertObsidianEditTarget('---\ntaskId: tc-task-1\n---\n', 'tc-task-1')).not.toThrow();
+      expect(() => assertObsidianEditTarget(
+        '---\nbase: &base\n  taskId: tc-task-fake\n<<: *base\n---\n',
+        'tc-task-fake',
+      )).toThrow('Task not found: tc-task-fake');
+      expect(() => assertObsidianEditTarget('--- \ntaskId: tc-task-1\n---\n', 'tc-task-1'))
+        .toThrow(/Obsidian could not read back the updated parent_task/);
     });
   });
 
@@ -103,11 +118,12 @@ describe('taskParent', () => {
   });
 
   describe('assertNoParentTaskCycle', () => {
-    function makeVault(notes: Record<string, string>) {
+    function makeVault(notes: Record<string, string | Error>) {
       return {
         readFile: async (path: string) => {
           const content = notes[path];
           if (content === undefined) throw new Error(`Missing: ${path}`);
+          if (content instanceof Error) throw content;
           return content;
         },
       };
@@ -130,6 +146,19 @@ describe('taskParent', () => {
         .rejects.toThrow('A task cannot sit under itself or a subtask below it.');
     });
 
+    it('throws io_error when an intermediate ancestor cannot be read (P2-1)', async () => {
+      const notes: Record<string, string | Error> = {
+        'TaskChute/Task/C.md': '---\ntaskId: tc-task-c\n---\n',
+        'TaskChute/Task/M.md': Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }),
+        'TaskChute/Task/P.md': '---\ntaskId: tc-task-p\nparent_task: "[[M]]"\n---\n',
+      };
+      const files = Object.keys(notes);
+      const vault = makeVault(notes);
+
+      await expect(assertNoParentTaskCycle(vault, 'TaskChute/Task/C.md', 'TaskChute/Task/P.md', files, files))
+        .rejects.toMatchObject({ code: 'io_error' });
+    });
+
     it('allows multi-level nesting (parent -> child -> grandchild) and terminates on unrelated existing loops', async () => {
       const notes = {
         'TaskChute/Task/Root.md': '---\ntaskId: tc-task-r\n---\n',
@@ -143,72 +172,46 @@ describe('taskParent', () => {
       const vault = makeVault(notes);
 
       await expect(assertNoParentTaskCycle(vault, 'TaskChute/Task/Grand.md', 'TaskChute/Task/Child.md', files, files))
-        .resolves.toBeUndefined();
-      // Unrelated loop Loop1 <-> Loop2 does not hang or falsely reject Grand -> Tail
+        .resolves.toHaveLength(2);
       await expect(assertNoParentTaskCycle(vault, 'TaskChute/Task/Grand.md', 'TaskChute/Task/Tail.md', files, files))
-        .resolves.toBeUndefined();
+        .resolves.toHaveLength(3);
     });
   });
 
-  describe('nestTaskHierarchy', () => {
-    const node = (name: string, extra: Partial<TaskHierarchyNodeInput> = {}): TaskHierarchyNodeInput => ({
-      filePath: `TaskChute/Task/${name}.md`,
-      taskId: `tc-task-${name}`,
-      title: name,
-      order: null,
-      isToday: false,
-      parentTaskPath: null,
-      ...extra,
-    });
+  describe('assertNewChildDoesNotBreakAncestorLinks (P2-8)', () => {
+    it('rejects a new child filename that hijacks an ancestor project or goal link', () => {
+      const vaultFiles = [
+        'TaskChute/Projects/Launch.md',
+        'TaskChute/Goals/Goal - Alpha.md',
+        'TaskChute/Task/Parent.md',
+      ];
+      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+        [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
+        'TaskChute/Task/Launch.md',
+        vaultFiles,
+      )).toThrow(/would hijack the project link/);
 
-    it('sorts siblings by goal_order, then isToday, then Japanese locale title (matching GoalTreeModel.nestTasks)', () => {
-      const parentPath = 'TaskChute/Task/Parent.md';
-      const { nodes } = nestTaskHierarchy([
-        node('Parent'),
-        node('うえ', { parentTaskPath: parentPath, isToday: false }),
-        node('あい', { parentTaskPath: parentPath, isToday: false }),
-        node('今日B', { parentTaskPath: parentPath, isToday: true }),
-        node('今日A', { parentTaskPath: parentPath, isToday: true }),
-        node('順序2', { parentTaskPath: parentPath, order: 2, isToday: false }),
-        node('順序1', { parentTaskPath: parentPath, order: 1, isToday: false }),
-      ]);
+      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+        [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { goal: '[[Goal - Alpha]]' } }],
+        'TaskChute/Task/Goal - Alpha.md',
+        vaultFiles,
+      )).toThrow(/would hijack the goal link/);
 
-      expect(nodes.get(parentPath)!.subtasks.map(t => t.title)).toEqual([
-        '順序1',
-        '順序2',
-        '今日A',
-        '今日B',
-        'あい',
-        'うえ',
-      ]);
-    });
-
-    it('supports multi-level nesting and drops cycles and missing parents', () => {
-      const { nodes, effectiveParent } = nestTaskHierarchy([
-        node('Root'),
-        node('Child', { parentTaskPath: 'TaskChute/Task/Root.md' }),
-        node('Grandchild', { parentTaskPath: 'TaskChute/Task/Child.md' }),
-        node('LoopA', { parentTaskPath: 'TaskChute/Task/LoopB.md' }),
-        node('LoopB', { parentTaskPath: 'TaskChute/Task/LoopA.md' }),
-        node('Orphan', { parentTaskPath: 'TaskChute/Task/Missing.md' }),
-      ]);
-
-      expect(effectiveParent.get('TaskChute/Task/Child.md')?.filePath).toBe('TaskChute/Task/Root.md');
-      expect(effectiveParent.get('TaskChute/Task/Grandchild.md')?.filePath).toBe('TaskChute/Task/Child.md');
-      expect(nodes.get('TaskChute/Task/Root.md')!.subtasks.map(t => t.title)).toEqual(['Child']);
-      expect(nodes.get('TaskChute/Task/Child.md')!.subtasks.map(t => t.title)).toEqual(['Grandchild']);
-
-      expect(effectiveParent.get('TaskChute/Task/LoopA.md')).toBeNull();
-      expect(effectiveParent.get('TaskChute/Task/LoopB.md')).toBeNull();
-      expect(nodes.get('TaskChute/Task/LoopA.md')!.subtasks).toEqual([]);
-      expect(nodes.get('TaskChute/Task/LoopB.md')!.subtasks).toEqual([]);
-      expect(effectiveParent.get('TaskChute/Task/Orphan.md')).toBeNull();
+      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+        [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
+        'TaskChute/Task/SafeChild.md',
+        vaultFiles,
+      )).not.toThrow();
     });
   });
 
-  describe('inheritedParentProject', () => {
-    it('keeps parent project string when it still resolves from child, or falls back to shortestLinktext', () => {
-      const vaultFiles = ['TaskChute/Projects/Project - Alpha.md', 'TaskChute/Task/Parent.md'];
+  describe('inheritedParentProject (P2-9)', () => {
+    it('keeps parent project string when resolvable, disambiguates on collision, and preserves project_path for unlinkable filenames', () => {
+      const vaultFiles = [
+        'TaskChute/Projects/Project - Alpha.md',
+        'TaskChute/Projects/C#.md',
+        'TaskChute/Task/Parent.md',
+      ];
       const parent: ResolvedParentTask = {
         taskId: 'tc-task-p',
         title: 'Parent',
@@ -216,19 +219,27 @@ describe('taskParent', () => {
         frontmatter: { project: '[[Project - Alpha]]' },
       };
       expect(inheritedParentProject(parent, 'TaskChute/Task/Child.md', vaultFiles))
-        .toBe('[[Project - Alpha]]');
+        .toEqual({ project: '[[Project - Alpha]]' });
 
-      // Child has the same basename as the project note -> must disambiguate to vault path
+      // Child has the same basename as the project note -> disambiguates to vault path
       expect(inheritedParentProject(parent, 'TaskChute/Task/Project - Alpha.md', vaultFiles))
-        .toBe('[[TaskChute/Projects/Project - Alpha]]');
+        .toEqual({ project: '[[TaskChute/Projects/Project - Alpha]]' });
 
-      // Parent only has project_path
+      // Parent only has project_path to a normal project
       const withPathOnly: ResolvedParentTask = {
         ...parent,
         frontmatter: { project_path: 'TaskChute/Projects/Project - Alpha.md' },
       };
       expect(inheritedParentProject(withPathOnly, 'TaskChute/Task/Child.md', vaultFiles))
-        .toBe('[[Project - Alpha]]');
+        .toEqual({ project: '[[Project - Alpha]]' });
+
+      // Parent has project_path to an unlinkable filename (C#.md), even with stale project string -> preserves projectPath!
+      const withUnlinkableProject: ResolvedParentTask = {
+        ...parent,
+        frontmatter: { project: '[[StaleOther]]', project_path: 'TaskChute/Projects/C#.md' },
+      };
+      expect(inheritedParentProject(withUnlinkableProject, 'TaskChute/Task/Child.md', vaultFiles))
+        .toEqual({ projectPath: 'TaskChute/Projects/C#.md' });
 
       // Unresolved plain string project is copied as-is
       const plainProject: ResolvedParentTask = {
@@ -236,7 +247,7 @@ describe('taskParent', () => {
         frontmatter: { project: 'ExternalProj' },
       };
       expect(inheritedParentProject(plainProject, 'TaskChute/Task/Child.md', vaultFiles))
-        .toBe('ExternalProj');
+        .toEqual({ project: 'ExternalProj' });
     });
   });
 });

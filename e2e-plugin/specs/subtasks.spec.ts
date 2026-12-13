@@ -67,8 +67,13 @@ async function readGoalTaskTree(page: Page, goalPath: string): Promise<GoalTaskT
   }, goalPath);
 }
 
-async function expandRow(page: Page, label: string): Promise<void> {
-  const row = page.locator('.goal-tree__row', { hasText: label }).first();
+function rowByExactLink(page: Page, exactLinkName: string) {
+  const link = page.getByRole('link', { name: exactLinkName, exact: true });
+  return page.locator('.goal-tree__row').filter({ has: link });
+}
+
+async function expandRow(page: Page, exactLinkName: string): Promise<void> {
+  const row = rowByExactLink(page, exactLinkName);
   await expect(row).toBeVisible();
   const toggle = row.locator('.goal-tree__toggle');
   await expect(toggle).toBeVisible();
@@ -181,12 +186,12 @@ test('tco subtasks nest in GoalTreeView (project, goal-direct, multi-level), mat
   });
 
   // Expand project -> Parent Task -> Child Task, and Direct Parent to confirm nested DOM rendering
-  await expandRow(page, 'Launch');
-  await expandRow(page, 'Parent Task');
-  await expandRow(page, 'Child Task');
-  await expandRow(page, 'Direct Parent');
+  await expandRow(page, '📁 Launch');
+  await expandRow(page, '📝 Parent Task');
+  await expandRow(page, '📝 Child Task');
+  await expandRow(page, '📝 Direct Parent');
   for (const title of ['Parent Task', 'Child Task', 'Grandchild Task', 'Direct Parent', 'Direct Child']) {
-    await expect(page.locator('.goal-tree__row--task .goal-tree__name', { hasText: title })).toBeVisible();
+    await expect(page.getByRole('link', { name: `📝 ${title}`, exact: true })).toBeVisible();
   }
 
   // 5. Unlink Child Task with --no-parent -> moves back to top-level under Project - Launch (keeping Grandchild)
@@ -220,4 +225,11 @@ test('tco subtasks nest in GoalTreeView (project, goal-direct, multi-level), mat
       },
     ],
   });
+
+  // Verify DOM after unlinking: Parent Task has no toggle button, Child Task keeps Grandchild Task
+  await expect(rowByExactLink(page, '📝 Parent Task').locator('.goal-tree__toggle')).toHaveCount(0);
+  await expandRow(page, '📝 Child Task');
+  for (const title of ['Parent Task', 'Child Task', 'Grandchild Task', 'Direct Parent', 'Direct Child']) {
+    await expect(page.getByRole('link', { name: `📝 ${title}`, exact: true })).toBeVisible();
+  }
 });

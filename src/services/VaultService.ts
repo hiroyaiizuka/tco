@@ -305,6 +305,67 @@ export class VaultService {
     return result;
   }
 
+  /**
+   * List all readable .md files under a directory without failing the whole walk on
+   * unreadable subdirectories; returns both found files and skipped unreadable folders.
+   */
+  async listMarkdownFilesPartial(
+    vaultRelativeDir: string,
+  ): Promise<{ files: string[]; unreadableDirs: string[] }> {
+    const absDir = this.resolve(vaultRelativeDir);
+    if (!existsSync(absDir)) return { files: [], unreadableDirs: [] };
+    let info;
+    try {
+      info = statSync(absDir);
+    } catch {
+      return { files: [], unreadableDirs: [] };
+    }
+    if (!info.isDirectory()) return { files: [], unreadableDirs: [] };
+    const baseRelativeDir = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
+    const files: string[] = [];
+    const unreadableDirs: string[] = [];
+
+    const walk = async (currentAbsDir: string, currentRelativeDir: string): Promise<void> => {
+      let entries;
+      try {
+        entries = await readdir(currentAbsDir, { withFileTypes: true });
+      } catch {
+        unreadableDirs.push(currentRelativeDir);
+        return;
+      }
+
+      for (const entry of entries) {
+        if (entry.name.startsWith('.')) continue;
+        const childAbsPath = join(currentAbsDir, entry.name);
+        const childRelativePath = currentRelativeDir ? `${currentRelativeDir}/${entry.name}` : entry.name;
+
+        if (entry.isDirectory()) {
+          await walk(childAbsPath, childRelativePath);
+          continue;
+        }
+
+        if (entry.isFile() && entry.name.endsWith('.md')) {
+          files.push(childRelativePath);
+        }
+      }
+    };
+
+    await walk(absDir, baseRelativeDir);
+    return { files, unreadableDirs };
+  }
+
+  /** File creation timestamp (`birthtimeMs`, falling back to `mtimeMs`) matching Obsidian's `file.stat.ctime ?? mtime`. */
+  async getFileCreatedMillis(vaultRelativePath: string): Promise<number | undefined> {
+    try {
+      const info = await stat(this.resolve(vaultRelativePath));
+      if (Number.isFinite(info.birthtimeMs) && info.birthtimeMs > 0) return info.birthtimeMs;
+      if (Number.isFinite(info.mtimeMs) && info.mtimeMs > 0) return info.mtimeMs;
+      return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** The names of the folders directly inside a directory; none when it does not exist. */
   async listFolders(vaultRelativeDir: string): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);

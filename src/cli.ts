@@ -378,10 +378,23 @@ export function createProgram(): Command {
     .option('--action-url <url>', 'Start action (⚡): open a URL when the task starts (repeatable)', collectToken(addActionTokens, 'url'))
     .option('--open-in <target>', 'Start action: where --action-url opens, "obsidian" (default) or "browser" (repeatable)', collectToken(addActionTokens, 'open-in'))
     .option('--action-ai <taskId>', 'Start action (⚡): start an existing AI task (tc-task-<id>, "running", or "title:<name>") when the task starts (repeatable)', collectToken(addActionTokens, 'ai'));
-  add.action(async (name: string, cmdOpts: Omit<AddOptions, 'json' | 'actionTokens'>) => {
+  const addGiven = new Set<string>();
+  for (const option of add.options) add.on(`option:${option.name()}`, () => addGiven.add(option.name()));
+  add.action(async (name: string, cmdOpts: Record<string, unknown>) => {
+    const picked: Record<string, unknown> = {};
+    for (const option of add.options) {
+      if (addGiven.has(option.name())) {
+        const attr = option.attributeName();
+        picked[attr] = cmdOpts[attr];
+      }
+    }
     const actionTokens = addActionTokens.splice(0);
     await withWritingServices(program, async (services, { json }) => {
-      await addCommand(services, name, { json, ...cmdOpts, actionTokens });
+      await addCommand(services, name, {
+        json,
+        ...(picked as Omit<AddOptions, 'json' | 'actionTokens'>),
+        actionTokens,
+      });
     });
   });
 
@@ -593,6 +606,7 @@ export function createProgram(): Command {
   for (const option of edit.options) edit.on(`option:${option.name()}`, () => given.add(option.name()));
   program.hook('preSubcommand', () => {
     addActionTokens.length = 0;
+    addGiven.clear();
     editActionTokens.length = 0;
     given.clear();
   });

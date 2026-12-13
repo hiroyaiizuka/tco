@@ -7,7 +7,7 @@ import {
 } from '../services/taskActionInput.js';
 import { PARENT_TASK_KEY } from '../services/goalConfig.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
-import { chooseParentTask, revalidateParentTaskChoice } from '../services/taskParent.js';
+import { chooseParentTask, revalidateParentTaskChoice, verifyEditChildTask } from '../services/taskParent.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
@@ -242,6 +242,8 @@ async function resolveEditRequest(
       childTaskId: resolvedTaskId,
       now,
     });
+  } else if (options.noParent) {
+    await verifyEditChildTask(services, resolvedTaskId);
   }
   if (parsed.pendingActions !== undefined) {
     request.actions = await resolvePendingTaskActions(services, parsed.pendingActions, {
@@ -268,10 +270,14 @@ async function resolveEditRequest(
   if (readFromStdin && request.goal) {
     request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
   }
-  if (readFromStdin && request.parent?.parent) {
-    request.parent = await revalidateParentTaskChoice(services, request.parent, {
-      childTaskId: resolvedTaskId,
-    });
+  if (readFromStdin && request.parent) {
+    if (request.parent.parent) {
+      request.parent = await revalidateParentTaskChoice(services, request.parent, {
+        childTaskId: resolvedTaskId,
+      });
+    } else {
+      await verifyEditChildTask(services, resolvedTaskId);
+    }
   }
   if (readFromStdin && request.actions?.some(action => action.type === 'run_ai_task')) {
     await revalidateResolvedTaskActions(services, request.actions, { excludeTaskId: resolvedTaskId });

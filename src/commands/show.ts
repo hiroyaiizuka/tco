@@ -2,7 +2,8 @@ import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
-import { readTaskRelations, type TaskRef } from '../services/taskParent.js';
+import { readTaskRelations } from '../services/taskHierarchy.js';
+import type { TaskRef } from '../services/taskParent.js';
 import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, formatLocalDateTime, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
@@ -43,8 +44,13 @@ export async function showCommand(
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
     const { actions } = readObsidianTaskActions(raw);
-    const todayTaskPaths = new Set(day.instances.map(i => i.task.filePath));
-    const { parent, subtasks } = await readTaskRelations(services.vault, services.pathService, task.filePath, todayTaskPaths);
+    const { parent, subtasks } = await readTaskRelations({
+      vault: services.vault,
+      pathService: services.pathService,
+      goalService: services.goalService,
+      targetFilePath: task.filePath,
+      dateKey,
+    });
     const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);

@@ -23,7 +23,22 @@ function services(result?: Partial<EditResult>, goalsOn = true) {
   });
   const loadTasksForDate = jest.fn().mockResolvedValue([]);
   const goalService = { isEnabled: () => goalsOn, loadGoalNotes: async () => GOALS };
-  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate }, goalService } as unknown as ServiceContainer, edit };
+  const taskMutationService = {
+    findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: 'TaskChute/Task/old.md', frontmatter: { taskId: TASK_ID } } : null)),
+  };
+  const vault = {
+    readFile: jest.fn(async () => `---\ntaskId: ${TASK_ID}\ntags: [task]\n---\n`),
+  };
+  return {
+    container: {
+      taskEditService: { edit },
+      taskLoaderService: { loadTasksForDate },
+      goalService,
+      taskMutationService,
+      vault,
+    } as unknown as ServiceContainer,
+    edit,
+  };
 }
 
 describe('editCommand', () => {

@@ -23,6 +23,9 @@ const NON_WRITING = new Set([
   'listFolders',
   // Only checks whether a TaskChute folder exists and has entries, before writes happen.
   'getFolderState',
+  // Read-only helpers for `tco show` subtask hierarchy (never touch disk writes).
+  'listMarkdownFilesPartial',
+  'getFileCreatedMillis',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
 ]);
