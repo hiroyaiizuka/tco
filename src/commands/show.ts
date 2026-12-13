@@ -10,7 +10,7 @@ import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
 import type { AiRunSummary } from '../services/AiRunLogService.js';
-import { formatTaskActionsSummary, readTaskActions, type TaskAction } from '../utils/taskActions.js';
+import { formatTaskActionsSummary, readObsidianTaskActions, type TaskAction } from '../utils/taskActions.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 
 const BODY_PREVIEW_LINES = 20;
@@ -40,7 +40,7 @@ export async function showCommand(
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
-    const actions = readTaskActions(note.frontmatter);
+    const { actions } = readObsidianTaskActions(raw);
     const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);

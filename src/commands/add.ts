@@ -1,6 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
 import {
-  collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, type TaskActionToken,
+  collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
+  type TaskActionToken,
 } from '../services/taskActionInput.js';
 import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
@@ -136,6 +137,9 @@ export async function addCommand(
 
     if (goal && options.promptFile === '-') {
       goal = await chooseTaskGoalAgain(services.goalService, goal);
+    }
+    if (options.promptFile === '-' && actions.some(action => action.type === 'run_ai_task')) {
+      await revalidateResolvedTaskActions(services, actions);
     }
 
     // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.

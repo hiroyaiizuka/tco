@@ -592,13 +592,14 @@ export function createProgram(): Command {
     given.clear();
   });
   edit.action(async (taskId: string, cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help' | 'noAction' | 'actionTokens'> & { action?: boolean }) => {
-    const { action, ...restOpts } = cmdOpts;
+    const restOpts = { ...cmdOpts };
+    delete restOpts.action;
     const actionTokens = editActionTokens.splice(0);
     await withWritingServices(program, async (services, { json }) => {
       await editCommand(services, taskId, {
         json,
         ...restOpts,
-        noAction: action === false,
+        noAction: given.has('no-action'),
         actionTokens,
         given,
         help: edit.helpInformation(),

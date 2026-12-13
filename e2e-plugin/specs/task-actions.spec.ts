@@ -91,6 +91,10 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
     '--action-url', 'https://zoom.us/j/123', '--open-in', 'browser',
     '--action-ai', aiTask.taskId,
   );
+  const browserOnlyTask = tco.json<{ taskId: string; filePath: string; date: string }>(
+    'add', 'Browser Only Comparison',
+    '--action-url', 'https://zoom.us/j/123', '--open-in', 'browser',
+  );
   const modalBaselineTask = tco.json<{ taskId: string; filePath: string; date: string }>(
     'add', 'Modal Save Comparison',
   );
@@ -98,14 +102,18 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
   await waitForFrontmatter(page, aiTask.filePath, fm => fm?.ai_task === true);
   await waitForFrontmatter(page, obsidianTask.filePath, fm => Array.isArray(fm?.task_actions));
   await waitForFrontmatter(page, browserAndAiTask.filePath, fm => Array.isArray(fm?.task_actions));
+  await waitForFrontmatter(page, browserOnlyTask.filePath, fm => Array.isArray(fm?.task_actions));
   await waitForFrontmatter(page, modalBaselineTask.filePath, fm => fm !== undefined);
 
   const tcoYamlBlock = extractTaskActionsBlock(
     fs.readFileSync(path.join(vaultDir, obsidianTask.filePath), 'utf8'),
   );
-  const tcoBrowserYamlBlock = extractTaskActionsBlock(
-    fs.readFileSync(path.join(vaultDir, browserAndAiTask.filePath), 'utf8'),
+  const tcoBrowserOnlyBlock = extractTaskActionsBlock(
+    fs.readFileSync(path.join(vaultDir, browserOnlyTask.filePath), 'utf8'),
   );
+  expect(tcoYamlBlock).toContain('type: open_url');
+  expect(tcoBrowserOnlyBlock).toContain('type: open_url');
+  expect(tcoBrowserOnlyBlock).toContain('open_in: browser');
 
   await openTaskChute(page);
 
@@ -146,9 +154,10 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
   const pluginYamlBlock = extractTaskActionsBlock(
     fs.readFileSync(path.join(vaultDir, modalBaselineTask.filePath), 'utf8'),
   );
+  expect(pluginYamlBlock).toContain('type: open_url');
   expect(tcoYamlBlock).toBe(pluginYamlBlock);
 
-  // Save browser URL through modal too and verify YAML bytes match tco's browser action
+  // Save browser URL through modal too and verify YAML bytes match tco's browser-only action exactly
   await baselineRow.locator('.task-actions-badge').click();
   await expect(modal).toBeVisible();
   await modal.locator('.task-actions-url').first().fill('https://zoom.us/j/123');
@@ -163,7 +172,9 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
   const pluginBrowserYamlBlock = extractTaskActionsBlock(
     fs.readFileSync(path.join(vaultDir, modalBaselineTask.filePath), 'utf8'),
   );
-  expect(tcoBrowserYamlBlock.startsWith(pluginBrowserYamlBlock)).toBe(true);
+  expect(pluginBrowserYamlBlock).toContain('type: open_url');
+  expect(pluginBrowserYamlBlock).toContain('open_in: browser');
+  expect(tcoBrowserOnlyBlock).toBe(pluginBrowserYamlBlock);
 
   // 3) Clicking ▶ fires obsidian URL via window.open and browser URL via electron.shell.openExternal
   await installUrlRecorders(page);

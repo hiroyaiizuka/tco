@@ -1,4 +1,8 @@
-import { runCli } from '../../src/cli';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createProgram, createServices, runCli } from '../../src/cli';
+import { addCommand } from '../../src/commands/add';
+import { editCommand } from '../../src/commands/edit';
 import { processFrontMatter } from '../../src/utils/obsidianFrontmatter';
 import { serializeTaskActions, type TaskAction } from '../../src/utils/taskActions';
 import { ExecutionSandbox } from './execution-sandbox';
@@ -258,5 +262,173 @@ describe('tco add / edit / show task_actions (LEV-477)', () => {
     }
 
     expect(await box.files()).toEqual(before);
+  });
+
+  it('revalidates --action-ai targets after reading stdin in add and edit (deleted or converted to human)', async () => {
+    const ai1 = await tco('add', 'AiToDelete', '--date', DAY, '--ai', '--prompt', 'p');
+    const ai1Id = ai1.body.taskId as string;
+    const ai1Path = ai1.body.filePath as string;
+
+    const ai2 = await tco('add', 'AiToHuman', '--date', DAY, '--ai', '--prompt', 'p');
+    const ai2Id = ai2.body.taskId as string;
+
+    const human = await tco('add', 'HostHuman', '--date', DAY);
+    const humanId = human.body.taskId as string;
+    const humanPath = human.body.filePath as string;
+    const humanBefore = await box.readText(humanPath);
+
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    const services = await createServices(box.vault);
+
+    // 1) add --ai --prompt-file - --action-ai: target converted to human while waiting on stdin
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(services, 'CreatedDuringRace', { json: true, date: DAY, ai: true, promptFile: '-', actionAi: [ai2Id] }, async () => {
+      await tco('edit', ai2Id, '--no-ai');
+      log.mockClear();
+      exit.mockClear();
+      return 'prompt from stdin\n';
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'ai_task' });
+    expect(services.vault.fileExists('TaskChute/Task/CreatedDuringRace.md')).toBe(false);
+
+    // 2) edit --body-file - --action-ai: target deleted while waiting on stdin
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(services, humanId, { json: true, bodyFile: '-', actionAi: [ai1Id] }, async () => {
+      await rm(join(box.vault, ai1Path));
+      return 'new body from stdin\n';
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'not_found' });
+    expect(await box.readText(humanPath)).toBe(humanBefore);
+
+    // 3) add --ai --prompt-file - --action-ai: target deleted while waiting on stdin
+    const ai3 = await tco('add', 'AiToDeleteAdd', '--date', DAY, '--ai', '--prompt', 'p');
+    const ai3Id = ai3.body.taskId as string;
+    const ai3Path = ai3.body.filePath as string;
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(services, 'CreatedDuringDelete', { json: true, date: DAY, ai: true, promptFile: '-', actionAi: [ai3Id] }, async () => {
+      await rm(join(box.vault, ai3Path));
+      return 'prompt from stdin\n';
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'not_found' });
+    expect(services.vault.fileExists('TaskChute/Task/CreatedDuringDelete.md')).toBe(false);
+  });
+
+  it('does not leak --no-action across sequential runs on the same createProgram() instance', async () => {
+    const taskA = await tco('add', 'ReuseA', '--date', DAY, '--action-url', 'https://a.example');
+    const taskB = await tco('add', 'ReuseB', '--date', DAY, '--action-url', 'https://b.example');
+    const idA = taskA.body.taskId as string;
+    const idB = taskB.body.taskId as string;
+
+    const program = createProgram();
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+
+    log.mockClear();
+    exit.mockClear();
+    await program.parseAsync(['node', 'tco', 'edit', idA, '--no-action', '--vault', box.vault, '--json']);
+    expect(exit).not.toHaveBeenCalled();
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+      success: true, changed: ['task_actions'], actions: [],
+    });
+
+    log.mockClear();
+    exit.mockClear();
+    await program.parseAsync(['node', 'tco', 'edit', idB, '--title', 'Renamed B', '--vault', box.vault, '--json']);
+    expect(exit).not.toHaveBeenCalled();
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({
+      success: true,
+      changed: ['title'],
+      after: { title: 'Renamed B', actions: [{ type: 'open_url', url: 'https://b.example', openIn: 'obsidian' }] },
+    });
+    expect((await tco('show', idB, '--date', DAY)).body.actions).toEqual([
+      { type: 'open_url', url: 'https://b.example', openIn: 'obsidian' },
+    ]);
+  });
+
+  it('refuses self-reference on edit title:Human --ai --action-ai <self> as conflict and never reads stdin', async () => {
+    const human = await tco('add', 'HumanSelf', '--date', DAY);
+    const humanId = human.body.taskId as string;
+    const ai = await tco('add', 'AiSelf', '--date', DAY, '--ai', '--prompt', 'p');
+    const aiId = ai.body.taskId as string;
+    const before = await box.files();
+
+    const viaCli = await tco('edit', 'title:HumanSelf', '--ai', '--action-ai', humanId);
+    expect(viaCli.exitCode).toBe(1);
+    expect(viaCli.body).toMatchObject({ success: false, code: 'conflict' });
+
+    const services = await createServices(box.vault);
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+
+    const readStdin1 = jest.fn(async () => 'never read\n');
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(services, 'title:HumanSelf', { json: true, ai: true, promptFile: '-', actionAi: [humanId] }, readStdin1);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'conflict' });
+    expect(readStdin1).not.toHaveBeenCalled();
+
+    const readStdin2 = jest.fn(async () => 'never read\n');
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(services, aiId, { json: true, promptFile: '-', actionAi: [aiId] }, readStdin2);
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'conflict' });
+    expect(readStdin2).not.toHaveBeenCalled();
+
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('aligns show and edit with Obsidian YAML 1.2 when task_actions uses YAML 1.1 merge key (<<: *base)', async () => {
+    const notePath = 'TaskChute/Task/merge-key.md';
+    await box.write(notePath, [
+      '---',
+      'taskId: tc-task-merge-001',
+      `target_date: "${DAY}"`,
+      'tags:',
+      '  - task',
+      'base: &base',
+      '  type: open_url',
+      '  url: https://zoom.us/j/1',
+      'task_actions:',
+      '  - <<: *base',
+      '---',
+      '',
+      '# Merge Key Note',
+      '',
+    ].join('\n'));
+
+    // Obsidian YAML 1.2 does not expand <<, so show must report []
+    const shownBefore = await tco('show', 'tc-task-merge-001', '--date', DAY);
+    expect(shownBefore.exitCode).toBeUndefined();
+    expect(shownBefore.body.actions).toEqual([]);
+
+    // edit --action-url must normalize task_actions to standard YAML 1.2 (not skip!)
+    const edited = await tco('edit', 'tc-task-merge-001', '--action-url', 'https://zoom.us/j/1');
+    expect(edited.exitCode).toBeUndefined();
+    expect(edited.body).toMatchObject({
+      success: true,
+      changed: ['task_actions'],
+      before: { actions: [] },
+      after: { actions: [{ type: 'open_url', url: 'https://zoom.us/j/1', openIn: 'obsidian' }] },
+      actions: [{ type: 'open_url', url: 'https://zoom.us/j/1', openIn: 'obsidian' }],
+    });
+    const rawAfter = await box.readText(notePath);
+    expect(rawAfter).toContain('task_actions:\n  - type: open_url\n    url: https://zoom.us/j/1\n');
+    expect(rawAfter).not.toContain('<<: *base');
+
+    const shownAfter = await tco('show', 'tc-task-merge-001', '--date', DAY);
+    expect(shownAfter.body.actions).toEqual([{ type: 'open_url', url: 'https://zoom.us/j/1', openIn: 'obsidian' }]);
+
+    // Second edit is idempotent
+    const editedAgain = await tco('edit', 'tc-task-merge-001', '--action-url', 'https://zoom.us/j/1');
+    expect(editedAgain.body).toMatchObject({ success: true, changed: [] });
   });
 });

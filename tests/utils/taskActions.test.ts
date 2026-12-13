@@ -1,5 +1,6 @@
 import {
   isOpenableTaskActionUrl,
+  readObsidianTaskActions,
   readTaskActions,
   serializeTaskActions,
   taskActionsFrontmatterLines,
@@ -154,9 +155,48 @@ describe('isOpenableTaskActionUrl and validateTaskActionUrl', () => {
     }
   });
 
-  it('refuses control characters even in an otherwise valid URL', () => {
-    expect(() => validateTaskActionUrl('https://example.com/\0bad')).toThrow(TcoError);
-    expect(() => validateTaskActionUrl('https://example.com/\nbad')).toThrow(TcoError);
+  it('refuses control characters, C1 controls, and Unicode line breaks even in an otherwise valid URL', () => {
+    for (const bad of [
+      'https://example.com/\0bad',
+      'https://example.com/\nbad',
+      'https://example.com/\u0085bad',
+      'https://example.com/\u0090bad',
+      'https://example.com/\u2028bad',
+      'https://example.com/\u2029bad',
+    ]) {
+      expect(() => validateTaskActionUrl(bad)).toThrow(TcoError);
+      try {
+        validateTaskActionUrl(bad);
+      } catch (err) {
+        expect((err as TcoError).code).toBe('invalid_argument');
+      }
+    }
+  });
+});
+
+describe('readObsidianTaskActions and YAML 1.1 merge key handling', () => {
+  it('returns [] for YAML 1.1 merge keys (<<: *base) that Obsidian YAML 1.2 does not expand, and forces rewrite in updates', () => {
+    const raw = [
+      '---',
+      'taskId: tc-task-merge-1',
+      'base: &base',
+      '  type: open_url',
+      '  url: https://zoom.us/j/1',
+      'task_actions:',
+      '  - <<: *base',
+      '---',
+      '',
+    ].join('\n');
+    const obsidian = readObsidianTaskActions(raw);
+    expect(obsidian.actions).toEqual([]);
+
+    const jsYamlExpanded = {
+      task_actions: [{ type: 'open_url', url: 'https://zoom.us/j/1' }],
+    };
+    const requested: TaskAction[] = [{ type: 'open_url', url: 'https://zoom.us/j/1', openIn: 'obsidian' }];
+    const updates = taskActionsFrontmatterUpdates(requested, jsYamlExpanded, obsidian.frontmatter);
+    expect(updates).toHaveLength(1);
+    expect(updates[0][0]).toBe('task_actions');
   });
 });
 

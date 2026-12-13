@@ -11,7 +11,7 @@ import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
 import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
 import {
-  readTaskActions, TASK_ACTIONS_KEY, taskActionsFrontmatterUpdates, type TaskAction,
+  readObsidianTaskActions, readTaskActions, TASK_ACTIONS_KEY, taskActionsFrontmatterUpdates, type TaskAction,
 } from '../utils/taskActions.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -91,7 +91,11 @@ const KEYS = [
  *   (which the plugin's loader prefers over `project`) never outlives the change. The value is the
  *   bare name as `tco add` writes it; a note already on that project (`[[name]]` too) keeps its `project` line.
  */
-function frontmatterUpdates(request: EditRequest, before: Record<string, unknown>): Array<[string, unknown]> {
+function frontmatterUpdates(
+  request: EditRequest,
+  before: Record<string, unknown>,
+  obsidianBefore: Record<string, unknown>,
+): Array<[string, unknown]> {
   const updates: Array<[string, unknown]> = [];
   const value = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
   if (request.title !== undefined) updates.push(['title', request.title]);
@@ -104,7 +108,7 @@ function frontmatterUpdates(request: EditRequest, before: Record<string, unknown
     updates.push(['project_path', undefined]);
   }
   if (request.ai) updates.push(...aiFrontmatterUpdates(request.ai, before));
-  if (request.actions !== undefined) updates.push(...taskActionsFrontmatterUpdates(request.actions, before));
+  if (request.actions !== undefined) updates.push(...taskActionsFrontmatterUpdates(request.actions, before, obsidianBefore));
   return updates;
 }
 
@@ -114,7 +118,7 @@ function projectName(value: unknown): string | undefined {
   return value.match(/\[\[([^\]]+)\]\]/u)?.[1] ?? value;
 }
 
-function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields {
+function noteFields(data: Record<string, unknown>, rawBody: string, obsidianFrontmatter: Record<string, unknown>): NoteFields {
   const body = noteBody(rawBody);
   const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
   return {
@@ -123,7 +127,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
     goal: text(data.goal),
-    actions: readTaskActions(data),
+    actions: readTaskActions(obsidianFrontmatter),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
     promptLength: promptLength(rawBody),
@@ -163,22 +167,33 @@ export class TaskEditService {
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
+    const { frontmatter: obsidianBefore } = readObsidianTaskActions(raw);
     const { goal } = request;
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
 
-    const updates = [...frontmatterUpdates(request, before), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
-    const { lines, after } = editKeys(note.lines, before, updates, note.eol);
+    const updates = [...frontmatterUpdates(request, before, obsidianBefore), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
+    // When js-yaml expands YAML 1.1 merge keys (<<) differently from Obsidian's YAML 1.2,
+    // pass Obsidian's task_actions value into editKeys so it does not skip rewriting to standard YAML 1.2.
+    const forceActionRewrite = updates.some(([key]) => key === TASK_ACTIONS_KEY) &&
+      Object.hasOwn(before, TASK_ACTIONS_KEY) &&
+      !isDeepStrictEqual(before[TASK_ACTIONS_KEY], obsidianBefore[TASK_ACTIONS_KEY]);
+    const editBefore = forceActionRewrite ? { ...before, [TASK_ACTIONS_KEY]: obsidianBefore[TASK_ACTIONS_KEY] } : before;
+    const { lines, after } = editKeys(note.lines, editBefore, updates, note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
     const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
     const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
     const next = joinNote({ ...note, lines, body });
+    const { frontmatter: obsidianAfter, actions: obsidianAfterActions } = readObsidianTaskActions(next);
 
     if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
       throw new TcoError('conflict', 'After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }
 
-    const changed: string[] = KEYS.filter(key => !isDeepStrictEqual(before[key], after[key]));
+    const changed: string[] = KEYS.filter(key =>
+      key === TASK_ACTIONS_KEY
+        ? (!isDeepStrictEqual(before[key], after[key]) || !isDeepStrictEqual(obsidianBefore[key], obsidianAfter[key]))
+        : !isDeepStrictEqual(before[key], after[key]));
     if (body !== note.body) changed.push('body');
     const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
     if (next !== raw) await this.vault.writeFile(task.filePath, next);
@@ -187,11 +202,11 @@ export class TaskEditService {
       taskId,
       filePath: task.filePath,
       changed,
-      before: noteFields(before, note.body),
-      after: noteFields(after, body),
+      before: noteFields(before, note.body, obsidianBefore),
+      after: noteFields(after, body, obsidianAfter),
       ai: editedAiTask(after, body),
       ...(goal ? { goal: goalRef(goal), warnings } : {}),
-      ...(request.actions !== undefined ? { actions: readTaskActions(after) } : {}),
+      ...(request.actions !== undefined ? { actions: obsidianAfterActions } : {}),
     };
   }
 

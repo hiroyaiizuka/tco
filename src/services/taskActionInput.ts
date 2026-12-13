@@ -190,3 +190,29 @@ export async function resolvePendingTaskActions(
   }
   return resolved;
 }
+
+/**
+ * Re-verify resolved `run_ai_task` targets after a slow stdin read: a target note
+ * may have been deleted or turned into a human task while waiting on stdin.
+ */
+export async function revalidateResolvedTaskActions(
+  services: Pick<TaskSelectorServices, 'taskMutationService'>,
+  actions: readonly TaskAction[] | undefined,
+  options: { excludeTaskId?: string } = {},
+): Promise<void> {
+  if (!actions) return;
+  for (const action of actions) {
+    if (action.type !== 'run_ai_task') continue;
+    const target = await services.taskMutationService.findTaskByTaskId(action.taskId);
+    if (!target) {
+      throw new TcoError('not_found', `Task not found: ${action.taskId}`);
+    }
+    if (options.excludeTaskId !== undefined && action.taskId === options.excludeTaskId) {
+      throw new TcoError('conflict', `Task ${options.excludeTaskId} cannot start itself in --action-ai.`);
+    }
+    if (!isAiTask(target.frontmatter)) {
+      const targetTitle = displayTitle({ frontmatter: target.frontmatter, name: taskNoteName(target.filePath) });
+      throw new TcoError('ai_task', `${targetTitle} is not an AI task.`);
+    }
+  }
+}

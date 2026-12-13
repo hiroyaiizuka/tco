@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { stringify } from 'yaml';
 import { loadFrontmatter, WrittenAs } from './noteText.js';
+import { readFrontMatter } from './obsidianFrontmatter.js';
 import { isSafeString } from './security.js';
 import { TcoError } from './tcoError.js';
 
@@ -30,6 +31,7 @@ export type TaskAction = OpenUrlTaskAction | RunAiTaskAction;
 const SUPPORTED_TRIGGERS = new Set<string>(['start']);
 const BLOCKED_SCHEMES = new Set(['javascript', 'data', 'vbscript']);
 const SCHEME_PATTERN = /^([a-z][a-z0-9+.-]*):/i;
+const UNSAFE_URL_UNICODE = /[\u0080-\u009F\u2028\u2029]/u;
 
 /** Read the start actions of a task, in order. Never throws (mirrors TaskActionsConfig.readTaskActions). */
 export function readTaskActions(
@@ -44,6 +46,23 @@ export function readTaskActions(
     if (action) actions.push(action);
   }
   return actions;
+}
+
+/**
+ * Read `task_actions` using Obsidian's own YAML 1.2 parser (`yaml` v2), which
+ * does not expand YAML 1.1 merge keys (`<<`). Falls back to `{}` / `[]` on
+ * frontmatter YAML 1.2 cannot parse, matching Obsidian's metadataCache.
+ */
+export function readObsidianTaskActions(raw: string): {
+  frontmatter: Record<string, unknown>;
+  actions: TaskAction[];
+} {
+  try {
+    const frontmatter = readFrontMatter(raw.replace(/^\uFEFF/, ''));
+    return { frontmatter, actions: readTaskActions(frontmatter) };
+  } catch {
+    return { frontmatter: {}, actions: [] };
+  }
 }
 
 function readTaskAction(entry: unknown): TaskAction | null {
@@ -88,7 +107,7 @@ export function isOpenableTaskActionUrl(url: string): boolean {
 
 /** Validate a CLI `--action-url` value and return the trimmed URL. */
 export function validateTaskActionUrl(rawUrl: string): string {
-  if (!isSafeString(rawUrl)) {
+  if (!isSafeString(rawUrl) || UNSAFE_URL_UNICODE.test(rawUrl)) {
     throw new TcoError('invalid_argument', 'Invalid action URL: must not contain control characters.');
   }
   const url = rawUrl.trim();
@@ -147,22 +166,27 @@ export function taskActionsFrontmatterLines(actions: readonly TaskAction[]): rea
 /**
  * Idempotent frontmatter updates for `tco edit`:
  * - `requested.length === 0` (`--no-action`): removes `task_actions` only when the key exists.
- * - `requested.length > 0`: skips rewriting when `before.task_actions` is already an array of the
- *   exact same length that reads back identically through `readTaskActions`.
+ * - `requested.length > 0`: skips rewriting only when both `before` (js-yaml) and `obsidianBefore`
+ *   (YAML 1.2, when provided) already hold an array of the exact same length that reads back
+ *   identically through `readTaskActions`.
  */
 export function taskActionsFrontmatterUpdates(
   requested: readonly TaskAction[],
   before: Record<string, unknown>,
+  obsidianBefore?: Record<string, unknown>,
 ): Array<[string, unknown]> {
   if (requested.length === 0) {
-    return Object.hasOwn(before, TASK_ACTIONS_KEY) ? [[TASK_ACTIONS_KEY, undefined]] : [];
+    const hasKey = Object.hasOwn(before, TASK_ACTIONS_KEY) ||
+      (obsidianBefore !== undefined && Object.hasOwn(obsidianBefore, TASK_ACTIONS_KEY));
+    return hasKey ? [[TASK_ACTIONS_KEY, undefined]] : [];
   }
-  const existing = before[TASK_ACTIONS_KEY];
-  if (
-    Array.isArray(existing) &&
-    existing.length === requested.length &&
-    isDeepStrictEqual(readTaskActions(before), requested)
-  ) {
+  const matches = (fm: Record<string, unknown>): boolean => {
+    const existing = fm[TASK_ACTIONS_KEY];
+    return Array.isArray(existing) &&
+      existing.length === requested.length &&
+      isDeepStrictEqual(readTaskActions(fm), requested);
+  };
+  if (matches(before) && (obsidianBefore === undefined || matches(obsidianBefore))) {
     return [];
   }
   return [[TASK_ACTIONS_KEY, taskActionsWrittenAs(requested)]];
