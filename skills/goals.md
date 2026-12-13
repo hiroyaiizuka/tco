@@ -163,6 +163,21 @@ tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" -
 - プラグインの AI 提案適用と同じ `- YYYY-MM-DD <1行>` 形式でゴールノート末尾に追記します（`## ログ` 見出しは作りません）。ノートが `## 目的` や `## 達成ライン` で終わっている時だけ先に `## メモ`（英語見出しなら `## Notes`）を補うので、後から `tco goal edit --success-line` で書き換えても記録が消えません。
 - `--task <taskId>`（`running` や `title:<表示名>` も可）を付けると行末に `（[[...]]）` の wikilink が添えられます。並列更新で別プロセスが先にノートを書き換えていた場合は `code: "conflict"` で止まるので、読み直して再実行します。
 
+### 壁打ち・進める用の依頼文を出す
+
+ゴールやプロジェクトについて壁打ちしたい・次の一手を決めたいときは、`tco goal talk` / `tco project talk` でプラグインと同じ日本語依頼文を取得できます（読むだけで、何も書きません）。
+
+```sh
+tco goal talk "講座を出す" --json
+tco goal talk "講座を出す" --mode advance --json
+tco project talk "告知と集客" --json
+tco project talk "告知と集客" --mode advance --json
+```
+
+- `--mode` は `brainstorm`（既定・壁打ち）または `advance`（進める）です。`--json` を外すと標準出力に依頼文だけを出し、そのままパイプや貼り付けに使えます。
+- 依頼文の末尾には、本人の OK のあとに `--dry-run` で確認してから書き込む `tco` コマンド（`tco goal add` / `tco add` / `tco goal edit` / `tco goal log` / `tco project edit`）が添えられます。ノートを直接書き換えたり、プラグイン用の提案 JSON ファイルを自分で作ったりしません。
+- `tco project talk` はゴール機能がオフの Vault やゴール未設定のプロジェクトでも使えます。
+
 ## 6. 周りを見る
 
 どれも読むだけです。
@@ -195,7 +210,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
-| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json`、`tco goal log <goal> "記録" --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json`、`tco goal log <goal> "記録" --json`、`tco goal talk <goal> --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
 | `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal`、`tco project add <name> --goal <goal>`、`tco project edit <project> --goal <goal>`、`tco project edit <project> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
 
 効くゴールが無い時は、次のどちらかで進めます。

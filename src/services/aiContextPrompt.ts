@@ -2,7 +2,7 @@
  * The goal path and project instructions the TaskChute plugin puts at the head
  * of an AI task's first prompt, written character for character as the plugin
  * writes them in Japanese. Copied from taskchute-for-obsidian at commit
- * 247a40dd (v3.1.1):
+ * 1ac4f7be (v3.1.3):
  *
  * - src/features/ai-task/services/AiTaskInitialPrompt.ts: buildGoalPathBlock,
  *   buildProjectInstructionsBlock, and the join in composeAiTaskInitialPromptWithContext
@@ -26,6 +26,7 @@ const BLOCK_SEPARATOR = '\n\n---\n\n';
 const PATH_PROMPT = {
   heading: 'ゴールの道筋',
   introTask: 'このタスクは、下のゴールに向けたものです。いちばん上のゴールから、このタスクのゴールまで順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。',
+  introGoal: '取り組むゴールは下のいちばん最後のものです。その上のゴールは、このゴールが役立つ先で、いちばん上のゴールから順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。',
   purpose: '目的：{value}',
   successLine: '達成ライン：{value}',
   note: 'ノート：{value}',
@@ -86,15 +87,16 @@ export function buildProjectInstructionsBlock(instructions: ProjectInstructionsF
  */
 export function buildGoalPathBlock(
   entries: readonly GoalPathEntryForPrompt[],
-  options: { askForProgress?: boolean } = {},
+  options: { askForProgress?: boolean; subject?: 'task' | 'goal' } = {},
 ): string | null {
   if (entries.length === 0) return null;
   const fields = entries.map(entry => ({
     purpose: entry.purpose.trim(),
     successLine: entry.successLine.trim(),
   }));
+  const intro = options.subject === 'goal' ? PATH_PROMPT.introGoal : PATH_PROMPT.introTask;
   const render = (withProgress: boolean): string => {
-    const lines = [`# ${PATH_PROMPT.heading}`, '', PATH_PROMPT.introTask];
+    const lines = [`# ${PATH_PROMPT.heading}`, '', intro];
     entries.forEach((entry, index) => {
       lines.push('', `## ${index + 1}. ${entry.name}`);
       if (fields[index].purpose) lines.push('', applyVariables(PATH_PROMPT.purpose, { value: fields[index].purpose }));

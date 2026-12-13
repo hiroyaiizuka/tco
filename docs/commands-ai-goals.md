@@ -602,6 +602,42 @@ tco goal log "講座で見せる" "確認済み" --dry-run --json
 }
 ```
 
+## `tco goal talk <ゴール>` - ゴールの壁打ち・進める依頼文を出す
+
+TaskChute プラグイン 3.1.3 のゴール画面「AI ▾ → 壁打ちする / 進める」（`goalSession.ts`）と同じ日本語依頼文を出力します。提案ファイル（JSON）の書き込み箇所だけは、ターミナル上の AI エージェントが `--dry-run` で確認してから書き込める `tco` コマンド案内に置き換えています。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 壁打ち（既定 --mode brainstorm）の依頼文をそのまま出力
+tco goal talk "講座を出す"
+
+# 進める（--mode advance）の依頼文を出力
+tco goal talk "講座を出す" --mode advance
+
+# JSON で取得（prompt・target・mode・warnings）
+tco goal talk "講座を出す" --mode brainstorm --json
+```
+
+- `<ゴール>` は `tco goal show` と同じく Vault 相対パス・ノート名（どちらも `.md` は省略可）・表示名で解決します（空／空白のみは `invalid_argument`、ゴール機能オフは `goal_feature_off`、未検出は `not_found`、複数候補は `ambiguous`＋`candidates`）。
+- `--mode <mode>` は `brainstorm`（既定）または `advance`。それ以外の値は Vault を読む前に `code: "invalid_argument"` で exit 1 になります。
+- `--json` 無しでは `stdout` に依頼文のみを出力し、`warnings` がある時だけ `stderr` に件数案内を出します。`--dry-run` や `TCO_READONLY=1` でも書き込み 0 のまま通常動作します。
+- 先頭の `# ゴールの道筋` はプラグインと同じ `subject: 'goal'`（最大 3 段、3000 字上限）で組み立てます。依頼文本文の `{name}` にはノート名（ファイル basename）、`--json` の `target.name` には表示名が入ります。ゴール名に `#` 等が含まれ `[[リンク]]` で参照できない場合は、末尾に改名相談の案内を添えます。
+
+**JSON出力例（`tco goal talk "講座を出す" --json`）：**
+
+```json
+{
+  "success": true,
+  "prompt": "# ゴールの道筋\n\n...",
+  "target": {
+    "kind": "goal",
+    "path": "TaskChute/Goals/Goal - 講座を出す.md",
+    "name": "講座を出す"
+  },
+  "mode": "brainstorm",
+  "warnings": []
+}
+```
+
 ---
 
 ## `tco project list` / `tco project show` - プロジェクトの状態・ゴール・AI への指示を読む
@@ -791,6 +827,42 @@ tco project edit "Launch" --status done --dry-run --json
 ```
 
 `room` は部屋を新しく作った時（部屋なしからの作成・旧指示ノートからの移行）だけ `{ path, agents, claude, memory, sources }` になり、既存の部屋を更新しただけ・変更なしの時は `null` です。
+
+## `tco project talk <プロジェクト>` - プロジェクトの壁打ち・進める依頼文を出す
+
+TaskChute プラグイン 3.1.3 のプロジェクト行「AI ▾ → 壁打ちする / 進める」（`goalSession.ts`）と同じ日本語依頼文を出力します。提案ファイル（JSON）の書き込み箇所だけを `--dry-run` 先行の `tco` コマンド案内に置き換えています。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+
+```bash
+# 壁打ち（既定 --mode brainstorm）の依頼文をそのまま出力
+tco project talk "告知と集客"
+
+# 進める（--mode advance）の依頼文を出力
+tco project talk "告知と集客" --mode advance
+
+# JSON で取得（prompt・target・mode・warnings）
+tco project talk "告知と集客" --mode advance --json
+```
+
+- `<プロジェクト>` は `tco project show` と同じく Vault 相対パス・ノート名（`.md` は省略可）・表示名で解決します（空／空白のみは `invalid_argument`、未検出は `not_found`、複数候補は `ambiguous`＋`candidates`）。
+- ゴール機能がオフの Vault やゴール未設定のプロジェクトでも動作します（その場合は `# ゴールの道筋` と `ゴール：...` 行が省略されます）。
+- `ai_instructions` が実在する `.md` ファイルに解決される場合、プラグインの `ProjectInstructionsStore.findNote` と同じく `AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出力されます。
+- つながっている既存タスク一覧（サブタスク含む）は `goal_order` → 表示名 → パス順で `このプロジェクトにある今のタスク：` に並びます。
+
+**JSON出力例（`tco project talk "告知と集客" --mode advance --json`）：**
+
+```json
+{
+  "success": true,
+  "prompt": "# ゴールの道筋\n\n...",
+  "target": {
+    "kind": "project",
+    "path": "TaskChute/Projects/Project - 告知と集客.md",
+    "name": "告知と集客"
+  },
+  "mode": "advance",
+  "warnings": []
+}
+```
 
 ## `tco context <taskId>` - このタスクは何のため？（ゴールの道筋と AI への指示）
 

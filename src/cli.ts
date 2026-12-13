@@ -33,6 +33,7 @@ import { ProjectService } from './services/ProjectService.js';
 import { ProjectCreateService } from './services/ProjectCreateService.js';
 import { ProjectEditService } from './services/ProjectEditService.js';
 import { TaskContextService } from './services/TaskContextService.js';
+import { TalkService } from './services/TalkService.js';
 import { TodayService } from './services/TodayService.js';
 import { initCommand } from './commands/init.js';
 import { todayCommand } from './commands/today.js';
@@ -69,10 +70,12 @@ import { goalLogCommand } from './commands/goalLog.js';
 import { goalListCommand } from './commands/goalList.js';
 import { goalTreeCommand } from './commands/goalTree.js';
 import { goalShowCommand } from './commands/goalShow.js';
+import { goalTalkCommand } from './commands/goalTalk.js';
 import { projectAddCommand } from './commands/projectAdd.js';
 import { projectEditCommand, type ProjectEditOptions } from './commands/projectEdit.js';
 import { projectListCommand } from './commands/projectList.js';
 import { projectShowCommand } from './commands/projectShow.js';
+import { projectTalkCommand } from './commands/projectTalk.js';
 import { contextCommand } from './commands/context.js';
 import { skillsListCommand } from './commands/skillsList.js';
 import { skillsGetCommand } from './commands/skillsGet.js';
@@ -112,6 +115,7 @@ export interface ServiceContainer {
   projectCreateService: ProjectCreateService;
   projectEditService: ProjectEditService;
   taskContextService: TaskContextService;
+  talkService: TalkService;
   todayService: TodayService;
 }
 
@@ -198,6 +202,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
+    talkService: new TalkService(vault, pathService, settingsService, goalService),
     todayService: new TodayService(
       vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, aiRunLogService, goalService, projectService,
     ),
@@ -603,12 +608,16 @@ export function createProgram(): Command {
     .option('--no-action', 'Remove all start actions (task_actions)');
   // --time and --no-time share one value, so the last one would win silently; record each flag given to refuse both.
   const given = new Set<string>();
+  const goalTalkGiven = new Set<string>();
+  const projectTalkGiven = new Set<string>();
   for (const option of edit.options) edit.on(`option:${option.name()}`, () => given.add(option.name()));
   program.hook('preSubcommand', () => {
     addActionTokens.length = 0;
     addGiven.clear();
     editActionTokens.length = 0;
     given.clear();
+    goalTalkGiven.clear();
+    projectTalkGiven.clear();
   });
   edit.action(async (
     taskId: string,
@@ -819,6 +828,23 @@ export function createProgram(): Command {
       });
     });
 
+  // tco goal talk <goal>
+  const goalTalk = goal
+    .command('talk')
+    .description('Print the AI session prompt for brainstorming or advancing a goal (reads only; writes nothing)')
+    .argument('<goal>', 'Vault path, note name, or display name (without goalTitlePrefix) of the goal')
+    .option('--mode <mode>', 'Session mode: brainstorm (default) or advance');
+  goal.hook('preSubcommand', () => {
+    goalTalkGiven.clear();
+  });
+  goalTalk.on('option:mode', () => goalTalkGiven.add('mode'));
+  goalTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
+    const mode = goalTalkGiven.has('mode') ? cmdOpts.mode : undefined;
+    await withServices(program, async (services, { json }) => {
+      await goalTalkCommand(services, query, { json, mode });
+    });
+  });
+
   // tco project <subcommand>: Projects
   const project = program
     .command('project')
@@ -884,6 +910,23 @@ export function createProgram(): Command {
         await projectShowCommand(services, query, { json });
       });
     });
+
+  // tco project talk <project>
+  const projectTalk = project
+    .command('talk')
+    .description('Print the AI session prompt for brainstorming or advancing a project (reads only; writes nothing)')
+    .argument('<project>', 'Vault path, note name, or display name of the project')
+    .option('--mode <mode>', 'Session mode: brainstorm (default) or advance');
+  project.hook('preSubcommand', () => {
+    projectTalkGiven.clear();
+  });
+  projectTalk.on('option:mode', () => projectTalkGiven.add('mode'));
+  projectTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
+    const mode = projectTalkGiven.has('mode') ? cmdOpts.mode : undefined;
+    await withServices(program, async (services, { json }) => {
+      await projectTalkCommand(services, query, { json, mode });
+    });
+  });
 
   // tco skills <subcommand>: guides bundled in this tco, read before using it. No vault.
   const skills = program

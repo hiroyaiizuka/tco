@@ -34,6 +34,7 @@ src/
 │   ├─ ProjectEditService   project edit（プロジェクトノートの status・goal・ai_instructions を行単位で書き換え、AI への指示を部屋へ書く・移行する）
 │   ├─ projectRoom      project add / project edit が使う AI の部屋の名前・中身・`ai_instructions`・`legacyToAgents`・`replaceBody`（プラグインの `ProjectInstructionsStore` の写し）
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
+│   ├─ TalkService          goal talk / project talk（壁打ち・進める用の日本語 AI 依頼文。文面組み立ては `goalTalkPrompt.ts`、Obsidian YAML 1.2 読み込みは `talkVault.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
 │   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
@@ -75,6 +76,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-14 `tco goal talk` / `tco project talk`（LEV-472）。TaskChute プラグイン `3.1.3`（`1ac4f7be`）の `goalSessionPrompts.ts`（`JA`・`fillPrompt`）・`goalSession.ts`・`AiTaskInitialPrompt.ts`（`buildGoalPathBlock(..., { subject: 'goal' })`）・`ja.ts`（`goals.pathPrompt.introGoal`）・`ProjectInstructionsStore.findNote` を `goalTalkPrompt.ts`・`talkVault.ts`・`TalkService.ts` に移植し、提案ファイル（JSON）書き込みに関する 2 行と末尾ブロックのみを案A（`--dry-run` 先行の `tco` コマンド案内、シェル引数は `shellQuote` でエスケープ）へ置換した。プロンプト本文の `{name}` / `{goal}` はプラグインに合わせてファイル basename、`--json` の `target.name` は `goal show` / `project show` に合わせて表示名とする。`talkVault.ts` は Obsidian YAML 1.2（`hasObsidianFrontMatter` / `readFrontMatter`）で frontmatter を読むため YAML 1.1 マージキー（`<<: *base`）や不正区切り（`--- `）由来の偽リンクを拾わず、`listVaultAndTaskFiles` でシンボリックリンク化されたフォルダも補完する。`src/cli.ts` では `goalTalkGiven` / `projectTalkGiven` を `preSubcommand` でクリアして同一 `createProgram()` インスタンス再利用時の `--mode` 残留を防ぐ。崩れる条件：プラグインが `goalSessionPrompts.ts`・`goalSession.ts`・`ja.ts` の `introGoal` 文面や `ProjectInstructionsStore.findNote` の仕様を変えた場合は fixture テストと文面を更新する。
 
 - 2026-12-12 タスクセレクタ（`running`・`title:<表示名>`）と共通エラー基盤（`code`）（LEV-475）。`src/utils/tcoError.ts` に 9 種類の `ErrorCode`（`not_found`・`ambiguous`・`readonly`・`invalid_argument`・`ai_task`・`goal_feature_off`・`conflict`・`io_error`・`internal_error`）と `TcoError`（`code`・`exitCode`・`details`）・`UsageError`・`classifyError`・`failCommand`・`AsyncLocalStorage` ベースの `exitCli` / `CliExit` を集約した。`AiTaskStartRefused`・`GoalLookupError`・`ProjectLookupError` は `TcoError` を継承し、既存の `reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` を一切変えず・消さずに `code` を追加（additive）した。`writeGuard.ts` は `runInExitBoundary` でコマンドを実行して `CliExit` を捕まえ、`console.log` 復元と保留バッファ `held` のフラッシュ後に `process.exit(exitCode)` を呼ぶことで、`--dry-run` / `TCO_READONLY=1` / `read-only-command` 下でも exit 1 / 将来の exit 2 時に stdout が消失・二重出力しないようにした。タスクセレクタは `src/services/taskSelector.ts` に集約し、全 18 コマンドで `tc-task-<id>`（Vault 追加走査なし）・`running`（`stop` / `comment` / `reset` の行単位コマンドでは未指定の `date`/`instance` へ解決結果を補完して複製行 1 件や前日開始の日付跨ぎ 1 件も直接操作可能、2 タイマー以上は `ambiguous`＋`candidates`。ノート単位コマンドは同一 `taskId` に重複排除）・`title:<表示名>`（`displayTitle` の NFC 完全一致で対象日ボード行 `day.instances` → 0 件なら全タスクノート `day.tasks` の 2 段解決、`taskId` 重複排除）を提供する。`classifyError` と `textInput.ts` は Jest VM 等のクロスレルム `ErrnoException` でも `ENOENT` を `not_found`・その他 FS エラーを `io_error` に分類できるよう `instanceof Error` に依存せず `code` プロパティを読む。
 
