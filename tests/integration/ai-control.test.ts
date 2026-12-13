@@ -719,6 +719,9 @@ describe('tco ai start / stop / close (integration)', () => {
       ['unsupported schemaVersion', { schemaVersion: 2, op: 'start-ai', ok: true, runs: [] }],
       ['mismatched op', { schemaVersion: 1, op: 'stop-ai', ok: true, runs: [] }],
       ['malformed run entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [{ runId: '', kind: 'bogus' } as unknown as AiRequestRunInfo] }],
+      ['malformed timers entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], timers: [null] as unknown as AiRequestResponse['timers'] }],
+      ['malformed task entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], task: { taskId: 123 } as unknown as AiRequestResponse['task'] }],
+      ['malformed candidates entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], candidates: [null] as unknown as AiRequestResponse['candidates'] }],
     ])('rejects %s with io_error and still deletes the answer file', async (_label, payload) => {
       let answerRel = '';
       const { services } = await createHarness(async ({ params }, logFolder) => {
@@ -863,6 +866,103 @@ describe('tco ai start / stop / close (integration)', () => {
         expect.stringContaining(stepFiles[0]),
         expect.stringContaining(stepFiles[1]),
       ]);
+    });
+
+    it('preserves io_error classification when readFile throws raw EACCES and deleteFile also fails', async () => {
+      let answerRel = '';
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        answerRel = await writeAtomicAnswer(logFolder, params.requestId, { op: 'start-ai', ok: true, runs: [] });
+      });
+      const origRead = services.vault.readFile.bind(services.vault);
+      jest.spyOn(services.vault, 'readFile').mockImplementation(async relPath => {
+        if (relPath === answerRel) {
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        }
+        return origRead(relPath);
+      });
+      jest.spyOn(services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const res = await runCommand(() => aiStartCommand(services, AI_TASK_ID, { json: true }, NOW));
+      expect(res.exitCode).toBe(1);
+      expect(res.body).toMatchObject({
+        success: false,
+        code: 'io_error',
+        warnings: [expect.stringContaining(answerRel)],
+      });
+
+      const errSpy = jest.mocked(console.error);
+      errSpy.mockClear();
+      await aiStartCommand(services, AI_TASK_ID, { json: false }, NOW);
+      const stderrText = errSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(stderrText).toContain('Error: EACCES: permission denied');
+      expect(stderrText).toContain('Warning: Failed to delete response file');
+    });
+
+    it('rejects timers: [null] in ai-status and stop-timer with io_error and propagates delete warnings (JSON & stderr)', async () => {
+      // Case A: corrupted timers in step 1 (ai-status)
+      let step1File = '';
+      const h1 = await createHarness(async ({ params }, logFolder) => {
+        step1File = await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'ai-status',
+          ok: true,
+          runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+          timers: [null] as unknown as AiRequestResponse['timers'],
+        });
+      });
+      jest.spyOn(h1.services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const r1 = await runCommand(() => aiStopCommand(h1.services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+      expect(r1.exitCode).toBe(1);
+      expect(r1.body).toMatchObject({
+        success: false,
+        code: 'io_error',
+        warnings: [expect.stringContaining(step1File)],
+      });
+
+      // Case B: valid step 1 (with delete failure) + corrupted timers in step 2 (with delete failure)
+      const stepFiles: string[] = [];
+      const h2 = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+            timers: [{
+              taskId: AI_TASK_ID,
+              path: 'TaskChute/Task/AI Digest.md',
+              name: 'AI Digest',
+              instanceId: 'inst-1',
+              startedAt: '2026-12-14T01:00:00.000Z',
+            }],
+          }));
+        } else {
+          stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            runs: [],
+            timers: [null] as unknown as AiRequestResponse['timers'],
+          }));
+        }
+      });
+      jest.spyOn(h2.services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const r2 = await runCommand(() => aiStopCommand(h2.services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+      expect(r2.exitCode).toBe(1);
+      expect(r2.body).toMatchObject({
+        success: false,
+        code: 'io_error',
+        warnings: [
+          expect.stringContaining(stepFiles[0]),
+          expect.stringContaining(stepFiles[1]),
+        ],
+      });
+
+      const errSpy = jest.mocked(console.error);
+      errSpy.mockClear();
+      await aiStopCommand(h2.services, undefined, { json: false, run: 'ai-run-A', timer: true }, NOW);
+      const stderrText = errSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(stderrText).toContain('Error: Malformed timers entry');
+      expect((stderrText.match(/Warning: Failed to delete response file/g) ?? []).length).toBe(2);
     });
 
     it('times out with io_error and reason: timeout when Obsidian does not answer', async () => {

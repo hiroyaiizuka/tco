@@ -163,6 +163,26 @@ function isValidRunInfo(value: unknown): value is AiRequestRunInfo {
   );
 }
 
+function isValidTaskInfo(value: unknown): value is AiRequestTaskInfo {
+  if (!isObject(value)) return false;
+  return (
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    typeof value.path === 'string' &&
+    typeof value.name === 'string'
+  );
+}
+
+function isValidTimerInfo(value: unknown): value is AiRequestTimerInfo {
+  if (!isObject(value)) return false;
+  return (
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    typeof value.path === 'string' &&
+    typeof value.name === 'string' &&
+    (value.instanceId === null || typeof value.instanceId === 'string') &&
+    (value.startedAt === null || typeof value.startedAt === 'string')
+  );
+}
+
 export function parseAiRequestResponse(
   raw: string,
   expectedRequestId: string,
@@ -209,6 +229,15 @@ export function parseAiRequestResponse(
   }
   if (!parsed.runs.every(isValidRunInfo)) {
     throw new TcoError('io_error', `Malformed run entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.timers !== undefined && (!Array.isArray(parsed.timers) || !parsed.timers.every(isValidTimerInfo))) {
+    throw new TcoError('io_error', `Malformed timers entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.task !== undefined && !isValidTaskInfo(parsed.task)) {
+    throw new TcoError('io_error', `Malformed task entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.candidates !== undefined && (!Array.isArray(parsed.candidates) || !parsed.candidates.every(isValidTaskInfo))) {
+    throw new TcoError('io_error', `Malformed candidates entry in TaskChute response (${responseRelPath}).`);
   }
   return parsed as unknown as AiRequestResponse;
 }

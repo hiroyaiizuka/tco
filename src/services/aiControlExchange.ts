@@ -8,7 +8,7 @@ import {
   type AiRequestResponse,
   type AiRequestRunInfo,
 } from './aiControlProtocol.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 
 export interface RequestExchangeResult {
   response: AiRequestResponse;
@@ -45,18 +45,15 @@ export function attachWarningsToError(
   { prepend = false }: { prepend?: boolean } = {},
 ): unknown {
   if (warnings.length === 0) return err;
-  if (err instanceof TcoError) {
-    const existing = extractErrorWarnings(err);
-    const merged = prepend ? [...warnings, ...existing] : [...existing, ...warnings];
-    return new TcoError(err.code, err.message, {
-      exitCode: err.exitCode,
-      cause: err.cause,
-      details: { ...err.details, warnings: merged },
-    });
-  }
-  return new TcoError('internal_error', err instanceof Error ? err.message : String(err), {
-    cause: err,
-    details: { warnings: [...warnings] },
+  const classified = classifyError(err);
+  const existing = Array.isArray(classified.details?.warnings)
+    ? classified.details.warnings.filter((w): w is string => typeof w === 'string')
+    : [];
+  const merged = prepend ? [...warnings, ...existing] : [...existing, ...warnings];
+  return new TcoError(classified.code, classified.message, {
+    exitCode: classified.exitCode,
+    cause: err instanceof TcoError ? err.cause : err,
+    details: { ...classified.details, warnings: merged },
   });
 }
 
