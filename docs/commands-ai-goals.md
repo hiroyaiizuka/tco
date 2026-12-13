@@ -1,10 +1,148 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
-`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
+`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
+
+## `tco ai start` - AI タスクを今すぐ始める
+
+起動中の Obsidian（TaskChute Plus 3.1.2+・Pro ライセンス有効）へ `obsidian://taskchute?op=start-ai` を送り、AI タスクを今すぐ始めます（画面の ▶ と同じ経路）。返答はプラグインが書く `<ログフォルダ>/ai-requests/<requestId>.json` から読み、読み取り後にその返答ファイルを削除します。
+
+```bash
+# taskId / title:<表示名> / running で AI タスクを即時起動
+tco ai start tc-task-abc12345 --json
+tco ai start "title:朝のレビューAI" --json
+
+# 発火せず、送る予定の URI だけ確かめる
+tco ai start tc-task-abc12345 --dry-run --json
+```
+
+- 送信前に Obsidian が起動中かを確認します（macOS: `pgrep -xi Obsidian`、Linux: `pgrep -xi obsidian`、Windows: `tasklist` CSV 判定）。閉じていれば Obsidian を起動せず `code: "conflict"`・`reason: "obsidian_not_running"` で exit 1 になります。
+- 送信前に Vault 内のタスクノートを検証し、不在なら `not_found`、人間タスク（`ai_task: true` でない）なら `ai_task` で URI を送らずに exit 1 になります。
+- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。
+- 既に実行中（`reason: "already_running"`）やキュー投入（`reason: "queued"`）も exit 0 で正常受理します。
+- Pro ライセンス未有効（`unlicensed`）・AI 設定オフ／母艦でない端末（`ai_disabled`）・起動失敗（`start_failed`）などは `code: "conflict"`、15 秒以内に返答が届かない時は `code: "io_error"`（`reason: "timeout"`）で exit 1 になります。失敗時も返答ファイルは削除します。
+- `--dry-run` は OS プロセス確認も URI 発火もせず `plannedWrites` に `{ op: "uri", path: "obsidian://taskchute?..." }` を出します。`TCO_READONLY=1` は同じく URI を送らず `code: "readonly"` で exit 1 になります。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-start",
+  "requestId": "tco-req-...",
+  "taskId": "tc-task-abc12345",
+  "title": "朝のレビューAI",
+  "filePath": "TaskChute/Tasks/朝のレビューAI.md",
+  "runId": "ai-run-...",
+  "status": "running",
+  "alreadyRunning": false,
+  "queued": false,
+  "reason": null,
+  "runs": [],
+  "handledAt": "2026-12-14T01:00:00.000Z"
+}
+```
+
+---
+
+## `tco ai stop` - 実行中の AI タスクを止める
+
+起動中の Obsidian へ停止リクエストを送り、AI タスクを止めます。`<taskId>` と `--run <runId>` のどちらか一方のみ指定します（両方省略・両方同時は `code: "invalid_argument"` で exit 1）。
+
+```bash
+# AI プロセスだけ止める（タイマーは残る。op=stop-ai）
+tco ai stop tc-task-abc12345 --json
+tco ai stop --run ai-run-001 --json
+
+# AI と TaskChute のタイマーを両方止める（画面の ■ と同じ。op=stop-timer）
+tco ai stop tc-task-abc12345 --timer --json
+tco ai stop --run ai-run-001 --timer --json
+```
+
+- 既定（`--timer` なし）は AI プロセスだけを止めます（`op=stop-ai`）。`--timer` を付けると TaskChute のタイマーも一緒に止めます（`op=stop-timer`）。
+- `--run <runId>` と `--timer` を併用した時は安全のため 2 段階で動きます：まず `op=ai-status` で `runId` の実在と状態を確認し、活動中（`starting` / `running` / `stopping`）の AI タスク実行だった場合だけその `taskId` を明示して `op=stop-timer` を送ります。既に終了済みの `runId` では `op=stop-timer` を絶対に送らず `alreadyStopped: true, reason: "not_running"` で安全に exit 0 になります（別の新しい試行のタイマーを誤って止めないため）。ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。
+- すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-stop",
+  "op": "stop-timer",
+  "requestId": "tco-req-...",
+  "taskId": "tc-task-abc12345",
+  "runId": "ai-run-...",
+  "timer": true,
+  "alreadyStopped": false,
+  "reason": null,
+  "runs": [],
+  "timers": [],
+  "handledAt": "2026-12-14T01:05:00.000Z"
+}
+```
+
+---
+
+## `tco ai close` - 終了した AI タスクのタブを閉じる
+
+起動中の Obsidian で終了済みの AI 実行タブを閉じます（画面のタブの × と同じ `op=close-ai-tabs`）。実行中のタブは閉じず、実行中の `--run` を直接指定した場合は `code: "conflict"`（`reason: "run_active"`）になります。
+
+```bash
+# 終了済みの AI タスクのタブを一括で閉じる（既定 --scope task）
+tco ai close --json
+
+# ゴール・プロジェクトの壁打ちセッションや端末の終了済みタブも含めて全部閉じる
+tco ai close --scope all --json
+
+# 特定のタスク／特定の runId の終了済みタブだけ閉じる
+tco ai close tc-task-abc12345 --json
+tco ai close --run ai-run-001 --json
+```
+
+- `<taskId>` と `--run <runId>` は同時指定できません（両方省略は可）。
+- `--scope` は `task`（既定：AI タスクのみ）または `all`（ゴール・プロジェクトのセッションや端末タブも含む）を指定します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-close",
+  "scope": "task",
+  "requestId": "tco-req-...",
+  "taskId": null,
+  "runId": null,
+  "closedCount": 1,
+  "runs": [],
+  "handledAt": "2026-12-14T01:06:00.000Z"
+}
+```
+
+### Evergreens の見回り bot を旧方式（画面の × と ■）から乗り換える手順
+
+これまで Evergreens の見回り bot は、Obsidian の画面上で終了タブの × と実行中行の ■ を UI 操作（クリック／DOM 操作）で押していました。`tco ai stop` / `tco ai close` を使うと、画面操作やフォーカス奪取なしで安全に同じ掃除ができます。
+
+1. **前提を確認する**：母艦の Obsidian で TaskChute Plus 3.1.2 以上・Pro ライセンスが有効で、`tco doctor --json` が緑であることを確かめます。
+2. **まず `--dry-run` で URI を確かめる**：
+   ```bash
+   tco ai close --dry-run --json
+   tco ai stop <taskId> --timer --dry-run --json
+   ```
+3. **終了済みタブ掃除（旧：タブの × を押す）を置き換える**：
+   - AI タスクの終了済みタブだけを片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブには触れません。`closedCount` で閉じた件数を確認できます）。
+   - 壁打ちセッションや端末の終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
+4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
+   - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
+   - 特定の実行（`runId`）だけを止めたい場合は `tco ai stop --run <runId> --timer --json` を使います（その `runId` が既に終わっていればタイマーを誤爆せず `alreadyStopped: true` で戻ります）。
+5. **エラー時のリトライ方針を合わせる**：
+   - `code: "conflict"`・`reason: "obsidian_not_running"` なら Obsidian が閉じているので起動せず見送ります。
+   - `code: "io_error"`・`reason: "timeout"` なら Obsidian が応答できなかったため次回巡回で再試行します。
+
+---
 
 ## `tco ai schedule` - AI タスクを今日の時刻に予約する
 

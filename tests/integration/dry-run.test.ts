@@ -5,6 +5,7 @@ import type { Command } from 'commander';
 import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
+import { UriDispatchService } from '../../src/services/UriDispatchService';
 import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox, posixRelative } from './execution-sandbox';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
@@ -13,7 +14,7 @@ const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', '
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
 /** Commands that write nothing; --dry-run and TCO_READONLY leave them as they are. */
 const READ_ONLY_COMMANDS = ['today', 'list', 'show', 'log', 'doctor', 'ai logs', 'goal list', 'goal tree', 'goal show', 'project list', 'project show', 'context', 'skills list', 'skills get'];
-const VAULT_WRITES = ['writeFile', 'writeFileIfUnchanged', 'appendFile', 'createFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
+const VAULT_WRITES = ['writeFile', 'writeFileIfUnchanged', 'appendFile', 'createFile', 'deleteFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
 
 interface Run {
   exitCode: number | undefined;
@@ -63,6 +64,7 @@ describe('--dry-run and TCO_READONLY', () => {
           ...ASYNC_FS_WRITES.map(name => jest.spyOn(fsp, name)),
           ...SYNC_FS_WRITES.map(name => jest.spyOn(fs, name)),
           ...VAULT_WRITES.map(name => jest.spyOn(VaultService.prototype, name)),
+          jest.spyOn(UriDispatchService.prototype, 'dispatch'),
         ]
       : [];
     try {
@@ -89,13 +91,17 @@ describe('--dry-run and TCO_READONLY', () => {
     expect(run.body.success).toBe(true);
   }
 
-  /** plannedWrites as `op path-under-the-sandbox`, for literal comparison. */
+  /** plannedWrites as `op path-under-the-sandbox` (or `uri obsidian://...`), for literal comparison. */
   function planned(body: Record<string, unknown>): string[] {
-    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => `${w.op} ${posixRelative(sandbox.workDir, w.path)}`);
+    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => (
+      w.op === 'uri' ? `${w.op} ${w.path}` : `${w.op} ${posixRelative(sandbox.workDir, w.path)}`
+    ));
   }
 
   const month = (): string => formatDate(new Date()).slice(0, 7);
   const LOG = 'vault/TaskChute/Log';
+  let aiStartTaskId = '';
+  let aiStopTaskId = '';
 
   interface Case {
     command: string;
@@ -214,6 +220,29 @@ describe('--dry-run and TCO_READONLY', () => {
         return ['ai', 'unlink', taskId];
       },
       writes: () => ['write vault/TaskChute/Task/Unlinked AI.md'],
+    },
+    {
+      command: 'ai start',
+      prepare: async () => {
+        const taskId = await add('Startable AI', '--ai', '--prompt', 'Summarize');
+        aiStartTaskId = taskId;
+        return ['ai', 'start', taskId];
+      },
+      writes: () => [`uri obsidian://taskchute?vault=vault&op=start-ai&requestId=<new requestId>&taskId=${aiStartTaskId}`],
+    },
+    {
+      command: 'ai stop',
+      prepare: async () => {
+        const taskId = await add('Stoppable AI', '--ai', '--prompt', 'Summarize');
+        aiStopTaskId = taskId;
+        return ['ai', 'stop', taskId];
+      },
+      writes: () => [`uri obsidian://taskchute?vault=vault&op=stop-ai&requestId=<new requestId>&taskId=${aiStopTaskId}`],
+    },
+    {
+      command: 'ai close',
+      prepare: async () => ['ai', 'close'],
+      writes: () => ['uri obsidian://taskchute?vault=vault&op=close-ai-tabs&requestId=<new requestId>&scope=task'],
     },
     {
       command: 'goal add',

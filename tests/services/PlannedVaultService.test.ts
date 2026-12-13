@@ -13,6 +13,7 @@ import { WritePlan } from '../../src/utils/writePlan';
 const NON_WRITING = new Set([
   'constructor',
   'resolve',
+  'getVaultName',
   'toVaultRelative',
   'canWrite',
   'canAppend',
@@ -60,6 +61,8 @@ describe('PlannedVaultService', () => {
     expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{}')).toBe(false);
     await vault.ensureVaultDir('TaskChute/New');
     expect(await vault.moveToTrash('TaskChute/Task/daily-task.md')).toBe('.trash/daily-task.md');
+    await vault.deleteFile('TaskChute/Task/routine-task.md');
+    await vault.deleteFile('TaskChute/Task/does-not-exist.md');
 
     expect(plan.writes).toEqual([
       { op: 'write', path: join(vaultPath, 'TaskChute/Log/running-task.json'), bytes: 2 },
@@ -67,7 +70,9 @@ describe('PlannedVaultService', () => {
       { op: 'create', path: join(vaultPath, 'TaskChute/Log/2026-12-state.json'), bytes: 2 },
       { op: 'mkdir', path: join(vaultPath, 'TaskChute/New') },
       { op: 'trash', path: join(vaultPath, 'TaskChute/Task/daily-task.md') },
+      { op: 'delete', path: join(vaultPath, 'TaskChute/Task/routine-task.md') },
     ]);
+    expect(vault.fileExists('TaskChute/Task/routine-task.md')).toBe(false);
     expect(await readdir(join(vaultPath, 'TaskChute/Log'))).toEqual(before);
     expect(await readdir(vaultPath)).not.toContain('.trash');
     expect(await readdir(join(vaultPath, 'TaskChute'))).not.toContain('New');

@@ -81,6 +81,11 @@ export class VaultService {
     return resolved;
   }
 
+  /** Vault folder name (matches Obsidian's window.app.vault.getName()). */
+  getVaultName(): string {
+    return basename(this.vaultPath);
+  }
+
   /** Convert absolute path to vault-relative path (forward slash) */
   toVaultRelative(absolutePath: string): string {
     return relative(this.vaultPath, absolutePath).replace(/\\/g, '/');
@@ -354,6 +359,17 @@ export class VaultService {
       }
     }
     return made;
+  }
+
+  /** Permanently delete a file inside the vault (idempotent: ignores ENOENT). */
+  async deleteFile(vaultRelativePath: string): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    try {
+      await unlink(absPath);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw err;
+    }
   }
 
   /** Removes a file this run made (to undo a command that failed partway); never anything else. */

@@ -112,7 +112,7 @@ describe('tco goal log (LEV-486)', () => {
     await enableGoals();
     await tco('goal', 'add', '講座で見せる');
 
-    const slide = await tco('add', 'スライドを作る');
+    const slide = await tco('add', 'スライドを作る', '--date', '2026-12-12');
     const slideId = slide.body.taskId as string;
 
     const renamed = await tco('add', 'task-file-name');
