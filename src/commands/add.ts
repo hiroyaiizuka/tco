@@ -3,7 +3,12 @@ import {
   collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
   type TaskActionToken,
 } from '../services/taskActionInput.js';
+import { goalsFolderOf } from '../services/GoalService.js';
 import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
+import {
+  chooseParentTask, inheritedParentProject, parentTaskRef, parentTaskValue, revalidateParentTaskChoice,
+  type ParentTaskChosen,
+} from '../services/taskParent.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
   aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
@@ -25,6 +30,8 @@ export interface AddOptions {
   project?: string;
   /** The task's goal by vault path, note name or display name. */
   goal?: string;
+  /** Parent task selector (`tc-task-<id>`, `"running"`, or `"title:<name>"`). */
+  parent?: string;
   remind?: number;
   /** Make it an AI task (the plugin's `ai_task: true`); the options below need it. */
   ai?: boolean;
@@ -123,10 +130,15 @@ export async function addCommand(
       frontmatter.reminder_time = `${rh}:${rm}`;
     }
 
-    // Before the AI request: its stdin is not drained for a goal or action refused anyway.
+    // Before the AI request: its stdin is not drained for a goal, parent, or action refused anyway.
     let goal: TaskGoalChoice | undefined;
     if (options.goal !== undefined) {
       goal = await chooseTaskGoal(services.goalService, checkQuery('--goal', options.goal));
+    }
+
+    let parentChoice: ParentTaskChosen | undefined;
+    if (options.parent !== undefined) {
+      parentChoice = await chooseParentTask(services, options.parent, { now });
     }
 
     const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));
@@ -137,6 +149,10 @@ export async function addCommand(
 
     if (goal && options.promptFile === '-') {
       goal = await chooseTaskGoalAgain(services.goalService, goal);
+    }
+    if (parentChoice && options.promptFile === '-') {
+      const revalidated = await revalidateParentTaskChoice(services, parentChoice);
+      if (revalidated.parent) parentChoice = revalidated;
     }
     if (options.promptFile === '-' && actions.some(action => action.type === 'run_ai_task')) {
       await revalidateResolvedTaskActions(services, actions);
@@ -154,15 +170,39 @@ export async function addCommand(
 
     const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
+    let parentLines: readonly string[] | undefined;
+    if (parentChoice) {
+      parentLines = parentTaskValue(parentChoice.parent.filePath, filePath, parentChoice.vaultFiles).lines;
+      if (options.project === undefined && options.goal === undefined) {
+        const inheritedProject = inheritedParentProject(parentChoice.parent, filePath, parentChoice.vaultFiles);
+        if (inheritedProject !== undefined) {
+          frontmatter.project = inheritedProject;
+        }
+        if (services.goalService.isEnabled()) {
+          const loaded = await services.goalService.loadGoalNotes();
+          const resolvedParentGoal = await services.goalService.resolveTaskGoal(
+            parentChoice.parent.filePath,
+            parentChoice.parent.frontmatter,
+            loaded,
+          );
+          if (resolvedParentGoal && resolvedParentGoal.source === 'task') {
+            goal = { goal: resolvedParentGoal.goal, goalsFolder: goalsFolderOf(loaded), loaded };
+          }
+        }
+      }
+    }
+
     const goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
     const actionLines = taskActionsFrontmatterLines(actions);
 
     await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
       ...ai?.lines ?? [],
       ...goalLines?.lines ?? [],
+      ...parentLines ?? [],
       ...actionLines,
     ]);
 
+    const parentRef = parentChoice ? parentTaskRef(parentChoice) : undefined;
     const aiFields = ai && {
       isAiTask: isAiTask(ai.frontmatter),
       ai: {
@@ -185,6 +225,7 @@ export async function addCommand(
         reminderTime: frontmatter.reminder_time,
         ...aiFields,
         ...(goal && goalLines ? { goal: goalRef(goal), warnings: goalLines.warnings } : {}),
+        ...(parentRef ? { parent: parentRef } : {}),
         ...(actions.length > 0 ? { actions } : {}),
       }, true));
     } else {
@@ -198,6 +239,7 @@ export async function addCommand(
         const via = goalLines?.lines.length === 0 ? ', through its project' : '';
         console.log(`  Goal: ${goal.goal.name} (${goal.goal.path}${via})`);
       }
+      if (parentRef) console.log(`  Parent: ${parentRef.title} (${parentRef.taskId})`);
       if (actions.length > 0) console.log(`  Actions: ${formatTaskActionsSummary(actions)}`);
       for (const warning of goalLines?.warnings ?? []) console.log(`Warning: ${warning.message}`);
       if (ai) console.log(aiTaskNotice(ai.spec.host, frontmatter.scheduled_time as string | undefined));

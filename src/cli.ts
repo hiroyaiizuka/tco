@@ -364,6 +364,8 @@ export function createProgram(): Command {
     .option('--project <name>', 'Project name')
     .option('--goal <goal>', 'Link the task to a goal, named by its note\'s vault path, note name or display name ' +
     '(as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
+    .option('--parent <taskId>', 'Parent task selector: tc-task-<id>, "running", or "title:<name>". ' +
+    'Writes parent_task: "[[…]]" and, when neither --project nor --goal is given, inherits the parent\'s project/goal')
     .option('--remind <minutes>', 'Set reminder N minutes before --time', parseStrictInteger)
     .option('--ai', 'Make it an AI task (ai_task: true) as the plugin\'s add-task modal writes it; ' +
     'tco only writes the note, TaskChute in Obsidian runs it')
@@ -554,6 +556,7 @@ export function createProgram(): Command {
     .command('edit')
     .description('Edit a task note: display title, scheduled time, estimate, project, goal, body. ' +
       'The display name is the frontmatter title; the file name does not change (renaming is not supported yet). ' +
+      'With --parent/--no-parent, the parent task (subtask). ' +
       'With --action-url, --open-in, --action-ai and --no-action, the start actions (task_actions). ' +
       'With --ai/--no-ai, --host, --args, --cwd and --prompt, the settings of an AI task')
     .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
@@ -568,6 +571,8 @@ export function createProgram(): Command {
     'display name (as in tco goal show, not a [[link]]). Writes goal: "[[…]]" as the plugin does. Needs the goal feature on')
     .option('--no-goal', 'Remove the task\'s own goal (it then inherits its project\'s goal, if any). ' +
     'Needs the goal feature on')
+    .option('--parent <taskId>', 'Set parent task (tc-task-<id>, "running", or "title:<name>"); refuses self and cycles')
+    .option('--no-parent', 'Remove parent_task (make this a top-level task)')
     .option('--body <text>', 'Replace the whole body (everything after the frontmatter)')
     .option('--body-file <path>', 'Replace the whole body with a file\'s text ("-" reads stdin)')
     .option('--ai', 'Make a human task an AI task (ai_task: true, ai_task_host, and a Prompt section when the body has none), ' +
@@ -591,14 +596,24 @@ export function createProgram(): Command {
     editActionTokens.length = 0;
     given.clear();
   });
-  edit.action(async (taskId: string, cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help' | 'noAction' | 'actionTokens'> & { action?: boolean }) => {
-    const restOpts = { ...cmdOpts };
+  edit.action(async (
+    taskId: string,
+    cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help' | 'noAction' | 'noParent' | 'actionTokens' | 'parent'> & {
+      action?: boolean;
+      parent?: string | boolean;
+    },
+  ) => {
+    const { parent: rawParent, ...withoutParent } = cmdOpts;
+    const restOpts = { ...withoutParent };
     delete restOpts.action;
+    const parentOpt = given.has('parent') && typeof rawParent === 'string' ? rawParent : undefined;
     const actionTokens = editActionTokens.splice(0);
     await withWritingServices(program, async (services, { json }) => {
       await editCommand(services, taskId, {
         json,
         ...restOpts,
+        ...(parentOpt !== undefined ? { parent: parentOpt } : {}),
+        noParent: given.has('no-parent'),
         noAction: given.has('no-action'),
         actionTokens,
         given,

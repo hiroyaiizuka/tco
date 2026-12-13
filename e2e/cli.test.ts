@@ -300,11 +300,11 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(shown.status).toBe(0);
     expect(Object.keys(shown.body)).toEqual([
       'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
-      'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate', 'ai', 'lastAiRun', 'actions',
+      'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate', 'ai', 'lastAiRun', 'actions', 'parent', 'subtasks',
     ]);
     expect(shown.body).toMatchObject({
       success: true, taskId, name: 'e2e show', filePath: 'TaskChute/Task/e2e show.md', estimatedMinutes: 25,
-      isRoutine: false, isAiTask: false, ai: null, routine: null, targetDate: today, date: today, shownOnDate: true, actions: [],
+      isRoutine: false, isAiTask: false, ai: null, routine: null, targetDate: today, date: today, shownOnDate: true, actions: [], parent: null, subtasks: [],
     });
     expect(shown.body.instances).toEqual([expect.objectContaining({ taskId, state: 'idle' })]);
     expect(existsSync(join(sandbox.home, '.tcorc'))).toBe(false);

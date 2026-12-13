@@ -2,6 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
+import { readTaskRelations, type TaskRef } from '../services/taskParent.js';
 import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, formatLocalDateTime, resolveDate } from '../utils/date.js';
 import { instanceComments, normalizeDayComments } from '../utils/dayComments.js';
@@ -34,13 +35,16 @@ export async function showCommand(
       scope: 'task',
       now,
     });
-    const found = taskWithRows(await services.taskLoaderService.loadDay(dateKey, now), resolvedTaskId);
+    const day = await services.taskLoaderService.loadDay(dateKey, now);
+    const found = taskWithRows(day, resolvedTaskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const { task, rows: instances } = found;
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
     const { actions } = readObsidianTaskActions(raw);
+    const todayTaskPaths = new Set(day.instances.map(i => i.task.filePath));
+    const { parent, subtasks } = await readTaskRelations(services.vault, services.pathService, task.filePath, todayTaskPaths);
     const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
@@ -69,9 +73,13 @@ export async function showCommand(
         ai,
         lastAiRun,
         actions,
+        parent,
+        subtasks,
       }, true));
     } else {
-      console.log(formatDetail({ taskId: resolvedTaskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun, actions }));
+      console.log(formatDetail({
+        taskId: resolvedTaskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun, actions, parent, subtasks,
+      }));
     }
   } catch (err) {
     failCommand(err, { json: options.json });
@@ -100,9 +108,15 @@ interface Detail {
   ai: AiTaskView | null;
   lastAiRun: AiRunSummary | null;
   actions: TaskAction[];
+  parent: TaskRef | null;
+  subtasks: TaskRef[];
 }
 
-function formatDetail({ taskId, task, body, routine, dateKey, instances, comments, ai, lastAiRun, actions }: Detail): string {
+function formatTaskRef(ref: TaskRef): string {
+  return `${ref.title} (${ref.taskId ?? ref.filePath})`;
+}
+
+function formatDetail({ taskId, task, body, routine, dateKey, instances, comments, ai, lastAiRun, actions, parent, subtasks }: Detail): string {
   const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value || '-'}`;
   const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project || task.projectPath;
   const lines = [
@@ -112,6 +126,8 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
     field('scheduled', task.scheduledTime),
     field('estimate', task.estimatedMinutes === undefined ? undefined : `${task.estimatedMinutes}m`),
     field('project', project),
+    ...(parent ? [field('parent', formatTaskRef(parent))] : []),
+    ...(subtasks.length > 0 ? [field('subtasks', subtasks.map(formatTaskRef).join(', '))] : []),
     field('reminder', task.reminderTime),
     field('target', task.targetDate),
     field('routine', routine ? describeRoutine(routine) : undefined),

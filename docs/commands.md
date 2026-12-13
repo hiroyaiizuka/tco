@@ -351,11 +351,14 @@ Body:
   "shownOnDate": true,
   "ai": null,
   "lastAiRun": null,
-  "actions": []
+  "actions": [],
+  "parent": null,
+  "subtasks": []
 }
 ```
 
 - `frontmatter` はノートの frontmatter を書いたままの値で出します（引用符なしの日付・時刻も `"2026-02-26"`・`"09:55"` のように書いた文字列のまま）。`body` は frontmatter を除いた本文で、改行は LF、末尾の改行は 1 つにそろえます（本文が無ければ `""`）。
+- `parent` はこのタスクの親タスク（`{ taskId, title, filePath }`、親無し・リンク切れ・タスクフォルダ外・自己参照・循環時は `null`）、`subtasks` はこのタスクの直下の子タスク配列（プラグインの `GoalTreeModel.nestTasks` と同じく `goal_order` → 対象日のボード対象（`isToday`） → 日本語ロケール名順。0 件なら `[]`）。人向けの表示では親があれば `parent` 行、子があれば `subtasks` 行を出します。
 - `actions` は開始時アクション（⚡ `task_actions`）の配列（プラグインの `readTaskActions` と同じ読み方：`{ type: "open_url", url, openIn: "obsidian" | "browser" }` / `{ type: "run_ai_task", taskId }`、未設定なら `[]`）。人向けの表示では 1 件以上ある時だけ `actions` 行を出します。
 - `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
@@ -457,12 +460,21 @@ tco add "資料準備" --json
 # ゴールにつなぐ（ゴール機能がオンの Vault）。ゴールは表示名・ノート名・Vault からのパスで
 tco add "講座の台本を書く" --goal "講座で見せる" --json
 
+# 親タスクのサブタスクとして追加（tc-task-<id> / running / title:<表示名>）
+tco add "見出し案を作る" --parent "title:講座の台本を書く" --json
+
 # AI タスク（TaskChute Pro）として追加。プロンプトは stdin から
 cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file - --json
 
 # 開始時アクション（⚡ task_actions）を付けて追加（複数可・指定順を保持）
 tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai "title:議事録AI" --json
 ```
+
+**サブタスクとして追加（`--parent`）：** プラグイン（v3.1.3）と同じ形式で frontmatter に `parent_task: "[[<linktext>]]"` を書きます（多段ネスト対応、ゴール機能がオフの Vault でも動作）。
+
+- `<taskId>` は `tc-task-<id>`・`running`・`title:<表示名>` で指定できます。親タスクが見つからない時は `not_found`、ファイル名に `#` 等を含みリンクが親に戻らない時は `conflict` で何も書かずに exit 1。
+- `--project` も `--goal` も明示指定しなかった場合、親タスクの `project`（または `project_path` の解決先）を引き継ぎ、さらにゴール機能がオンで親タスク自身が直接 `goal` を持っている（`source: "task"`）時はその `goal` も引き継ぎます（ゴールの木にそのまま入れ子で表示させるため）。`--project` や `--goal` を明示した場合は暗黙の引き継ぎは行いません。
+- `--parent` 指定時だけ、`--json` の出力に `parent: { taskId, title, filePath }`（人向けは `Parent:` 行）が足されます。
 
 **開始時アクション（⚡ `--action-url` / `--open-in` / `--action-ai`）：** プラグインの「⚡ Actions」と同じ形式の `task_actions` を frontmatter に書きます（Obsidian の `processFrontMatter` と同じ YAML 表現）。
 
@@ -512,6 +524,10 @@ tco edit tc-task-abc12345 --no-time
 tco edit tc-task-abc12345 --goal "講座で見せる"
 tco edit tc-task-abc12345 --no-goal
 
+# 親タスクを付け替える・外す（--no-parent でトップレベルタスクに戻す）
+tco edit tc-task-abc12345 --parent tc-task-parent-001
+tco edit tc-task-abc12345 --no-parent
+
 # 開始時アクション（⚡ task_actions）を置き換える・すべて外す
 tco edit tc-task-abc12345 --action-url https://zoom.us/j/1 --open-in browser --action-ai tc-task-ai-001
 tco edit tc-task-abc12345 --no-action
@@ -526,6 +542,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
 - `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。すでにそのプロジェクト（`[[名前]]` も含む）なら書き換えません。
 - `--goal` はタスク自身の `goal` を `tco add --goal` と同じ形で書きます（行があればその場で、無ければ最後に足す）。今の `goal` がもうそのゴールに解けるなら、書き方が違っても書き換えません。プロジェクトに別のゴールがあれば `warnings` を出します（プラグインのゴールの選択と同じく、同じゴールでも書きます）。`--no-goal` は `goal` の行だけを外します。ゴール機能がオフの Vault ではどちらも exit 1。
+- `--parent <taskId>` は `parent_task` 行だけを追加・更新します（`project`・`goal`・`goal_order` 等の他行は 1 バイトも書き換えません。既に同じ親に解けるなら書き換えず `changed: []`）。自分自身や自分の子孫（循環）の指定は `code: "conflict"` で拒否します。`--no-parent` は `parent_task` 行だけを削除します（リンク切れでも削除。最初から無ければ `changed: []`）。`--parent` と `--no-parent` の同時指定は exit 1。
 - `--action-url` / `--open-in` / `--action-ai` は既存の `task_actions` を指定したアクション列で置き換えます（冪等。既に同じ並びなら書き換えず `changed: []`）。`--no-action` は `task_actions` キーを削除します（`--action-url` / `--open-in` / `--action-ai` との同時指定は exit 1）。`--action-ai` に自分自身のタスクを指定すると `code: "conflict"` で拒否します。
 - `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
@@ -546,7 +563,8 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 }
 ```
 
-- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`、`task_actions`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`・`parent_task`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`、`task_actions`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `before` / `after` の `parentTask` は編集前後の生の `parent_task` 文字列（無ければ `null`）。`--parent` / `--no-parent` を付けた時は、トップレベルにも `parent`（`{ taskId, title, filePath } | null`）が足されます。
 - `before` / `after` の `actions` は編集前後の開始時アクション配列（`[]` 含む）。`--action-url` / `--action-ai` / `--no-action` を付けた時は、トップレベルにも編集後の `actions` が足されます。
 - `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 - `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。

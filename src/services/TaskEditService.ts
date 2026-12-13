@@ -3,7 +3,12 @@ import type { VaultService } from './VaultService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
+import { PARENT_TASK_KEY } from './goalConfig.js';
 import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
+import {
+  canonicalVaultPath, parentTaskRef, parentTaskUpdates, readParentTaskPath, vaultFilesWith,
+  type ParentTaskChoice, type TaskRef,
+} from './taskParent.js';
 import { assertNoSelfTaskAction } from './taskActionInput.js';
 import { noteBody } from './FrontmatterService.js';
 import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
@@ -26,6 +31,8 @@ export interface EditRequest {
   ai?: AiEdit;
   /** The task's own goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
   goal?: TaskGoalChoice;
+  /** The task's parent task, as chooseParentTask gives it; `{ parent: null }` removes `parent_task`. */
+  parent?: ParentTaskChoice;
   /** Start actions (`task_actions`) to replace with; `[]` removes the key. */
   actions?: TaskAction[];
 }
@@ -38,6 +45,8 @@ export interface NoteFields {
   project: string | null;
   /** The task's own `goal` as written (`[[Goal - …]]`), not one its project gives it. */
   goal: string | null;
+  /** The task's raw `parent_task` string as Obsidian reads it, or null. */
+  parentTask: string | null;
   /** Start actions (`task_actions`) as the plugin reads them. */
   actions: TaskAction[];
   /** Characters in the body as `tco show` returns it (LF line ends, one final newline). */
@@ -73,6 +82,8 @@ export interface EditResult {
   warnings?: GoalWarning[];
   /** With --action-url / --action-ai / --no-action: the start actions after the edit. */
   actions?: TaskAction[];
+  /** With --parent / --no-parent: the parent task after the edit, or null. */
+  parent?: TaskRef | null;
 }
 
 const BODY_HEAD_LINES = 3;
@@ -80,7 +91,7 @@ const LEGACY_TIME = '開始時刻';
 
 /** The frontmatter keys an edit writes, in the order `changed` lists them. */
 const KEYS = [
-  'title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS, TASK_ACTIONS_KEY,
+  'title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', PARENT_TASK_KEY, ...AI_ONLY_KEYS, TASK_ACTIONS_KEY,
 ] as const;
 
 /**
@@ -127,6 +138,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string, obsidianFron
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
     goal: text(data.goal),
+    parentTask: text(obsidianFrontmatter[PARENT_TASK_KEY]),
     actions: readTaskActions(obsidianFrontmatter),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
@@ -162,8 +174,20 @@ export class TaskEditService {
   /** Writes only when something changes. */
   async edit(taskId: string, request: EditRequest): Promise<EditResult> {
     assertNoSelfTaskAction(taskId, request.actions);
+    if (request.parent?.parent && request.parent.parent.taskId === taskId) {
+      throw new TcoError('conflict', 'A task cannot be its own parent.');
+    }
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
+    const parentFiles = request.parent?.parent ? vaultFilesWith(request.parent.vaultFiles, task.filePath) : undefined;
+    const canonicalChildPath = parentFiles ? canonicalVaultPath(task.filePath, parentFiles) : task.filePath;
+    const canonicalParentPath = request.parent?.parent && parentFiles
+      ? canonicalVaultPath(request.parent.parent.filePath, parentFiles)
+      : null;
+    if (canonicalParentPath !== null && canonicalParentPath === canonicalChildPath) {
+      throw new TcoError('conflict', 'A task cannot be its own parent.');
+    }
+
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
@@ -173,13 +197,28 @@ export class TaskEditService {
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
 
-    const updates = [...frontmatterUpdates(request, before, obsidianBefore), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
+    const updates = [
+      ...frontmatterUpdates(request, before, obsidianBefore),
+      ...(goal ? ownGoalUpdates(goal, task.filePath, before) : []),
+      ...(request.parent ? parentTaskUpdates(request.parent, task.filePath, obsidianBefore) : []),
+    ];
     // When js-yaml expands YAML 1.1 merge keys (<<) differently from Obsidian's YAML 1.2,
-    // pass Obsidian's task_actions value into editKeys so it does not skip rewriting to standard YAML 1.2.
+    // pass Obsidian's value into editKeys so it does not skip rewriting to standard YAML 1.2.
     const forceActionRewrite = updates.some(([key]) => key === TASK_ACTIONS_KEY) &&
       Object.hasOwn(before, TASK_ACTIONS_KEY) &&
       !isDeepStrictEqual(before[TASK_ACTIONS_KEY], obsidianBefore[TASK_ACTIONS_KEY]);
-    const editBefore = forceActionRewrite ? { ...before, [TASK_ACTIONS_KEY]: obsidianBefore[TASK_ACTIONS_KEY] } : before;
+    const forceParentRewrite = updates.some(([key]) => key === PARENT_TASK_KEY) &&
+      Object.hasOwn(before, PARENT_TASK_KEY) &&
+      !isDeepStrictEqual(before[PARENT_TASK_KEY], obsidianBefore[PARENT_TASK_KEY]);
+    let editBefore = before;
+    if (forceActionRewrite || forceParentRewrite) {
+      editBefore = { ...before };
+      if (forceActionRewrite) editBefore[TASK_ACTIONS_KEY] = obsidianBefore[TASK_ACTIONS_KEY];
+      if (forceParentRewrite) {
+        if (Object.hasOwn(obsidianBefore, PARENT_TASK_KEY)) editBefore[PARENT_TASK_KEY] = obsidianBefore[PARENT_TASK_KEY];
+        else delete editBefore[PARENT_TASK_KEY];
+      }
+    }
     const { lines, after } = editKeys(note.lines, editBefore, updates, note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
     const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
@@ -198,12 +237,26 @@ export class TaskEditService {
       );
     }
 
+    if (request.parent !== undefined) {
+      const parentOk = obsidianBeforeResult.hasBlock && obsidianAfterResult.hasBlock && (
+        request.parent.parent === null
+          ? !Object.hasOwn(obsidianAfter, PARENT_TASK_KEY)
+          : readParentTaskPath(canonicalChildPath, obsidianAfter, parentFiles!) === canonicalParentPath
+      );
+      if (!parentOk) {
+        throw new TcoError(
+          'io_error',
+          'Obsidian could not read back the updated parent_task from this note\'s frontmatter (check its "---" delimiters); nothing was written.',
+        );
+      }
+    }
+
     if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
       throw new TcoError('conflict', 'After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }
 
     const changed: string[] = KEYS.filter(key =>
-      key === TASK_ACTIONS_KEY
+      key === TASK_ACTIONS_KEY || key === PARENT_TASK_KEY
         ? (!isDeepStrictEqual(before[key], after[key]) || !isDeepStrictEqual(obsidianBefore[key], obsidianAfter[key]))
         : !isDeepStrictEqual(before[key], after[key]));
     if (body !== note.body) changed.push('body');
@@ -219,6 +272,7 @@ export class TaskEditService {
       ai: editedAiTask(after, body),
       ...(goal ? { goal: goalRef(goal), warnings } : {}),
       ...(request.actions !== undefined ? { actions: obsidianAfterActions } : {}),
+      ...(request.parent !== undefined ? { parent: parentTaskRef(request.parent) } : {}),
     };
   }
 
