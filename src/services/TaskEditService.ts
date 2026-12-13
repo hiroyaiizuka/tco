@@ -4,11 +4,15 @@ import type { TaskMutationService } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
 import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
+import { assertNoSelfTaskAction } from './taskActionInput.js';
 import { noteBody } from './FrontmatterService.js';
 import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
 import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
 import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
+import {
+  readTaskActions, TASK_ACTIONS_KEY, taskActionsFrontmatterUpdates, type TaskAction,
+} from '../utils/taskActions.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -22,6 +26,8 @@ export interface EditRequest {
   ai?: AiEdit;
   /** The task's own goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
   goal?: TaskGoalChoice;
+  /** Start actions (`task_actions`) to replace with; `[]` removes the key. */
+  actions?: TaskAction[];
 }
 
 /** The edited fields of a note, as `tco edit --json` shows them before and after. */
@@ -32,6 +38,8 @@ export interface NoteFields {
   project: string | null;
   /** The task's own `goal` as written (`[[Goal - …]]`), not one its project gives it. */
   goal: string | null;
+  /** Start actions (`task_actions`) as the plugin reads them. */
+  actions: TaskAction[];
   /** Characters in the body as `tco show` returns it (LF line ends, one final newline). */
   bodyLength: number;
   /** The first lines of that body, leading blank lines skipped. */
@@ -63,13 +71,17 @@ export interface EditResult {
   goal?: GoalRef | null;
   /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. */
   warnings?: GoalWarning[];
+  /** With --action-url / --action-ai / --no-action: the start actions after the edit. */
+  actions?: TaskAction[];
 }
 
 const BODY_HEAD_LINES = 3;
 const LEGACY_TIME = '開始時刻';
 
 /** The frontmatter keys an edit writes, in the order `changed` lists them. */
-const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS] as const;
+const KEYS = [
+  'title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS, TASK_ACTIONS_KEY,
+] as const;
 
 /**
  * The frontmatter writes of each field, as the plugin makes them:
@@ -92,6 +104,7 @@ function frontmatterUpdates(request: EditRequest, before: Record<string, unknown
     updates.push(['project_path', undefined]);
   }
   if (request.ai) updates.push(...aiFrontmatterUpdates(request.ai, before));
+  if (request.actions !== undefined) updates.push(...taskActionsFrontmatterUpdates(request.actions, before));
   return updates;
 }
 
@@ -110,6 +123,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
     goal: text(data.goal),
+    actions: readTaskActions(data),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
     promptLength: promptLength(rawBody),
@@ -143,6 +157,7 @@ export class TaskEditService {
 
   /** Writes only when something changes. */
   async edit(taskId: string, request: EditRequest): Promise<EditResult> {
+    assertNoSelfTaskAction(taskId, request.actions);
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const raw = await this.vault.readFile(task.filePath);
@@ -176,6 +191,7 @@ export class TaskEditService {
       after: noteFields(after, body),
       ai: editedAiTask(after, body),
       ...(goal ? { goal: goalRef(goal), warnings } : {}),
+      ...(request.actions !== undefined ? { actions: readTaskActions(after) } : {}),
     };
   }
 

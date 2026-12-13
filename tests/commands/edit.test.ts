@@ -7,7 +7,9 @@ import type { GoalNote, GoalNotesResult } from '../../src/services/GoalService';
 import type { EditResult, NoteFields } from '../../src/services/TaskEditService';
 
 const TASK_ID = 'tc-task-edit-001';
-const FIELDS: NoteFields = { title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, bodyLength: 14, bodyHead: ['# Old'], promptLength: 0 };
+const FIELDS: NoteFields = {
+  title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, actions: [], bodyLength: 14, bodyHead: ['# Old'], promptLength: 0,
+};
 
 const BETA: GoalNote = { path: 'Goals/Goal - Beta.md', name: 'Beta', parent: null, status: 'todo', due: null, order: null };
 const TWIN = (folder: string): GoalNote => ({ ...BETA, path: `Goals/${folder}/Goal - T.md`, name: 'T' });
@@ -298,6 +300,56 @@ describe('editCommand', () => {
         '  ai_task: removed',
         '  ai_task_host: removed',
         '  Now a human task; the body, its Prompt section included, stays.',
+      ].join('\n'),
+    ]);
+  });
+
+  it('refuses --no-action with --action-url, --open-in, or --action-ai and reads nothing', async () => {
+    const cases: Array<Omit<EditOptions, 'json'>> = [
+      { noAction: true, actionUrl: ['https://example.com'] },
+      { noAction: true, openIn: ['browser'] },
+      { noAction: true, actionAi: ['tc-task-ai-1'] },
+    ];
+    for (const options of cases) {
+      log.mockClear();
+      exit.mockClear();
+      const edit = await run(options);
+      expect(jsonError()).toBe('--no-action cannot be used with --action-url, --open-in, or --action-ai.');
+      expect(edit).not.toHaveBeenCalled();
+    }
+  });
+
+  it('passes parsed URL actions and --no-action to TaskEditService', async () => {
+    expect(await run({
+      actionTokens: [
+        { kind: 'url', value: 'https://zoom.us/j/1' },
+        { kind: 'open-in', value: 'browser' },
+        { kind: 'url', value: 'https://example.com/doc' },
+      ],
+    })).toHaveBeenCalledWith(TASK_ID, {
+      actions: [
+        { type: 'open_url', url: 'https://zoom.us/j/1', openIn: 'browser' },
+        { type: 'open_url', url: 'https://example.com/doc', openIn: 'obsidian' },
+      ],
+    });
+    expect(await run({ noAction: true })).toHaveBeenCalledWith(TASK_ID, { actions: [] });
+  });
+
+  it('prints task_actions changes and removals in human output', async () => {
+    const urlAction = { type: 'open_url' as const, url: 'https://zoom.us/j/1', openIn: 'browser' as const };
+    const added = services({ changed: ['task_actions'], after: { ...FIELDS, actions: [urlAction] }, actions: [urlAction] });
+    await editCommand(added.container, TASK_ID, { json: false, actionUrl: ['https://zoom.us/j/1'], openIn: ['browser'] });
+    const cleared = services({ changed: ['task_actions'], before: { ...FIELDS, actions: [urlAction] }, after: FIELDS, actions: [] });
+    await editCommand(cleared.container, TASK_ID, { json: false, noAction: true });
+
+    expect(log.mock.calls.map(call => call[0] as string)).toEqual([
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  task_actions: (none) → open_url https://zoom.us/j/1 (browser)',
+      ].join('\n'),
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  task_actions: open_url https://zoom.us/j/1 (browser) → (none)',
       ].join('\n'),
     ]);
   });

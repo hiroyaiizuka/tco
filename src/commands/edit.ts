@@ -1,9 +1,12 @@
 import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
-import type { GoalService } from '../services/GoalService.js';
+import {
+  assertNoSelfTaskAction, collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions,
+  type TaskActionToken,
+} from '../services/taskActionInput.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
-import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
+import { parseTaskSelector, resolveTaskSelector, type ParsedTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString } from '../utils/aiTaskNote.js';
@@ -11,6 +14,7 @@ import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { checkQuery, checkText, isSafeString, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
+import { formatTaskActionsSummary, TASK_ACTIONS_KEY } from '../utils/taskActions.js';
 import { failCommand, TcoError, UsageError } from '../utils/tcoError.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
@@ -37,6 +41,13 @@ export interface EditOptions {
   cwd?: string;
   prompt?: string;
   promptFile?: string;
+  actionUrl?: string[];
+  openIn?: string[];
+  actionAi?: string[];
+  /** `true` is --no-action (remove `task_actions`). */
+  noAction?: boolean;
+  /** Exact CLI option order for action flags, recorded by Commander. */
+  actionTokens?: readonly TaskActionToken[];
   /** Every option given on the command line, by commander name ('time', 'no-time', …), to catch a set and a clear of one field. */
   given?: ReadonlySet<string>;
   /** Printed after the error when no field is given (human output only). */
@@ -59,9 +70,10 @@ export async function editCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    parseTaskSelector(taskId);
-    const request = await editRequest(options, readStdin, services.goalService);
+    const parsedTarget = parseTaskSelector(taskId);
+    const request = await editRequest(options, readStdin, services, parsedTarget, now);
     const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    assertNoSelfTaskAction(resolvedTaskId, request.actions);
     const result = await services.taskEditService.edit(resolvedTaskId, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
@@ -107,13 +119,23 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
     `the plugin will start the AI run at ${time}. ${fix}`;
 }
 
-/** Check every option, and find the goal, before stdin or the task note is read; a bad one writes nothing. */
-async function editRequest(options: EditOptions, readStdin: () => Promise<string>, goals: GoalService): Promise<EditRequest> {
+/** Check every option, and find the goal and action targets, before stdin or the task note is read; a bad one writes nothing. */
+async function editRequest(
+  options: EditOptions,
+  readStdin: () => Promise<string>,
+  services: ServiceContainer,
+  parsedTarget: ParsedTaskSelector,
+  now: Date,
+): Promise<EditRequest> {
   const given = options.given ?? new Set<string>();
   for (const name of PAIRS) {
     if (given.has(name) && given.has(`no-${name}`)) {
       throw new UsageError(`--${name} and --no-${name} cannot be used together.`);
     }
+  }
+  const actionTokens = collectTaskActionTokens(options);
+  if (options.noAction && actionTokens.length > 0) {
+    throw new UsageError('--no-action cannot be used with --action-url, --open-in, or --action-ai.');
   }
   if (options.body !== undefined && options.bodyFile !== undefined) {
     throw new UsageError('--body and --body-file cannot be used together.');
@@ -149,7 +171,16 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
     request.project = checkText('--project', options.project);
   }
   if (options.goal !== undefined) {
-    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkQuery('--goal', options.goal));
+    request.goal = await chooseTaskGoal(services.goalService, options.goal === false ? null : checkQuery('--goal', options.goal));
+  }
+  if (options.noAction) {
+    request.actions = [];
+  } else if (actionTokens.length > 0) {
+    const pendingActions = parseTaskActionTokens(actionTokens);
+    request.actions = await resolvePendingTaskActions(services, pendingActions, {
+      excludeTaskId: parsedTarget.kind === 'id' ? parsedTarget.taskId : undefined,
+      now,
+    });
   }
 
   // Before --body-file: its stdin is not drained for a request refused anyway.
@@ -166,12 +197,13 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
 
   if (ai) request.ai = ai;
   if (request.goal && (options.bodyFile === '-' || options.promptFile === '-')) {
-    request.goal = await chooseTaskGoalAgain(goals, request.goal);
+    request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
   }
 
   if (Object.keys(request).length === 0) {
     throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
-      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
+      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file, ' +
+      '--action-url, --action-ai, --no-action.');
   }
   return request;
 }
@@ -252,6 +284,12 @@ function describe(result: EditResult): string {
       lines.push(`  body: ${result.before.bodyLength} chars → ${result.after.bodyLength} chars`);
       if (result.ai || result.before.promptLength !== result.after.promptLength) {
         lines.push(`  prompt: ${result.before.promptLength} chars → ${result.after.promptLength} chars`);
+      }
+    } else if (key === TASK_ACTIONS_KEY) {
+      if (result.before.actions.length === 0 && result.after.actions.length === 0) {
+        lines.push(`  ${key}: removed`);
+      } else {
+        lines.push(`  ${key}: ${formatTaskActionsSummary(result.before.actions)} → ${formatTaskActionsSummary(result.after.actions)}`);
       }
     } else if (result.ai && key in AI_SHOWN) {
       lines.push(`  ${key}: ${AI_SHOWN[key](result.ai)}`);
