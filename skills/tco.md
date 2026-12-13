@@ -92,6 +92,9 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし、`--no-time` `--no-estimate` `--no-project` `--no-goal` は消し、`--no-ai` は AI の設定を外す |
 | `tco routinize <taskId>` | ルーチンの設定を書き換える |
 | `tco remind <taskId> --clear` | リマインダーを外す |
+| `tco ai start <taskId>` | 起動中の Obsidian で AI タスクを今すぐ始める（外部 AI CLI が動き、課金・副作用が起きうる） |
+| `tco ai stop <taskId>` | 実行中の AI タスクを止める（`--run <runId>` で実行指定、`--timer` でタイマーも停止） |
+| `tco ai close` | 終了した AI タスクのタブを閉じる（`--run <runId>` / `--scope` で範囲指定） |
 | `tco ai link <aiTaskId> --to <名前>` | 既にある連動（`obsidian_sync`）を置き換える |
 | `tco ai unlink <aiTaskId>` | 連動を外す |
 | `tco goal edit <goal>` | ゴールの親（`--parent` / `--no-parent`）・状態（`--status`）・期限（`--due` / `--no-due`）・目的（`--purpose`）・達成ライン（`--success-line`）・兄弟の並び順（`--order`）を書き換える（`--order` は必要に応じて同じ親の兄弟ゴールの `order` も振り直す） |
@@ -125,7 +128,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
 - タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
-- AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。AI を動かすのは Obsidian の TaskChute の ▶ か `tco ai schedule <taskId> --at 14:30` の予約で、tco は AI を起動しません。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
+- AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。今すぐ AI を走らせるには起動中の Obsidian へ送る `tco ai start <taskId> --json`（停止は `tco ai stop <taskId> --json` / `--timer`、終了タブの掃除は `tco ai close --json`）、時刻予約なら `tco ai schedule <taskId> --at 14:30 --json` を使います。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
 - AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 
 タスクを足すとき：
@@ -161,6 +164,9 @@ tco add "レポート提出" --date tomorrow --json
 | `tco comment <taskId> <text>` | 実行中のタスクにメモ（`--day <text>` で日のメモ） | ○ |
 | `tco review <taskId>` | 終えた実行に感想と集中度・元気度 | ○ |
 | `tco reset <taskId>` | その日の実行を取り消して未実行に戻す | ○ |
+| `tco ai start <taskId>` | 起動中の Obsidian で AI タスクを今すぐ始める（`obsidian://taskchute`） | ○ |
+| `tco ai stop [taskId]` | 実行中の AI タスクを止める（`--run <runId>` `--timer`） | ○ |
+| `tco ai close [taskId]` | 終了した AI タスクのタブを閉じる（`--run <runId>` `--scope`） | ○ |
 | `tco ai schedule <taskId>` | AI タスクを今日の時刻に予約する（`--at <HH:mm>`） | ○ |
 | `tco ai logs` | AI の実行ログ（`--task` `--date` `--month` `--limit`） | |
 | `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to` `--match`） | ○ |

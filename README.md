@@ -150,6 +150,9 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco review <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-review---実行後コメント) | 終えた実行にコメントと集中度・元気度を残す |
 | [`tco reset <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-reset---未実行に戻す) | その日の実行を取り消して未実行に戻す |
 | [`tco restore <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-restore---一時削除を戻す) | その日の一時削除を戻す |
+| [`tco ai start <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-start---ai-タスクを今すぐ始める) | 起動中の Obsidian で AI タスクを今すぐ始める（`obsidian://taskchute`） |
+| [`tco ai stop [taskId]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-stop---実行中の-ai-タスクを止める) | 実行中の AI タスクを止める（`--run` で実行指定、`--timer` でタイマーも停止） |
+| [`tco ai close [taskId]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-close---終了した-ai-タスクのタブを閉じる) | 終了した AI タスクのタブを閉じる（`--run` / `--scope task\|all`） |
 | [`tco ai schedule <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-schedule---ai-タスクを今日の時刻に予約する) | AI タスクを今日の時刻に予約し、プラグインの自動実行に走らせる |
 | [`tco ai link` / `tco ai unlink`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-link--tco-ai-unlink---ai-タスクを人間タスクに連動させる) | AI タスクを人間タスクに連動させる・外す |
 | [`tco ai logs`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-logs---ai-の実行ログを一覧する) | AI の実行ログを新しい順に出す。読むだけ |

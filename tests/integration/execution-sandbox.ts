@@ -40,6 +40,9 @@ export class ExecutionSandbox {
   vault = '';
   home = '';
   private originalHome: string | undefined;
+  private originalUserProfile: string | undefined;
+  private originalRunId: string | undefined;
+  private originalBotId: string | undefined;
   private logSpy?: jest.SpyInstance;
   private exitSpy?: jest.SpyInstance;
 
@@ -50,7 +53,13 @@ export class ExecutionSandbox {
     await cp(FIXTURE_VAULT, this.vault, { recursive: true });
     await mkdir(this.home);
     this.originalHome = process.env.HOME;
+    this.originalUserProfile = process.env.USERPROFILE;
+    this.originalRunId = process.env.TCO_RUN_ID;
+    this.originalBotId = process.env.TCO_BOT_ID;
     process.env.HOME = this.home;
+    process.env.USERPROFILE = this.home;
+    delete process.env.TCO_RUN_ID;
+    delete process.env.TCO_BOT_ID;
     this.logSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     jest.spyOn(console, 'error').mockImplementation(() => {});
     this.exitSpy = jest.spyOn(process, 'exit').mockImplementation(() => undefined as never);
@@ -58,7 +67,14 @@ export class ExecutionSandbox {
 
   async tearDown(): Promise<void> {
     jest.restoreAllMocks();
-    process.env.HOME = this.originalHome;
+    if (this.originalHome === undefined) delete process.env.HOME;
+    else process.env.HOME = this.originalHome;
+    if (this.originalUserProfile === undefined) delete process.env.USERPROFILE;
+    else process.env.USERPROFILE = this.originalUserProfile;
+    if (this.originalRunId === undefined) delete process.env.TCO_RUN_ID;
+    else process.env.TCO_RUN_ID = this.originalRunId;
+    if (this.originalBotId === undefined) delete process.env.TCO_BOT_ID;
+    else process.env.TCO_BOT_ID = this.originalBotId;
     await rm(this.workDir, { recursive: true, force: true });
   }
 

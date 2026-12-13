@@ -40,6 +40,7 @@ export function runTco(target: TcoTarget, args: string[], input?: string, extraE
       HOME: target.home,
       USERPROFILE: target.home,
       TCO_VAULT_PATH: target.vault,
+      TCO_DISABLE_LIVE_URI: '1',
       TZ: TCO_TZ,
       ...extraEnv,
     },

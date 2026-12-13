@@ -22,6 +22,8 @@ import { TaskEditService } from './services/TaskEditService.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
+import { PlannedUriDispatchService, UriDispatchService } from './services/UriDispatchService.js';
+import { AiControlService } from './services/AiControlService.js';
 import { GoalService } from './services/GoalService.js';
 import { GoalCreateService } from './services/GoalCreateService.js';
 import { GoalEditService } from './services/GoalEditService.js';
@@ -57,6 +59,9 @@ import { aiLogsCommand } from './commands/aiLogs.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from './utils/aiTask.js';
 import { aiLinkCommand } from './commands/aiLink.js';
 import { aiUnlinkCommand } from './commands/aiUnlink.js';
+import { aiStartCommand } from './commands/aiStart.js';
+import { aiStopCommand } from './commands/aiStop.js';
+import { aiCloseCommand } from './commands/aiClose.js';
 import { goalAddCommand } from './commands/goalAdd.js';
 import { goalEditCommand, type GoalEditOptions } from './commands/goalEdit.js';
 import { goalLogCommand } from './commands/goalLog.js';
@@ -96,6 +101,8 @@ export interface ServiceContainer {
   aiRunLogService: AiRunLogService;
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
+  uriDispatchService: UriDispatchService;
+  aiControlService: AiControlService;
   goalService: GoalService;
   goalCreateService: GoalCreateService;
   goalEditService: GoalEditService;
@@ -156,6 +163,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
 
   const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
+  const uriDispatchService = plan ? new PlannedUriDispatchService(plan) : new UriDispatchService();
+  const aiControlService = new AiControlService(vault, pathService, taskMutationService, uriDispatchService);
 
   return {
     configService,
@@ -178,6 +187,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService,
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
+    uriDispatchService,
+    aiControlService,
     goalService,
     goalCreateService: new GoalCreateService(vault, goalService),
     goalEditService: new GoalEditService(vault, goalService),
@@ -621,6 +632,43 @@ export function createProgram(): Command {
         await aiUnlinkCommand(services, taskId, { json });
       });
     });
+
+  // tco ai start <taskId>
+  ai
+    .command('start')
+    .description('Start an AI task right now in the running Obsidian via obsidian://taskchute (requires Obsidian open with Pro enabled)')
+    .argument('<taskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
+    .action(async (taskId: string) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiStartCommand(services, taskId, { json });
+      });
+    });
+
+  // tco ai stop [taskId] [--run <runId>] [--timer]
+  const aiStop = ai
+    .command('stop')
+    .description('Stop a running AI task in Obsidian (AI process only by default; pass --timer to also stop the TaskChute timer)')
+    .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
+    .option('--run <runId>', 'Specific AI runId to stop (mutually exclusive with <taskId>)')
+    .option('--timer', 'Also stop the TaskChute timer (as pressing ■ in Obsidian)', false);
+  aiStop.action(async (taskId: string | undefined, cmdOpts: { run?: string; timer: boolean }) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await aiStopCommand(services, taskId, { json, ...cmdOpts, help: aiStop.helpInformation() });
+    });
+  });
+
+  // tco ai close [taskId] [--run <runId>] [--scope <task|all>]
+  const aiClose = ai
+    .command('close')
+    .description('Close finished AI run tabs in Obsidian (as pressing × on finished tabs)')
+    .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
+    .option('--run <runId>', 'Specific finished AI runId to close (mutually exclusive with <taskId>)')
+    .option('--scope <scope>', 'When no taskId/runId is given: task (default, AI tasks only) or all (includes goal/project sessions and terminals)', 'task');
+  aiClose.action(async (taskId: string | undefined, cmdOpts: { run?: string; scope?: string }) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await aiCloseCommand(services, taskId, { json, ...cmdOpts, help: aiClose.helpInformation() });
+    });
+  });
 
   // tco goal <subcommand>: Goals
   const goal = program

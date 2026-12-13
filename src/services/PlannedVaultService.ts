@@ -182,6 +182,14 @@ export class PlannedVaultService extends VaultService {
     return made;
   }
 
+  override async deleteFile(vaultRelativePath: string): Promise<void> {
+    if (!this.fileExists(vaultRelativePath)) return;
+    const absPath = this.resolve(vaultRelativePath);
+    if (this.plan.checkAccess && !(await canWriteIn(absPath))) throw permissionDenied(absPath);
+    this.plan.record('delete', absPath);
+    this.overlay.set(absPath, null);
+  }
+
   override async removeMadeFile(vaultRelativePath: string): Promise<void> {
     this.overlay.delete(this.resolve(vaultRelativePath));
   }

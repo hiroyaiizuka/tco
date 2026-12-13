@@ -1,0 +1,294 @@
+import { isObject } from '../utils/object.js';
+import { isSafeString } from '../utils/security.js';
+import { TcoError, type ErrorCode } from '../utils/tcoError.js';
+
+export const AI_REQUESTS_FOLDER = 'ai-requests';
+export const AI_REQUEST_SCOPES = ['task', 'all'] as const;
+export type AiRequestScope = (typeof AI_REQUEST_SCOPES)[number];
+
+export type AiRequestReason =
+  | 'unknown_op' |
+  'invalid_params' |
+  'unlicensed' |
+  'ai_disabled' |
+  'not_desktop' |
+  'ai_unavailable' |
+  'task_not_found' |
+  'not_ai_task' |
+  'run_not_found' |
+  'already_running' |
+  'queued' |
+  'not_running' |
+  'ambiguous' |
+  'run_active' |
+  'start_failed' |
+  'stop_failed' |
+  'view_unavailable' |
+  'internal_error';
+
+export interface AiRequestTaskInfo {
+  taskId: string | null;
+  path: string;
+  name: string;
+}
+
+export interface AiRequestRunInfo {
+  runId: string;
+  kind: 'task' | 'session';
+  status: string;
+  taskId: string | null;
+  taskPath: string | null;
+  name: string;
+  host: string;
+  mode: string;
+  startedAt: string;
+  endedAt: string | null;
+  parentRunId: string | null;
+  tabOpen: boolean;
+}
+
+export interface AiRequestTimerInfo {
+  taskId: string | null;
+  path: string;
+  name: string;
+  instanceId: string | null;
+  startedAt: string | null;
+}
+
+export interface AiRequestResponse {
+  schemaVersion: number;
+  requestId: string;
+  op: string | null;
+  ok: boolean;
+  reason?: AiRequestReason;
+  message?: string;
+  handledAt: string;
+  task?: AiRequestTaskInfo;
+  runs: AiRequestRunInfo[];
+  timers?: AiRequestTimerInfo[];
+  candidates?: AiRequestTaskInfo[];
+}
+
+export interface AiControlOptions {
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  deleteRetryDelaysMs?: readonly number[];
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface AiStartResult {
+  requestId: string;
+  taskId: string;
+  title: string;
+  filePath: string;
+  runId: string | null;
+  status: string | null;
+  alreadyRunning: boolean;
+  queued: boolean;
+  reason: AiRequestReason | null;
+  runs: AiRequestRunInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
+export interface AiStopOptions {
+  taskId?: string;
+  runId?: string;
+  timer: boolean;
+}
+
+export interface AiStopResult {
+  op: 'stop-ai' | 'stop-timer' | 'ai-status';
+  requestId: string;
+  taskId: string | null;
+  runId: string | null;
+  timer: boolean;
+  alreadyStopped: boolean;
+  reason: AiRequestReason | null;
+  runs: AiRequestRunInfo[];
+  timers: AiRequestTimerInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
+export interface AiCloseOptions {
+  taskId?: string;
+  runId?: string;
+  scope: AiRequestScope;
+}
+
+export interface AiCloseResult {
+  scope: AiRequestScope;
+  requestId: string;
+  taskId: string | null;
+  runId: string | null;
+  closedCount: number;
+  runs: AiRequestRunInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
+export const ACTIVE_AI_RUN_STATUSES: ReadonlySet<string> = new Set([
+  'starting',
+  'running',
+  'stopping',
+]);
+
+const RUN_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+export function validateRunId(raw: string): string {
+  if (!isSafeString(raw)) {
+    throw new TcoError('invalid_argument', 'Invalid --run value: must not contain control characters.');
+  }
+  const trimmed = raw.trim();
+  if (!RUN_ID_RE.test(trimmed)) {
+    throw new TcoError(
+      'invalid_argument',
+      `Invalid --run value: "${raw}". Expected 1-128 characters matching [A-Za-z0-9._:-].`,
+    );
+  }
+  return trimmed;
+}
+
+function isValidRunInfo(value: unknown): value is AiRequestRunInfo {
+  if (!isObject(value)) return false;
+  return (
+    typeof value.runId === 'string' &&
+    value.runId.trim().length > 0 &&
+    (value.kind === 'task' || value.kind === 'session') &&
+    typeof value.status === 'string' &&
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    (value.taskPath === null || typeof value.taskPath === 'string') &&
+    typeof value.tabOpen === 'boolean'
+  );
+}
+
+function isValidTaskInfo(value: unknown): value is AiRequestTaskInfo {
+  if (!isObject(value)) return false;
+  return (
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    typeof value.path === 'string' &&
+    typeof value.name === 'string'
+  );
+}
+
+function isValidTimerInfo(value: unknown): value is AiRequestTimerInfo {
+  if (!isObject(value)) return false;
+  return (
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    typeof value.path === 'string' &&
+    typeof value.name === 'string' &&
+    (value.instanceId === null || typeof value.instanceId === 'string') &&
+    (value.startedAt === null || typeof value.startedAt === 'string')
+  );
+}
+
+export function parseAiRequestResponse(
+  raw: string,
+  expectedRequestId: string,
+  expectedOp: string,
+  responseRelPath: string,
+): AiRequestResponse {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new TcoError(
+      'io_error',
+      `Failed to parse TaskChute response JSON (${responseRelPath}): ${err instanceof Error ? err.message : String(err)}`,
+      { cause: err },
+    );
+  }
+  if (
+    !isObject(parsed) ||
+    typeof parsed.ok !== 'boolean' ||
+    typeof parsed.requestId !== 'string' ||
+    typeof parsed.handledAt !== 'string' ||
+    !Array.isArray(parsed.runs) ||
+    (parsed.reason !== undefined && typeof parsed.reason !== 'string')
+  ) {
+    throw new TcoError('io_error', `Malformed TaskChute response in ${responseRelPath}.`);
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new TcoError(
+      'io_error',
+      `Unsupported schemaVersion in ${responseRelPath}: expected 1, got ${String(parsed.schemaVersion)}.`,
+    );
+  }
+  if (parsed.requestId !== expectedRequestId) {
+    throw new TcoError(
+      'io_error',
+      `Mismatched requestId in ${responseRelPath}: expected ${expectedRequestId}, got ${parsed.requestId}.`,
+    );
+  }
+  if (parsed.op !== expectedOp) {
+    throw new TcoError(
+      'io_error',
+      `Mismatched op in ${responseRelPath}: expected ${expectedOp}, got ${String(parsed.op)}.`,
+    );
+  }
+  if (!parsed.runs.every(isValidRunInfo)) {
+    throw new TcoError('io_error', `Malformed run entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.timers !== undefined && (!Array.isArray(parsed.timers) || !parsed.timers.every(isValidTimerInfo))) {
+    throw new TcoError('io_error', `Malformed timers entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.task !== undefined && !isValidTaskInfo(parsed.task)) {
+    throw new TcoError('io_error', `Malformed task entry in TaskChute response (${responseRelPath}).`);
+  }
+  if (parsed.candidates !== undefined && (!Array.isArray(parsed.candidates) || !parsed.candidates.every(isValidTaskInfo))) {
+    throw new TcoError('io_error', `Malformed candidates entry in TaskChute response (${responseRelPath}).`);
+  }
+  return parsed as unknown as AiRequestResponse;
+}
+
+function errorCodeForReason(reason: string | undefined): ErrorCode {
+  switch (reason) {
+    case 'task_not_found':
+    case 'run_not_found':
+      return 'not_found';
+    case 'not_ai_task':
+      return 'ai_task';
+    case 'ambiguous':
+      return 'ambiguous';
+    case 'invalid_params':
+    case 'unknown_op':
+      return 'invalid_argument';
+    case 'unlicensed':
+    case 'ai_disabled':
+    case 'not_desktop':
+    case 'ai_unavailable':
+    case 'run_active':
+    case 'start_failed':
+    case 'stop_failed':
+    case 'view_unavailable':
+      return 'conflict';
+    case 'internal_error':
+    default:
+      return 'internal_error';
+  }
+}
+
+function messageForFailure(response: AiRequestResponse): string {
+  switch (response.reason) {
+    case 'unlicensed':
+      return 'TaskChute Plus Pro license is not active in Obsidian; controlling AI tasks requires Pro.';
+    case 'ai_disabled':
+      return 'AI tasks are disabled in TaskChute settings.';
+    case 'not_desktop':
+      return response.message || 'AI tasks can only run in the desktop Obsidian app.';
+    default:
+      return response.message || `TaskChute rejected request (${response.reason ?? 'internal_error'}).`;
+  }
+}
+
+export function mapPluginFailureToError(response: AiRequestResponse): TcoError {
+  const code = errorCodeForReason(response.reason);
+  const details: Record<string, unknown> = {
+    reason: response.reason ?? 'internal_error',
+    requestId: response.requestId,
+    ...(response.candidates ? { candidates: response.candidates } : {}),
+    ...(response.runs.length > 0 ? { runs: response.runs } : {}),
+  };
+  return new TcoError(code, messageForFailure(response), { details });
+}

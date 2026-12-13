@@ -1,6 +1,6 @@
-export type PlannedWriteOp = 'write' | 'append' | 'create' | 'trash' | 'rename' | 'mkdir';
+export type PlannedWriteOp = 'write' | 'append' | 'create' | 'trash' | 'rename' | 'mkdir' | 'delete' | 'uri';
 
-/** One write a command would make; `path` is absolute (the vault's files and ~/.tcorc alike). */
+/** One write a command would make; `path` is absolute (the vault's files and ~/.tcorc alike), or an obsidian:// URI for `uri`. */
 export interface PlannedWrite {
   op: PlannedWriteOp;
   path: string;
@@ -15,9 +15,18 @@ export interface PlannedWrite {
  */
 export const PLANNED_DEVICE_ID = 'tc-dev-tco-00000000-0000-0000-0000-000000000000';
 
-/** A path as plannedWrites and doctor show it: the placeholder device id reads `<new deviceId>`. */
+/**
+ * Deterministic placeholder requestId for --dry-run / TCO_READONLY URI dispatch.
+ * Contains only [a-z0-9-] so URI encoding leaves it unchanged and displayPlannedPath
+ * turns it into `<new requestId>`.
+ */
+export const PLANNED_REQUEST_ID = 'tco-req-00000000-0000-0000-0000-000000000000';
+
+/** A path or URI as plannedWrites and doctor show it: placeholders read `<new deviceId>` / `<new requestId>`. */
 export function displayPlannedPath(path: string): string {
-  return path.split(PLANNED_DEVICE_ID).join('<new deviceId>');
+  return path
+    .split(PLANNED_DEVICE_ID).join('<new deviceId>')
+    .split(PLANNED_REQUEST_ID).join('<new requestId>');
 }
 
 /** The writes of a run under --dry-run or TCO_READONLY: recorded in order, never made. */
