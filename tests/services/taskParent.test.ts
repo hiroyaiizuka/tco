@@ -178,30 +178,60 @@ describe('taskParent', () => {
     });
   });
 
-  describe('assertNewChildDoesNotBreakAncestorLinks (P2-8)', () => {
-    it('rejects a new child filename that hijacks an ancestor project or goal link', () => {
-      const vaultFiles = [
-        'TaskChute/Projects/Launch.md',
-        'TaskChute/Goals/Goal - Alpha.md',
-        'TaskChute/Task/Parent.md',
-      ];
-      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+  describe('assertNewChildDoesNotBreakAncestorLinks (P2-8 & Round 2 #1)', () => {
+    it('rejects a new child filename that hijacks an ancestor project, direct goal, project goal, or parent_goal link', async () => {
+      const notes: Record<string, string> = {
+        'TaskChute/Projects/Launch.md': '---\nstatus: in-progress\ngoal: "[[G]]"\n---\n',
+        'TaskChute/Goals/G.md': '---\nstatus: todo\nparent_goal: "[[TopGoal]]"\n---\n',
+        'TaskChute/Goals/Nested/TopGoal.md': '---\nstatus: todo\n---\n',
+        'TaskChute/Goals/Goal - Alpha.md': '---\nstatus: todo\n---\n',
+        'TaskChute/Task/Parent.md': '---\ntaskId: tc-task-p\n---\n',
+      };
+      const vaultFiles = Object.keys(notes);
+      const vault = {
+        readFile: async (p: string) => {
+          const content = notes[p];
+          if (content === undefined) throw new Error(`Missing: ${p}`);
+          return content;
+        },
+      };
+
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
         [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
         'TaskChute/Task/Launch.md',
         vaultFiles,
-      )).toThrow(/would hijack the project link/);
+      )).rejects.toThrow(/would hijack the project link/);
 
-      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
         [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { goal: '[[Goal - Alpha]]' } }],
         'TaskChute/Task/Goal - Alpha.md',
         vaultFiles,
-      )).toThrow(/would hijack the goal link/);
+      )).rejects.toThrow(/would hijack the goal link/);
 
-      expect(() => assertNewChildDoesNotBreakAncestorLinks(
+      // Project's own goal link hijacked by shorter TaskChute/Task/G.md vs TaskChute/Goals/G.md
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
+        [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
+        'TaskChute/Task/G.md',
+        vaultFiles,
+      )).rejects.toThrow(/would hijack the goal link of project/);
+
+      // Goal chain parent_goal link hijacked by shorter TaskChute/Task/TopGoal.md vs TaskChute/Goals/TopGoal.md
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
+        [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
+        'TaskChute/Task/TopGoal.md',
+        vaultFiles,
+      )).rejects.toThrow(/would hijack the parent_goal link of goal/);
+
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
         [{ filePath: 'TaskChute/Task/Parent.md', frontmatter: { project: '[[Launch]]' } }],
         'TaskChute/Task/SafeChild.md',
         vaultFiles,
-      )).not.toThrow();
+      )).resolves.toBeUndefined();
     });
   });
 

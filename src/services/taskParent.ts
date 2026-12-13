@@ -1,6 +1,6 @@
 /**
- * Vault-backed parent task resolution, cycle checking, and stdin revalidation (`add / edit --parent`).
- * Re-exports pure link and YAML 1.2 helpers from `taskParentLinks.ts`.
+ * Vault-backed parent task resolution and stdin revalidation (`add / edit --parent`).
+ * Re-exports pure helpers (`taskParentLinks.ts`) and cycle/hijack guards (`taskParentGuards.ts`).
  */
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -8,6 +8,9 @@ import { inVaultSpelling } from './goalConfig.js';
 import { parseTaskSelector, resolveTaskSelector, type TaskSelectorServices } from './taskSelector.js';
 import {
   assertNewChildDoesNotBreakAncestorLinks,
+  assertNoParentTaskCycle,
+} from './taskParentGuards.js';
+import {
   assertObsidianEditTarget,
   canonicalVaultPath,
   extractObsidianTaskId,
@@ -18,13 +21,16 @@ import {
   type ParentTaskChoice,
   type ParentTaskChosen,
   type ResolvedParentTask,
-  type VisitedTaskNode,
 } from './taskParentLinks.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
 
 export {
   assertNewChildDoesNotBreakAncestorLinks,
+  assertNoParentTaskCycle,
+} from './taskParentGuards.js';
+
+export {
   assertObsidianEditTarget,
   canonicalVaultPath,
   extractObsidianTaskId,
@@ -76,14 +82,14 @@ export async function listVaultAndTaskFiles(
 export async function verifyEditChildTask(
   services: Pick<ParentResolveServices, 'vault' | 'taskMutationService'>,
   childTaskId: string,
-): Promise<{ filePath: string }> {
+): Promise<{ filePath: string; frontmatter: Record<string, unknown> }> {
   const found = await services.taskMutationService.findTaskByTaskId(childTaskId);
   if (!found) {
     throw new TcoError('not_found', `Task not found: ${childTaskId}`);
   }
   const raw = await services.vault.readFile(found.filePath);
-  assertObsidianEditTarget(raw, childTaskId);
-  return { filePath: found.filePath };
+  const frontmatter = assertObsidianEditTarget(raw, childTaskId);
+  return { filePath: found.filePath, frontmatter };
 }
 
 async function loadVerifiedParentTask(
@@ -113,54 +119,9 @@ async function loadVerifiedParentTask(
 }
 
 /**
- * Check that setting `childFilePath`'s `parent_task` to `parentPath` does not form a self-reference or cycle.
- * Throws `io_error` if any ancestor task cannot be read (never silently breaks the chain).
- * Returns the visited ancestor task nodes (starting with `parentPath`).
- */
-export async function assertNoParentTaskCycle(
-  vault: Pick<VaultService, 'readFile'>,
-  childFilePath: string,
-  parentPath: string,
-  vaultFiles: readonly string[],
-  taskFiles: readonly string[],
-): Promise<VisitedTaskNode[]> {
-  const canonicalChild = canonicalVaultPath(childFilePath, vaultFiles);
-  const canonicalParent = canonicalVaultPath(parentPath, vaultFiles);
-  if (canonicalParent === canonicalChild) {
-    throw new TcoError('conflict', 'A task cannot be its own parent.');
-  }
-  const taskFileSet = new Set(taskFiles.map(file => canonicalVaultPath(file, vaultFiles)));
-  const visited: VisitedTaskNode[] = [];
-  const seen = new Set<string>();
-  let current: string | null = canonicalParent;
-  while (current && !seen.has(current)) {
-    if (current === canonicalChild) {
-      throw new TcoError('conflict', 'A task cannot sit under itself or a subtask below it.');
-    }
-    seen.add(current);
-    if (!taskFileSet.has(current)) break;
-    let raw: string;
-    try {
-      raw = await vault.readFile(current);
-    } catch (err) {
-      throw new TcoError(
-        'io_error',
-        `Cannot read ancestor task ${current} while checking parent_task cycle: ${err instanceof Error ? err.message : String(err)}`,
-        { cause: err },
-      );
-    }
-    const { hasBlock, frontmatter } = readObsidianFrontmatter(raw);
-    if (!hasBlock) break;
-    visited.push({ filePath: current, frontmatter });
-    current = readParentTaskPath(current, frontmatter, vaultFiles);
-  }
-  return visited;
-}
-
-/**
  * Resolve `--parent <selector>` against the vault, verifying Obsidian YAML 1.2 `taskId`,
- * link round-trip solvability, forbidden wikilink characters, cycle freedom, and (for `add`)
- * non-hijacking of ancestor links.
+ * link round-trip solvability, forbidden wikilink characters (when writing a new link),
+ * cycle freedom, and (for `add`) non-hijacking of ancestor/project/goal links.
  */
 export async function chooseParentTask(
   services: ParentResolveServices,
@@ -191,11 +152,11 @@ async function verifyParentTaskId(
   options: Omit<ChooseParentOptions, 'now'>,
 ): Promise<ParentTaskChosen> {
   let childFilePath = options.childFilePath;
+  let childFrontmatter: Record<string, unknown> | undefined;
   if (options.childTaskId !== undefined) {
-    if (childFilePath === undefined) {
-      const child = await verifyEditChildTask(services, options.childTaskId);
-      childFilePath = child.filePath;
-    }
+    const child = await verifyEditChildTask(services, options.childTaskId);
+    if (childFilePath === undefined) childFilePath = child.filePath;
+    childFrontmatter = child.frontmatter;
     if (parentTaskId === options.childTaskId) {
       throw new TcoError('conflict', 'A task cannot be its own parent.');
     }
@@ -215,9 +176,14 @@ async function verifyParentTaskId(
       filesForCheck,
       taskFilesForCheck,
     );
-    parentTaskLink(parent.filePath, childFilePath, filesForCheck);
+    const alreadySameParent = !options.isNewChild &&
+      childFrontmatter !== undefined &&
+      readParentTaskPath(canonicalChild, childFrontmatter, filesForCheck) === parent.filePath;
+    if (!alreadySameParent) {
+      parentTaskLink(parent.filePath, childFilePath, filesForCheck);
+    }
     if (options.isNewChild) {
-      assertNewChildDoesNotBreakAncestorLinks(ancestors, childFilePath, vaultFiles);
+      await assertNewChildDoesNotBreakAncestorLinks(services.vault, ancestors, childFilePath, vaultFiles);
     }
   }
 

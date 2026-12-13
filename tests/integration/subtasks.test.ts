@@ -554,11 +554,15 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     expect(await box.readText(fakeChildPath)).toBe(fakeRaw);
   });
 
-  it('P2-2: refuses add/edit --parent to parent filenames containing ^ or [ or ]', async () => {
+  it('P2-2 & Round 2 #2: refuses new add/edit --parent to ^/[ /] filenames, but keeps existing equivalent link idempotent under TCO_READONLY=1', async () => {
     await box.write('TaskChute/Task/A^B.md', '---\ntaskId: tc-task-caret\ntags: [task]\n---\n');
     await box.write('TaskChute/Task/A[B].md', '---\ntaskId: tc-task-bracket\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/Unlinked.md', '---\ntaskId: tc-task-unlinked-c\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/ExistingCaretChild.md', '---\ntaskId: tc-task-ex-caret\ntags: [task]\nparent_task: "[[A^B]]"\n---\n');
+    await box.write('TaskChute/Task/ExistingBracketChild.md', '---\ntaskId: tc-task-ex-bracket\ntags: [task]\nparent_task: "[[A[B]]]"\n---\n');
     const before = await box.files();
 
+    // New add --parent rejected
     const r1 = await tco('add', 'ChildCaret', '--date', DAY, '--parent', 'tc-task-caret');
     expect(r1.exitCode).toBe(1);
     expect(r1.body.code).toBe('conflict');
@@ -566,6 +570,30 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     const r2 = await tco('add', 'ChildBracket', '--date', DAY, '--parent', 'tc-task-bracket');
     expect(r2.exitCode).toBe(1);
     expect(r2.body.code).toBe('conflict');
+
+    // New edit --parent on unlinked child rejected
+    const r3 = await tco('edit', 'tc-task-unlinked-c', '--parent', 'tc-task-caret');
+    expect(r3.exitCode).toBe(1);
+    expect(r3.body.code).toBe('conflict');
+
+    const r4 = await tco('edit', 'tc-task-unlinked-c', '--parent', 'tc-task-bracket');
+    expect(r4.exitCode).toBe(1);
+    expect(r4.body.code).toBe('conflict');
+
+    // Existing equivalent parent_task stays idempotent (changed: [], exit 0 even under TCO_READONLY=1)
+    process.env.TCO_READONLY = '1';
+    try {
+      const idemCaret = await tco('edit', 'tc-task-ex-caret', '--parent', 'tc-task-caret');
+      expect(idemCaret.exitCode).toBeUndefined();
+      expect(idemCaret.body).toMatchObject({ success: true, changed: [] });
+
+      const idemBracket = await tco('edit', 'tc-task-ex-bracket', '--parent', 'tc-task-bracket');
+      expect(idemBracket.exitCode).toBeUndefined();
+      expect(idemBracket.body).toMatchObject({ success: true, changed: [] });
+    } finally {
+      delete process.env.TCO_READONLY;
+    }
+
     expect(await box.files()).toEqual(before);
   });
 
@@ -782,5 +810,128 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     const explicit = await tco('add', 'ExplicitSameGoal', '--date', DAY, '--project', '[[Project - Launch]]', '--goal', 'Beta');
     expect(explicit.exitCode).toBeUndefined();
     expect(await box.readText(explicit.body.filePath as string)).not.toContain('goal:');
+  });
+
+  it('Round 2 #1: add --parent rejects a new child name that hijacks project goal or parent_goal chain', async () => {
+    await box.write('TaskChute/Goals/Nested/TopG.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\nparent_goal: "[[TopG]]"\n---\n');
+    await box.write('TaskChute/Projects/LaunchG.md', '---\nstatus: in-progress\ngoal: "[[G]]"\n---\n');
+    const parent = await tco('add', 'ProjGoalParent', '--date', DAY, '--project', '[[LaunchG]]');
+    const before = await box.files();
+
+    // TaskChute/Task/G.md (19 chars) would hijack LaunchG.md's [[G]] from TaskChute/Goals/G.md (20 chars)
+    const hijackProjGoal = await tco('add', 'G', '--date', DAY, '--parent', parent.body.taskId as string);
+    expect(hijackProjGoal.exitCode).toBe(1);
+    expect(hijackProjGoal.body.code).toBe('conflict');
+    expect(hijackProjGoal.body.error).toContain('hijack the goal link of project');
+
+    // TaskChute/Task/TopG.md (depth 2) would hijack G.md's parent_goal [[TopG]] from TaskChute/Goals/Nested/TopG.md (depth 3)
+    const hijackParentGoal = await tco('add', 'TopG', '--date', DAY, '--parent', parent.body.taskId as string);
+    expect(hijackParentGoal.exitCode).toBe(1);
+    expect(hijackParentGoal.body.code).toBe('conflict');
+    expect(hijackParentGoal.body.error).toContain('hijack the parent_goal link of goal');
+
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('Round 2 #3: show subtasks weekly routine sorting ignores routine_weekdays like plugin RoutineService', async () => {
+    const parent = await tco('add', 'WeeklyParent', '--date', DAY);
+    const parentId = parent.body.taskId as string;
+
+    await box.write('TaskChute/Task/A.md', [
+      '---', 'taskId: tc-task-wk-a', 'target_date: 2099-01-01', 'tags: [task]', 'parent_task: "[[WeeklyParent]]"', '---', '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/Z.md', [
+      '---', 'taskId: tc-task-wk-z', 'isRoutine: true', 'routine_type: weekly', 'routine_weekday: 1',
+      'routine_weekdays: [4]', 'tags: [task]', 'parent_task: "[[WeeklyParent]]"', '---', '',
+    ].join('\n'));
+
+    // 2026-02-23 is Monday (1): Z is today -> Z before A
+    const mon = await tco('show', parentId, '--date', '2026-02-23');
+    expect((mon.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['Z', 'A']);
+
+    // 2026-02-26 is Thursday (4): Z is NOT today -> A before Z
+    const thu = await tco('show', parentId, '--date', '2026-02-26');
+    expect((thu.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['A', 'Z']);
+  });
+
+  itWithPosixPermissions('Round 2 #4 & #5: overlapping unreadable dir refuses wrong parent while goal-only child stays visible', async () => {
+    // #4: TaskChute/Task/Sub/Linker.md -> [[G/H/Deep]] should NOT resolve to TaskChute/Task/G/H/Deep.md when Other/G/H is unreadable
+    await box.write('TaskChute/Task/G/H/Deep.md', '---\ntaskId: tc-task-deep-in-task\ntags: [task]\n---\n');
+    await box.write('Other/G/H/Deep.md', '# shallower note outside task folder\n');
+    await box.write('TaskChute/Task/Sub/Linker.md', '---\ntaskId: tc-task-linker\ntags: [task]\nparent_task: "[[G/H/Deep]]"\n---\n');
+
+    // #5: Goal-only child (no taskId, no tags, no #task, no estimate) with explicit [[TaskChute/Goals/G]] stays in Root subtasks
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Task/GoalRoot.md', '---\ntaskId: tc-task-goal-root\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/GoalOnlyChild.md', [
+      '---',
+      'goal: "[[TaskChute/Goals/G]]"',
+      'parent_task: "[[TaskChute/Task/GoalRoot]]"',
+      '---',
+      '# GoalOnlyChild',
+      '',
+    ].join('\n'));
+
+    const unreadableDir = join(box.vault, 'Other/G/H');
+    await chmod(unreadableDir, 0o000);
+    try {
+      const linkerShow = await tco('show', 'tc-task-linker', '--date', DAY);
+      expect(linkerShow.exitCode).toBeUndefined();
+      expect(linkerShow.body.parent).toBeNull();
+
+      const rootShow = await tco('show', 'tc-task-goal-root', '--date', DAY);
+      expect(rootShow.exitCode).toBeUndefined();
+      expect(rootShow.body.subtasks).toEqual([
+        { taskId: null, title: 'GoalOnlyChild', filePath: 'TaskChute/Task/GoalOnlyChild.md' },
+      ]);
+    } finally {
+      await chmod(unreadableDir, 0o755);
+    }
+  });
+
+  it('Round 2 #6 & #7: excludes YAML 1.1 merge-only taskId memos symmetrically and ignores merge-only project goals', async () => {
+    await box.write('TaskChute/Task/SymRoot.md', '---\ntaskId: tc-task-sym-root\ntags: [task]\n---\n');
+
+    // #6: Memo with taskId ONLY from <<: *base (no tags/#task/estimate/goal)
+    await box.write('TaskChute/Task/MergeMemo.md', [
+      '---',
+      'base: &base',
+      '  taskId: tc-task-mergememo',
+      '<<: *base',
+      'parent_task: "[[SymRoot]]"',
+      '---',
+      'Plain memo',
+      '',
+    ].join('\n'));
+
+    // #7: Project MP with goal ONLY from <<: *base, referenced by plain memo
+    await box.write('TaskChute/Projects/MP.md', [
+      '---',
+      'base: &base',
+      '  goal: "[[Goal - Alpha]]"',
+      '<<: *base',
+      'status: in-progress',
+      '---',
+      '# MP',
+      '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/MemoViaMP.md', [
+      '---',
+      'project: "[[MP]]"',
+      'parent_task: "[[SymRoot]]"',
+      '---',
+      'Plain memo linked to MP',
+      '',
+    ].join('\n'));
+
+    const rootShow = await tco('show', 'tc-task-sym-root', '--date', DAY);
+    expect(rootShow.exitCode).toBeUndefined();
+    expect(rootShow.body.subtasks).toEqual([]);
+
+    const memoShow = await tco('show', 'tc-task-mergememo', '--date', DAY);
+    expect(memoShow.exitCode).toBeUndefined();
+    expect(memoShow.body.parent).toBeNull();
+    expect(memoShow.body.subtasks).toEqual([]);
   });
 });

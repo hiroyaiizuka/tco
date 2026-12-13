@@ -5,18 +5,28 @@
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { GoalService } from './GoalService.js';
-import { compareOrder, GOAL_TREE_ORDER_KEY, inVaultSpelling, PARENT_TASK_KEY, readOrder } from './goalConfig.js';
+import { compareOrder, GOAL_TREE_ORDER_KEY, inVaultSpelling, readOrder } from './goalConfig.js';
 import { RoutineService } from './RoutineService.js';
 import {
   canonicalVaultPath,
   extractObsidianTaskId,
   readObsidianFrontmatter,
   type TaskRef,
-} from './taskParent.js';
+} from './taskParentLinks.js';
+import {
+  hasEffectiveObsidianGoal,
+  resolveParentTaskPathWithUnreadable,
+} from './taskHierarchyLinks.js';
 import { formatDate } from '../utils/date.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
-import { readWikilinkPath, resolveLink } from '../utils/wikilink.js';
+
+export {
+  hasEffectiveObsidianGoal,
+  minUnreadableMatchDepth,
+  resolveLinkWithUnreadable,
+  resolveParentTaskPathWithUnreadable,
+} from './taskHierarchyLinks.js';
 
 export interface TaskHierarchyNodeInput {
   filePath: string;
@@ -29,6 +39,19 @@ export interface TaskHierarchyNodeInput {
 
 export interface TaskHierarchyNode extends TaskHierarchyNodeInput {
   subtasks: TaskHierarchyNode[];
+}
+
+/**
+ * Align weekly routine frontmatter with plugin `RoutineService.ts:34–41`: for weekly routines,
+ * the plugin reads only `weekdays` (never `routine_weekdays`). Monthly `routine_weekdays` stays intact.
+ */
+function normalizeForGoalTreeRoutine(frontmatter: Record<string, unknown>): Record<string, unknown> {
+  const typeRaw = frontmatter.routine_type || frontmatter.routineType || 'daily';
+  const isWeekly = typeRaw !== 'daily' && typeRaw !== 'monthly' && typeRaw !== 'monthly_date';
+  if (!isWeekly || !Object.hasOwn(frontmatter, 'routine_weekdays')) return frontmatter;
+  const copy = { ...frontmatter };
+  delete copy.routine_weekdays;
+  return copy;
 }
 
 /**
@@ -52,7 +75,7 @@ export function isScheduledFor(
         typeof frontmatter.target_date === 'string' && frontmatter.target_date !== frontmatter.routine_start
           ? frontmatter.target_date
           : undefined;
-      return RoutineService.isDue(key, RoutineService.parseFrontmatter(frontmatter), targetDate);
+      return RoutineService.isDue(key, RoutineService.parseFrontmatter(normalizeForGoalTreeRoutine(frontmatter)), targetDate);
     } catch {
       return false;
     }
@@ -71,90 +94,13 @@ function isDisabledRoutineShownOn(frontmatter: Record<string, unknown>, key: str
   const start = frontmatter.routine_start;
   if (typeof start === 'string' && start && start > key) return false;
   try {
-    const rule = RoutineService.parseFrontmatter({ ...frontmatter, isRoutine: true, routine_enabled: true });
+    const rule = RoutineService.parseFrontmatter(
+      normalizeForGoalTreeRoutine({ ...frontmatter, isRoutine: true, routine_enabled: true }),
+    );
     return rule ? RoutineService.isDue(key, rule) : false;
   } catch {
     return false;
   }
-}
-
-function normalizePathSlashes(path: string): string {
-  return path.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '');
-}
-
-function countSlashes(path: string): number {
-  let count = 0;
-  for (let i = 0; i < path.length; i++) {
-    if (path[i] === '/') count += 1;
-  }
-  return count;
-}
-
-function matchesExactLower(destLower: string, targetLower: string): boolean {
-  return destLower === targetLower || (!targetLower.endsWith('.md') && destLower === `${targetLower}.md`);
-}
-
-function dirCouldContainPath(dirLower: string, pathLower: string): boolean {
-  if (dirLower === '') return true;
-  return pathLower.startsWith(`${dirLower}/`);
-}
-
-/**
- * Resolve `parent_task` when parts of the vault could not be listed (`unreadableDirs`).
- * Returns `dest` only when no file hidden inside `unreadableDirs` could outrank `dest`
- * under Obsidian's wikilink resolution tiers; otherwise returns `null` rather than guessing.
- */
-export function resolveParentTaskPathWithUnreadable(
-  sourcePath: string,
-  frontmatter: Record<string, unknown> | null | undefined,
-  vaultFiles: readonly string[],
-  unreadableDirs: readonly string[],
-): string | null {
-  const linkpath = readWikilinkPath(frontmatter?.[PARENT_TASK_KEY]);
-  if (!linkpath) return null;
-  const canonicalSource = canonicalVaultPath(sourcePath, vaultFiles);
-  const dest = resolveLink(linkpath, canonicalSource, vaultFiles);
-  if (!dest || dest === canonicalSource) return null;
-  if (unreadableDirs.length === 0) return dest;
-
-  const cleaned = linkpath.trim().replace(/\\/g, '/').replace(/\/+/g, '/');
-  const isExplicitRelative =
-    cleaned === '.' || cleaned === '..' || cleaned.startsWith('./') || cleaned.startsWith('../');
-  if (isExplicitRelative) return dest;
-
-  const targetNfc = normalizePathSlashes(cleaned).normalize('NFC');
-  const targetLower = targetNfc.toLowerCase();
-  const destNfc = normalizePathSlashes(dest).normalize('NFC');
-  const destLower = destNfc.toLowerCase();
-
-  // Tier 1: exact vault-relative match is unique and cannot be beaten by another folder.
-  if (matchesExactLower(destLower, targetLower)) return dest;
-
-  const unreadableNorm = unreadableDirs.map(dir => normalizePathSlashes(dir).normalize('NFC'));
-  const unreadableLower = unreadableNorm.map(dir => dir.toLowerCase());
-
-  // Could an unreadable directory hold a Tier 1 exact match?
-  if (unreadableLower.some(dir => dirCouldContainPath(dir, targetLower))) return null;
-
-  // Tier 2: relative to sourcePath's folder.
-  const sourceNfc = normalizePathSlashes(canonicalSource).normalize('NFC');
-  const sourceDir = sourceNfc.includes('/') ? sourceNfc.slice(0, sourceNfc.lastIndexOf('/')) : '';
-  const tier2TargetLower = sourceDir ? `${sourceDir.toLowerCase()}/${targetLower}` : null;
-  if (tier2TargetLower && matchesExactLower(destLower, tier2TargetLower)) return dest;
-  if (tier2TargetLower && unreadableLower.some(dir => dirCouldContainPath(dir, tier2TargetLower))) return null;
-
-  // Tier 3: suffix/basename match anywhere in the vault.
-  const wantsMd = !targetLower.endsWith('.md');
-  const isCaseExact = destNfc.endsWith(`/${targetNfc}`) || (wantsMd && destNfc.endsWith(`/${targetNfc}.md`));
-  if (!isCaseExact) return null;
-
-  const destDepth = countSlashes(destNfc);
-  const targetSlashes = countSlashes(targetNfc);
-  for (const dir of unreadableNorm) {
-    const minDepth = dir === '' ? targetSlashes : countSlashes(dir) + 1 + targetSlashes;
-    if (minDepth <= destDepth) return null;
-  }
-  return dest;
 }
 
 /**
@@ -221,7 +167,7 @@ function toTaskRef(node: TaskHierarchyNode): TaskRef {
 export interface ReadTaskRelationsOptions {
   vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles' | 'listMarkdownFilesPartial' | 'getFileCreatedMillis'>;
   pathService: Pick<PathService, 'getTaskFolderPath'>;
-  goalService?: Pick<GoalService, 'isEnabled' | 'loadGoalNotes' | 'resolveTaskGoal'>;
+  goalService?: Pick<GoalService, 'isEnabled' | 'getGoalsFolder'>;
   targetFilePath: string;
   dateKey: string;
 }
@@ -237,16 +183,29 @@ export async function readTaskRelations(
   const { vault, pathService, goalService, targetFilePath, dateKey } = options;
   const taskFolderPath = pathService.getTaskFolderPath();
   const rawTaskFiles = await vault.listMarkdownFiles(taskFolderPath);
-  const { files: walkedRaw, unreadableDirs } = await vault.listMarkdownFilesPartial('');
+  const { files: walkedRaw, unreadableDirs: vaultUnreadable } = await vault.listMarkdownFilesPartial('');
   const walked = walkedRaw.sort();
   const taskFiles = inVaultSpelling(rawTaskFiles, walked);
+
+  const goalsFolder = goalService?.isEnabled() ? goalService.getGoalsFolder() : null;
+  const goalWalk = goalsFolder ? await vault.listMarkdownFilesPartial(goalsFolder) : { files: [], unreadableDirs: [] };
+  const goalFiles = inVaultSpelling(goalWalk.files, walked);
+
   const listed = new Set(walked);
-  const vaultFiles = [...walked, ...taskFiles.filter(file => !listed.has(file))].sort();
+  const extraFiles = [...taskFiles, ...goalFiles].filter(file => !listed.has(file));
+  const vaultFiles = [...new Set([...walked, ...extraFiles])].sort();
+  const unreadableDirs = [...new Set([...vaultUnreadable, ...goalWalk.unreadableDirs])];
   const canonicalTarget = canonicalVaultPath(targetFilePath, vaultFiles);
 
-  const preloadedGoals = goalService?.isEnabled()
-    ? await goalService.loadGoalNotes().catch(() => null)
-    : null;
+  const projectCache = new Map<string, Promise<{ hasBlock: boolean; frontmatter: Record<string, unknown> } | null>>();
+  const readProjectObsidian = (projectPath: string) => {
+    let pending = projectCache.get(projectPath);
+    if (!pending) {
+      pending = vault.readFile(projectPath).then(readObsidianFrontmatter).catch(() => null);
+      projectCache.set(projectPath, pending);
+    }
+    return pending;
+  };
 
   const inputs: TaskHierarchyNodeInput[] = [];
   for (const filePath of taskFiles) {
@@ -258,12 +217,17 @@ export async function readTaskRelations(
     }
     const { hasBlock, frontmatter } = readObsidianFrontmatter(raw);
     const taskId = hasBlock ? extractObsidianTaskId(frontmatter) : null;
-    const isTarget = filePath === canonicalTarget;
 
-    let isCandidate = isTarget || isPluginTaskFile(raw, frontmatter) || taskId !== null;
-    if (!isCandidate && hasBlock && goalService && preloadedGoals) {
-      const effectiveGoal = await goalService.resolveTaskGoal(filePath, frontmatter, preloadedGoals).catch(() => null);
-      if (effectiveGoal !== null) isCandidate = true;
+    let isCandidate = isPluginTaskFile(raw, frontmatter) || taskId !== null;
+    if (!isCandidate && hasBlock && goalsFolder) {
+      isCandidate = await hasEffectiveObsidianGoal({
+        taskPath: filePath,
+        frontmatter,
+        goalsFolder,
+        vaultFiles,
+        unreadableDirs,
+        readProjectObsidian,
+      });
     }
     if (!isCandidate) continue;
 

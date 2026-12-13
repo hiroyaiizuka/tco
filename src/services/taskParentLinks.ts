@@ -1,6 +1,6 @@
 /**
- * Pure subtask (`parent_task`) wikilink helpers, YAML 1.2 verification, project inheritance,
- * and ancestor link-hijacking checks (v3.1.3 parity).
+ * Pure subtask (`parent_task`) wikilink helpers, YAML 1.2 verification, and project inheritance
+ * (v3.1.3 parity).
  */
 import { PARENT_TASK_KEY, resolveTaskProjectPath } from './goalConfig.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
@@ -82,8 +82,9 @@ export function extractObsidianTaskId(frontmatter: Record<string, unknown>): str
  * Verify an edit target note for `--parent` / `--no-parent` under Obsidian YAML 1.2:
  * - Unrecognized/malformed frontmatter delimiters (`--- `) or YAML 1.2 parse error -> `io_error`.
  * - Valid frontmatter block whose YAML 1.2 `taskId` does not match (e.g. YAML 1.1 `<<: *base` only) -> `not_found`.
+ * Returns the parsed Obsidian YAML 1.2 frontmatter.
  */
-export function assertObsidianEditTarget(raw: string, taskId: string): void {
+export function assertObsidianEditTarget(raw: string, taskId: string): Record<string, unknown> {
   const unbommed = raw.replace(/^\uFEFF/, '');
   if (!hasObsidianFrontMatter(unbommed)) {
     throw new TcoError(
@@ -103,6 +104,7 @@ export function assertObsidianEditTarget(raw: string, taskId: string): void {
   if (extractObsidianTaskId(frontmatter) !== taskId) {
     throw new TcoError('not_found', `Task not found: ${taskId}`);
   }
+  return frontmatter;
 }
 
 /** Canonical vault spelling of `filePath` when present in `vaultFiles`, else `filePath`. */
@@ -190,52 +192,6 @@ export function parentTaskUpdates(
     return [];
   }
   return [[PARENT_TASK_KEY, parentTaskValue(canonicalParent, childFilePath, filesWithChild)]];
-}
-
-/**
- * Reject adding a new child note at `childFilePath` if its presence would hijack any existing
- * `project`, `goal`, or `parent_task` link of `parent` or its ancestors.
- */
-export function assertNewChildDoesNotBreakAncestorLinks(
-  ancestors: readonly VisitedTaskNode[],
-  childFilePath: string,
-  vaultFiles: readonly string[],
-): void {
-  const filesWithChild = vaultFilesWith(vaultFiles, childFilePath);
-  for (const ancestor of ancestors) {
-    const beforeProject = resolveTaskProjectPath(ancestor.filePath, ancestor.frontmatter, vaultFiles);
-    const afterProject = resolveTaskProjectPath(ancestor.filePath, ancestor.frontmatter, filesWithChild);
-    if (beforeProject !== afterProject) {
-      throw new TcoError(
-        'conflict',
-        `Creating ${childFilePath} would hijack the project link of ancestor task ${ancestor.filePath} ` +
-        `(resolved to ${beforeProject ?? '(none)'} before, ${afterProject ?? '(none)'} after); choose a different task name. Nothing was written.`,
-      );
-    }
-
-    const goalLinkpath = readWikilinkPath(ancestor.frontmatter.goal);
-    if (goalLinkpath) {
-      const beforeGoal = resolveLink(goalLinkpath, ancestor.filePath, vaultFiles);
-      const afterGoal = resolveLink(goalLinkpath, ancestor.filePath, filesWithChild);
-      if (beforeGoal !== afterGoal) {
-        throw new TcoError(
-          'conflict',
-          `Creating ${childFilePath} would hijack the goal link of ancestor task ${ancestor.filePath} ` +
-          `(resolved to ${beforeGoal ?? '(none)'} before, ${afterGoal ?? '(none)'} after); choose a different task name. Nothing was written.`,
-        );
-      }
-    }
-
-    const beforeParent = readParentTaskPath(ancestor.filePath, ancestor.frontmatter, vaultFiles);
-    const afterParent = readParentTaskPath(ancestor.filePath, ancestor.frontmatter, filesWithChild);
-    if (beforeParent !== afterParent) {
-      throw new TcoError(
-        'conflict',
-        `Creating ${childFilePath} would hijack the parent_task link of ancestor task ${ancestor.filePath} ` +
-        `(resolved to ${beforeParent ?? '(none)'} before, ${afterParent ?? '(none)'} after); choose a different task name. Nothing was written.`,
-      );
-    }
-  }
 }
 
 /**

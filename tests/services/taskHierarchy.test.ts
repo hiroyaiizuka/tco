@@ -1,5 +1,6 @@
 import {
   isScheduledFor,
+  minUnreadableMatchDepth,
   nestTaskHierarchy,
   resolveParentTaskPathWithUnreadable,
   type TaskHierarchyNodeInput,
@@ -53,10 +54,41 @@ describe('taskHierarchy', () => {
         target_date: TODAY,
       }, TODAY, YESTERDAY_MILLIS)).toBe(true);
     });
+
+    it('matches plugin RoutineService weekly weekday rule (ignores routine_weekdays on weekly, keeps it on monthly)', () => {
+      // 2026-02-23 is Monday (1), 2026-02-26 is Thursday (4)
+      const weeklyFm = {
+        isRoutine: true,
+        routine_type: 'weekly',
+        routine_weekday: 1,
+        routine_weekdays: [4],
+      };
+      expect(isScheduledFor(weeklyFm, '2026-02-23', YESTERDAY_MILLIS)).toBe(true);
+      expect(isScheduledFor(weeklyFm, '2026-02-26', YESTERDAY_MILLIS)).toBe(false);
+
+      // Disabled weekly routine without routine_disabled_without_target_date uses the same rule
+      expect(isScheduledFor({ ...weeklyFm, routine_enabled: false }, '2026-02-23', YESTERDAY_MILLIS)).toBe(true);
+      expect(isScheduledFor({ ...weeklyFm, routine_enabled: false }, '2026-02-26', YESTERDAY_MILLIS)).toBe(false);
+
+      // Monthly routine STILL uses routine_weekdays (2026-02-26 is 4th Thursday)
+      expect(isScheduledFor({
+        isRoutine: true,
+        routine_type: 'monthly',
+        routine_week: 4,
+        routine_weekdays: [4],
+      }, '2026-02-26', YESTERDAY_MILLIS)).toBe(true);
+    });
   });
 
-  describe('resolveParentTaskPathWithUnreadable (P2-6)', () => {
-    it('keeps certain Tier 1 and Tier 2 matches while refusing uncertain Tier 3 guesses', () => {
+  describe('resolveParentTaskPathWithUnreadable (P2-6 & Round 2 #4)', () => {
+    it('computes exact minUnreadableMatchDepth accounting for overlapping path segments', () => {
+      expect(minUnreadableMatchDepth('Other/G/H', 'G/H/Deep')).toBe(3);
+      expect(minUnreadableMatchDepth('Other/G', 'G/H/Deep')).toBe(3);
+      expect(minUnreadableMatchDepth('Secret', 'Deep')).toBe(1);
+      expect(minUnreadableMatchDepth('A/B/C/D', 'Deep')).toBe(4);
+    });
+
+    it('keeps certain Tier 1 and Tier 2 matches while refusing uncertain Tier 3 guesses including overlapping segments', () => {
       const vaultFiles = [
         'Root.md',
         'TaskChute/Task/Root.md',
@@ -104,6 +136,14 @@ describe('taskHierarchy', () => {
         vaultFiles,
         ['A/B/C/D'],
       )).toBe('TaskChute/Task/Sub/Deep.md');
+
+      // Overlapping path segments: Other/G/H + G/H/Deep has minDepth 3 <= 4 (TaskChute/Task/G/H/Deep.md) -> null
+      expect(resolveParentTaskPathWithUnreadable(
+        'TaskChute/Task/Sub/Linker.md',
+        { parent_task: '[[G/H/Deep]]' },
+        ['TaskChute/Task/G/H/Deep.md', 'TaskChute/Task/Sub/Linker.md'],
+        ['Other/G/H'],
+      )).toBeNull();
     });
   });
 
