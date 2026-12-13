@@ -166,7 +166,7 @@ describe('UriDispatchService', () => {
         taskId: 'tc-task-1',
       });
       const comspec = process.env.COMSPEC || 'cmd.exe';
-      const receiverScript = 'process.stdout.write(process.argv[1] + "|" + process.argv[2])';
+      const receiverScript = 'process.stdout.write(JSON.stringify(process.argv.slice(1)))';
       const res = spawnSync(
         comspec,
         ['/d', '/s', '/c', `""${process.execPath}" -e "${receiverScript}" "" "%TCO_TASKCHUTE_URI%""`],
@@ -178,8 +178,8 @@ describe('UriDispatchService', () => {
         },
       );
 
-      expect(res.status).toBe(0);
-      expect(res.stdout).toBe(`|${complexUri}`);
+      expect({ status: res.status, stderr: res.stderr }).toEqual({ status: 0, stderr: '' });
+      expect(JSON.parse(res.stdout)).toEqual(['', complexUri]);
     });
 
     it.each([

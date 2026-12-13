@@ -456,6 +456,52 @@ describe('tco ai start / stop / close (integration)', () => {
       });
     });
 
+    it('--run <runId> --timer: detects timer instanceId replacement even when stop-timer returns runs: []', async () => {
+      const newTimer = {
+        taskId: AI_TASK_ID,
+        path: 'TaskChute/Task/AI Digest.md',
+        name: 'AI Digest',
+        instanceId: 'inst-2',
+        startedAt: '2026-12-14T01:02:00.000Z',
+      };
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+            timers: [{
+              taskId: AI_TASK_ID,
+              path: 'TaskChute/Task/AI Digest.md',
+              name: 'AI Digest',
+              instanceId: 'inst-1',
+              startedAt: '2026-12-14T01:00:00.000Z',
+            }],
+          });
+        } else if (params.op === 'stop-timer') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
+            runs: [],
+            timers: [newTimer],
+          });
+        }
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'run_replaced',
+        expectedRunId: 'ai-run-A',
+        runs: [],
+        timers: [newTimer],
+      });
+    });
+
     it('--run <runId> --timer: returns stopResponse.runs verbatim (never synthesizes stale running matched entry)', async () => {
       const { services } = await createHarness(async ({ params }, logFolder) => {
         if (params.op === 'ai-status') {
@@ -739,6 +785,84 @@ describe('tco ai start / stop / close (integration)', () => {
       expect(run.body.success).toBe(true);
       expect(deleteSpy).toHaveBeenCalledTimes(3);
       expect(run.body.warnings).toEqual([expect.stringContaining(answerRel)]);
+    });
+
+    it('preserves deletion failure warnings on error paths (unlicensed JSON & stderr, malformed JSON, and 2-step run_replaced)', async () => {
+      // 1. Plugin failure (unlicensed) with persistent EPERM delete failure
+      let unlicensedRel = '';
+      const h1 = await createHarness(async ({ params }, logFolder) => {
+        unlicensedRel = await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'start-ai',
+          ok: false,
+          reason: 'unlicensed',
+          message: 'AI tasks are not available here.',
+        });
+      });
+      jest.spyOn(h1.services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const r1 = await runCommand(() => aiStartCommand(h1.services, AI_TASK_ID, { json: true }, NOW));
+      expect(r1.exitCode).toBe(1);
+      expect(r1.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'unlicensed',
+        warnings: [expect.stringContaining(unlicensedRel)],
+      });
+
+      // Human stderr also prints Warning: line on failure
+      const errSpy = jest.mocked(console.error);
+      errSpy.mockClear();
+      await aiStartCommand(h1.services, AI_TASK_ID, { json: false }, NOW);
+      const stderrText = errSpy.mock.calls.map(c => String(c[0])).join('\n');
+      expect(stderrText).toContain('Error:');
+      expect(stderrText).toContain('Warning: Failed to delete response file');
+
+      // 2. Malformed JSON with persistent EPERM delete failure
+      let malformedRel = '';
+      const h2 = await createHarness(async ({ params }, logFolder) => {
+        malformedRel = await writeAtomicAnswer(logFolder, params.requestId, '{broken');
+      });
+      jest.spyOn(h2.services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const r2 = await runCommand(() => aiStartCommand(h2.services, AI_TASK_ID, { json: true }, NOW));
+      expect(r2.exitCode).toBe(1);
+      expect(r2.body).toMatchObject({
+        success: false,
+        code: 'io_error',
+        warnings: [expect.stringContaining(malformedRel)],
+      });
+
+      // 3. Two-step --run --timer run_replaced with persistent EPERM delete failures in BOTH steps
+      const stepFiles: string[] = [];
+      const h3 = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+          }));
+        } else {
+          stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-B', status: 'stopped', taskId: AI_TASK_ID })],
+          }));
+        }
+      });
+      jest.spyOn(h3.services.vault, 'deleteFile').mockRejectedValue(Object.assign(new Error('EPERM: locked'), { code: 'EPERM' }));
+
+      const r3 = await runCommand(() => aiStopCommand(h3.services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+      expect(r3.exitCode).toBe(1);
+      expect(r3.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'run_replaced',
+        expectedRunId: 'ai-run-A',
+      });
+      expect(r3.body.warnings).toEqual([
+        expect.stringContaining(stepFiles[0]),
+        expect.stringContaining(stepFiles[1]),
+      ]);
     });
 
     it('times out with io_error and reason: timeout when Obsidian does not answer', async () => {

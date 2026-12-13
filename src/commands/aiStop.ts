@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
+import { extractErrorWarnings } from '../services/aiControlExchange.js';
 import { validateRunId } from '../services/aiControlProtocol.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { failCommand, UsageError } from '../utils/tcoError.js';
+import { classifyError, failCommand, UsageError } from '../utils/tcoError.js';
 
 export interface AiStopCommandOptions {
   json: boolean;
@@ -71,6 +72,10 @@ export async function aiStopCommand(
     ];
     console.log(lines.join('\n'));
   } catch (err) {
-    failCommand(err, { json: options.json, help: options.help });
+    const warnings = extractErrorWarnings(err);
+    const humanMessage = warnings.length > 0
+      ? [`Error: ${classifyError(err).message}`, ...warnings.map(warning => `Warning: ${warning}`)].join('\n')
+      : undefined;
+    failCommand(err, { json: options.json, help: options.help, humanMessage });
   }
 }

@@ -69,6 +69,65 @@ export interface AiRequestResponse {
   candidates?: AiRequestTaskInfo[];
 }
 
+export interface AiControlOptions {
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  deleteRetryDelaysMs?: readonly number[];
+  env?: NodeJS.ProcessEnv;
+}
+
+export interface AiStartResult {
+  requestId: string;
+  taskId: string;
+  title: string;
+  filePath: string;
+  runId: string | null;
+  status: string | null;
+  alreadyRunning: boolean;
+  queued: boolean;
+  reason: AiRequestReason | null;
+  runs: AiRequestRunInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
+export interface AiStopOptions {
+  taskId?: string;
+  runId?: string;
+  timer: boolean;
+}
+
+export interface AiStopResult {
+  op: 'stop-ai' | 'stop-timer' | 'ai-status';
+  requestId: string;
+  taskId: string | null;
+  runId: string | null;
+  timer: boolean;
+  alreadyStopped: boolean;
+  reason: AiRequestReason | null;
+  runs: AiRequestRunInfo[];
+  timers: AiRequestTimerInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
+export interface AiCloseOptions {
+  taskId?: string;
+  runId?: string;
+  scope: AiRequestScope;
+}
+
+export interface AiCloseResult {
+  scope: AiRequestScope;
+  requestId: string;
+  taskId: string | null;
+  runId: string | null;
+  closedCount: number;
+  runs: AiRequestRunInfo[];
+  handledAt: string;
+  warnings?: string[];
+}
+
 export const ACTIVE_AI_RUN_STATUSES: ReadonlySet<string> = new Set([
   'starting',
   'running',

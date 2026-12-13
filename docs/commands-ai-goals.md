@@ -77,7 +77,7 @@ tco ai stop --run ai-run-001 --timer --json
 ```
 
 - 既定（`--timer` なし）は AI プロセスだけを止めます（`op=stop-ai`）。`--timer` を付けると TaskChute のタイマーも一緒に止めます（`op=stop-timer`）。
-- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。`ai-status` 時点で既に終了済みの `runId` では `op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になり、ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます（その場合 `tco` は入れ替わりを検知して `code: "conflict"`・`reason: "run_replaced"`・exit 1 で報告します）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
+- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。`ai-status` 時点で既に終了済みの `runId` では `op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になり、ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます。このとき、`stop-timer` 応答の活動中 `runs` に別 `runId` が返った場合や、`ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`（`reason: "run_replaced"`・exit 1）で報告します（ただし新試行の AI プロセスがすでに終了して `runs: []` となり `instanceId` でも区別できない場合は、プラグイン側の `stop-timer` に原子的 `runId` 照合が入るまではクライアント事後検証だけでは識別できない限界があります）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
 
 **JSON出力例：**
@@ -189,7 +189,7 @@ tco ai close --run ai-run-001 --json
    - 単独シェル端末や壁打ちセッションの終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
 4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
    - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
-   - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`ai-status` 時点で終了済みなら `alreadyStopped: true` で戻ります。ただし 2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、その場合は `code: "conflict"`・`reason: "run_replaced"` が返ります。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
+   - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`ai-status` 時点で終了済みなら `alreadyStopped: true` で戻ります。2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、`stop-timer` 応答の `runs` に別 `runId` が返った場合や `ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`・`reason: "run_replaced"` を返しますが、新試行がすでに終了して `runs: []` かつ `instanceId` でも区別できないケースは事後検証では識別できません。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
 5. **エラー時のリトライ方針を合わせる**：
    - `code: "conflict"`・`reason: "obsidian_not_running"` なら Obsidian が閉じているので起動せず見送ります。
    - `code: "io_error"`・`reason: "timeout"` になった場合、Obsidian 側は URI を直列キュー（`registerAiRequestProtocol.ts`）で処理しているため、タイムアウト後に遅れて実行される可能性があります。同じ `start` / `stop --timer` を無条件に即リトライせず、次回巡回で `tco list --json` や `tco ai logs --json` で実状態を確認してから判断してください。

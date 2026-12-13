@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
+import { extractErrorWarnings } from '../services/aiControlExchange.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
-import { failCommand } from '../utils/tcoError.js';
+import { classifyError, failCommand } from '../utils/tcoError.js';
 
 export interface AiStartOptions {
   json: boolean;
@@ -50,6 +51,10 @@ export async function aiStartCommand(
     ];
     console.log(lines.join('\n'));
   } catch (err) {
-    failCommand(err, { json: options.json });
+    const warnings = extractErrorWarnings(err);
+    const humanMessage = warnings.length > 0
+      ? [`Error: ${classifyError(err).message}`, ...warnings.map(warning => `Warning: ${warning}`)].join('\n')
+      : undefined;
+    failCommand(err, { json: options.json, humanMessage });
   }
 }
