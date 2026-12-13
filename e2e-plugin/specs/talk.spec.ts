@@ -2,13 +2,18 @@ import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
+import { exampleArgs, exampleLines, listedTasks } from '../../e2e/talkExamples';
 
 // LEV-472:
 // 1. `tco goal talk` / `tco project talk` output real absolute paths, subject='goal'
-//    goal path, empty AGENTS.md instructionsPath, and existing project tasks.
-// 2. Plan A commands (`tco goal add --parent`, `tco project edit --instructions`,
-//    `tco add --project`), run with `--dry-run` first and then live, update the real
-//    Obsidian GoalTreeView and metadataCache.
+//    goal path, empty AGENTS.md instructionsPath, and the project's tasks. The tasks
+//    are the same set the plugin's goal tree hands a project session
+//    (GoalTreeView.lastTasks filtered by project, as runProjectSession does). Their
+//    order is not compared: the plugin keeps Obsidian's in-memory folder order, tco
+//    lists them by vault path.
+// 2. The Plan A commands, taken out of the prompts as written (`tco --vault <vault>
+//    goal add --parent`, `project edit --instructions`, `add --project`), run with
+//    `--dry-run` first and then live, update the real Obsidian GoalTreeView and AGENTS.md.
 
 test.use({ vaultSeed: 'fresh', language: 'ja' });
 
@@ -45,11 +50,33 @@ async function readPluginTree(page: Page): Promise<PluginTreeNode[]> {
   });
 }
 
+/** The task names the goal tree would give a session on `projectPath` (GoalTreeView.runProjectSession's existingTasks). */
+async function pluginExistingTasks(page: Page, projectPath: string): Promise<string[]> {
+  return page.evaluate(target => {
+    const leaf = window.app.workspace.getLeavesOfType('taskchute-goal-tree')[0] as
+      | { view?: { lastTasks?: Array<{ projectPath: string | null; name: string }> } } |
+      undefined;
+    return (leaf?.view?.lastTasks ?? []).filter(task => task.projectPath === target).map(task => task.name);
+  }, projectPath);
+}
+
+/** The one example line of `prompt` that runs `tco --vault <vault> <command…>`. */
+function exampleLine(prompt: string, vault: string, command: string): string {
+  const words = command.split(' ');
+  const lines = exampleLines(prompt).filter(line => {
+    const args = exampleArgs(line);
+    return args[0] === '--vault' && args[1] === vault && words.every((word, i) => args[2 + i] === word);
+  });
+  expect(lines, command).toHaveLength(1);
+  return lines[0];
+}
+
 test('tco goal talk / project talk prompts and Plan A commands integrate end-to-end with Obsidian GoalTreeView', async ({ obsidian, tco }) => {
   const { page, vaultDir } = obsidian;
+  const vault = path.resolve(vaultDir);
   await enableGoals(page);
 
-  // Set up parent goal -> child goal -> project (with empty AGENTS.md) -> existing task.
+  // Set up parent goal -> child goal -> project (with empty AGENTS.md) -> three tasks, made in an order their paths do not sort in.
   const parentGoal = tco.json<{ goal: { path: string } }>(
     'goal', 'add', '事業を育てる',
     '--purpose', '続ける',
@@ -65,50 +92,61 @@ test('tco goal talk / project talk prompts and Plan A commands integrate end-to-
     'project', 'add', '告知と集客',
     '--goal', childGoal.goal.path,
   );
-  const existingTask = tco.json<{ filePath: string }>(
-    'add', 'LP の見出しを決める',
-    '--project', project.project.linkValue,
-  );
+  const tasks = ['LP の見出しを決める', 'C 告知文を書く', 'A 申込フォームを作る'].map(name =>
+    tco.json<{ filePath: string }>('add', name, '--project', project.project.linkValue));
 
-  for (const rel of [parentGoal.goal.path, childGoal.goal.path, project.project.path, existingTask.filePath]) {
+  for (const rel of [parentGoal.goal.path, childGoal.goal.path, project.project.path, ...tasks.map(task => task.filePath)]) {
     await waitForIndexed(page, rel);
   }
 
-  // 1. Verify `tco goal talk` output (brainstorm & advance).
+  // 1. `tco goal talk` (brainstorm & advance).
   const goalBrainstorm = tco.json<TalkJson>('goal', 'talk', '講座を出す');
   expect(goalBrainstorm.mode).toBe('brainstorm');
   expect(goalBrainstorm.target).toEqual({ kind: 'goal', path: childGoal.goal.path, name: '講座を出す' });
   expect(goalBrainstorm.warnings).toEqual([]);
   expect(goalBrainstorm.prompt).toContain('取り組むゴールは下のいちばん最後のものです。');
   expect(goalBrainstorm.prompt).toContain(`ノート：${path.join(vaultDir, childGoal.goal.path)}`);
-  expect(goalBrainstorm.prompt).toContain(`tco goal add "<子ゴール名>" --parent '${childGoal.goal.path}'`);
 
   const goalAdvance = tco.json<TalkJson>('goal', 'talk', '講座を出す', '--mode', 'advance');
   expect(goalAdvance.mode).toBe('advance');
   expect(goalAdvance.prompt).toContain('TaskChute のゴール「Goal - 講座を出す」を進めてください。');
 
-  // 2. Verify `tco project talk` includes empty AGENTS.md path, goal path, and existing task.
+  // 2. `tco project talk`: empty AGENTS.md path, goal path, and the tasks the plugin would list for the project.
   const projectBrainstorm = tco.json<TalkJson>('project', 'talk', '告知と集客');
   expect(projectBrainstorm.mode).toBe('brainstorm');
   expect(projectBrainstorm.target).toEqual({ kind: 'project', path: project.project.path, name: '告知と集客' });
   expect(projectBrainstorm.warnings).toEqual([]);
   expect(projectBrainstorm.prompt).toContain(`このプロジェクトの AI への指示：${path.join(vaultDir, project.room.agents)}`);
   expect(projectBrainstorm.prompt).toContain('ゴール：Goal - 講座を出す（道筋は上にあります）');
-  expect(projectBrainstorm.prompt).toContain('  - LP の見出しを決める');
 
-  // 3. Execute Plan A commands with --dry-run first, then live, and verify GoalTreeView reflects them.
-  const dryChild = tco.json<{ dryRun: boolean }>('goal', 'add', '申込フォーム公開', '--parent', childGoal.goal.path, '--success-line', '公開済み', '--dry-run');
-  expect(dryChild.dryRun).toBe(true);
-  const createdSubGoal = tco.json<{ goal: { path: string } }>('goal', 'add', '申込フォーム公開', '--parent', childGoal.goal.path, '--success-line', '公開済み');
+  await reopenGoalTree(page);
+  await expect.poll(async () => (await pluginExistingTasks(page, project.project.path)).sort())
+    .toEqual(['A 申込フォームを作る', 'C 告知文を書く', 'LP の見出しを決める']);
+  const pluginTasks = await pluginExistingTasks(page, project.project.path);
+  expect([...listedTasks(projectBrainstorm.prompt)].sort()).toEqual([...pluginTasks].sort());
 
-  const dryInstr = tco.json<{ dryRun: boolean }>('project', 'edit', project.project.path, '--instructions', '日本語で簡潔に答える。', '--dry-run');
-  expect(dryInstr.dryRun).toBe(true);
-  const editedProject = tco.json<{ changed: boolean }>('project', 'edit', project.project.path, '--instructions', '日本語で簡潔に答える。');
-  expect(editedProject.changed).toBe(true);
+  // 3. Run the Plan A commands as the prompts write them, --dry-run first, then live.
+  const runExample = <T>(line: string, values: Record<string, string>, live: boolean): T => {
+    const args = exampleArgs(line, values);
+    expect(args.slice(0, 2)).toEqual(['--vault', vault]);
+    expect(args).toContain('--dry-run');
+    return tco.json<T>(...(live ? args.filter(arg => arg !== '--dry-run') : args));
+  };
+  const goalAddLine = exampleLine(goalBrainstorm.prompt, vault, 'goal add');
+  const instructionsLine = exampleLine(projectBrainstorm.prompt, vault, 'project edit');
+  const taskLine = exampleLine(projectBrainstorm.prompt, vault, 'add');
 
-  const dryTask = tco.json<{ dryRun: boolean }>('add', '案内メールを送る', '--project', project.project.linkValue, '--dry-run');
-  expect(dryTask.dryRun).toBe(true);
-  const createdTask = tco.json<{ filePath: string }>('add', '案内メールを送る', '--project', project.project.linkValue);
+  const childValues = { '<子ゴール名>': '申込フォーム公開', '<達成ライン>': '公開済み' };
+  expect(runExample<{ dryRun: boolean }>(goalAddLine, childValues, false).dryRun).toBe(true);
+  const createdSubGoal = runExample<{ goal: { path: string } }>(goalAddLine, childValues, true);
+
+  const instructionValues = { '<AIへの指示>': '日本語で簡潔に答える。' };
+  expect(runExample<{ dryRun: boolean }>(instructionsLine, instructionValues, false).dryRun).toBe(true);
+  expect(runExample<{ changed: boolean }>(instructionsLine, instructionValues, true).changed).toBe(true);
+
+  const taskValues = { '<タスク名>': '案内メールを送る' };
+  expect(runExample<{ dryRun: boolean }>(taskLine, taskValues, false).dryRun).toBe(true);
+  const createdTask = runExample<{ filePath: string }>(taskLine, taskValues, true);
 
   for (const rel of [createdSubGoal.goal.path, createdTask.filePath]) {
     await waitForIndexed(page, rel);
@@ -124,9 +162,9 @@ test('tco goal talk / project talk prompts and Plan A commands integrate end-to-
     const taskNames = projNode?.tasks.map(t => t.name) ?? [];
     return {
       subGoalExists,
-      hasBothTasks: taskNames.includes('LP の見出しを決める') && taskNames.includes('案内メールを送る'),
+      hasNewTask: taskNames.includes('LP の見出しを決める') && taskNames.includes('案内メールを送る'),
     };
-  }).toEqual({ subGoalExists: true, hasBothTasks: true });
+  }).toEqual({ subGoalExists: true, hasNewTask: true });
 
   await expect.poll(() => page.evaluate(async agentsPath => {
     const app = window.app as unknown as {
@@ -138,4 +176,10 @@ test('tco goal talk / project talk prompts and Plan A commands integrate end-to-
     const file = app.vault.getAbstractFileByPath(agentsPath);
     return file ? (await app.vault.cachedRead(file)).trim() : null;
   }, project.room.agents)).toBe('日本語で簡潔に答える。');
+
+  // The set still matches once the new task is in.
+  const afterTasks = await pluginExistingTasks(page, project.project.path);
+  const afterTalk = tco.json<TalkJson>('project', 'talk', '告知と集客', '--mode', 'advance');
+  expect([...listedTasks(afterTalk.prompt)].sort()).toEqual([...afterTasks].sort());
+  expect(afterTasks).toContain('案内メールを送る');
 });

@@ -202,7 +202,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
     projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
-    talkService: new TalkService(vault, pathService, settingsService, goalService),
+    talkService: new TalkService(vault, pathService, goalService, projectService),
     todayService: new TodayService(
       vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, aiRunLogService, goalService, projectService,
     ),
@@ -840,9 +840,7 @@ export function createProgram(): Command {
   goalTalk.on('option:mode', () => goalTalkGiven.add('mode'));
   goalTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
     const mode = goalTalkGiven.has('mode') ? cmdOpts.mode : undefined;
-    await withServices(program, async (services, { json }) => {
-      await goalTalkCommand(services, query, { json, mode });
-    });
+    await goalTalkCommand(fn => withServices(program, fn), query, { json: program.opts<GlobalOptions>().json, mode });
   });
 
   // tco project <subcommand>: Projects
@@ -923,9 +921,7 @@ export function createProgram(): Command {
   projectTalk.on('option:mode', () => projectTalkGiven.add('mode'));
   projectTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
     const mode = projectTalkGiven.has('mode') ? cmdOpts.mode : undefined;
-    await withServices(program, async (services, { json }) => {
-      await projectTalkCommand(services, query, { json, mode });
-    });
+    await projectTalkCommand(fn => withServices(program, fn), query, { json: program.opts<GlobalOptions>().json, mode });
   });
 
   // tco skills <subcommand>: guides bundled in this tco, read before using it. No vault.

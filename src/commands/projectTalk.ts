@@ -1,7 +1,7 @@
 import type { ServiceContainer } from '../cli.js';
-import { isTalkMode, TALK_MODES } from '../services/TalkService.js';
-import { formatOutput } from '../utils/output.js';
-import { failCommand, TcoError } from '../utils/tcoError.js';
+import { parseTalkRequest, type TalkRequest } from '../services/TalkService.js';
+import { failCommand } from '../utils/tcoError.js';
+import { printTalkResult } from './talkOutput.js';
 
 export interface ProjectTalkOptions {
   json: boolean;
@@ -10,34 +10,27 @@ export interface ProjectTalkOptions {
 
 /**
  * Print the AI session prompt for brainstorming or advancing one project.
- * Reads only; writes nothing to the vault or ~/.tcorc.
+ * `--mode` and the project are checked first, before the vault is resolved or
+ * any file is read; `runWithServices` then makes the services. Reads only;
+ * writes nothing to the vault or ~/.tcorc.
  */
 export async function projectTalkCommand(
-  services: ServiceContainer,
+  runWithServices: (fn: (services: ServiceContainer) => Promise<void>) => Promise<void>,
   query: string,
-  options: ProjectTalkOptions = { json: false },
+  options: ProjectTalkOptions,
 ): Promise<void> {
+  let request: TalkRequest;
   try {
-    const mode = options.mode ?? 'brainstorm';
-    if (!isTalkMode(mode)) {
-      throw new TcoError('invalid_argument', `--mode must be one of ${TALK_MODES.join(', ')} (got "${mode}").`);
-    }
-    const result = await services.talkService.projectTalk(query, mode);
-    if (options.json) {
-      console.log(formatOutput({
-        success: true,
-        prompt: result.prompt,
-        target: result.target,
-        mode: result.mode,
-        warnings: result.warnings,
-      }, true));
-    } else {
-      console.log(result.prompt);
-      if (result.warnings.length > 0) {
-        console.error(`tco: ${result.warnings.length} warning(s): run with --json to see them.`);
-      }
-    }
+    request = parseTalkRequest('Project', query, options.mode);
   } catch (err) {
     failCommand(err, { json: options.json });
+    return;
   }
+  await runWithServices(async services => {
+    try {
+      printTalkResult(await services.talkService.projectTalk(request), options.json);
+    } catch (err) {
+      failCommand(err, { json: options.json });
+    }
+  });
 }

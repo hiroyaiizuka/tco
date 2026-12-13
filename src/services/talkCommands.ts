@@ -1,0 +1,138 @@
+/**
+ * Plan A (tco only, not in the plugin): the dry-run-first `tco` commands that
+ * take the place of the plugin's proposal file in `tco goal talk` / `tco project talk`.
+ *
+ * Every command carries `--vault <the vault the prompt was made from>`, so a
+ * write lands in that vault whatever TCO_VAULT_PATH or ~/.tcorc say later. A
+ * command is left out, and a note says why, when a value it needs cannot be
+ * written safely: a path with a control character (it would break the line or
+ * the code block), or a note whose `[[link]]` would not lead back to it.
+ */
+
+const COMMAND_HEADING = 'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：';
+const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
+
+const NOTES = {
+  vaultControl:
+    '※ Vault のフォルダのパスに改行などの制御文字を含むため、tco のコマンドは載せていません。書き込む前に、フォルダ名の変更を私に相談してください。',
+  goalControl:
+    `※ このゴールのノートのパスに改行などの制御文字を含むため、このゴールを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`,
+  goalLink:
+    `※ このゴール名は [[リンク]] で参照できない文字を含むため、子ゴール・タスク・プロジェクトをこのゴールにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`,
+  projectControl:
+    `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`,
+  projectLink:
+    `※ このプロジェクト名は [[リンク]] で参照できない文字を含むため、タスクをこのプロジェクトにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`,
+  projectContent:
+    '※ `update.content`（プロジェクトのノートの本文）はファイルを直接書き換えず、見出しに沿った本文案をこのターミナルに出して私に確認してください。',
+} as const;
+
+type NoteKey = keyof typeof NOTES;
+
+export interface GoalCommandTarget {
+  /** Absolute path of the vault the prompt was made from. */
+  vaultRoot: string;
+  /** Vault-relative path of the goal note. */
+  goalVaultPath: string;
+  /** True when `[[link]]` to the goal would not lead back to it. */
+  linkUnresolvable: boolean;
+}
+
+export interface ProjectCommandTarget {
+  /** Absolute path of the vault the prompt was made from. */
+  vaultRoot: string;
+  /** Vault-relative path of the project note. */
+  projectVaultPath: string;
+  /** The `[[...]]` value `tco add --project` writes as the task's `project`. */
+  projectLinkValue: string;
+  /** True when `projectLinkValue` would not lead back to the project note. */
+  linkUnresolvable: boolean;
+}
+
+/** Single-quotes a value for a POSIX shell (`'` -> `'\''`). */
+export function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, '\'\\\'\'')}'`;
+}
+
+/** Whether `value` holds a character that would break a line of the prompt: C0, DEL, NEL, LS or PS. */
+export function hasControlChars(value: string): boolean {
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f || code === 0x85 || code === 0x2028 || code === 0x2029) return true;
+  }
+  return false;
+}
+
+/** A vault-relative path as a positional argument: `./` first when it starts with `-`, so it is not read as an option. */
+function positional(path: string): string {
+  return path.startsWith('-') ? `./${path}` : path;
+}
+
+function tcoIn(vaultRoot: string): string {
+  return `tco --vault ${shellQuote(vaultRoot)}`;
+}
+
+function commandBlock(examples: readonly string[], notes: ReadonlySet<NoteKey>): string[] {
+  const block = examples.length > 0 ? [COMMAND_HEADING, '```sh', ...examples, '```'] : [];
+  const order: NoteKey[] = ['projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectControl', 'projectLink'];
+  return [...block, ...order.filter(key => notes.has(key)).map(key => NOTES[key])];
+}
+
+/** The commands for `tco goal talk`: child goals, tasks and projects linked to the goal, then its own edit and log. */
+export function goalCommandLines(target: GoalCommandTarget): string[] {
+  if (hasControlChars(target.vaultRoot)) return commandBlock([], new Set(['vaultControl']));
+  if (hasControlChars(target.goalVaultPath)) return commandBlock([], new Set(['goalControl']));
+  const tco = tcoIn(target.vaultRoot);
+  const goal = shellQuote(target.goalVaultPath);
+  const goalArg = shellQuote(positional(target.goalVaultPath));
+  const linked = target.linkUnresolvable
+    ? []
+    : [
+        '# 子ゴールを足す（`goals`）',
+        `${tco} goal add "<子ゴール名>" --parent ${goal} --success-line "<達成ライン>" --due YYYY-MM-DD --dry-run --json`,
+        '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
+        `${tco} add "<タスク名>" --goal ${goal} --date YYYY-MM-DD --dry-run --json`,
+        '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
+        `${tco} project add "<プロジェクト名>" --goal ${goal} --dry-run --json`,
+        `${tco} project list --json`,
+      ];
+  return commandBlock([
+    ...linked,
+    '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
+    `${tco} goal edit ${goalArg} --purpose "<目的>" --success-line "<達成ライン>" --dry-run --json`,
+    '# わかったこと・決めたことを記録する（`log`）',
+    `${tco} goal log ${goalArg} "<記録の1行>" --dry-run --json`,
+  ], new Set(target.linkUnresolvable ? ['goalLink'] : []));
+}
+
+/** The commands for `tco project talk`: the AI instructions (brainstorm only), then tasks linked to the project. */
+export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainstorm' | 'advance'): string[] {
+  const contentNote: NoteKey[] = mode === 'brainstorm' ? ['projectContent'] : [];
+  if (hasControlChars(target.vaultRoot)) return commandBlock([], new Set(['vaultControl', ...contentNote]));
+  const tco = tcoIn(target.vaultRoot);
+  const notes = new Set<NoteKey>(contentNote);
+  const examples: string[] = [];
+  if (mode === 'brainstorm') {
+    if (hasControlChars(target.projectVaultPath)) {
+      notes.add('projectControl');
+    } else {
+      examples.push(
+        '# このプロジェクトの AI への指示を書く（`update.instructions`）',
+        `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions "<AIへの指示>" --dry-run --json`,
+      );
+    }
+  }
+  if (hasControlChars(target.projectLinkValue)) {
+    notes.add('projectControl');
+  } else if (target.linkUnresolvable) {
+    notes.add('projectLink');
+  } else {
+    examples.push(
+      mode === 'brainstorm'
+        ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）'
+        : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
+      `${tco} add "<タスク名>" --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json`,
+    );
+  }
+  return commandBlock(examples, notes);
+}

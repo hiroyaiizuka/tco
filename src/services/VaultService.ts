@@ -270,6 +270,18 @@ export class VaultService {
 
   /** List all .md files in a directory (recursive, unless `recursive: false`: only those right in it) */
   async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'));
+  }
+
+  /**
+   * List every file in a directory and its sub folders, of any kind (a link
+   * can point at a PDF or an image), skipping dot entries as listMarkdownFiles does.
+   */
+  async listFiles(vaultRelativeDir: string): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, true, () => true);
+  }
+
+  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
     if (!existsSync(absDir)) return [];
     let info;
@@ -295,7 +307,7 @@ export class VaultService {
           continue;
         }
 
-        if (entry.isFile() && entry.name.endsWith('.md')) {
+        if (entry.isFile() && keep(entry.name)) {
           result.push(childRelativePath);
         }
       }

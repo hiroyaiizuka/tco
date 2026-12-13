@@ -2,6 +2,11 @@
  * Obsidian YAML 1.2 vault readers for TalkService: reads goal notes, parent
  * links (ignoring YAML 1.1 merge keys and invalid `--- ` delimiters), and
  * goal-path blocks (`subject: 'goal'`). Read-only.
+ *
+ * A note that cannot be read is not the same as one whose frontmatter does not
+ * parse. Obsidian indexes the second without its frontmatter and still reads
+ * its text; the plugin's goalPathBlockFor gets an error from cachedRead on the
+ * first, and gives no goal path at all (null).
  */
 import type { VaultService } from './VaultService.js';
 import { SETTINGS_PATH } from './SettingsService.js';
@@ -13,16 +18,13 @@ import {
   type GoalWarning,
 } from './GoalService.js';
 import {
-  GOAL_TREE_ORDER_KEY,
   compareGoals,
-  compareOrder,
   goalName,
   goalNameAsListed,
   inVaultSpelling,
   isGoalPath,
   reachesNode,
   readGoalFields,
-  readOrder,
   resolveTaskProjectPath,
 } from './goalConfig.js';
 import { GOAL_PATH_MAX_DEPTH, collectGoalChain, goalSections } from './goalSections.js';
@@ -34,11 +36,20 @@ import { resolveLink } from '../utils/wikilink.js';
 export interface ParsedObsidianNote {
   raw: string;
   frontmatter: Record<string, unknown>;
+  /** False when the file could not be read at all (its text is then ''). */
+  readable: boolean;
+  /** What went wrong, for a warning: the read, or else the frontmatter's YAML; null when nothing did. */
   error: string | null;
 }
 
 export interface ObsidianGoalsResult extends GoalNotesResult {
   rawByPath: ReadonlyMap<string, string>;
+  /** Goal notes that could not be read (not those whose frontmatter did not parse). */
+  unreadable: ReadonlySet<string>;
+}
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /** Reads a note and parses its frontmatter using Obsidian's YAML 1.2 parser (`yaml` v2). */
@@ -47,16 +58,16 @@ export async function readObsidianNote(vault: VaultService, filePath: string): P
   try {
     raw = await vault.readFile(filePath);
   } catch (err) {
-    return { raw: '', frontmatter: {}, error: err instanceof Error ? err.message : String(err) };
+    return { raw: '', frontmatter: {}, readable: false, error: `Failed to read the note: ${errorText(err)}` };
   }
   const unbommed = raw.replace(/^\uFEFF/, '');
   if (!hasObsidianFrontMatter(unbommed)) {
-    return { raw, frontmatter: {}, error: null };
+    return { raw, frontmatter: {}, readable: true, error: null };
   }
   try {
-    return { raw, frontmatter: readFrontMatter(unbommed), error: null };
+    return { raw, frontmatter: readFrontMatter(unbommed), readable: true, error: null };
   } catch (err) {
-    return { raw, frontmatter: {}, error: err instanceof Error ? err.message : String(err) };
+    return { raw, frontmatter: {}, readable: true, error: `Failed to parse frontmatter: ${errorText(err)}` };
   }
 }
 
@@ -68,7 +79,9 @@ export async function loadObsidianGoals(
 ): Promise<ObsidianGoalsResult> {
   const goalsFolder = goalService.getGoalsFolder();
   if (!goalService.isEnabled()) {
-    return { goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles, linkedParents: new Map(), rawByPath: new Map() };
+    return {
+      goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles, linkedParents: new Map(), rawByPath: new Map(), unreadable: new Set(),
+    };
   }
   if (!goalsFolder) {
     return {
@@ -83,6 +96,7 @@ export async function loadObsidianGoals(
       vaultFiles,
       linkedParents: new Map(),
       rawByPath: new Map(),
+      unreadable: new Set(),
     };
   }
   if (!vault.getFolderState(goalsFolder).exists) {
@@ -98,6 +112,7 @@ export async function loadObsidianGoals(
       vaultFiles,
       linkedParents: new Map(),
       rawByPath: new Map(),
+      unreadable: new Set(),
     };
   }
 
@@ -105,14 +120,16 @@ export async function loadObsidianGoals(
   const prefix = goalService.getGoalTitlePrefix();
   const warnings: GoalWarning[] = [];
   const rawByPath = new Map<string, string>();
+  const unreadable = new Set<string>();
   const rawEntries: Array<{ path: string; name: string; fields: ReturnType<typeof readGoalFields> }> = [];
   const entryByPath = new Map<string, { path: string; name: string; fields: ReturnType<typeof readGoalFields> }>();
 
   for (const filePath of goalFiles) {
     const note = await readObsidianNote(vault, filePath);
     if (note.error) {
-      warnings.push({ code: 'invalid-frontmatter', path: filePath, message: `Failed to parse frontmatter: ${note.error}` });
+      warnings.push({ code: 'invalid-frontmatter', path: filePath, message: note.error });
     }
+    if (!note.readable) unreadable.add(filePath);
     rawByPath.set(filePath, note.raw);
     const entry = { path: filePath, name: goalName(taskNoteName(filePath), prefix), fields: readGoalFields(note.frontmatter) };
     rawEntries.push(entry);
@@ -167,37 +184,57 @@ export async function loadObsidianGoals(
     };
   });
   goals.sort(compareGoals);
-  return { goalFeature: 'on', goalsFolder, goals, warnings, vaultFiles, linkedParents, rawByPath };
+  return { goalFeature: 'on', goalsFolder, goals, warnings, vaultFiles, linkedParents, rawByPath, unreadable };
 }
 
-/** Builds the `# ゴールの道筋` block (`subject: 'goal'`) and filters warnings to goals on the path. */
+/**
+ * The `# ゴールの道筋` block (`subject: 'goal'`) for the goal at `goalPath`, and
+ * the warnings about goals on it. Null, as the plugin's goalPathBlockFor gives,
+ * when a goal on the path could not be read; its warning stays.
+ */
 export function buildObsidianGoalPath(
   vault: VaultService,
-  goal: GoalNote,
+  goalPath: string,
   loaded: ObsidianGoalsResult,
   goalPrefix: string,
 ): { goalPathBlock: string | null; warnings: GoalWarning[] } {
   const byPath = new Map(loaded.goals.map(note => [note.path, note]));
+  const goal = byPath.get(goalPath);
   const parentOf = (note: GoalNote): GoalNote | null => {
     const parent = loaded.linkedParents.get(note.path);
     return parent ? byPath.get(parent) ?? null : null;
   };
-  const chain = collectGoalChain(goal, parentOf, GOAL_PATH_MAX_DEPTH).reverse();
+  const chain = goal ? collectGoalChain(goal, parentOf, GOAL_PATH_MAX_DEPTH).reverse() : [];
+  const onPath = new Set([goalPath, ...chain.map(note => note.path)]);
+  const warnings = loaded.warnings.filter(w => GOAL_SETUP_WARNINGS.has(w.code) || onPath.has(w.path));
+  if (chain.length === 0 || chain.some(note => loaded.unreadable.has(note.path))) {
+    return { goalPathBlock: null, warnings };
+  }
   const entries = chain.map(note => ({
     name: goalNameAsListed(taskNoteName(note.path), goalPrefix),
     ...goalSections(loaded.rawByPath.get(note.path) ?? ''),
     notePath: vault.resolve(note.path),
   }));
-  const onPath = new Set(chain.map(note => note.path));
-  return {
-    goalPathBlock: buildGoalPathBlock(entries, { subject: 'goal', askForProgress: false }),
-    warnings: loaded.warnings.filter(w => GOAL_SETUP_WARNINGS.has(w.code) || onPath.has(w.path)),
-  };
+  return { goalPathBlock: buildGoalPathBlock(entries, { subject: 'goal', askForProgress: false }), warnings };
+}
+
+/** Compares strings by Unicode code point, whatever the locale (UTF-16 order differs past U+FFFF). */
+function compareCodePoints(left: string, right: string): number {
+  const a = Array.from(left, char => char.codePointAt(0) ?? 0);
+  const b = Array.from(right, char => char.codePointAt(0) ?? 0);
+  for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
+    if (a[i] !== b[i]) return a[i] - b[i];
+  }
+  return a.length - b.length;
 }
 
 /**
  * Lists display names of all tasks linked to `projectPath` under Obsidian YAML 1.2
- * (`project_path` else `project`), sorted deterministically by `goal_order` -> name -> path.
+ * (`project_path` else `project`), subtasks included: the set and the text the
+ * plugin's goal tree gives a project session (GoalTreeView.runProjectSession).
+ * The plugin lists them in Obsidian's in-memory folder order (folder.children),
+ * which the disk cannot give back, so tco lists them by vault path, compared
+ * by code point.
  */
 export async function listObsidianProjectTaskNames(
   vault: VaultService,
@@ -205,20 +242,13 @@ export async function listObsidianProjectTaskNames(
   taskFiles: readonly string[],
   vaultFiles: readonly string[],
 ): Promise<string[]> {
-  const matched: Array<{ name: string; path: string; order: number | null }> = [];
+  const matched: Array<{ name: string; path: string }> = [];
   for (const taskPath of taskFiles) {
     const note = await readObsidianNote(vault, taskPath);
     if (note.error) continue;
     if (resolveTaskProjectPath(taskPath, note.frontmatter, vaultFiles) !== projectPath) continue;
-    matched.push({
-      name: displayTitle({ frontmatter: note.frontmatter, name: taskNoteName(taskPath) }),
-      path: taskPath,
-      order: readOrder(note.frontmatter[GOAL_TREE_ORDER_KEY]),
-    });
+    matched.push({ name: displayTitle({ frontmatter: note.frontmatter, name: taskNoteName(taskPath) }), path: taskPath });
   }
-  matched.sort((left, right) =>
-    compareOrder(left.order, right.order) ||
-    left.name.localeCompare(right.name, 'ja') ||
-    left.path.localeCompare(right.path, 'en'));
+  matched.sort((left, right) => compareCodePoints(left.path, right.path));
   return matched.map(task => task.name);
 }

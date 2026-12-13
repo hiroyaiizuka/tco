@@ -112,7 +112,7 @@ describe('tco goal talk / project talk E2E (LEV-472)', () => {
     expect(advanceHuman.status).toBe(0);
     expect(advanceHuman.stderr).toBe('');
     expect(advanceHuman.stdout).toContain('TaskChute のプロジェクト「Project - 告知と集客」を進めてください。');
-    expect(advanceHuman.stdout).toContain('tco add "<タスク名>" --project \'[[Project - 告知と集客]]\'');
+    expect(advanceHuman.stdout).toContain(`tco --vault '${sandbox.vault}' add "<タスク名>" --project '[[Project - 告知と集客]]'`);
   });
 
   it('rejects invalid --mode with exit 1 and invalid_argument', () => {
