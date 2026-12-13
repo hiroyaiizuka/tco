@@ -214,6 +214,49 @@ describe('taskHierarchy', () => {
         readProjectObsidian,
       })).resolves.toBe(true);
     });
+
+    it.each([
+      ['U+0020', ' '],
+      ['U+00A0', '\u00a0'],
+      ['U+202F', '\u202f'],
+    ])('normalizes narrow spaces (%s) in project_path for both readable lookup and unreadable dir matching (Round 4 #2)', async (_label, space) => {
+      const baseFiles = ['TaskChute/Goals/G.md', 'TaskChute/Projects/Stale.md', 'TaskChute/Task/Memo.md'];
+      const fm = {
+        project_path: `Secret${space}Dir/Real.md`,
+        project: '[[TaskChute/Projects/Stale]]',
+      };
+      const readProj = async (path: string) => {
+        if (path === 'TaskChute/Projects/Stale.md') return staleProjectFm;
+        if (path === 'Secret Dir/Real.md') return realProjectFm;
+        return null;
+      };
+
+      // Readable: finds Secret Dir/Real.md (no goal) -> false
+      expect(resolveProjectPathWithUnreadable(
+        'TaskChute/Task/Memo.md', fm, [...baseFiles, 'Secret Dir/Real.md'], [],
+      )).toBe('Secret Dir/Real.md');
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: fm,
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: [...baseFiles, 'Secret Dir/Real.md'],
+        unreadableDirs: [],
+        readProjectObsidian: readProj,
+      })).resolves.toBe(false);
+
+      // Unreadable Secret Dir: suppresses fallback to Stale.md -> null / false
+      expect(resolveProjectPathWithUnreadable(
+        'TaskChute/Task/Memo.md', fm, baseFiles, ['Secret Dir'],
+      )).toBeNull();
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: fm,
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: baseFiles,
+        unreadableDirs: ['Secret Dir'],
+        readProjectObsidian: readProj,
+      })).resolves.toBe(false);
+    });
   });
 
   describe('nestTaskHierarchy', () => {

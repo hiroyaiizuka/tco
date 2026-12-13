@@ -1098,4 +1098,132 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     expect(plainChild.exitCode).toBeUndefined();
     expect(await box.readText(plainChild.body.filePath as string)).toContain('project: UnresolvedPlain');
   });
+
+  itWithPosixPermissions('Round 4 #1: suppresses stale project fallback when an ancestor of symlinked projectsFolder is unreadable', async () => {
+    await rm(join(box.vault, 'TaskChute/Projects'), { recursive: true, force: true });
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\n---\n');
+    await box.write('Stale.md', '---\nstatus: in-progress\ngoal: "[[TaskChute/Goals/G]]"\n---\n');
+    await box.write('Storage/LongPath/Subfolder/Projects/Real.md', '---\nstatus: in-progress\n---\n');
+    await symlink(
+      join(box.vault, 'Storage/LongPath/Subfolder/Projects'),
+      join(box.vault, 'TaskChute/Projects'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+    await box.write(SETTINGS, JSON.stringify({
+      locationMode: 'vaultRoot',
+      goalFeatureEnabled: true,
+      goalsFolder: 'TaskChute/Goals',
+      projectsFolder: 'TaskChute/Projects',
+    }));
+    await box.write('TaskChute/Task/SymProjRoot.md', '---\ntaskId: tc-task-symproj-root\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/Memo.md', [
+      '---',
+      'project_path: TaskChute/Projects/Real.md',
+      'project: "[[Stale]]"',
+      'parent_task: "[[TaskChute/Task/SymProjRoot]]"',
+      '---',
+      '# Memo',
+      '',
+    ].join('\n'));
+
+    // 1. Normal: Real.md exists (no goal) -> subtasks empty
+    const normal = await tco('show', 'tc-task-symproj-root', '--date', DAY);
+    expect(normal.exitCode).toBeUndefined();
+    expect(normal.body.subtasks).toEqual([]);
+
+    // 2. Ancestor Subfolder unreadable -> logical TaskChute/Projects recorded as unreadable -> NO fallback to Stale
+    const ancestorDir = join(box.vault, 'Storage/LongPath/Subfolder');
+    await chmod(ancestorDir, 0o000);
+    try {
+      const unreadable = await tco('show', 'tc-task-symproj-root', '--date', DAY);
+      expect(unreadable.exitCode).toBeUndefined();
+      expect(unreadable.body.subtasks).toEqual([]);
+    } finally {
+      await chmod(ancestorDir, 0o755);
+    }
+
+    // 3. Restored permissions -> still empty
+    const restored = await tco('show', 'tc-task-symproj-root', '--date', DAY);
+    expect(restored.exitCode).toBeUndefined();
+    expect(restored.body.subtasks).toEqual([]);
+
+    // 4. Actual Real.md deleted -> absence certain -> falls back to Stale -> Memo appears
+    await rm(join(box.vault, 'Storage/LongPath/Subfolder/Projects/Real.md'));
+    const deleted = await tco('show', 'tc-task-symproj-root', '--date', DAY);
+    expect(deleted.exitCode).toBeUndefined();
+    expect((deleted.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['Memo']);
+  });
+
+  it('Round 4 #2: normalizes U+0020, U+00A0, and U+202F in explicit project_path for add --parent inheritance and hijack detection', async () => {
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Projects/Real Name.md', '---\nstatus: in-progress\ngoal: "[[G]]"\n---\n');
+    await box.write('TaskChute/Projects/Stale.md', '---\nstatus: in-progress\n---\n');
+
+    const variants: Array<[string, string]> = [
+      ['sp20', ' '],
+      ['spa0', '\u00a0'],
+      ['sp202f', '\u202f'],
+    ];
+    for (const [tag, space] of variants) {
+      const parentId = `tc-task-nbsp-${tag}`;
+      await box.write(`TaskChute/Task/Parent-${tag}.md`, [
+        '---',
+        `taskId: ${parentId}`,
+        `target_date: ${DAY}`,
+        'tags: [task]',
+        `project_path: "TaskChute/Projects/Real${space}Name.md"`,
+        'project: "[[TaskChute/Projects/Stale]]"',
+        '---',
+        '',
+      ].join('\n'));
+
+      // 1. Inheritance picks Real Name (not Stale)
+      const child = await tco('add', `Child-${tag}`, '--date', DAY, '--parent', parentId);
+      expect(child.exitCode).toBeUndefined();
+      const raw = await box.readText(child.body.filePath as string);
+      expect(raw).toContain('project: \'[[Real Name]]\'');
+      expect(raw).not.toContain('Stale');
+
+      // 2. Adding G hijacks Real Name.md's goal [[G]] -> conflict
+      const hijack = await tco('add', 'G', '--date', DAY, '--parent', parentId);
+      expect(hijack.exitCode).toBe(1);
+      expect(hijack.body.code).toBe('conflict');
+      expect(hijack.body.error).toContain('hijack the goal link of project');
+    }
+  });
+
+  itWithPosixPermissions('Round 4 #2: show normalizes narrow spaces in project_path for both readable and unreadable Secret Dir', async () => {
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Projects/Stale.md', '---\nstatus: in-progress\ngoal: "[[TaskChute/Goals/G]]"\n---\n');
+    await box.write('Secret Dir/Real.md', '---\nstatus: in-progress\n---\n');
+    await box.write('TaskChute/Task/NbspShowRoot.md', '---\ntaskId: tc-task-nbsp-root\ntags: [task]\n---\n');
+
+    for (const [tag, space] of [['20', ' '], ['A0', '\u00a0'], ['202F', '\u202f']] as const) {
+      await box.write(`TaskChute/Task/Memo-${tag}.md`, [
+        '---',
+        `project_path: "Secret${space}Dir/Real.md"`,
+        'project: "[[TaskChute/Projects/Stale]]"',
+        'parent_task: "[[TaskChute/Task/NbspShowRoot]]"',
+        '---',
+        `# Memo-${tag}`,
+        '',
+      ].join('\n'));
+    }
+
+    // Readable: all 3 resolve to Secret Dir/Real.md (no goal) -> subtasks empty
+    const readable = await tco('show', 'tc-task-nbsp-root', '--date', DAY);
+    expect(readable.exitCode).toBeUndefined();
+    expect(readable.body.subtasks).toEqual([]);
+
+    // Unreadable Secret Dir: all 3 match unreadable Secret Dir -> NO fallback to Stale -> subtasks empty
+    const secretDir = join(box.vault, 'Secret Dir');
+    await chmod(secretDir, 0o000);
+    try {
+      const unreadable = await tco('show', 'tc-task-nbsp-root', '--date', DAY);
+      expect(unreadable.exitCode).toBeUndefined();
+      expect(unreadable.body.subtasks).toEqual([]);
+    } finally {
+      await chmod(secretDir, 0o755);
+    }
+  });
 });

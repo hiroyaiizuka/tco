@@ -4,6 +4,7 @@
  */
 import { GOAL_LINK_KEY, isGoalPath, PARENT_TASK_KEY } from './goalConfig.js';
 import { canonicalVaultPath } from './taskParentLinks.js';
+import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 
 function normalizePathSlashes(path: string): string {
@@ -117,13 +118,13 @@ export function resolveParentTaskPathWithUnreadable(
   return dest && dest !== canonicalSource ? dest : null;
 }
 
-function isUnderUnreadableDir(path: string, unreadableDirs: readonly string[]): boolean {
+function isUnderUnreadableDir(normalizedPath: string, unreadableDirs: readonly string[]): boolean {
   if (unreadableDirs.length === 0) return false;
-  const normPath = normalizePathSlashes(path).normalize('NFC').toLowerCase();
-  if (!normPath) return false;
+  const normPath = normalizedPath.toLowerCase();
+  if (!normPath || normPath === '/') return false;
   for (const dir of unreadableDirs) {
-    const normDir = normalizePathSlashes(dir).normalize('NFC').toLowerCase();
-    if (normDir === '' || normPath === normDir || normPath.startsWith(`${normDir}/`)) {
+    const normDir = obsidianNormalizePath(dir).toLowerCase();
+    if (normDir === '/' || normPath === normDir || normPath.startsWith(`${normDir}/`)) {
       return true;
     }
   }
@@ -138,10 +139,12 @@ export function resolveProjectPathWithUnreadable(
 ): string | null {
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
-    const trimmed = explicit.trim();
-    const found = findVaultFile(trimmed, vaultFiles);
-    if (found) return found;
-    if (isUnderUnreadableDir(trimmed, unreadableDirs)) return null;
+    const normalized = obsidianNormalizePath(explicit.trim());
+    if (normalized !== '/') {
+      const found = findVaultFile(normalized, vaultFiles);
+      if (found) return found;
+      if (isUnderUnreadableDir(normalized, unreadableDirs)) return null;
+    }
   }
   const linkpath = readWikilinkPath(frontmatter.project);
   if (!linkpath) return null;

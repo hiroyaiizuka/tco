@@ -305,5 +305,39 @@ describe('taskParent', () => {
       expect(inheritedParentProject(stillUnresolved, 'TaskChute/Task/Kid.md', vaultFiles))
         .toEqual({ project: '[[../Projects/Nowhere]]' });
     });
+
+    it.each([
+      ['U+0020', ' '],
+      ['U+00A0', '\u00a0'],
+      ['U+202F', '\u202f'],
+    ])('normalizes explicit project_path narrow spaces (%s) consistently for inheritance and hijack detection (Round 4 #2)', async (_label, space) => {
+      const notes: Record<string, string> = {
+        'TaskChute/Goals/G.md': '---\nstatus: todo\n---\n',
+        'TaskChute/Projects/Real Name.md': '---\nstatus: in-progress\ngoal: "[[G]]"\n---\n',
+        'TaskChute/Projects/Stale.md': '---\nstatus: in-progress\n---\n',
+        'TaskChute/Task/P.md': '---\ntaskId: tc-task-p\n---\n',
+      };
+      const vaultFiles = Object.keys(notes);
+      const vault = { readFile: async (p: string) => notes[p] };
+      const fm = {
+        project_path: `TaskChute/Projects/Real${space}Name.md`,
+        project: '[[TaskChute/Projects/Stale]]',
+      };
+      const parent: ResolvedParentTask = {
+        taskId: 'tc-task-p',
+        title: 'P',
+        filePath: 'TaskChute/Task/P.md',
+        frontmatter: fm,
+      };
+
+      expect(inheritedParentProject(parent, 'TaskChute/Task/Kid.md', vaultFiles))
+        .toEqual({ project: '[[Real Name]]' });
+      await expect(assertNewChildDoesNotBreakAncestorLinks(
+        vault,
+        [{ filePath: 'TaskChute/Task/P.md', frontmatter: fm }],
+        'TaskChute/Task/G.md',
+        vaultFiles,
+      )).rejects.toThrow(/would hijack the goal link of project/);
+    });
   });
 });

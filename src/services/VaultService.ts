@@ -313,15 +313,16 @@ export class VaultService {
     vaultRelativeDir: string,
   ): Promise<{ files: string[]; unreadableDirs: string[] }> {
     const absDir = this.resolve(vaultRelativeDir);
-    if (!existsSync(absDir)) return { files: [], unreadableDirs: [] };
+    const baseRelativeDir = vaultRelativeDir.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
     let info;
     try {
-      info = statSync(absDir);
-    } catch {
-      return { files: [], unreadableDirs: [] };
+      info = await stat(absDir);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return { files: [], unreadableDirs: [] };
+      return { files: [], unreadableDirs: [baseRelativeDir] };
     }
     if (!info.isDirectory()) return { files: [], unreadableDirs: [] };
-    const baseRelativeDir = vaultRelativeDir.replace(/\\/g, '/').replace(/\/+$/, '');
     const files: string[] = [];
     const unreadableDirs: string[] = [];
 
@@ -341,6 +342,18 @@ export class VaultService {
 
         if (entry.isDirectory()) {
           await walk(childAbsPath, childRelativePath);
+          continue;
+        }
+
+        if (entry.isSymbolicLink()) {
+          try {
+            await stat(childAbsPath);
+          } catch (err) {
+            const code = (err as NodeJS.ErrnoException).code;
+            if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+              unreadableDirs.push(childRelativePath);
+            }
+          }
           continue;
         }
 
