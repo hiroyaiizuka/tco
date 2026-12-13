@@ -345,18 +345,6 @@ export class VaultService {
           continue;
         }
 
-        if (entry.isSymbolicLink()) {
-          try {
-            await stat(childAbsPath);
-          } catch (err) {
-            const code = (err as NodeJS.ErrnoException).code;
-            if (code !== 'ENOENT' && code !== 'ENOTDIR') {
-              unreadableDirs.push(childRelativePath);
-            }
-          }
-          continue;
-        }
-
         if (entry.isFile() && entry.name.endsWith('.md')) {
           files.push(childRelativePath);
         }

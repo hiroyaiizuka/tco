@@ -1226,4 +1226,44 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
       await chmod(secretDir, 0o755);
     }
   });
+
+  it('Round 5: keeps valid parent/subtask links when an unrelated self-referential symlink sits at vault root', async () => {
+    await box.write('TaskChute/Task/LoopRoot.md', [
+      '---',
+      'taskId: tc-task-loop-root',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      '---',
+      '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/Sub/LoopChild.md', [
+      '---',
+      'taskId: tc-task-loop-child',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'parent_task: "[[LoopRoot]]"',
+      '---',
+      '',
+    ].join('\n'));
+
+    await symlink('Unrelated', join(box.vault, 'Unrelated'));
+
+    const childShow = await tco('show', 'tc-task-loop-child', '--date', DAY);
+    expect(childShow.exitCode).toBeUndefined();
+    expect(childShow.body.parent).toEqual({
+      taskId: 'tc-task-loop-root',
+      title: 'LoopRoot',
+      filePath: 'TaskChute/Task/LoopRoot.md',
+    });
+
+    const rootShow = await tco('show', 'tc-task-loop-root', '--date', DAY);
+    expect(rootShow.exitCode).toBeUndefined();
+    expect(rootShow.body.subtasks).toEqual([
+      {
+        taskId: 'tc-task-loop-child',
+        title: 'LoopChild',
+        filePath: 'TaskChute/Task/Sub/LoopChild.md',
+      },
+    ]);
+  });
 });
