@@ -186,6 +186,13 @@ export class TaskEditService {
     const next = joinNote({ ...note, lines, body });
     const { frontmatter: obsidianAfter, actions: obsidianAfterActions } = readObsidianTaskActions(next);
 
+    if (request.actions !== undefined && !isDeepStrictEqual(obsidianAfterActions, request.actions)) {
+      throw new TcoError(
+        'io_error',
+        'Obsidian could not read back the updated task_actions from this note\'s frontmatter (check its "---" delimiters); nothing was written.',
+      );
+    }
+
     if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
       throw new TcoError('conflict', 'After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }

@@ -108,10 +108,16 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
   const tcoYamlBlock = extractTaskActionsBlock(
     fs.readFileSync(path.join(vaultDir, obsidianTask.filePath), 'utf8'),
   );
+  const tcoMixedYamlBlock = extractTaskActionsBlock(
+    fs.readFileSync(path.join(vaultDir, browserAndAiTask.filePath), 'utf8'),
+  );
   const tcoBrowserOnlyBlock = extractTaskActionsBlock(
     fs.readFileSync(path.join(vaultDir, browserOnlyTask.filePath), 'utf8'),
   );
   expect(tcoYamlBlock).toContain('type: open_url');
+  expect(tcoMixedYamlBlock).toContain('open_in: browser');
+  expect(tcoMixedYamlBlock).toContain('type: run_ai_task');
+  expect(tcoMixedYamlBlock).toContain(`taskId: ${aiTask.taskId}`);
   expect(tcoBrowserOnlyBlock).toContain('type: open_url');
   expect(tcoBrowserOnlyBlock).toContain('open_in: browser');
 
@@ -139,8 +145,36 @@ test('tco add/edit task_actions renders ⚡ badge and modal, matches plugin YAML
   await expect(modal.locator('.task-actions-open-in').first()).toHaveValue('browser');
   await expect(modal.locator('.task-actions-type').nth(1)).toHaveValue('run_ai_task');
   await expect(modal.locator('.task-actions-ai-task').first()).toHaveValue(aiTask.taskId);
-  await modal.getByRole('button', { name: 'Cancel' }).click();
+
+  // Round-trip save through the plugin's ⚡ modal (change URL -> save -> restore URL -> save)
+  // so Obsidian's processFrontMatter serializes the mixed [open_url (browser), run_ai_task] block,
+  // then verify byte-for-byte equality with tco add's output.
+  await modal.locator('.task-actions-url').first().fill('https://zoom.us/j/999');
+  await modal.getByRole('button', { name: 'Save' }).click();
   await expect(modal).toHaveCount(0);
+  await waitForFrontmatter(
+    page,
+    browserAndAiTask.filePath,
+    fm => Array.isArray(fm?.task_actions) && (fm.task_actions[0] as Record<string, unknown>)?.url === 'https://zoom.us/j/999',
+  );
+
+  await browserRow.locator('.task-actions-badge').click();
+  await expect(modal).toBeVisible();
+  await modal.locator('.task-actions-url').first().fill('https://zoom.us/j/123');
+  await modal.getByRole('button', { name: 'Save' }).click();
+  await expect(modal).toHaveCount(0);
+  await waitForFrontmatter(
+    page,
+    browserAndAiTask.filePath,
+    fm => Array.isArray(fm?.task_actions) && (fm.task_actions[0] as Record<string, unknown>)?.url === 'https://zoom.us/j/123',
+  );
+  const pluginMixedYamlBlock = extractTaskActionsBlock(
+    fs.readFileSync(path.join(vaultDir, browserAndAiTask.filePath), 'utf8'),
+  );
+  expect(pluginMixedYamlBlock).toContain('open_in: browser');
+  expect(pluginMixedYamlBlock).toContain('type: run_ai_task');
+  expect(pluginMixedYamlBlock).toContain(`taskId: ${aiTask.taskId}`);
+  expect(tcoMixedYamlBlock).toBe(pluginMixedYamlBlock);
 
   // 2) Saving the same URL in the plugin's ⚡ modal produces byte-identical task_actions YAML
   const baselineRow = taskRow(page, modalBaselineTask.filePath);

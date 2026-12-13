@@ -1,8 +1,13 @@
 import { parseTaskSelector, resolveTaskSelector, type TaskSelectorServices } from './taskSelector.js';
+import type { VaultService } from './VaultService.js';
 import { isAiTask } from '../utils/aiTask.js';
-import { validateTaskActionUrl, type TaskAction, type TaskActionOpenIn } from '../utils/taskActions.js';
+import { readObsidianTaskActions, validateTaskActionUrl, type TaskAction, type TaskActionOpenIn } from '../utils/taskActions.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError, UsageError } from '../utils/tcoError.js';
+
+export interface TaskActionResolveServices extends TaskSelectorServices {
+  vault: Pick<VaultService, 'readFile'>;
+}
 
 /** Raw action-option token recorded in exact command-line order. */
 export type TaskActionToken =
@@ -157,11 +162,41 @@ export function assertNoSelfTaskAction(taskId: string, actions: readonly TaskAct
 }
 
 /**
+ * Verify a resolved `run_ai_task` target exists and is an AI task according to
+ * Obsidian's YAML 1.2 frontmatter parser (matching TaskIdManager & AiTaskFrontmatterReader).
+ */
+async function verifyAiTaskTarget(
+  services: Pick<TaskActionResolveServices, 'taskMutationService' | 'vault'>,
+  resolvedAiTaskId: string,
+  excludeTaskId?: string,
+): Promise<void> {
+  const target = await services.taskMutationService.findTaskByTaskId(resolvedAiTaskId);
+  if (!target) {
+    throw new TcoError('not_found', `Task not found: ${resolvedAiTaskId}`);
+  }
+  if (excludeTaskId !== undefined && resolvedAiTaskId === excludeTaskId) {
+    throw new TcoError('conflict', `Task ${excludeTaskId} cannot start itself in --action-ai.`);
+  }
+  const raw = await services.vault.readFile(target.filePath);
+  const { frontmatter: obsidianFm } = readObsidianTaskActions(raw);
+  const matchesObsidianId =
+    (typeof obsidianFm.taskId === 'string' && obsidianFm.taskId.trim() === resolvedAiTaskId) ||
+    (typeof obsidianFm.taskchuteId === 'string' && obsidianFm.taskchuteId.trim() === resolvedAiTaskId);
+  if (!matchesObsidianId) {
+    throw new TcoError('not_found', `Task not found: ${resolvedAiTaskId}`);
+  }
+  if (!isAiTask(obsidianFm)) {
+    const targetTitle = displayTitle({ frontmatter: obsidianFm, name: taskNoteName(target.filePath) });
+    throw new TcoError('ai_task', `${targetTitle} is not an AI task.`);
+  }
+}
+
+/**
  * Resolve pending actions against the vault: checks that every `--action-ai` target
- * resolves to an existing AI task (`ai_task: true`) and is not `excludeTaskId`.
+ * resolves to an existing AI task (`ai_task: true`) under Obsidian YAML 1.2 and is not `excludeTaskId`.
  */
 export async function resolvePendingTaskActions(
-  services: TaskSelectorServices,
+  services: TaskActionResolveServices,
   pending: readonly PendingTaskAction[],
   options: ResolveTaskActionsOptions = {},
 ): Promise<TaskAction[]> {
@@ -175,17 +210,7 @@ export async function resolvePendingTaskActions(
       scope: 'task',
       now: options.now,
     });
-    const target = await services.taskMutationService.findTaskByTaskId(resolvedAiTaskId);
-    if (!target) {
-      throw new TcoError('not_found', `Task not found: ${resolvedAiTaskId}`);
-    }
-    if (options.excludeTaskId !== undefined && resolvedAiTaskId === options.excludeTaskId) {
-      throw new TcoError('conflict', `Task ${options.excludeTaskId} cannot start itself in --action-ai.`);
-    }
-    if (!isAiTask(target.frontmatter)) {
-      const targetTitle = displayTitle({ frontmatter: target.frontmatter, name: taskNoteName(target.filePath) });
-      throw new TcoError('ai_task', `${targetTitle} is not an AI task.`);
-    }
+    await verifyAiTaskTarget(services, resolvedAiTaskId, options.excludeTaskId);
     resolved.push({ type: 'run_ai_task', taskId: resolvedAiTaskId });
   }
   return resolved;
@@ -196,23 +221,13 @@ export async function resolvePendingTaskActions(
  * may have been deleted or turned into a human task while waiting on stdin.
  */
 export async function revalidateResolvedTaskActions(
-  services: Pick<TaskSelectorServices, 'taskMutationService'>,
+  services: Pick<TaskActionResolveServices, 'taskMutationService' | 'vault'>,
   actions: readonly TaskAction[] | undefined,
   options: { excludeTaskId?: string } = {},
 ): Promise<void> {
   if (!actions) return;
   for (const action of actions) {
     if (action.type !== 'run_ai_task') continue;
-    const target = await services.taskMutationService.findTaskByTaskId(action.taskId);
-    if (!target) {
-      throw new TcoError('not_found', `Task not found: ${action.taskId}`);
-    }
-    if (options.excludeTaskId !== undefined && action.taskId === options.excludeTaskId) {
-      throw new TcoError('conflict', `Task ${options.excludeTaskId} cannot start itself in --action-ai.`);
-    }
-    if (!isAiTask(target.frontmatter)) {
-      const targetTitle = displayTitle({ frontmatter: target.frontmatter, name: taskNoteName(target.filePath) });
-      throw new TcoError('ai_task', `${targetTitle} is not an AI task.`);
-    }
+    await verifyAiTaskTarget(services, action.taskId, options.excludeTaskId);
   }
 }

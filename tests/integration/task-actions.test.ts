@@ -431,4 +431,101 @@ describe('tco add / edit / show task_actions (LEV-477)', () => {
     const editedAgain = await tco('edit', 'tc-task-merge-001', '--action-url', 'https://zoom.us/j/1');
     expect(editedAgain.body).toMatchObject({ success: true, changed: [] });
   });
+
+  it('refuses --action-ai targets that only get ai_task: true or taskId via YAML 1.1 merge key (<<: *base), including after stdin', async () => {
+    const mergeAiId = 'tc-task-merge-ai-001';
+    const mergeIdOnly = 'tc-task-merge-id-001';
+    await box.write('TaskChute/Task/merge-ai.md', [
+      '---',
+      `taskId: ${mergeAiId}`,
+      `target_date: "${DAY}"`,
+      'tags:',
+      '  - task',
+      'base: &base',
+      '  ai_task: true',
+      '  ai_task_host: claude',
+      '<<: *base',
+      '---',
+      '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/merge-id.md', [
+      '---',
+      `target_date: "${DAY}"`,
+      'tags:',
+      '  - task',
+      'ai_task: true',
+      'base: &base',
+      `  taskId: ${mergeIdOnly}`,
+      '<<: *base',
+      '---',
+      '',
+    ].join('\n'));
+
+    const human = await tco('add', 'MergeHost', '--date', DAY);
+    const humanId = human.body.taskId as string;
+    const before = await box.files();
+
+    const addMergeAi = await tco('add', 'BadMergeAi', '--date', DAY, '--action-ai', mergeAiId);
+    expect(addMergeAi.exitCode).toBe(1);
+    expect(addMergeAi.body).toMatchObject({ success: false, code: 'ai_task' });
+
+    const editMergeAi = await tco('edit', humanId, '--action-ai', mergeAiId);
+    expect(editMergeAi.exitCode).toBe(1);
+    expect(editMergeAi.body).toMatchObject({ success: false, code: 'ai_task' });
+
+    const addMergeId = await tco('add', 'BadMergeId', '--date', DAY, '--action-ai', mergeIdOnly);
+    expect(addMergeId.exitCode).toBe(1);
+    expect(addMergeId.body).toMatchObject({ success: false, code: 'not_found' });
+
+    expect(await box.files()).toEqual(before);
+
+    // Post-stdin revalidation catches a target rewritten to YAML 1.1 merge key during stdin wait
+    const realAi = await tco('add', 'RealAiBeforeMerge', '--date', DAY, '--ai', '--prompt', 'p');
+    const realAiId = realAi.body.taskId as string;
+    const realAiPath = realAi.body.filePath as string;
+    const services = await createServices(box.vault);
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(services, 'CreatedMergeRace', { json: true, date: DAY, ai: true, promptFile: '-', actionAi: [realAiId] }, async () => {
+      await box.write(realAiPath, [
+        '---',
+        `taskId: ${realAiId}`,
+        `target_date: "${DAY}"`,
+        'tags:',
+        '  - task',
+        'base: &base',
+        '  ai_task: true',
+        '<<: *base',
+        '---',
+        '',
+      ].join('\n'));
+      return 'prompt from stdin\n';
+    });
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)?.[0] as string)).toMatchObject({ success: false, code: 'ai_task' });
+    expect(services.vault.fileExists('TaskChute/Task/CreatedMergeRace.md')).toBe(false);
+  });
+
+  it('refuses editing task_actions on a note whose opening "--- " delimiter has trailing whitespace without writing a byte', async () => {
+    const notePath = 'TaskChute/Task/trailing-delim.md';
+    const raw = [
+      '--- ',
+      'taskId: tc-task-trailing-001',
+      `target_date: "${DAY}"`,
+      'tags:',
+      '  - task',
+      '---',
+      '',
+      '# Trailing delimiter space',
+      '',
+    ].join('\n');
+    await box.write(notePath, raw);
+
+    const edited = await tco('edit', 'tc-task-trailing-001', '--action-url', 'https://example.com');
+    expect(edited.exitCode).toBe(1);
+    expect(edited.body).toMatchObject({ success: false, code: 'io_error' });
+    expect(await box.readText(notePath)).toBe(raw);
+  });
 });
