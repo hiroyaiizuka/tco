@@ -19,6 +19,7 @@ import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
 import { TaskRestoreService } from './services/TaskRestoreService.js';
 import { TaskEditService } from './services/TaskEditService.js';
+import type { TaskActionToken } from './services/taskActionInput.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
@@ -347,7 +348,13 @@ export function createProgram(): Command {
     });
 
   // tco add <name>
-  program
+  const addActionTokens: TaskActionToken[] = [];
+  const collectToken = (target: TaskActionToken[], kind: TaskActionToken['kind']) =>
+    (value: string, prev: string[] = []): string[] => {
+      target.push({ kind, value });
+      return [...prev, value];
+    };
+  const add = program
     .command('add')
     .description('Add a new task')
     .argument('<name>', 'Task name')
@@ -366,11 +373,15 @@ export function createProgram(): Command {
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list')
     .option('--cwd <path>', 'AI task: the folder to run in (a relative one is read against the vault)')
     .option('--recipe <path>', 'AI task: a recipe note in the plugin\'s recipe folder (TaskChute/Recipes), by its vault path or [[vault path]]')
-    .action(async (name: string, cmdOpts: Omit<AddOptions, 'json'>) => {
-      await withWritingServices(program, async (services, { json }) => {
-        await addCommand(services, name, { json, ...cmdOpts });
-      });
+    .option('--action-url <url>', 'Start action (⚡): open a URL when the task starts (repeatable)', collectToken(addActionTokens, 'url'))
+    .option('--open-in <target>', 'Start action: where --action-url opens, "obsidian" (default) or "browser" (repeatable)', collectToken(addActionTokens, 'open-in'))
+    .option('--action-ai <taskId>', 'Start action (⚡): start an existing AI task (tc-task-<id>, "running", or "title:<name>") when the task starts (repeatable)', collectToken(addActionTokens, 'ai'));
+  add.action(async (name: string, cmdOpts: Omit<AddOptions, 'json' | 'actionTokens'>) => {
+    const actionTokens = addActionTokens.splice(0);
+    await withWritingServices(program, async (services, { json }) => {
+      await addCommand(services, name, { json, ...cmdOpts, actionTokens });
     });
+  });
 
   // tco move <taskId>
   program
@@ -538,10 +549,12 @@ export function createProgram(): Command {
     });
 
   // tco edit <taskId>
+  const editActionTokens: TaskActionToken[] = [];
   const edit = program
     .command('edit')
     .description('Edit a task note: display title, scheduled time, estimate, project, goal, body. ' +
       'The display name is the frontmatter title; the file name does not change (renaming is not supported yet). ' +
+      'With --action-url, --open-in, --action-ai and --no-action, the start actions (task_actions). ' +
       'With --ai/--no-ai, --host, --args, --cwd and --prompt, the settings of an AI task')
     .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
     .option('--title <text>', 'Display name (frontmatter title)')
@@ -565,13 +578,32 @@ export function createProgram(): Command {
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list (\'\' removes them)')
     .option('--cwd <path>', 'AI task: the folder to run in, a relative one read against the vault (\'\' removes it)')
     .option('--prompt <text>', 'AI task: the prompt, written between the Prompt section\'s markers (\'\' clears it)')
-    .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)');
+    .option('--prompt-file <path>', 'AI task: the prompt from a file ("-" reads stdin)')
+    .option('--action-url <url>', 'Start action (⚡): replace task_actions with URL action(s) (repeatable)', collectToken(editActionTokens, 'url'))
+    .option('--open-in <target>', 'Start action: where --action-url opens, "obsidian" (default) or "browser" (repeatable)', collectToken(editActionTokens, 'open-in'))
+    .option('--action-ai <taskId>', 'Start action (⚡): start an existing AI task (tc-task-<id>, "running", or "title:<name>") (repeatable)', collectToken(editActionTokens, 'ai'))
+    .option('--no-action', 'Remove all start actions (task_actions)');
   // --time and --no-time share one value, so the last one would win silently; record each flag given to refuse both.
   const given = new Set<string>();
   for (const option of edit.options) edit.on(`option:${option.name()}`, () => given.add(option.name()));
-  edit.action(async (taskId: string, cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help'>) => {
+  program.hook('preSubcommand', () => {
+    addActionTokens.length = 0;
+    editActionTokens.length = 0;
+    given.clear();
+  });
+  edit.action(async (taskId: string, cmdOpts: Omit<EditOptions, 'json' | 'given' | 'help' | 'noAction' | 'actionTokens'> & { action?: boolean }) => {
+    const restOpts = { ...cmdOpts };
+    delete restOpts.action;
+    const actionTokens = editActionTokens.splice(0);
     await withWritingServices(program, async (services, { json }) => {
-      await editCommand(services, taskId, { json, ...cmdOpts, given, help: edit.helpInformation() });
+      await editCommand(services, taskId, {
+        json,
+        ...restOpts,
+        noAction: given.has('no-action'),
+        actionTokens,
+        given,
+        help: edit.helpInformation(),
+      });
     });
   });
 

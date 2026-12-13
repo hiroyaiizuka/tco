@@ -75,7 +75,7 @@ describe('TaskEditService.edit', () => {
     ].join('\n'));
     expect(result.changed).toEqual(['title', 'scheduled_time', '開始時刻', 'estimatedMinutes', 'project', 'project_path']);
     expect(result.before).toEqual({
-      title: null, scheduledTime: '10:30', estimatedMinutes: null, project: '[[Old]]', goal: null, bodyLength: 32, bodyHead: ['# Edit me', 'line 2', 'line 3'], promptLength: 0,
+      title: null, scheduledTime: '10:30', estimatedMinutes: null, project: '[[Old]]', goal: null, actions: [], bodyLength: 32, bodyHead: ['# Edit me', 'line 2', 'line 3'], promptLength: 0,
     });
     expect(result.after).toEqual({ ...result.before, title: '新しい名前', scheduledTime: '09:05', estimatedMinutes: 25, project: 'New' });
   });

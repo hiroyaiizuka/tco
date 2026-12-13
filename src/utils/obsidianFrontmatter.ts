@@ -64,6 +64,11 @@ export function processFrontMatter(text: string, fn: (frontmatter: Frontmatter) 
   return block ? text.slice(0, block.from) + yaml + text.slice(block.to) : `---\n${yaml}---\n${text}`;
 }
 
+/** Whether Obsidian recognizes a YAML frontmatter block at the start of `text`. */
+export function hasObsidianFrontMatter(text: string): boolean {
+  return findBlock(text) !== null;
+}
+
 /** The frontmatter as Obsidian's metadata cache reads it; `{}` without a block. Throws on YAML it cannot read. */
 export function readFrontMatter(text: string): Frontmatter {
   const block = findBlock(text);

@@ -135,10 +135,10 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco doctor`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-doctor---使う-vault-と書き先の確認) | 使う Vault・プラグインのフォルダ・書き先と手引きの版（`--skill-file`）を確かめる。読むだけ |
 | [`tco today`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-today---今日の全体像) | 今日のタスク（効くゴール → プロジェクト別）・実行中・予約 AI・昨日のやり残しを 1 回で出す。読むだけ |
 | [`tco list [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-list---タスク一覧) | その日のタスクを時間帯と順番つきで出す |
-| [`tco show <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-show---タスク-1-つの全容) | タスク 1 つの全容（frontmatter・本文・ルーチン・その日の状態）を出す |
+| [`tco show <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-show---タスク-1-つの全容) | タスク 1 つの全容（frontmatter・本文・ルーチン・開始時アクション・その日の状態）を出す |
 | [`tco log [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-log---実行ログと日次サマリー) | その日の実行記録と日次サマリーを出す（`--month` で 1 か月） |
-| [`tco add <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-add---タスク追加) | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal`。`--ai` で AI タスク） |
-| [`tco edit <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-edit---タスクを直す) | 表示名・予定時刻・見積・プロジェクト・ゴール・本文・AI の設定を直す |
+| [`tco add <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-add---タスク追加) | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--action-url` `--open-in` `--action-ai`。`--ai` で AI タスク） |
+| [`tco edit <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-edit---タスクを直す) | 表示名・予定時刻・見積・プロジェクト・ゴール・開始時アクション（`--action-url` `--open-in` `--action-ai` `--no-action`）・本文・AI の設定を直す |
 | [`tco move <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-move---タスク移動) | 別の日・別の時間帯へ動かす |
 | [`tco delete <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-delete---タスク削除) | その日から外す（`--permanent` でノートごと消す） |
 | [`tco routinize <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-routinize---ルーチン化) | ルーチン（繰り返しタスク）にする |

@@ -4,11 +4,15 @@ import type { TaskMutationService } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
 import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
+import { assertNoSelfTaskAction } from './taskActionInput.js';
 import { noteBody } from './FrontmatterService.js';
 import { AI_ONLY_KEYS, aiBody, aiFrontmatterUpdates, changesType, type AiEdit } from '../utils/aiTaskEdit.js';
 import { extractPrompt, readAiTaskView } from '../utils/aiTaskRead.js';
 import type { AiTaskHost } from '../utils/aiTaskNote.js';
 import { editKeys, joinNote, loadFrontmatter, splitNote } from '../utils/noteText.js';
+import {
+  readObsidianTaskActions, readTaskActions, TASK_ACTIONS_KEY, taskActionsFrontmatterUpdates, type TaskAction,
+} from '../utils/taskActions.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -22,6 +26,8 @@ export interface EditRequest {
   ai?: AiEdit;
   /** The task's own goal, as chooseTaskGoal gives it; `{ goal: null }` removes it. */
   goal?: TaskGoalChoice;
+  /** Start actions (`task_actions`) to replace with; `[]` removes the key. */
+  actions?: TaskAction[];
 }
 
 /** The edited fields of a note, as `tco edit --json` shows them before and after. */
@@ -32,6 +38,8 @@ export interface NoteFields {
   project: string | null;
   /** The task's own `goal` as written (`[[Goal - …]]`), not one its project gives it. */
   goal: string | null;
+  /** Start actions (`task_actions`) as the plugin reads them. */
+  actions: TaskAction[];
   /** Characters in the body as `tco show` returns it (LF line ends, one final newline). */
   bodyLength: number;
   /** The first lines of that body, leading blank lines skipped. */
@@ -63,13 +71,17 @@ export interface EditResult {
   goal?: GoalRef | null;
   /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. */
   warnings?: GoalWarning[];
+  /** With --action-url / --action-ai / --no-action: the start actions after the edit. */
+  actions?: TaskAction[];
 }
 
 const BODY_HEAD_LINES = 3;
 const LEGACY_TIME = '開始時刻';
 
 /** The frontmatter keys an edit writes, in the order `changed` lists them. */
-const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS] as const;
+const KEYS = [
+  'title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'project', 'project_path', 'goal', ...AI_ONLY_KEYS, TASK_ACTIONS_KEY,
+] as const;
 
 /**
  * The frontmatter writes of each field, as the plugin makes them:
@@ -79,7 +91,11 @@ const KEYS = ['title', 'scheduled_time', LEGACY_TIME, 'estimatedMinutes', 'proje
  *   (which the plugin's loader prefers over `project`) never outlives the change. The value is the
  *   bare name as `tco add` writes it; a note already on that project (`[[name]]` too) keeps its `project` line.
  */
-function frontmatterUpdates(request: EditRequest, before: Record<string, unknown>): Array<[string, unknown]> {
+function frontmatterUpdates(
+  request: EditRequest,
+  before: Record<string, unknown>,
+  obsidianBefore: Record<string, unknown>,
+): Array<[string, unknown]> {
   const updates: Array<[string, unknown]> = [];
   const value = <T>(v: T | null): T | undefined => (v === null ? undefined : v);
   if (request.title !== undefined) updates.push(['title', request.title]);
@@ -92,6 +108,7 @@ function frontmatterUpdates(request: EditRequest, before: Record<string, unknown
     updates.push(['project_path', undefined]);
   }
   if (request.ai) updates.push(...aiFrontmatterUpdates(request.ai, before));
+  if (request.actions !== undefined) updates.push(...taskActionsFrontmatterUpdates(request.actions, before, obsidianBefore));
   return updates;
 }
 
@@ -101,7 +118,7 @@ function projectName(value: unknown): string | undefined {
   return value.match(/\[\[([^\]]+)\]\]/u)?.[1] ?? value;
 }
 
-function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields {
+function noteFields(data: Record<string, unknown>, rawBody: string, obsidianFrontmatter: Record<string, unknown>): NoteFields {
   const body = noteBody(rawBody);
   const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);
   return {
@@ -110,6 +127,7 @@ function noteFields(data: Record<string, unknown>, rawBody: string): NoteFields 
     estimatedMinutes: typeof data.estimatedMinutes === 'number' ? data.estimatedMinutes : null,
     project: text(data.project),
     goal: text(data.goal),
+    actions: readTaskActions(obsidianFrontmatter),
     bodyLength: body.length,
     bodyHead: bodyHead(body),
     promptLength: promptLength(rawBody),
@@ -143,27 +161,51 @@ export class TaskEditService {
 
   /** Writes only when something changes. */
   async edit(taskId: string, request: EditRequest): Promise<EditResult> {
+    assertNoSelfTaskAction(taskId, request.actions);
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
+    const obsidianBeforeResult = readObsidianTaskActions(raw);
+    const { frontmatter: obsidianBefore } = obsidianBeforeResult;
     const { goal } = request;
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
 
-    const updates = [...frontmatterUpdates(request, before), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
-    const { lines, after } = editKeys(note.lines, before, updates, note.eol);
+    const updates = [...frontmatterUpdates(request, before, obsidianBefore), ...(goal ? ownGoalUpdates(goal, task.filePath, before) : [])];
+    // When js-yaml expands YAML 1.1 merge keys (<<) differently from Obsidian's YAML 1.2,
+    // pass Obsidian's task_actions value into editKeys so it does not skip rewriting to standard YAML 1.2.
+    const forceActionRewrite = updates.some(([key]) => key === TASK_ACTIONS_KEY) &&
+      Object.hasOwn(before, TASK_ACTIONS_KEY) &&
+      !isDeepStrictEqual(before[TASK_ACTIONS_KEY], obsidianBefore[TASK_ACTIONS_KEY]);
+    const editBefore = forceActionRewrite ? { ...before, [TASK_ACTIONS_KEY]: obsidianBefore[TASK_ACTIONS_KEY] } : before;
+    const { lines, after } = editKeys(note.lines, editBefore, updates, note.eol);
     // A new body takes the note's line ends, so a CRLF note does not end up with mixed ones.
     const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
     const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
     const next = joinNote({ ...note, lines, body });
+    const obsidianAfterResult = readObsidianTaskActions(next);
+    const { frontmatter: obsidianAfter, actions: obsidianAfterActions } = obsidianAfterResult;
+
+    if (
+      request.actions !== undefined &&
+      (!obsidianBeforeResult.hasBlock || !obsidianAfterResult.hasBlock || !isDeepStrictEqual(obsidianAfterActions, request.actions))
+    ) {
+      throw new TcoError(
+        'io_error',
+        'Obsidian could not read back the updated task_actions from this note\'s frontmatter (check its "---" delimiters); nothing was written.',
+      );
+    }
 
     if (isPluginTaskFile(raw, before) && !isPluginTaskFile(next, after)) {
       throw new TcoError('conflict', 'After this edit TaskChute would no longer treat the note as a task (no "task" tag, "#task" or estimatedMinutes left); nothing was written.');
     }
 
-    const changed: string[] = KEYS.filter(key => !isDeepStrictEqual(before[key], after[key]));
+    const changed: string[] = KEYS.filter(key =>
+      key === TASK_ACTIONS_KEY
+        ? (!isDeepStrictEqual(before[key], after[key]) || !isDeepStrictEqual(obsidianBefore[key], obsidianAfter[key]))
+        : !isDeepStrictEqual(before[key], after[key]));
     if (body !== note.body) changed.push('body');
     const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
     if (next !== raw) await this.vault.writeFile(task.filePath, next);
@@ -172,10 +214,11 @@ export class TaskEditService {
       taskId,
       filePath: task.filePath,
       changed,
-      before: noteFields(before, note.body),
-      after: noteFields(after, body),
+      before: noteFields(before, note.body, obsidianBefore),
+      after: noteFields(after, body, obsidianAfter),
       ai: editedAiTask(after, body),
       ...(goal ? { goal: goalRef(goal), warnings } : {}),
+      ...(request.actions !== undefined ? { actions: obsidianAfterActions } : {}),
     };
   }
 

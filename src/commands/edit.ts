@@ -1,7 +1,10 @@
 import type { ServiceContainer } from '../cli.js';
 import type { EditedAiTask, EditRequest, EditResult, NoteFields } from '../services/TaskEditService.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
-import type { GoalService } from '../services/GoalService.js';
+import {
+  assertNoSelfTaskAction, collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions,
+  revalidateResolvedTaskActions, type PendingTaskAction, type TaskActionToken,
+} from '../services/taskActionInput.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
@@ -11,6 +14,7 @@ import { formatDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
 import { checkQuery, checkText, isSafeString, MAX_ESTIMATE_MINUTES } from '../utils/security.js';
+import { formatTaskActionsSummary, TASK_ACTIONS_KEY } from '../utils/taskActions.js';
 import { failCommand, TcoError, UsageError } from '../utils/tcoError.js';
 import { readTextInput, stdinReader } from '../utils/textInput.js';
 
@@ -37,6 +41,13 @@ export interface EditOptions {
   cwd?: string;
   prompt?: string;
   promptFile?: string;
+  actionUrl?: string[];
+  openIn?: string[];
+  actionAi?: string[];
+  /** `true` is --no-action (remove `task_actions`). */
+  noAction?: boolean;
+  /** Exact CLI option order for action flags, recorded by Commander. */
+  actionTokens?: readonly TaskActionToken[];
   /** Every option given on the command line, by commander name ('time', 'no-time', …), to catch a set and a clear of one field. */
   given?: ReadonlySet<string>;
   /** Printed after the error when no field is given (human output only). */
@@ -60,8 +71,10 @@ export async function editCommand(
 ): Promise<void> {
   try {
     parseTaskSelector(taskId);
-    const request = await editRequest(options, readStdin, services.goalService);
+    const parsed = parseEditOptions(options);
     const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const request = await resolveEditRequest(parsed, options, readStdin, services, resolvedTaskId, now);
+    assertNoSelfTaskAction(resolvedTaskId, request.actions);
     const result = await services.taskEditService.edit(resolvedTaskId, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
@@ -107,13 +120,24 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
     `the plugin will start the AI run at ${time}. ${fix}`;
 }
 
-/** Check every option, and find the goal, before stdin or the task note is read; a bad one writes nothing. */
-async function editRequest(options: EditOptions, readStdin: () => Promise<string>, goals: GoalService): Promise<EditRequest> {
+interface ParsedEditOptions {
+  request: EditRequest;
+  goalQuery?: string | null;
+  pendingActions?: PendingTaskAction[];
+  hasFileInput: boolean;
+}
+
+/** Pure CLI-option validation (no vault I/O and no stdin reads). */
+function parseEditOptions(options: EditOptions): ParsedEditOptions {
   const given = options.given ?? new Set<string>();
   for (const name of PAIRS) {
     if (given.has(name) && given.has(`no-${name}`)) {
       throw new UsageError(`--${name} and --no-${name} cannot be used together.`);
     }
+  }
+  const actionTokens = collectTaskActionTokens(options);
+  if (options.noAction && actionTokens.length > 0) {
+    throw new UsageError('--no-action cannot be used with --action-url, --open-in, or --action-ai.');
   }
   if (options.body !== undefined && options.bodyFile !== undefined) {
     throw new UsageError('--body and --body-file cannot be used together.');
@@ -148,36 +172,80 @@ async function editRequest(options: EditOptions, readStdin: () => Promise<string
   } else if (options.project !== undefined) {
     request.project = checkText('--project', options.project);
   }
-  if (options.goal !== undefined) {
-    request.goal = await chooseTaskGoal(goals, options.goal === false ? null : checkQuery('--goal', options.goal));
+  const goalQuery = options.goal === undefined
+    ? undefined
+    : (options.goal === false ? null : checkQuery('--goal', options.goal));
+
+  let pendingActions: PendingTaskAction[] | undefined;
+  if (options.noAction) {
+    request.actions = [];
+  } else if (actionTokens.length > 0) {
+    pendingActions = parseTaskActionTokens(actionTokens);
   }
 
-  // Before --body-file: its stdin is not drained for a request refused anyway.
-  const ai = await aiEdit(options, readStdin);
-  const body = options.bodyFile === undefined ? options.body : await readTextInput(BODY_FILE, options.bodyFile, readStdin);
-  if (body !== undefined) {
+  const ai = parseAiEdit(options);
+  if (ai) request.ai = ai;
+
+  if (options.body !== undefined) {
+    if (options.body.includes('\0')) throw new TcoError('invalid_argument', 'The body must not contain null bytes.');
+    request.body = options.body === '' || options.body.endsWith('\n') ? options.body : `${options.body}\n`;
+  }
+
+  const hasFileInput = options.bodyFile !== undefined || options.promptFile !== undefined;
+  if (Object.keys(request).length === 0 && goalQuery === undefined && pendingActions === undefined && !hasFileInput) {
+    throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
+      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file, ' +
+      '--action-url, --action-ai, --no-action.');
+  }
+  return { request, goalQuery, pendingActions, hasFileInput };
+}
+
+/** Resolve vault lookups (goal, --action-ai with self-check) before reading stdin, then revalidate after stdin. */
+async function resolveEditRequest(
+  parsed: ParsedEditOptions,
+  options: EditOptions,
+  readStdin: () => Promise<string>,
+  services: ServiceContainer,
+  resolvedTaskId: string,
+  now: Date,
+): Promise<EditRequest> {
+  const { request } = parsed;
+  if (parsed.goalQuery !== undefined) {
+    request.goal = await chooseTaskGoal(services.goalService, parsed.goalQuery);
+  }
+  if (parsed.pendingActions !== undefined) {
+    request.actions = await resolvePendingTaskActions(services, parsed.pendingActions, {
+      excludeTaskId: resolvedTaskId,
+      now,
+    });
+  }
+
+  // Before --body-file / --prompt-file: stdin is not drained for a request refused above.
+  if (options.promptFile !== undefined && request.ai?.kind === 'set') {
+    request.ai.prompt = await readPromptFile(options.promptFile, readStdin);
+  }
+  if (options.bodyFile !== undefined) {
+    const body = await readTextInput(BODY_FILE, options.bodyFile, readStdin);
     if (body.includes('\0')) throw new TcoError('invalid_argument', 'The body must not contain null bytes.');
     // Clearing the body is spelled out (--body ''); an empty file or pipe is more likely a mistake.
-    if (body === '' && options.bodyFile !== undefined) {
+    if (body === '') {
       throw new TcoError('invalid_argument', `--body-file ${options.bodyFile === '-' ? 'got nothing on stdin' : `"${options.bodyFile}" is empty`}; use --body '' to clear the body.`);
     }
-    request.body = body === '' || body.endsWith('\n') ? body : `${body}\n`;
+    request.body = body.endsWith('\n') ? body : `${body}\n`;
   }
 
-  if (ai) request.ai = ai;
-  if (request.goal && (options.bodyFile === '-' || options.promptFile === '-')) {
-    request.goal = await chooseTaskGoalAgain(goals, request.goal);
+  const readFromStdin = options.bodyFile === '-' || options.promptFile === '-';
+  if (readFromStdin && request.goal) {
+    request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
   }
-
-  if (Object.keys(request).length === 0) {
-    throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
-      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file.');
+  if (readFromStdin && request.actions?.some(action => action.type === 'run_ai_task')) {
+    await revalidateResolvedTaskActions(services, request.actions, { excludeTaskId: resolvedTaskId });
   }
   return request;
 }
 
-/** The AI-task part of the request: undefined when no AI option is given. */
-async function aiEdit(options: EditOptions, readStdin: () => Promise<string>): Promise<AiEdit | undefined> {
+/** Pure CLI validation of AI-task options (without reading --prompt-file yet). */
+function parseAiEdit(options: EditOptions): AiEdit | undefined {
   const given = (Object.keys(AI_OPTIONS) as Array<keyof typeof AI_OPTIONS>).filter(key => options[key] !== undefined);
   if (options.ai === false) {
     if (given.length > 0) {
@@ -202,18 +270,16 @@ async function aiEdit(options: EditOptions, readStdin: () => Promise<string>): P
     if (!isSafeString(cwd)) throw new TcoError('invalid_argument', '--cwd must not contain control characters.');
     edit.cwd = cwd === '' ? null : cwd;
   }
-  const prompt = await promptOf(options, readStdin);
-  if (prompt !== undefined) edit.prompt = prompt;
+  if (options.prompt !== undefined) edit.prompt = checkPrompt(options.prompt);
   return edit;
 }
 
-/** --prompt as given ('' clears it), or --prompt-file's text without the line break that ends the file. */
-async function promptOf(options: EditOptions, readStdin: () => Promise<string>): Promise<string | undefined> {
-  if (options.promptFile === undefined) return options.prompt === undefined ? undefined : checkPrompt(options.prompt);
-  const text = await readTextInput(PROMPT_FILE, options.promptFile, readStdin);
+/** --prompt-file's text without the line break that ends the file. */
+async function readPromptFile(promptFile: string, readStdin: () => Promise<string>): Promise<string> {
+  const text = await readTextInput(PROMPT_FILE, promptFile, readStdin);
   // Clearing the prompt is spelled out (--prompt ''); a file or pipe with no text is more likely a mistake.
   if (text.trim() === '') {
-    const source = options.promptFile === '-' ? 'got no text on stdin' : `"${options.promptFile}" has no text`;
+    const source = promptFile === '-' ? 'got no text on stdin' : `"${promptFile}" has no text`;
     throw new TcoError('invalid_argument', `--prompt-file ${source}; use --prompt '' to clear the prompt.`);
   }
   return checkPrompt(text.replace(/\r?\n$/, ''));
@@ -252,6 +318,12 @@ function describe(result: EditResult): string {
       lines.push(`  body: ${result.before.bodyLength} chars → ${result.after.bodyLength} chars`);
       if (result.ai || result.before.promptLength !== result.after.promptLength) {
         lines.push(`  prompt: ${result.before.promptLength} chars → ${result.after.promptLength} chars`);
+      }
+    } else if (key === TASK_ACTIONS_KEY) {
+      if (result.before.actions.length === 0 && result.after.actions.length === 0) {
+        lines.push(`  ${key}: removed`);
+      } else {
+        lines.push(`  ${key}: ${formatTaskActionsSummary(result.before.actions)} → ${formatTaskActionsSummary(result.after.actions)}`);
       }
     } else if (result.ai && key in AI_SHOWN) {
       lines.push(`  ${key}: ${AI_SHOWN[key](result.ai)}`);

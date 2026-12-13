@@ -348,11 +348,15 @@ Body:
   "instances": [
     { "taskId": "tc-task-weekly-001", "instanceId": "tc-task-weekly-001::2026-02-26", "state": "idle", "comments": [], "…": "…" }
   ],
-  "shownOnDate": true
+  "shownOnDate": true,
+  "ai": null,
+  "lastAiRun": null,
+  "actions": []
 }
 ```
 
 - `frontmatter` はノートの frontmatter を書いたままの値で出します（引用符なしの日付・時刻も `"2026-02-26"`・`"09:55"` のように書いた文字列のまま）。`body` は frontmatter を除いた本文で、改行は LF、末尾の改行は 1 つにそろえます（本文が無ければ `""`）。
+- `actions` は開始時アクション（⚡ `task_actions`）の配列（プラグインの `readTaskActions` と同じ読み方：`{ type: "open_url", url, openIn: "obsidian" | "browser" }` / `{ type: "run_ai_task", taskId }`、未設定なら `[]`）。人向けの表示では 1 件以上ある時だけ `actions` 行を出します。
 - `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
@@ -455,7 +459,17 @@ tco add "講座の台本を書く" --goal "講座で見せる" --json
 
 # AI タスク（TaskChute Pro）として追加。プロンプトは stdin から
 cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file - --json
+
+# 開始時アクション（⚡ task_actions）を付けて追加（複数可・指定順を保持）
+tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai "title:議事録AI" --json
 ```
+
+**開始時アクション（⚡ `--action-url` / `--open-in` / `--action-ai`）：** プラグインの「⚡ Actions」と同じ形式の `task_actions` を frontmatter に書きます（Obsidian の `processFrontMatter` と同じ YAML 表現）。
+
+- `--action-url <url>`（複数可）：タスク開始時に開く URL（`https:` / `http:` / `obsidian:` / `zoommtg:` / `msteams:` / `shortcuts:` / `mailto:` / `file:` 等。`javascript:`・`data:`・`vbscript:`・スキーム無し・制御文字は `invalid_argument` で拒否）。
+- `--open-in <obsidian|browser>`（複数可）：直前の `--action-url` の開き先（既定 `obsidian` は `open_in` キーを書かず、`browser` の時だけ `open_in: browser` を書く）。先頭に 1 つだけ置いた場合は全 `--action-url` の既定値になります。`--action-url` が無い時や `--action-ai` の直後など曖昧な並びは exit 1。
+- `--action-ai <taskId>`（複数可）：開始時に起動する既存 AI タスク（`tc-task-<id>` / `running` / `title:<表示名>`）。存在しなければ `not_found`、人間タスクなら `ai_task` で何も書かずに exit 1。
+- アクションを指定した時だけ、`--json` の出力に `actions` 配列（人向けは `Actions:` 行）が足されます。
 
 **AI タスク（`--ai`）：** プラグインの「タスクを追加」の AI モードと同じ形のノート（frontmatter に `ai_task: true`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`recipe`、本文に `## Prompt` とマーカーで囲んだプロンプト）を作ります。tco はノートを書くだけで、AI は起動しません。動かすのは Obsidian の TaskChute（Pro 設定で AI タスクを有効化）の ▶ か、`--time` の時刻にプラグインが行う自動実行です。
 
@@ -498,6 +512,10 @@ tco edit tc-task-abc12345 --no-time
 tco edit tc-task-abc12345 --goal "講座で見せる"
 tco edit tc-task-abc12345 --no-goal
 
+# 開始時アクション（⚡ task_actions）を置き換える・すべて外す
+tco edit tc-task-abc12345 --action-url https://zoom.us/j/1 --open-in browser --action-ai tc-task-ai-001
+tco edit tc-task-abc12345 --no-action
+
 # 本文を丸ごと置き換える（frontmatter はそのまま）
 tco edit tc-task-abc12345 --body "# 手順"
 tco edit tc-task-abc12345 --body-file notes.md
@@ -508,6 +526,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - `--time` は `scheduled_time` を書き、古い `開始時刻` があれば外します。`--no-time` は両方を外し、リマインダー（`reminder_time`）は残します（プラグインの「開始時刻を変更」と同じ）。
 - `--project` は `tco add` と同じく名前をそのまま `project` に書き、`project_path` があれば外します（プラグインと同じ。古いパスが残ると前のプロジェクトを指したままになるため）。すでにそのプロジェクト（`[[名前]]` も含む）なら書き換えません。
 - `--goal` はタスク自身の `goal` を `tco add --goal` と同じ形で書きます（行があればその場で、無ければ最後に足す）。今の `goal` がもうそのゴールに解けるなら、書き方が違っても書き換えません。プロジェクトに別のゴールがあれば `warnings` を出します（プラグインのゴールの選択と同じく、同じゴールでも書きます）。`--no-goal` は `goal` の行だけを外します。ゴール機能がオフの Vault ではどちらも exit 1。
+- `--action-url` / `--open-in` / `--action-ai` は既存の `task_actions` を指定したアクション列で置き換えます（冪等。既に同じ並びなら書き換えず `changed: []`）。`--no-action` は `task_actions` キーを削除します（`--action-url` / `--open-in` / `--action-ai` との同時指定は exit 1）。`--action-ai` に自分自身のタスクを指定すると `code: "conflict"` で拒否します。
 - `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
 - 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
@@ -527,7 +546,8 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 }
 ```
 
-- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`、`task_actions`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `before` / `after` の `actions` は編集前後の開始時アクション配列（`[]` 含む）。`--action-url` / `--action-ai` / `--no-action` を付けた時は、トップレベルにも編集後の `actions` が足されます。
 - `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 - `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。
 - `before` / `after` の `goal` はタスク自身の `goal` の書かれたままの値（無ければ `null`。プロジェクトから受け継ぐゴールは入らない）。`--goal` / `--no-goal` を付けた時だけ、`goal`（`--goal` のゴールの `{ path, name }`、`--no-goal` なら `null`）と `warnings`（`[{ code, path, message }]`）が足されます。

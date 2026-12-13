@@ -10,6 +10,7 @@ import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
 import type { AiRunSummary } from '../services/AiRunLogService.js';
+import { formatTaskActionsSummary, readObsidianTaskActions, type TaskAction } from '../utils/taskActions.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 
 const BODY_PREVIEW_LINES = 20;
@@ -39,6 +40,7 @@ export async function showCommand(
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
+    const { actions } = readObsidianTaskActions(raw);
     const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
@@ -66,9 +68,10 @@ export async function showCommand(
         shownOnDate: instances.length > 0,
         ai,
         lastAiRun,
+        actions,
       }, true));
     } else {
-      console.log(formatDetail({ taskId: resolvedTaskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun }));
+      console.log(formatDetail({ taskId: resolvedTaskId, task, body: note.body, routine, dateKey, instances, comments, ai, lastAiRun, actions }));
     }
   } catch (err) {
     failCommand(err, { json: options.json });
@@ -96,9 +99,10 @@ interface Detail {
   comments: DayComment[];
   ai: AiTaskView | null;
   lastAiRun: AiRunSummary | null;
+  actions: TaskAction[];
 }
 
-function formatDetail({ taskId, task, body, routine, dateKey, instances, comments, ai, lastAiRun }: Detail): string {
+function formatDetail({ taskId, task, body, routine, dateKey, instances, comments, ai, lastAiRun, actions }: Detail): string {
   const field = (label: string, value: string | undefined): string => `  ${label.padEnd(11)}${value || '-'}`;
   const project = task.project && task.projectPath ? `${task.project} (${task.projectPath})` : task.project || task.projectPath;
   const lines = [
@@ -111,6 +115,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
     field('reminder', task.reminderTime),
     field('target', task.targetDate),
     field('routine', routine ? describeRoutine(routine) : undefined),
+    ...(actions.length > 0 ? [field('actions', formatTaskActionsSummary(actions))] : []),
     ...(ai ? ['', ...formatAi(ai, lastAiRun, field)] : []),
     '',
     `On ${dateKey}:`,
