@@ -167,7 +167,8 @@ export class TaskEditService {
     const raw = await this.vault.readFile(task.filePath);
     const note = splitNote(raw);
     const before = loadFrontmatter(note.lines);
-    const { frontmatter: obsidianBefore } = readObsidianTaskActions(raw);
+    const obsidianBeforeResult = readObsidianTaskActions(raw);
+    const { frontmatter: obsidianBefore } = obsidianBeforeResult;
     const { goal } = request;
 
     if (request.ai && changesType(request.ai, before)) await this.assertNotRunning(taskId, task.filePath);
@@ -184,9 +185,13 @@ export class TaskEditService {
     const newBody = request.body === undefined ? note.body : request.body.replace(/\r?\n/g, note.eol);
     const body = request.ai ? aiBody(request.ai, before, newBody, note.eol) : newBody;
     const next = joinNote({ ...note, lines, body });
-    const { frontmatter: obsidianAfter, actions: obsidianAfterActions } = readObsidianTaskActions(next);
+    const obsidianAfterResult = readObsidianTaskActions(next);
+    const { frontmatter: obsidianAfter, actions: obsidianAfterActions } = obsidianAfterResult;
 
-    if (request.actions !== undefined && !isDeepStrictEqual(obsidianAfterActions, request.actions)) {
+    if (
+      request.actions !== undefined &&
+      (!obsidianBeforeResult.hasBlock || !obsidianAfterResult.hasBlock || !isDeepStrictEqual(obsidianAfterActions, request.actions))
+    ) {
       throw new TcoError(
         'io_error',
         'Obsidian could not read back the updated task_actions from this note\'s frontmatter (check its "---" delimiters); nothing was written.',

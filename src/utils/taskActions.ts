@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { stringify } from 'yaml';
 import { loadFrontmatter, WrittenAs } from './noteText.js';
-import { readFrontMatter } from './obsidianFrontmatter.js';
+import { hasObsidianFrontMatter, readFrontMatter } from './obsidianFrontmatter.js';
 import { isSafeString } from './security.js';
 import { TcoError } from './tcoError.js';
 
@@ -54,14 +54,19 @@ export function readTaskActions(
  * frontmatter YAML 1.2 cannot parse, matching Obsidian's metadataCache.
  */
 export function readObsidianTaskActions(raw: string): {
+  hasBlock: boolean;
   frontmatter: Record<string, unknown>;
   actions: TaskAction[];
 } {
+  const unbommed = raw.replace(/^\uFEFF/, '');
+  if (!hasObsidianFrontMatter(unbommed)) {
+    return { hasBlock: false, frontmatter: {}, actions: [] };
+  }
   try {
-    const frontmatter = readFrontMatter(raw.replace(/^\uFEFF/, ''));
-    return { frontmatter, actions: readTaskActions(frontmatter) };
+    const frontmatter = readFrontMatter(unbommed);
+    return { hasBlock: true, frontmatter, actions: readTaskActions(frontmatter) };
   } catch {
-    return { frontmatter: {}, actions: [] };
+    return { hasBlock: false, frontmatter: {}, actions: [] };
   }
 }
 

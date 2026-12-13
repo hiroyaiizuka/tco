@@ -508,9 +508,9 @@ describe('tco add / edit / show task_actions (LEV-477)', () => {
     expect(services.vault.fileExists('TaskChute/Task/CreatedMergeRace.md')).toBe(false);
   });
 
-  it('refuses editing task_actions on a note whose opening "--- " delimiter has trailing whitespace without writing a byte', async () => {
-    const notePath = 'TaskChute/Task/trailing-delim.md';
-    const raw = [
+  it('refuses editing task_actions (--action-url and --no-action) on a note whose opening "--- " delimiter has trailing whitespace without writing a byte', async () => {
+    const noteWithoutActions = 'TaskChute/Task/trailing-delim.md';
+    const rawWithoutActions = [
       '--- ',
       'taskId: tc-task-trailing-001',
       `target_date: "${DAY}"`,
@@ -521,11 +521,38 @@ describe('tco add / edit / show task_actions (LEV-477)', () => {
       '# Trailing delimiter space',
       '',
     ].join('\n');
-    await box.write(notePath, raw);
+    await box.write(noteWithoutActions, rawWithoutActions);
 
-    const edited = await tco('edit', 'tc-task-trailing-001', '--action-url', 'https://example.com');
-    expect(edited.exitCode).toBe(1);
-    expect(edited.body).toMatchObject({ success: false, code: 'io_error' });
-    expect(await box.readText(notePath)).toBe(raw);
+    const editedUrl = await tco('edit', 'tc-task-trailing-001', '--action-url', 'https://example.com');
+    expect(editedUrl.exitCode).toBe(1);
+    expect(editedUrl.body).toMatchObject({ success: false, code: 'io_error' });
+    expect(await box.readText(noteWithoutActions)).toBe(rawWithoutActions);
+
+    const clearedEmpty = await tco('edit', 'tc-task-trailing-001', '--no-action');
+    expect(clearedEmpty.exitCode).toBe(1);
+    expect(clearedEmpty.body).toMatchObject({ success: false, code: 'io_error' });
+    expect(await box.readText(noteWithoutActions)).toBe(rawWithoutActions);
+
+    const noteWithActions = 'TaskChute/Task/trailing-delim-with-actions.md';
+    const rawWithActions = [
+      '--- ',
+      'taskId: tc-task-trailing-002',
+      `target_date: "${DAY}"`,
+      'tags:',
+      '  - task',
+      'task_actions:',
+      '  - type: open_url',
+      '    url: https://example.com',
+      '---',
+      '',
+      '# Trailing delimiter with actions',
+      '',
+    ].join('\n');
+    await box.write(noteWithActions, rawWithActions);
+
+    const clearedExisting = await tco('edit', 'tc-task-trailing-002', '--no-action');
+    expect(clearedExisting.exitCode).toBe(1);
+    expect(clearedExisting.body).toMatchObject({ success: false, code: 'io_error' });
+    expect(await box.readText(noteWithActions)).toBe(rawWithActions);
   });
 });
