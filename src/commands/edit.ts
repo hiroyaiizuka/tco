@@ -5,7 +5,9 @@ import {
   assertNoSelfTaskAction, collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions,
   revalidateResolvedTaskActions, type PendingTaskAction, type TaskActionToken,
 } from '../services/taskActionInput.js';
+import { PARENT_TASK_KEY } from '../services/goalConfig.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
+import { chooseParentTask, revalidateParentTaskChoice, verifyEditChildTask } from '../services/taskParent.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
@@ -30,6 +32,10 @@ export interface EditOptions {
   project?: string | false;
   /** The task's own goal by vault path, note name or display name; `false` is --no-goal. */
   goal?: string | false;
+  /** Parent task selector (`tc-task-<id>`, `"running"`, or `"title:<name>"`). */
+  parent?: string;
+  /** `true` is --no-parent (remove `parent_task`). */
+  noParent?: boolean;
   body?: string;
   bodyFile?: string;
   /** `true` is --ai (make it an AI task), `false` is --no-ai (back to a human task). */
@@ -54,7 +60,7 @@ export interface EditOptions {
   help?: string;
 }
 
-const PAIRS = ['time', 'estimate', 'project', 'goal', 'ai'] as const;
+const PAIRS = ['time', 'estimate', 'project', 'goal', 'parent', 'ai'] as const;
 
 const AI_OPTIONS = { host: '--host', args: '--args', cwd: '--cwd', prompt: '--prompt', promptFile: '--prompt-file' } as const;
 
@@ -123,6 +129,7 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
 interface ParsedEditOptions {
   request: EditRequest;
   goalQuery?: string | null;
+  parentSelector?: string;
   pendingActions?: PendingTaskAction[];
   hasFileInput: boolean;
 }
@@ -134,6 +141,9 @@ function parseEditOptions(options: EditOptions): ParsedEditOptions {
     if (given.has(name) && given.has(`no-${name}`)) {
       throw new UsageError(`--${name} and --no-${name} cannot be used together.`);
     }
+  }
+  if (options.noParent && options.parent !== undefined) {
+    throw new UsageError('--parent and --no-parent cannot be used together.');
   }
   const actionTokens = collectTaskActionTokens(options);
   if (options.noAction && actionTokens.length > 0) {
@@ -176,6 +186,14 @@ function parseEditOptions(options: EditOptions): ParsedEditOptions {
     ? undefined
     : (options.goal === false ? null : checkQuery('--goal', options.goal));
 
+  let parentSelector: string | undefined;
+  if (options.noParent) {
+    request.parent = { parent: null };
+  } else if (options.parent !== undefined) {
+    parseTaskSelector(options.parent);
+    parentSelector = options.parent;
+  }
+
   let pendingActions: PendingTaskAction[] | undefined;
   if (options.noAction) {
     request.actions = [];
@@ -192,15 +210,21 @@ function parseEditOptions(options: EditOptions): ParsedEditOptions {
   }
 
   const hasFileInput = options.bodyFile !== undefined || options.promptFile !== undefined;
-  if (Object.keys(request).length === 0 && goalQuery === undefined && pendingActions === undefined && !hasFileInput) {
+  if (
+    Object.keys(request).length === 0 &&
+    goalQuery === undefined &&
+    parentSelector === undefined &&
+    pendingActions === undefined &&
+    !hasFileInput
+  ) {
     throw new UsageError('Nothing to edit. Give at least one of --title, --time/--no-time, --estimate/--no-estimate, ' +
-      '--project/--no-project, --goal/--no-goal, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file, ' +
+      '--project/--no-project, --goal/--no-goal, --parent/--no-parent, --body/--body-file, --ai/--no-ai, --host, --args, --cwd, --prompt/--prompt-file, ' +
       '--action-url, --action-ai, --no-action.');
   }
-  return { request, goalQuery, pendingActions, hasFileInput };
+  return { request, goalQuery, parentSelector, pendingActions, hasFileInput };
 }
 
-/** Resolve vault lookups (goal, --action-ai with self-check) before reading stdin, then revalidate after stdin. */
+/** Resolve vault lookups (goal, parent, --action-ai with self-check) before reading stdin, then revalidate after stdin. */
 async function resolveEditRequest(
   parsed: ParsedEditOptions,
   options: EditOptions,
@@ -212,6 +236,14 @@ async function resolveEditRequest(
   const { request } = parsed;
   if (parsed.goalQuery !== undefined) {
     request.goal = await chooseTaskGoal(services.goalService, parsed.goalQuery);
+  }
+  if (parsed.parentSelector !== undefined) {
+    request.parent = await chooseParentTask(services, parsed.parentSelector, {
+      childTaskId: resolvedTaskId,
+      now,
+    });
+  } else if (options.noParent) {
+    await verifyEditChildTask(services, resolvedTaskId);
   }
   if (parsed.pendingActions !== undefined) {
     request.actions = await resolvePendingTaskActions(services, parsed.pendingActions, {
@@ -237,6 +269,15 @@ async function resolveEditRequest(
   const readFromStdin = options.bodyFile === '-' || options.promptFile === '-';
   if (readFromStdin && request.goal) {
     request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
+  }
+  if (readFromStdin && request.parent) {
+    if (request.parent.parent) {
+      request.parent = await revalidateParentTaskChoice(services, request.parent, {
+        childTaskId: resolvedTaskId,
+      });
+    } else {
+      await verifyEditChildTask(services, resolvedTaskId);
+    }
   }
   if (readFromStdin && request.actions?.some(action => action.type === 'run_ai_task')) {
     await revalidateResolvedTaskActions(services, request.actions, { excludeTaskId: resolvedTaskId });
@@ -291,6 +332,7 @@ const SHOWN: Record<string, keyof NoteFields> = {
   estimatedMinutes: 'estimatedMinutes',
   project: 'project',
   goal: 'goal',
+  [PARENT_TASK_KEY]: 'parentTask',
 };
 
 /** The AI settings each AI key holds after the edit, as the plugin reads them. */
@@ -312,7 +354,9 @@ function describe(result: EditResult): string {
   const lines = [`Edited ${result.taskId} (${result.filePath})`];
   for (const key of result.changed) {
     const field = SHOWN[key];
-    if (field) {
+    if (key === PARENT_TASK_KEY && result.before.parentTask === null && result.after.parentTask === null) {
+      lines.push(`  ${key}: removed`);
+    } else if (field) {
       lines.push(`  ${key}: ${shown(result.before[field])} → ${shown(result.after[field])}`);
     } else if (key === 'body') {
       lines.push(`  body: ${result.before.bodyLength} chars → ${result.after.bodyLength} chars`);

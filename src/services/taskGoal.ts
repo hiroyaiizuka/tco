@@ -115,9 +115,12 @@ export async function newTaskGoal(
   choice: GoalChosen,
   taskPath: string,
   frontmatter: Record<string, unknown>,
+  options: { keepOwnGoalWhenMatchingProject?: boolean } = {},
 ): Promise<{ lines: readonly string[]; warnings: GoalWarning[] }> {
   const inherited = await inheritedGoal(goals, choice, taskPath, frontmatter);
-  if (inherited?.goal.path === choice.goal.path) return { lines: [], warnings: [] };
+  if (!options.keepOwnGoalWhenMatchingProject && inherited?.goal.path === choice.goal.path) {
+    return { lines: [], warnings: [] };
+  }
   return { lines: goalValue(choice, taskPath).lines, warnings: warningsFor(choice, inherited) };
 }
 

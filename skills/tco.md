@@ -89,7 +89,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco reset <taskId>` | その日の実行の記録を取り消して、未実行に戻す |
 | `tco restore <taskId>` | その日の一時削除を戻す |
 | `tco move <taskId> --date <日付>` | 別の日・別の時間帯（`--slot`）へ動かす |
-| `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし（`--action-url` / `--action-ai` は `task_actions` を丸ごと置換）、`--no-time` `--no-estimate` `--no-project` `--no-goal` `--no-action` は消し、`--no-ai` は AI の設定を外す |
+| `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし（`--action-url` / `--action-ai` は `task_actions` を丸ごと置換）、`--no-time` `--no-estimate` `--no-project` `--no-goal` `--no-parent` `--no-action` は消し、`--no-ai` は AI の設定を外す |
 | `tco routinize <taskId>` | ルーチンの設定を書き換える |
 | `tco remind <taskId> --clear` | リマインダーを外す |
 | `tco ai start <taskId>` | 起動中の Obsidian で AI タスクを今すぐ始める（外部 AI CLI が動き、課金・副作用が起きうる） |
@@ -148,11 +148,11 @@ tco add "レポート提出" --date tomorrow --json
 | `tco init <vaultPath>` | 使う Vault のパスを `~/.tcorc` に保存する | ○ |
 | `tco today` | 今日の全体像（ゴール → プロジェクト別のタスク・実行中・予約 AI・昨日のやり残し） | |
 | `tco list [date]` | その日のタスク（`--slot`、`--ai` / `--human`） | |
-| `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・その日の状態、`--date`） | |
+| `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・親子タスク・その日の状態、`--date`） | |
 | `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示、`--format prompt`） | |
 | `tco log [date]` | その日の実行記録とサマリー（`--month <YYYY-MM>` で月） | |
-| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`） | ○ |
-| `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・開始時アクション・本文・AI の設定を直す（`--action-url` `--open-in` `--action-ai` `--no-action`、`--ai` `--no-ai` `--host` など） | ○ |
+| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`） | ○ |
+| `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・親タスク（`--parent` `--no-parent`）・開始時アクション・本文・AI の設定を直す（`--action-url` `--open-in` `--action-ai` `--no-action`、`--ai` `--no-ai` `--host` など） | ○ |
 | `tco move <taskId>` | 別の日・時間帯へ動かす（`--date` `--slot` `--from`） | ○ |
 | `tco delete <taskId>` | その日から外す（`--permanent` でノートごと） | ○ |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`） | ○ |

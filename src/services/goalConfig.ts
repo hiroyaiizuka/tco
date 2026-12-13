@@ -3,6 +3,7 @@
  * Mirrors the TaskChute plugin's GoalConfig.ts / EffectiveGoal.ts / ProjectInstructionsConfig.ts (v3.1.1).
  */
 import type { TaskChuteSettings } from '../types/index.js';
+import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -240,8 +241,11 @@ export function resolveTaskProjectPath(
   if (!frontmatter) return null;
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
-    const found = findVaultFile(explicit.trim(), vaultFiles);
-    if (found) return found;
+    const normalized = obsidianNormalizePath(explicit.trim());
+    if (normalized !== '/') {
+      const found = findVaultFile(normalized, vaultFiles);
+      if (found) return found;
+    }
   }
   const linkpath = readWikilinkPath(frontmatter.project);
   if (!linkpath) return null;

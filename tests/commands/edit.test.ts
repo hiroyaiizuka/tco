@@ -8,7 +8,7 @@ import type { EditResult, NoteFields } from '../../src/services/TaskEditService'
 
 const TASK_ID = 'tc-task-edit-001';
 const FIELDS: NoteFields = {
-  title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, actions: [], bodyLength: 14, bodyHead: ['# Old'], promptLength: 0,
+  title: null, scheduledTime: '09:00', estimatedMinutes: null, project: null, goal: null, parentTask: null, actions: [], bodyLength: 14, bodyHead: ['# Old'], promptLength: 0,
 };
 
 const BETA: GoalNote = { path: 'Goals/Goal - Beta.md', name: 'Beta', parent: null, status: 'todo', due: null, order: null };
@@ -23,7 +23,22 @@ function services(result?: Partial<EditResult>, goalsOn = true) {
   });
   const loadTasksForDate = jest.fn().mockResolvedValue([]);
   const goalService = { isEnabled: () => goalsOn, loadGoalNotes: async () => GOALS };
-  return { container: { taskEditService: { edit }, taskLoaderService: { loadTasksForDate }, goalService } as unknown as ServiceContainer, edit };
+  const taskMutationService = {
+    findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: 'TaskChute/Task/old.md', frontmatter: { taskId: TASK_ID } } : null)),
+  };
+  const vault = {
+    readFile: jest.fn(async () => `---\ntaskId: ${TASK_ID}\ntags: [task]\n---\n`),
+  };
+  return {
+    container: {
+      taskEditService: { edit },
+      taskLoaderService: { loadTasksForDate },
+      goalService,
+      taskMutationService,
+      vault,
+    } as unknown as ServiceContainer,
+    edit,
+  };
 }
 
 describe('editCommand', () => {
@@ -62,6 +77,7 @@ describe('editCommand', () => {
     ['estimate', { estimate: false as const, given: new Set(['estimate', 'no-estimate']) }],
     ['project', { project: false as const, given: new Set(['project', 'no-project']) }],
     ['goal', { goal: false as const, given: new Set(['goal', 'no-goal']) }],
+    ['parent', { parent: 'tc-task-p1', noParent: true, given: new Set(['parent', 'no-parent']) }],
   ])('refuses --%s with its --no- form and reads nothing', async (name, options) => {
     const edit = await run(options);
 
@@ -350,6 +366,54 @@ describe('editCommand', () => {
       [
         `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
         '  task_actions: open_url https://zoom.us/j/1 (browser) → (none)',
+      ].join('\n'),
+    ]);
+  });
+
+  it('refuses --parent with --no-parent and malformed --parent without reading stdin', async () => {
+    const readStdin = jest.fn(async () => 'body\n');
+    const { container, edit } = services();
+
+    await editCommand(container, TASK_ID, { json: true, parent: 'tc-task-p1', noParent: true, bodyFile: '-' }, readStdin);
+    expect(jsonError()).toBe('--parent and --no-parent cannot be used together.');
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+
+    log.mockClear();
+    exit.mockClear();
+    await editCommand(container, TASK_ID, { json: true, parent: 'bad-selector', bodyFile: '-' }, readStdin);
+    expect(jsonError()).toContain('Invalid taskId format');
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(edit).not.toHaveBeenCalled();
+  });
+
+  it('passes --no-parent and formats parent_task changes in human output', async () => {
+    expect(await run({ noParent: true })).toHaveBeenCalledWith(TASK_ID, { parent: { parent: null } });
+
+    log.mockClear();
+    const linked = services({
+      changed: ['parent_task'],
+      after: { ...FIELDS, parentTask: '[[Parent]]' },
+      parent: { taskId: 'tc-task-p1', title: 'Parent', filePath: 'TaskChute/Task/Parent.md' },
+    });
+    await editCommand(linked.container, TASK_ID, { json: false, noParent: true });
+
+    const removedMalformed = services({
+      changed: ['parent_task'],
+      before: { ...FIELDS, parentTask: null },
+      after: { ...FIELDS, parentTask: null },
+      parent: null,
+    });
+    await editCommand(removedMalformed.container, TASK_ID, { json: false, noParent: true });
+
+    expect(log.mock.calls.map(call => call[0] as string)).toEqual([
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  parent_task: (none) → [[Parent]]',
+      ].join('\n'),
+      [
+        `Edited ${TASK_ID} (TaskChute/Task/old.md)`,
+        '  parent_task: removed',
       ].join('\n'),
     ]);
   });

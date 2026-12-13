@@ -3,7 +3,12 @@ import {
   collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
   type TaskActionToken,
 } from '../services/taskActionInput.js';
+import { goalsFolderOf } from '../services/GoalService.js';
 import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
+import {
+  chooseParentTask, inheritedParentProject, parentTaskRef, parentTaskValue, revalidateParentTaskChoice,
+  type ParentTaskChosen,
+} from '../services/taskParent.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
 import {
   aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
@@ -25,6 +30,8 @@ export interface AddOptions {
   project?: string;
   /** The task's goal by vault path, note name or display name. */
   goal?: string;
+  /** Parent task selector (`tc-task-<id>`, `"running"`, or `"title:<name>"`). */
+  parent?: string;
   remind?: number;
   /** Make it an AI task (the plugin's `ai_task: true`); the options below need it. */
   ai?: boolean;
@@ -123,10 +130,25 @@ export async function addCommand(
       frontmatter.reminder_time = `${rh}:${rm}`;
     }
 
-    // Before the AI request: its stdin is not drained for a goal or action refused anyway.
+    const taskFolderPath = services.pathService.getTaskFolderPath();
+
+    // Before the AI request: its stdin is not drained for a goal, parent, or action refused anyway.
     let goal: TaskGoalChoice | undefined;
     if (options.goal !== undefined) {
       goal = await chooseTaskGoal(services.goalService, checkQuery('--goal', options.goal));
+    }
+
+    const candidateFilePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
+    let parentChoice: ParentTaskChosen | undefined;
+    if (options.parent !== undefined) {
+      parentChoice = await chooseParentTask(services, options.parent, {
+        childFilePath: candidateFilePath,
+        isNewChild: true,
+        now,
+      });
+      if (options.project === undefined && options.goal === undefined) {
+        inheritedParentProject(parentChoice.parent, candidateFilePath, parentChoice.vaultFiles);
+      }
     }
 
     const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));
@@ -143,26 +165,56 @@ export async function addCommand(
     }
 
     // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
-    const taskFolderPath = services.pathService.getTaskFolderPath();
-    let fileName = name;
-    let counter = 1;
-    while (services.vault.fileExists(`${taskFolderPath}/${fileName}.md`)) {
-      fileName = `${name} (${counter})`;
-      counter++;
+    const filePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
+    if (parentChoice && (options.promptFile === '-' || filePath !== candidateFilePath)) {
+      const revalidated = await revalidateParentTaskChoice(services, parentChoice, {
+        childFilePath: filePath,
+        isNewChild: true,
+      });
+      if (revalidated.parent) parentChoice = revalidated;
     }
-    const filePath = `${taskFolderPath}/${fileName}.md`;
 
     const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
-    const goalLines = goal?.goal ? await newTaskGoal(services.goalService, goal, filePath, frontmatter) : undefined;
+    let parentLines: readonly string[] | undefined;
+    let inheritedDirectGoal = false;
+    if (parentChoice) {
+      parentLines = parentTaskValue(parentChoice.parent.filePath, filePath, parentChoice.vaultFiles).lines;
+      if (options.project === undefined && options.goal === undefined) {
+        const inherited = inheritedParentProject(parentChoice.parent, filePath, parentChoice.vaultFiles);
+        if (inherited.project !== undefined) {
+          frontmatter.project = inherited.project;
+        } else if (inherited.projectPath !== undefined) {
+          frontmatter.project_path = inherited.projectPath;
+        }
+        if (services.goalService.isEnabled()) {
+          const loaded = await services.goalService.loadGoalNotes();
+          const resolvedParentGoal = await services.goalService.resolveTaskGoal(
+            parentChoice.parent.filePath,
+            parentChoice.parent.frontmatter,
+            loaded,
+          );
+          if (resolvedParentGoal && resolvedParentGoal.source === 'task') {
+            goal = { goal: resolvedParentGoal.goal, goalsFolder: goalsFolderOf(loaded), loaded };
+            inheritedDirectGoal = true;
+          }
+        }
+      }
+    }
+
+    const goalLines = goal?.goal
+      ? await newTaskGoal(services.goalService, goal, filePath, frontmatter, { keepOwnGoalWhenMatchingProject: inheritedDirectGoal })
+      : undefined;
     const actionLines = taskActionsFrontmatterLines(actions);
 
     await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
       ...ai?.lines ?? [],
       ...goalLines?.lines ?? [],
+      ...parentLines ?? [],
       ...actionLines,
     ]);
 
+    const parentRef = parentChoice ? parentTaskRef(parentChoice) : undefined;
     const aiFields = ai && {
       isAiTask: isAiTask(ai.frontmatter),
       ai: {
@@ -185,6 +237,7 @@ export async function addCommand(
         reminderTime: frontmatter.reminder_time,
         ...aiFields,
         ...(goal && goalLines ? { goal: goalRef(goal), warnings: goalLines.warnings } : {}),
+        ...(parentRef ? { parent: parentRef } : {}),
         ...(actions.length > 0 ? { actions } : {}),
       }, true));
     } else {
@@ -198,6 +251,7 @@ export async function addCommand(
         const via = goalLines?.lines.length === 0 ? ', through its project' : '';
         console.log(`  Goal: ${goal.goal.name} (${goal.goal.path}${via})`);
       }
+      if (parentRef) console.log(`  Parent: ${parentRef.title} (${parentRef.taskId})`);
       if (actions.length > 0) console.log(`  Actions: ${formatTaskActionsSummary(actions)}`);
       for (const warning of goalLines?.warnings ?? []) console.log(`Warning: ${warning.message}`);
       if (ai) console.log(aiTaskNotice(ai.spec.host, frontmatter.scheduled_time as string | undefined));
@@ -205,6 +259,21 @@ export async function addCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+/** Pick the next free vault path in `taskFolderPath` for `name`: `name.md`, `name (1).md`, ... */
+function nextAvailableTaskFilePath(
+  vault: Pick<ServiceContainer['vault'], 'fileExists'>,
+  taskFolderPath: string,
+  name: string,
+): string {
+  let fileName = name;
+  let counter = 1;
+  while (vault.fileExists(`${taskFolderPath}/${fileName}.md`)) {
+    fileName = `${name} (${counter})`;
+    counter++;
+  }
+  return `${taskFolderPath}/${fileName}.md`;
 }
 
 /**
