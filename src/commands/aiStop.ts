@@ -55,18 +55,21 @@ export async function aiStopCommand(
         runs: result.runs,
         timers: result.timers,
         handledAt: result.handledAt,
+        ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
       return;
     }
 
     const label = result.taskId ?? result.runId ?? 'AI task';
-    if (result.alreadyStopped) {
-      console.log(`${label} was not running.`);
-    } else if (result.timer) {
-      console.log(`Stopped timer and AI run for ${label}.`);
-    } else {
-      console.log(`Stopped AI run for ${label}.`);
-    }
+    const lines = [
+      result.alreadyStopped
+        ? `${label} was not running.`
+        : result.timer
+          ? `Stopped timer and AI run for ${label}.`
+          : `Stopped AI run for ${label}.`,
+      ...(result.warnings ?? []).map(warning => `Warning: ${warning}`),
+    ];
+    console.log(lines.join('\n'));
   } catch (err) {
     failCommand(err, { json: options.json, help: options.help });
   }

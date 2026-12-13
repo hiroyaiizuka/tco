@@ -5,8 +5,9 @@ import { aiStartCommand } from '../../src/commands/aiStart';
 import { aiStopCommand } from '../../src/commands/aiStop';
 import { aiCloseCommand } from '../../src/commands/aiClose';
 import { AiControlService } from '../../src/services/AiControlService';
-import { UriDispatchService } from '../../src/services/UriDispatchService';
+import { UriDispatchService, type DispatchCallOptions } from '../../src/services/UriDispatchService';
 import type { AiRequestResponse, AiRequestRunInfo } from '../../src/services/aiControlProtocol';
+import { TcoError } from '../../src/utils/tcoError';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
 interface ParsedUri {
@@ -49,7 +50,7 @@ class MockUriDispatchService extends UriDispatchService {
   readonly dispatched: ParsedUri[] = [];
   private seq = 0;
 
-  constructor(private readonly onDispatch: (parsed: ParsedUri) => Promise<void> | void) {
+  constructor(private readonly onDispatch: (parsed: ParsedUri, options?: DispatchCallOptions) => Promise<void> | void) {
     super();
   }
 
@@ -58,10 +59,10 @@ class MockUriDispatchService extends UriDispatchService {
     return `tco-req-test-${this.seq}`;
   }
 
-  override async dispatch(uri: string): Promise<void> {
+  override async dispatch(uri: string, options?: DispatchCallOptions): Promise<void> {
     const parsed = parseTaskchuteUri(uri);
     this.dispatched.push(parsed);
-    await this.onDispatch(parsed);
+    await this.onDispatch(parsed, options);
   }
 }
 
@@ -101,8 +102,6 @@ describe('tco ai start / stop / close (integration)', () => {
   });
 
   afterEach(async () => {
-    delete process.env.TCO_RUN_ID;
-    delete process.env.TCO_BOT_ID;
     await sandbox.tearDown();
   });
 
@@ -144,19 +143,23 @@ describe('tco ai start / stop / close (integration)', () => {
   }
 
   async function createHarness(
-    onDispatch: (parsed: ParsedUri, logFolder: string) => Promise<void> | void,
-    options: { timeoutMs?: number; pollIntervalMs?: number } = {},
+    onDispatch: (parsed: ParsedUri, logFolder: string, options?: DispatchCallOptions) => Promise<void> | void,
+    options: { timeoutMs?: number; pollIntervalMs?: number; deleteRetryDelaysMs?: readonly number[] } = {},
   ): Promise<{ services: ServiceContainer; dispatcher: MockUriDispatchService }> {
     const services = await sandbox.services();
     const logFolder = services.pathService.getLogDataPath();
-    const dispatcher = new MockUriDispatchService(parsed => onDispatch(parsed, logFolder));
+    const dispatcher = new MockUriDispatchService((parsed, dispatchOpts) => onDispatch(parsed, logFolder, dispatchOpts));
     services.uriDispatchService = dispatcher;
     services.aiControlService = new AiControlService(
       services.vault,
       services.pathService,
       services.taskMutationService,
       dispatcher,
-      { timeoutMs: options.timeoutMs ?? 2_000, pollIntervalMs: options.pollIntervalMs ?? 10 },
+      {
+        timeoutMs: options.timeoutMs ?? 2_000,
+        pollIntervalMs: options.pollIntervalMs ?? 10,
+        deleteRetryDelaysMs: options.deleteRetryDelaysMs ?? [5, 5],
+      },
     );
     return { services, dispatcher };
   }
@@ -282,7 +285,6 @@ describe('tco ai start / stop / close (integration)', () => {
       expect(byTitle.exitCode).toBeUndefined();
       expect(dispatcher.dispatched[0].params.taskId).toBe(AI_TASK_ID);
 
-      // Simulate running timer for `running` selector
       await sandbox.writeJson('TaskChute/Log/running-task.json', [{
         taskTitle: 'AI Digest',
         taskPath: 'TaskChute/Task/AI Digest.md',
@@ -298,7 +300,6 @@ describe('tco ai start / stop / close (integration)', () => {
     });
 
     it('works with plural TaskChute/Logs folder and ignores .partial files until renamed', async () => {
-      // Create a vault using plural TaskChute/Logs
       await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
         locationMode: 'vaultRoot',
         folderNames: { task: 'Task', log: 'Logs', review: 'Review', project: 'Project' },
@@ -312,7 +313,6 @@ describe('tco ai start / stop / close (integration)', () => {
         const abs = sandbox.path(`${logFolder}/ai-requests/${params.requestId}.json`);
         const partial = `${abs}.partial`;
         await mkdir(dirname(abs), { recursive: true });
-        // Write invalid partial first, then rename valid JSON after 25ms
         await writeFile(partial, '{broken-partial', 'utf-8');
         setTimeout(() => {
           void writeAtomicAnswer(logFolder, params.requestId, {
@@ -386,7 +386,7 @@ describe('tco ai start / stop / close (integration)', () => {
       ]);
     });
 
-    it('--run <runId> --timer: active task run queries ai-status then sends stop-timer with taskId', async () => {
+    it('--run <runId> --timer: active task run queries ai-status then sends stop-timer with both taskId and runId', async () => {
       const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
         if (params.op === 'ai-status') {
           await writeAtomicAnswer(logFolder, params.requestId, {
@@ -418,10 +418,74 @@ describe('tco ai start / stop / close (integration)', () => {
         timer: true,
         alreadyStopped: false,
       });
-      expect(dispatcher.dispatched.map(d => [d.params.op, d.params.taskId])).toEqual([
-        ['ai-status', undefined],
-        ['stop-timer', AI_TASK_ID],
+      expect(dispatcher.dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
+        ['ai-status', undefined, undefined],
+        ['stop-timer', AI_TASK_ID, 'ai-run-live'],
       ]);
+    });
+
+    it('--run <runId> --timer: detects run replacement race (run A replaced by run B) and fails with conflict / run_replaced', async () => {
+      const replacedRun = sampleRun({ runId: 'ai-run-B', status: 'stopped', taskId: AI_TASK_ID });
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+          });
+        } else if (params.op === 'stop-timer') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
+            runs: [replacedRun],
+            timers: [{ taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest', instanceId: 'i2', startedAt: '2026-12-14T01:01:00.000Z' }],
+          });
+        }
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'run_replaced',
+        expectedRunId: 'ai-run-A',
+        runs: [replacedRun],
+      });
+    });
+
+    it('--run <runId> --timer: returns stopResponse.runs verbatim (never synthesizes stale running matched entry)', async () => {
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+          });
+        } else if (params.op === 'stop-timer') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            reason: 'not_running',
+            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
+            runs: [],
+            timers: [],
+          });
+        }
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({
+        success: true,
+        alreadyStopped: true,
+        reason: 'not_running',
+        runs: [],
+        timers: [],
+      });
     });
 
     it('--run <runId> --timer: already-finished run never calls stop-timer and returns not_running with exit 0', async () => {
@@ -473,6 +537,22 @@ describe('tco ai start / stop / close (integration)', () => {
 
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict', reason: 'not_ai_task' });
+      expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
+    });
+
+    it('--run <runId> --timer: refuses whitespace-only or invalid taskId from ai-status and never calls stop-timer', async () => {
+      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+        await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'ai-status',
+          ok: true,
+          runs: [sampleRun({ runId: 'ai-run-blank', kind: 'task', status: 'running', taskId: '   ' })],
+        });
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-blank', timer: true }, NOW));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ success: false, code: 'io_error' });
       expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
     });
 
@@ -555,7 +635,7 @@ describe('tco ai start / stop / close (integration)', () => {
     });
   });
 
-  describe('plugin error mapping, timeout, and answer file cleanup', () => {
+  describe('plugin error mapping, strict response validation, cleanup retries, and timeouts', () => {
     it.each([
       ['unlicensed', 'conflict'],
       ['ai_disabled', 'conflict'],
@@ -579,16 +659,24 @@ describe('tco ai start / stop / close (integration)', () => {
 
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: expectedCode, reason });
+      if (reason === 'ai_disabled') {
+        expect(run.body.error).toBe('AI tasks are disabled in TaskChute settings.');
+      }
       if (reason === 'ambiguous') {
         expect(run.body.candidates).toEqual([{ taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' }]);
       }
       expect(sandbox.exists(answerRel)).toBe(false);
     });
 
-    it('deletes malformed answer JSON and reports io_error', async () => {
+    it.each([
+      ['malformed JSON', '{not-json'],
+      ['unsupported schemaVersion', { schemaVersion: 2, op: 'start-ai', ok: true, runs: [] }],
+      ['mismatched op', { schemaVersion: 1, op: 'stop-ai', ok: true, runs: [] }],
+      ['malformed run entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [{ runId: '', kind: 'bogus' } as unknown as AiRequestRunInfo] }],
+    ])('rejects %s with io_error and still deletes the answer file', async (_label, payload) => {
       let answerRel = '';
       const { services } = await createHarness(async ({ params }, logFolder) => {
-        answerRel = await writeAtomicAnswer(logFolder, params.requestId, '{not-json');
+        answerRel = await writeAtomicAnswer(logFolder, params.requestId, payload);
       });
 
       const run = await runCommand(() => aiStartCommand(services, AI_TASK_ID, { json: true }, NOW));
@@ -596,6 +684,61 @@ describe('tco ai start / stop / close (integration)', () => {
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'io_error' });
       expect(sandbox.exists(answerRel)).toBe(false);
+    });
+
+    it('retries response file deletion on transient EPERM and succeeds without warning', async () => {
+      let answerRel = '';
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        answerRel = await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'start-ai',
+          ok: true,
+          runs: [sampleRun()],
+        });
+      });
+
+      const originalDelete = services.vault.deleteFile.bind(services.vault);
+      let calls = 0;
+      jest.spyOn(services.vault, 'deleteFile').mockImplementation(async relPath => {
+        calls += 1;
+        if (calls <= 2) {
+          const err: NodeJS.ErrnoException = new Error('EPERM: operation not permitted');
+          err.code = 'EPERM';
+          throw err;
+        }
+        return originalDelete(relPath);
+      });
+
+      const run = await runCommand(() => aiStartCommand(services, AI_TASK_ID, { json: true }, NOW));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body.success).toBe(true);
+      expect(run.body).not.toHaveProperty('warnings');
+      expect(calls).toBe(3);
+      expect(sandbox.exists(answerRel)).toBe(false);
+    });
+
+    it('returns a warning without failing the command when response file deletion fails 3 times', async () => {
+      let answerRel = '';
+      const { services } = await createHarness(async ({ params }, logFolder) => {
+        answerRel = await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'start-ai',
+          ok: true,
+          runs: [sampleRun()],
+        });
+      });
+
+      const deleteSpy = jest.spyOn(services.vault, 'deleteFile').mockImplementation(async () => {
+        const err: NodeJS.ErrnoException = new Error('EBUSY: resource busy');
+        err.code = 'EBUSY';
+        throw err;
+      });
+
+      const run = await runCommand(() => aiStartCommand(services, AI_TASK_ID, { json: true }, NOW));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body.success).toBe(true);
+      expect(deleteSpy).toHaveBeenCalledTimes(3);
+      expect(run.body.warnings).toEqual([expect.stringContaining(answerRel)]);
     });
 
     it('times out with io_error and reason: timeout when Obsidian does not answer', async () => {
@@ -609,6 +752,26 @@ describe('tco ai start / stop / close (integration)', () => {
         code: 'io_error',
         reason: 'timeout',
         requestId: 'tco-req-test-1',
+      });
+    });
+
+    it('passes remaining timeout budget into uriDispatchService.dispatch and propagates dispatch timeouts', async () => {
+      const { services } = await createHarness(
+        (_parsed, _logFolder, opts) => {
+          expect(opts?.timeoutMs).toBeGreaterThan(0);
+          expect(opts?.timeoutMs).toBeLessThanOrEqual(50);
+          throw new TcoError('io_error', 'Timed out running open', { details: { reason: 'timeout' } });
+        },
+        { timeoutMs: 50, pollIntervalMs: 10 },
+      );
+
+      const run = await runCommand(() => aiStartCommand(services, AI_TASK_ID, { json: true }, NOW));
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({
+        success: false,
+        code: 'io_error',
+        reason: 'timeout',
       });
     });
   });

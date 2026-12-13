@@ -1,11 +1,14 @@
+import { spawnSync } from 'node:child_process';
 import {
   buildTaskchuteUri,
   encodeRfc3986,
   PlannedUriDispatchService,
   UriDispatchService,
   validateTaskchuteUri,
+  type ProcessExecFileOptions,
   type ProcessExecResult,
   type ProcessRunner,
+  type ProcessSpawnOptions,
 } from '../../src/services/UriDispatchService';
 import { TcoError } from '../../src/utils/tcoError';
 import { PLANNED_REQUEST_ID, WritePlan } from '../../src/utils/writePlan';
@@ -14,7 +17,7 @@ interface RecordedCall {
   kind: 'execFile' | 'spawn';
   file: string;
   args: readonly string[];
-  options?: Record<string, unknown>;
+  options?: ProcessExecFileOptions | ProcessSpawnOptions;
 }
 
 function createMockRunner(
@@ -85,7 +88,7 @@ describe('UriDispatchService', () => {
   });
 
   describe('platform-specific Obsidian detection and URI dispatch', () => {
-    const uri = 'obsidian://taskchute?vault=My%20Vault&op=start-ai&requestId=tco-req-1&taskId=tc-task-1';
+    const uri = 'obsidian://taskchute?vault=My%20Vault%20%E6%9C%9D&op=start-ai&requestId=tco-req-1&taskId=tc-task-1';
 
     it('darwin: checks pgrep -xi Obsidian and dispatches via open -g', async () => {
       const { runner, calls } = createMockRunner(() => ({ exitCode: 0, stdout: '1234\n', stderr: '' }));
@@ -111,7 +114,7 @@ describe('UriDispatchService', () => {
       ]);
     });
 
-    it('win32: parses tasklist CSV and dispatches via cmd.exe /d /s /c with %% escaping and windowsVerbatimArguments', async () => {
+    it('win32: parses tasklist CSV and passes URI verbatim via TCO_TASKCHUTE_URI env var without %% mangling', async () => {
       const { runner, calls } = createMockRunner(call => {
         if (call.file === 'tasklist') {
           return { exitCode: 0, stdout: '"Obsidian.exe","9012","Console","1","128,000 K"\r\n', stderr: '' };
@@ -140,11 +143,43 @@ describe('UriDispatchService', () => {
             '/d',
             '/s',
             '/c',
-            '"start "" "obsidian://taskchute?vault=My%%20Vault&op=start-ai&requestId=tco-req-1&taskId=tc-task-1""',
+            '"start "" "%TCO_TASKCHUTE_URI%""',
           ],
-          options: { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' },
+          options: {
+            windowsVerbatimArguments: true,
+            windowsHide: true,
+            stdio: 'ignore',
+            env: {
+              COMSPEC: 'C:\\Windows\\System32\\cmd.exe',
+              TCO_TASKCHUTE_URI: uri,
+            },
+          },
         },
       ]);
+    });
+
+    const itOnWindows = process.platform === 'win32' ? it : it.skip;
+    itOnWindows('win32 live cmd.exe: expands %TCO_TASKCHUTE_URI% in a single pass preserving %20, Japanese UTF-8, and %PATH% literals', () => {
+      const complexUri = buildTaskchuteUri('My Vault 朝 %PATH%', {
+        op: 'start-ai',
+        requestId: 'tco-req-win',
+        taskId: 'tc-task-1',
+      });
+      const comspec = process.env.COMSPEC || 'cmd.exe';
+      const receiverScript = 'process.stdout.write(process.argv[1] + "|" + process.argv[2])';
+      const res = spawnSync(
+        comspec,
+        ['/d', '/s', '/c', `""${process.execPath}" -e "${receiverScript}" "" "%TCO_TASKCHUTE_URI%""`],
+        {
+          windowsVerbatimArguments: true,
+          windowsHide: true,
+          encoding: 'utf8',
+          env: { ...process.env, TCO_TASKCHUTE_URI: complexUri },
+        },
+      );
+
+      expect(res.status).toBe(0);
+      expect(res.stdout).toBe(`|${complexUri}`);
     });
 
     it.each([
@@ -176,9 +211,29 @@ describe('UriDispatchService', () => {
         expect(calls[0].file).toBe('pgrep');
       }
     });
+
+    it('times out when Obsidian process check or URI launcher hangs', async () => {
+      const hangingCheck = createMockRunner(() => new Promise(() => {}));
+      const service1 = new UriDispatchService({ platform: 'darwin', runner: hangingCheck.runner });
+      await expect(service1.dispatch(uri, { timeoutMs: 25 })).rejects.toMatchObject({
+        code: 'io_error',
+        details: { reason: 'timeout' },
+      });
+
+      const hangingLaunch = createMockRunner(call => (
+        call.file === 'pgrep'
+          ? { exitCode: 0, stdout: '123\n', stderr: '' }
+          : new Promise(() => {})
+      ));
+      const service2 = new UriDispatchService({ platform: 'darwin', runner: hangingLaunch.runner });
+      await expect(service2.dispatch(uri, { timeoutMs: 25 })).rejects.toMatchObject({
+        code: 'io_error',
+        details: { reason: 'timeout' },
+      });
+    });
   });
 
-  describe('Jest live-dispatch guard', () => {
+  describe('live-dispatch guards', () => {
     it('refuses to run the default OS ProcessRunner inside Jest', async () => {
       expect(process.env.JEST_WORKER_ID).toBeDefined();
       const service = new UriDispatchService({ platform: 'darwin' });
@@ -189,6 +244,22 @@ describe('UriDispatchService', () => {
       await expect(
         service.dispatch('obsidian://taskchute?vault=Vault&op=ai-status&requestId=req-1'),
       ).rejects.toThrow('Refusing to dispatch a live OS URI inside Jest without a mocked ProcessRunner');
+    });
+
+    it('refuses to run the default OS ProcessRunner when TCO_DISABLE_LIVE_URI=1 is set', async () => {
+      const prevWorkerId = process.env.JEST_WORKER_ID;
+      delete process.env.JEST_WORKER_ID;
+      try {
+        const service = new UriDispatchService({
+          platform: 'darwin',
+          env: { TCO_DISABLE_LIVE_URI: '1' },
+        });
+        await expect(service.isObsidianRunning()).rejects.toThrow(
+          'Refusing to dispatch a live OS URI because TCO_DISABLE_LIVE_URI=1 is set',
+        );
+      } finally {
+        if (prevWorkerId !== undefined) process.env.JEST_WORKER_ID = prevWorkerId;
+      }
     });
   });
 

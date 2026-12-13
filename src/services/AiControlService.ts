@@ -15,13 +15,14 @@ import {
   type AiRequestTimerInfo,
 } from './aiControlProtocol.js';
 import { isAiTask } from '../utils/aiTask.js';
-import { isSafeString } from '../utils/security.js';
+import { isSafeString, isValidTaskId } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
 
 export interface AiControlOptions {
   timeoutMs?: number;
   pollIntervalMs?: number;
+  deleteRetryDelaysMs?: readonly number[];
   env?: NodeJS.ProcessEnv;
 }
 
@@ -37,6 +38,7 @@ export interface AiStartResult {
   reason: AiRequestReason | null;
   runs: AiRequestRunInfo[];
   handledAt: string;
+  warnings?: string[];
 }
 
 export interface AiStopOptions {
@@ -56,6 +58,7 @@ export interface AiStopResult {
   runs: AiRequestRunInfo[];
   timers: AiRequestTimerInfo[];
   handledAt: string;
+  warnings?: string[];
 }
 
 export interface AiCloseOptions {
@@ -72,13 +75,24 @@ export interface AiCloseResult {
   closedCount: number;
   runs: AiRequestRunInfo[];
   handledAt: string;
+  warnings?: string[];
+}
+
+interface RequestExchangeResult {
+  response: AiRequestResponse;
+  warnings: string[];
 }
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_POLL_INTERVAL_MS = 100;
+const DEFAULT_DELETE_RETRY_DELAYS_MS: readonly number[] = [25, 50];
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function withWarnings<T extends object>(result: T, warnings: string[]): T & { warnings?: string[] } {
+  return warnings.length > 0 ? { ...result, warnings } : result;
 }
 
 /**
@@ -89,6 +103,7 @@ function sleep(ms: number): Promise<void> {
 export class AiControlService {
   private readonly timeoutMs: number;
   private readonly pollIntervalMs: number;
+  private readonly deleteRetryDelaysMs: readonly number[];
   private readonly env?: NodeJS.ProcessEnv;
 
   constructor(
@@ -100,19 +115,20 @@ export class AiControlService {
   ) {
     this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+    this.deleteRetryDelaysMs = options.deleteRetryDelaysMs ?? DEFAULT_DELETE_RETRY_DELAYS_MS;
     this.env = options.env;
   }
 
   async start(taskId: string): Promise<AiStartResult> {
     const task = await this.verifyAiTask(taskId);
     const caller = this.callerEnvParams();
-    const response = await this.sendRequest('start-ai', {
+    const { response, warnings } = await this.sendRequest('start-ai', {
       taskId: task.taskId,
       ...caller,
     });
     const reason = response.reason ?? null;
     const firstRun = response.runs[0];
-    return {
+    return withWarnings({
       requestId: response.requestId,
       taskId: response.task?.taskId ?? task.taskId,
       title: response.task?.name ?? task.title,
@@ -124,15 +140,15 @@ export class AiControlService {
       reason,
       runs: response.runs,
       handledAt: response.handledAt,
-    };
+    }, warnings);
   }
 
   async stop(options: AiStopOptions): Promise<AiStopResult> {
     if (options.taskId !== undefined) {
       const task = await this.verifyAiTask(options.taskId);
       const op = options.timer ? 'stop-timer' : 'stop-ai';
-      const response = await this.sendRequest(op, { taskId: task.taskId });
-      return {
+      const { response, warnings } = await this.sendRequest(op, { taskId: task.taskId });
+      return withWarnings({
         op,
         requestId: response.requestId,
         taskId: response.task?.taskId ?? task.taskId,
@@ -143,14 +159,14 @@ export class AiControlService {
         runs: response.runs,
         timers: response.timers ?? [],
         handledAt: response.handledAt,
-      };
+      }, warnings);
     }
 
     const runId = validateRunId(options.runId ?? '');
     if (!options.timer) {
-      const response = await this.sendRequest('stop-ai', { runId });
-      return {
-        op: 'stop-ai',
+      const { response, warnings } = await this.sendRequest('stop-ai', { runId });
+      return withWarnings({
+        op: 'stop-ai' as const,
         requestId: response.requestId,
         taskId: response.task?.taskId ?? response.runs[0]?.taskId ?? null,
         runId: response.runs[0]?.runId ?? runId,
@@ -160,16 +176,18 @@ export class AiControlService {
         runs: response.runs,
         timers: response.timers ?? [],
         handledAt: response.handledAt,
-      };
+      }, warnings);
     }
 
-    // Safety guard: the plugin's `op=stop-timer` ignores `runId` and stops any
-    // single running AI task when `taskId` is omitted. Always inspect `ai-status`
-    // first and only send `stop-timer&taskId=<taskId>` if this exact run is still active.
-    const statusResponse = await this.sendRequest('ai-status', {});
+    // Two-step stop for `--run <runId> --timer`:
+    // Plugin v3.1.3 `op=stop-timer` only reads `taskId` and stops any single running AI task
+    // when `taskId` is omitted. Query `ai-status` first so we never send `stop-timer` without
+    // a verified taskId or for an already-finished run.
+    const statusExchange = await this.sendRequest('ai-status', {});
+    const statusResponse = statusExchange.response;
     if (this.uriDispatchService.isPlanned) {
-      return {
-        op: 'ai-status',
+      return withWarnings({
+        op: 'ai-status' as const,
         requestId: statusResponse.requestId,
         taskId: null,
         runId,
@@ -179,7 +197,7 @@ export class AiControlService {
         runs: [],
         timers: [],
         handledAt: statusResponse.handledAt,
-      };
+      }, statusExchange.warnings);
     }
 
     const matched = statusResponse.runs.find(run => run.runId === runId);
@@ -189,20 +207,20 @@ export class AiControlService {
       });
     }
     if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) {
-      return {
-        op: 'stop-timer',
+      return withWarnings({
+        op: 'stop-timer' as const,
         requestId: statusResponse.requestId,
         taskId: matched.taskId,
         runId: matched.runId,
         timer: true,
         alreadyStopped: true,
-        reason: 'not_running',
+        reason: 'not_running' as const,
         runs: [matched],
         timers: [],
         handledAt: statusResponse.handledAt,
-      };
+      }, statusExchange.warnings);
     }
-    if (matched.kind !== 'task' || !matched.taskId) {
+    if (matched.kind !== 'task') {
       throw new TcoError(
         'conflict',
         `Run ${runId} is a session without a task timer; omit --timer to stop its AI run.`,
@@ -210,19 +228,50 @@ export class AiControlService {
       );
     }
 
-    const stopResponse = await this.sendRequest('stop-timer', { taskId: matched.taskId });
-    return {
-      op: 'stop-timer',
-      requestId: stopResponse.requestId,
-      taskId: stopResponse.task?.taskId ?? matched.taskId,
+    const resolvedTaskId = typeof matched.taskId === 'string' ? matched.taskId.trim() : '';
+    if (!isValidTaskId(resolvedTaskId)) {
+      throw new TcoError(
+        'io_error',
+        `TaskChute returned an invalid taskId for active run ${runId}.`,
+        { details: { requestId: statusResponse.requestId, runId } },
+      );
+    }
+
+    // Pass both taskId and runId (plugin v3.1.3 uses taskId; future plugin versions can enforce runId atomically).
+    const stopExchange = await this.sendRequest('stop-timer', {
+      taskId: resolvedTaskId,
       runId: matched.runId,
+    });
+    const stopResponse = stopExchange.response;
+    if (stopResponse.runs.length > 0 && !stopResponse.runs.some(r => r.runId === runId)) {
+      throw new TcoError(
+        'conflict',
+        `Run ${runId} ended and a newer run (${stopResponse.runs[0].runId}) replaced it on task ${resolvedTaskId} before stop-timer completed.`,
+        {
+          details: {
+            reason: 'run_replaced',
+            expectedRunId: runId,
+            requestId: stopResponse.requestId,
+            runs: stopResponse.runs,
+            timers: stopResponse.timers ?? [],
+          },
+        },
+      );
+    }
+
+    const warnings = [...statusExchange.warnings, ...stopExchange.warnings];
+    return withWarnings({
+      op: 'stop-timer' as const,
+      requestId: stopResponse.requestId,
+      taskId: stopResponse.task?.taskId ?? resolvedTaskId,
+      runId: stopResponse.runs[0]?.runId ?? matched.runId,
       timer: true,
       alreadyStopped: stopResponse.reason === 'not_running',
       reason: stopResponse.reason ?? null,
-      runs: stopResponse.runs.length > 0 ? stopResponse.runs : [matched],
+      runs: stopResponse.runs,
       timers: stopResponse.timers ?? [],
       handledAt: stopResponse.handledAt,
-    };
+    }, warnings);
   }
 
   async close(options: AiCloseOptions): Promise<AiCloseResult> {
@@ -236,7 +285,7 @@ export class AiControlService {
       runId = validateRunId(options.runId);
     }
 
-    const response = await this.sendRequest('close-ai-tabs', {
+    const { response, warnings } = await this.sendRequest('close-ai-tabs', {
       ...(taskId !== undefined ? { taskId } : {}),
       ...(runId !== undefined ? { runId } : {}),
       scope: options.scope,
@@ -245,7 +294,7 @@ export class AiControlService {
       ? (response.task?.taskId ?? taskId)
       : (runId !== undefined ? (response.task?.taskId ?? response.runs[0]?.taskId ?? null) : null);
 
-    return {
+    return withWarnings({
       scope: options.scope,
       requestId: response.requestId,
       taskId: resolvedTaskId,
@@ -253,7 +302,7 @@ export class AiControlService {
       closedCount: response.runs.filter(run => !run.tabOpen).length,
       runs: response.runs,
       handledAt: response.handledAt,
-    };
+    }, warnings);
   }
 
   private async verifyAiTask(taskId: string): Promise<{ taskId: string; title: string; filePath: string }> {
@@ -287,43 +336,72 @@ export class AiControlService {
   private async sendRequest(
     op: string,
     params: Record<string, string | undefined>,
-  ): Promise<AiRequestResponse> {
+  ): Promise<RequestExchangeResult> {
     const requestId = this.uriDispatchService.nextRequestId();
     const vaultName = this.vault.getVaultName();
     const uri = buildTaskchuteUri(vaultName, { op, requestId, ...params });
-    await this.uriDispatchService.dispatch(uri);
+    const deadline = Date.now() + this.timeoutMs;
+
+    await this.uriDispatchService.dispatch(uri, { timeoutMs: Math.max(1, deadline - Date.now()) });
 
     if (this.uriDispatchService.isPlanned) {
       return {
-        schemaVersion: 1,
-        requestId,
-        op,
-        ok: true,
-        handledAt: new Date().toISOString(),
-        runs: [],
-        timers: [],
+        response: {
+          schemaVersion: 1,
+          requestId,
+          op,
+          ok: true,
+          handledAt: new Date().toISOString(),
+          runs: [],
+          timers: [],
+        },
+        warnings: [],
       };
     }
 
-    const response = await this.waitForResponse(requestId, vaultName);
+    const { response, warnings } = await this.waitForResponse(requestId, op, vaultName, deadline);
     if (!response.ok) {
       throw mapPluginFailureToError(response);
     }
-    return response;
+    return { response, warnings };
   }
 
-  private async waitForResponse(requestId: string, vaultName: string): Promise<AiRequestResponse> {
+  private async consumeResponseFile(responseRelPath: string): Promise<string | null> {
+    let lastError: unknown;
+    const attempts = this.deleteRetryDelaysMs.length + 1;
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      try {
+        await this.vault.deleteFile(responseRelPath);
+        return null;
+      } catch (err) {
+        lastError = err;
+        const delay = this.deleteRetryDelaysMs[attempt];
+        if (delay !== undefined) await sleep(delay);
+      }
+    }
+    const detail = lastError instanceof Error ? lastError.message : String(lastError);
+    return `Failed to delete response file ${responseRelPath} after reading: ${detail}`;
+  }
+
+  private async waitForResponse(
+    requestId: string,
+    expectedOp: string,
+    vaultName: string,
+    deadline: number,
+  ): Promise<RequestExchangeResult> {
     const responseRelPath = `${this.pathService.getLogDataPath()}/${AI_REQUESTS_FOLDER}/${requestId}.json`;
-    const deadline = Date.now() + this.timeoutMs;
 
     for (;;) {
       if (this.vault.fileExists(responseRelPath)) {
+        let deleteWarning: string | null = null;
+        let parsed: AiRequestResponse;
         try {
           const raw = await this.vault.readFile(responseRelPath);
-          return parseAiRequestResponse(raw, requestId, responseRelPath);
+          parsed = parseAiRequestResponse(raw, requestId, expectedOp, responseRelPath);
         } finally {
-          await this.vault.deleteFile(responseRelPath).catch(() => undefined);
+          deleteWarning = await this.consumeResponseFile(responseRelPath);
         }
+        return { response: parsed, warnings: deleteWarning ? [deleteWarning] : [] };
       }
       if (Date.now() >= deadline) {
         throw new TcoError(

@@ -52,15 +52,18 @@ export async function aiCloseCommand(
         closedCount: result.closedCount,
         runs: result.runs,
         handledAt: result.handledAt,
+        ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
       return;
     }
 
-    if (result.closedCount === 0) {
-      console.log('No finished AI tabs to close.');
-    } else {
-      console.log(`Closed ${result.closedCount} AI tab${result.closedCount === 1 ? '' : 's'}.`);
-    }
+    const lines = [
+      result.closedCount === 0
+        ? 'No finished AI tabs to close.'
+        : `Closed ${result.closedCount} AI tab${result.closedCount === 1 ? '' : 's'}.`,
+      ...(result.warnings ?? []).map(warning => `Warning: ${warning}`),
+    ];
+    console.log(lines.join('\n'));
   } catch (err) {
     failCommand(err, { json: options.json, help: options.help });
   }

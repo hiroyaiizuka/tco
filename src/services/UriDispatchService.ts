@@ -12,16 +12,33 @@ export interface ProcessExecResult {
   stderr: string;
 }
 
+export interface ProcessExecFileOptions {
+  windowsHide?: boolean;
+  timeoutMs?: number;
+}
+
+export interface ProcessSpawnOptions {
+  windowsVerbatimArguments?: boolean;
+  windowsHide?: boolean;
+  stdio?: 'ignore';
+  env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
+}
+
+export interface DispatchCallOptions {
+  timeoutMs?: number;
+}
+
 export interface ProcessRunner {
   execFile(
     file: string,
     args: readonly string[],
-    options?: { windowsHide?: boolean },
+    options?: ProcessExecFileOptions,
   ): Promise<ProcessExecResult>;
   spawn(
     file: string,
     args: readonly string[],
-    options?: { windowsVerbatimArguments?: boolean; windowsHide?: boolean; stdio?: 'ignore' },
+    options?: ProcessSpawnOptions,
   ): Promise<ProcessExecResult>;
 }
 
@@ -31,22 +48,52 @@ export interface UriDispatchOptions {
   env?: NodeJS.ProcessEnv;
 }
 
-function assertNotLiveInJest(): void {
+function assertLiveDispatchAllowed(env: NodeJS.ProcessEnv): void {
   if (process.env.JEST_WORKER_ID !== undefined) {
     throw new Error('Refusing to dispatch a live OS URI inside Jest without a mocked ProcessRunner');
   }
+  if (env.TCO_DISABLE_LIVE_URI === '1') {
+    throw new Error('Refusing to dispatch a live OS URI because TCO_DISABLE_LIVE_URI=1 is set');
+  }
 }
 
-function createDefaultProcessRunner(): ProcessRunner {
+function timeoutError(label: string, timeoutMs: number): TcoError {
+  return new TcoError('io_error', `Timed out running ${label} after ${timeoutMs}ms.`, {
+    details: { reason: 'timeout' },
+  });
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number | undefined, label: string): Promise<T> {
+  if (timeoutMs === undefined) return promise;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(timeoutError(label, timeoutMs));
+        }, Math.max(1, timeoutMs));
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function createDefaultProcessRunner(getEnv: () => NodeJS.ProcessEnv): ProcessRunner {
   return {
     execFile(file, args, options) {
-      assertNotLiveInJest();
+      assertLiveDispatchAllowed(getEnv());
       return new Promise((resolve, reject) => {
-        nodeExecFile(
+        let settled = false;
+        const child = nodeExecFile(
           file,
           [...args],
           { windowsHide: options?.windowsHide ?? true, encoding: 'utf8' },
           (err, stdout, stderr) => {
+            if (settled) return;
+            settled = true;
+            if (timer !== undefined) clearTimeout(timer);
             if (!err) {
               resolve({ exitCode: 0, stdout: stdout ?? '', stderr: stderr ?? '' });
               return;
@@ -59,18 +106,44 @@ function createDefaultProcessRunner(): ProcessRunner {
             reject(err);
           },
         );
+        const timer = options?.timeoutMs !== undefined
+          ? setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              child.kill();
+              reject(timeoutError(file, options.timeoutMs!));
+            }, Math.max(1, options.timeoutMs))
+          : undefined;
       });
     },
     spawn(file, args, options) {
-      assertNotLiveInJest();
+      assertLiveDispatchAllowed(options?.env ?? getEnv());
       return new Promise((resolve, reject) => {
+        let settled = false;
         const child = nodeSpawn(file, [...args], {
           windowsVerbatimArguments: options?.windowsVerbatimArguments,
           windowsHide: options?.windowsHide ?? true,
           stdio: options?.stdio ?? 'ignore',
+          ...(options?.env !== undefined ? { env: options.env } : {}),
         });
-        child.once('error', reject);
+        const timer = options?.timeoutMs !== undefined
+          ? setTimeout(() => {
+              if (settled) return;
+              settled = true;
+              child.kill();
+              reject(timeoutError(file, options.timeoutMs!));
+            }, Math.max(1, options.timeoutMs))
+          : undefined;
+        child.once('error', err => {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
+          reject(err);
+        });
         child.once('close', code => {
+          if (settled) return;
+          settled = true;
+          if (timer !== undefined) clearTimeout(timer);
           resolve({ exitCode: code ?? 1, stdout: '', stderr: '' });
         });
       });
@@ -129,28 +202,43 @@ export class UriDispatchService {
 
   constructor(options: UriDispatchOptions = {}) {
     this.platform = options.platform ?? process.platform;
-    this.runner = options.runner ?? createDefaultProcessRunner();
     this.env = options.env;
+    this.runner = options.runner ?? createDefaultProcessRunner(() => this.env ?? process.env);
   }
 
   nextRequestId(): string {
     return `tco-req-${randomUUID()}`;
   }
 
-  async isObsidianRunning(): Promise<boolean> {
+  async isObsidianRunning(options: DispatchCallOptions = {}): Promise<boolean> {
+    const timeoutMs = options.timeoutMs;
+    const execOpts: ProcessExecFileOptions | undefined = timeoutMs !== undefined ? { timeoutMs } : undefined;
+
     if (this.platform === 'darwin') {
-      const result = await this.runner.execFile('pgrep', ['-xi', 'Obsidian']);
+      const result = await withTimeout(
+        this.runner.execFile('pgrep', ['-xi', 'Obsidian'], execOpts),
+        timeoutMs,
+        'pgrep',
+      );
       return result.exitCode === 0;
     }
     if (this.platform === 'linux') {
-      const result = await this.runner.execFile('pgrep', ['-xi', 'obsidian']);
+      const result = await withTimeout(
+        this.runner.execFile('pgrep', ['-xi', 'obsidian'], execOpts),
+        timeoutMs,
+        'pgrep',
+      );
       return result.exitCode === 0;
     }
     if (this.platform === 'win32') {
-      const result = await this.runner.execFile(
+      const result = await withTimeout(
+        this.runner.execFile(
+          'tasklist',
+          ['/FI', 'IMAGENAME eq Obsidian.exe', '/FO', 'CSV', '/NH'],
+          { windowsHide: true, ...(timeoutMs !== undefined ? { timeoutMs } : {}) },
+        ),
+        timeoutMs,
         'tasklist',
-        ['/FI', 'IMAGENAME eq Obsidian.exe', '/FO', 'CSV', '/NH'],
-        { windowsHide: true },
       );
       if (result.exitCode !== 0) return false;
       return result.stdout
@@ -164,8 +252,8 @@ export class UriDispatchService {
     );
   }
 
-  async assertObsidianRunning(): Promise<void> {
-    if (!(await this.isObsidianRunning())) {
+  async assertObsidianRunning(options: DispatchCallOptions = {}): Promise<void> {
+    if (!(await this.isObsidianRunning(options))) {
       throw new TcoError(
         'conflict',
         'Obsidian is not running. Open Obsidian with this vault first; tco does not launch Obsidian.',
@@ -174,12 +262,30 @@ export class UriDispatchService {
     }
   }
 
-  async dispatch(uri: string): Promise<void> {
+  async dispatch(uri: string, options: DispatchCallOptions = {}): Promise<void> {
     validateTaskchuteUri(uri);
-    await this.assertObsidianRunning();
+    const deadline = options.timeoutMs !== undefined ? Date.now() + options.timeoutMs : undefined;
+    const remainingTimeout = (): number | undefined => {
+      if (deadline === undefined) return undefined;
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        throw timeoutError('obsidian:// URI dispatch', options.timeoutMs!);
+      }
+      return remaining;
+    };
+
+    await this.assertObsidianRunning({ timeoutMs: remainingTimeout() });
+    const dispatchTimeout = remainingTimeout();
+    const execOpts: ProcessExecFileOptions | undefined = dispatchTimeout !== undefined
+      ? { timeoutMs: dispatchTimeout }
+      : undefined;
 
     if (this.platform === 'darwin') {
-      const result = await this.runner.execFile('open', ['-g', uri]);
+      const result = await withTimeout(
+        this.runner.execFile('open', ['-g', uri], execOpts),
+        dispatchTimeout,
+        'open',
+      );
       if (result.exitCode !== 0) {
         const detail = result.stderr.trim();
         throw new TcoError('io_error', `Failed to dispatch obsidian:// URI via open (exit ${result.exitCode})${detail ? `: ${detail}` : ''}.`);
@@ -187,7 +293,11 @@ export class UriDispatchService {
       return;
     }
     if (this.platform === 'linux') {
-      const result = await this.runner.execFile('xdg-open', [uri]);
+      const result = await withTimeout(
+        this.runner.execFile('xdg-open', [uri], execOpts),
+        dispatchTimeout,
+        'xdg-open',
+      );
       if (result.exitCode !== 0) {
         const detail = result.stderr.trim();
         throw new TcoError('io_error', `Failed to dispatch obsidian:// URI via xdg-open (exit ${result.exitCode})${detail ? `: ${detail}` : ''}.`);
@@ -195,13 +305,24 @@ export class UriDispatchService {
       return;
     }
     if (this.platform === 'win32') {
-      const env = this.env ?? process.env;
-      const comspec = env.COMSPEC || 'cmd.exe';
-      const escapedUri = uri.replace(/%/g, '%%');
-      const result = await this.runner.spawn(
-        comspec,
-        ['/d', '/s', '/c', `"start "" "${escapedUri}""`],
-        { windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' },
+      const baseEnv = this.env ?? process.env;
+      const comspec = baseEnv.COMSPEC || 'cmd.exe';
+      // Pass URI via child env so cmd.exe performs single-pass %VAR% expansion without
+      // mangling percent-encoded sequences (%20, %E6%97%A5) or %% literals.
+      const result = await withTimeout(
+        this.runner.spawn(
+          comspec,
+          ['/d', '/s', '/c', '"start "" "%TCO_TASKCHUTE_URI%""'],
+          {
+            windowsVerbatimArguments: true,
+            windowsHide: true,
+            stdio: 'ignore',
+            env: { ...baseEnv, TCO_TASKCHUTE_URI: uri },
+            ...(dispatchTimeout !== undefined ? { timeoutMs: dispatchTimeout } : {}),
+          },
+        ),
+        dispatchTimeout,
+        'cmd.exe start',
       );
       if (result.exitCode !== 0) {
         throw new TcoError('io_error', `Failed to dispatch obsidian:// URI via cmd.exe start (exit ${result.exitCode}).`);
@@ -231,7 +352,7 @@ export class PlannedUriDispatchService extends UriDispatchService {
     return PLANNED_REQUEST_ID;
   }
 
-  override async dispatch(uri: string): Promise<void> {
+  override async dispatch(uri: string, _options?: DispatchCallOptions): Promise<void> {
     validateTaskchuteUri(uri);
     this.plan.record('uri', uri);
   }

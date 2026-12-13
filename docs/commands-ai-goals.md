@@ -21,9 +21,8 @@ tco ai start tc-task-abc12345 --dry-run --json
 
 - 送信前に Obsidian が起動中かを確認します（macOS: `pgrep -xi Obsidian`、Linux: `pgrep -xi obsidian`、Windows: `tasklist` CSV 判定）。閉じていれば Obsidian を起動せず `code: "conflict"`・`reason: "obsidian_not_running"` で exit 1 になります。
 - 送信前に Vault 内のタスクノートを検証し、不在なら `not_found`、人間タスク（`ai_task: true` でない）なら `ai_task` で URI を送らずに exit 1 になります。
-- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。
-- 既に実行中（`reason: "already_running"`）やキュー投入（`reason: "queued"`）も exit 0 で正常受理します。
-- Pro ライセンス未有効（`unlicensed`）・AI 設定オフ／母艦でない端末（`ai_disabled`）・起動失敗（`start_failed`）などは `code: "conflict"`、15 秒以内に返答が届かない時は `code: "io_error"`（`reason: "timeout"`）で exit 1 になります。失敗時も返答ファイルは削除します。
+- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。また、既に実行中（`reason: "already_running"`）に加えてキュー投入（`reason: "queued"`）も exit 0 で正常受理します（`callerRunId` / `callerBotId` の付与と `queued` 受理は将来のリアクティブ起床 LEV-427・直列キュー対応を見据えた前方互換仕様で、現行プラグイン 3.1.3 は余分なクエリを無視し即時起動または `already_running` を返します）。
+- Pro ライセンス未有効（`unlicensed`）・TaskChute 設定で AI タスク機能がオフ（`ai_disabled`）・起動失敗（`start_failed`）などは `code: "conflict"`、15 秒以内に返答が届かない時は `code: "io_error"`（`reason: "timeout"`）で exit 1 になります。失敗時も返答ファイルは削除します（削除に一時的な `EPERM` / `EBUSY` が起きた場合は最大 3 回リトライし、それでも失敗した時だけ `warnings` で知らせます）。
 - `--dry-run` は OS プロセス確認も URI 発火もせず `plannedWrites` に `{ op: "uri", path: "obsidian://taskchute?..." }` を出します。`TCO_READONLY=1` は同じく URI を送らず `code: "readonly"` で exit 1 になります。
 
 **JSON出力例：**
@@ -36,13 +35,28 @@ tco ai start tc-task-abc12345 --dry-run --json
   "taskId": "tc-task-abc12345",
   "title": "朝のレビューAI",
   "filePath": "TaskChute/Tasks/朝のレビューAI.md",
-  "runId": "ai-run-...",
+  "runId": "ai-run-001",
   "status": "running",
   "alreadyRunning": false,
   "queued": false,
   "reason": null,
-  "runs": [],
-  "handledAt": "2026-12-14T01:00:00.000Z"
+  "runs": [
+    {
+      "runId": "ai-run-001",
+      "kind": "task",
+      "status": "running",
+      "taskId": "tc-task-abc12345",
+      "taskPath": "TaskChute/Tasks/朝のレビューAI.md",
+      "name": "朝のレビューAI",
+      "host": "claude",
+      "mode": "headless",
+      "startedAt": "2026-12-14T01:00:00.000Z",
+      "endedAt": null,
+      "parentRunId": null,
+      "tabOpen": true
+    }
+  ],
+  "handledAt": "2026-12-14T01:00:00.500Z"
 }
 ```
 
@@ -63,7 +77,7 @@ tco ai stop --run ai-run-001 --timer --json
 ```
 
 - 既定（`--timer` なし）は AI プロセスだけを止めます（`op=stop-ai`）。`--timer` を付けると TaskChute のタイマーも一緒に止めます（`op=stop-timer`）。
-- `--run <runId>` と `--timer` を併用した時は安全のため 2 段階で動きます：まず `op=ai-status` で `runId` の実在と状態を確認し、活動中（`starting` / `running` / `stopping`）の AI タスク実行だった場合だけその `taskId` を明示して `op=stop-timer` を送ります。既に終了済みの `runId` では `op=stop-timer` を絶対に送らず `alreadyStopped: true, reason: "not_running"` で安全に exit 0 になります（別の新しい試行のタイマーを誤って止めないため）。ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。
+- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。`ai-status` 時点で既に終了済みの `runId` では `op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になり、ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます（その場合 `tco` は入れ替わりを検知して `code: "conflict"`・`reason: "run_replaced"`・exit 1 で報告します）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
 
 **JSON出力例：**
@@ -75,13 +89,36 @@ tco ai stop --run ai-run-001 --timer --json
   "op": "stop-timer",
   "requestId": "tco-req-...",
   "taskId": "tc-task-abc12345",
-  "runId": "ai-run-...",
+  "runId": "ai-run-001",
   "timer": true,
   "alreadyStopped": false,
   "reason": null,
-  "runs": [],
-  "timers": [],
-  "handledAt": "2026-12-14T01:05:00.000Z"
+  "runs": [
+    {
+      "runId": "ai-run-001",
+      "kind": "task",
+      "status": "stopped",
+      "taskId": "tc-task-abc12345",
+      "taskPath": "TaskChute/Tasks/朝のレビューAI.md",
+      "name": "朝のレビューAI",
+      "host": "claude",
+      "mode": "headless",
+      "startedAt": "2026-12-14T01:00:00.000Z",
+      "endedAt": "2026-12-14T01:05:00.000Z",
+      "parentRunId": null,
+      "tabOpen": true
+    }
+  ],
+  "timers": [
+    {
+      "taskId": "tc-task-abc12345",
+      "path": "TaskChute/Tasks/朝のレビューAI.md",
+      "name": "朝のレビューAI",
+      "instanceId": "tc-inst-...",
+      "startedAt": "2026-12-14T01:00:00.000Z"
+    }
+  ],
+  "handledAt": "2026-12-14T01:05:00.200Z"
 }
 ```
 
@@ -104,7 +141,7 @@ tco ai close --run ai-run-001 --json
 ```
 
 - `<taskId>` と `--run <runId>` は同時指定できません（両方省略は可）。
-- `--scope` は `task`（既定：AI タスクのみ）または `all`（ゴール・プロジェクトのセッションや端末タブも含む）を指定します。
+- `--scope` は `task`（既定：AI タスク自身の終了済みタブと、その横に開かれた付属分割シェル端末（`parentRunId` を持つタブ）を閉じ、単独シェル端末やゴール／プロジェクトの壁打ちセッションタブは残す）または `all`（単独シェル端末やゴール／プロジェクトの壁打ちセッションも含めて終了済みタブをすべて閉じる）を指定します。
 
 **JSON出力例：**
 
@@ -117,7 +154,22 @@ tco ai close --run ai-run-001 --json
   "taskId": null,
   "runId": null,
   "closedCount": 1,
-  "runs": [],
+  "runs": [
+    {
+      "runId": "ai-run-001",
+      "kind": "task",
+      "status": "succeeded",
+      "taskId": "tc-task-abc12345",
+      "taskPath": "TaskChute/Tasks/朝のレビューAI.md",
+      "name": "朝のレビューAI",
+      "host": "claude",
+      "mode": "headless",
+      "startedAt": "2026-12-14T01:00:00.000Z",
+      "endedAt": "2026-12-14T01:05:00.000Z",
+      "parentRunId": null,
+      "tabOpen": false
+    }
+  ],
   "handledAt": "2026-12-14T01:06:00.000Z"
 }
 ```
@@ -133,14 +185,14 @@ tco ai close --run ai-run-001 --json
    tco ai stop <taskId> --timer --dry-run --json
    ```
 3. **終了済みタブ掃除（旧：タブの × を押す）を置き換える**：
-   - AI タスクの終了済みタブだけを片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブには触れません。`closedCount` で閉じた件数を確認できます）。
-   - 壁打ちセッションや端末の終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
+   - AI タスクの終了済みタブ（およびその横に開かれた付属分割シェル端末）を片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブ・単独シェル端末・ゴール／プロジェクトの壁打ちセッションタブには触れません。`closedCount` で閉じた件数を確認できます）。
+   - 単独シェル端末や壁打ちセッションの終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
 4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
    - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
-   - 特定の実行（`runId`）だけを止めたい場合は `tco ai stop --run <runId> --timer --json` を使います（その `runId` が既に終わっていればタイマーを誤爆せず `alreadyStopped: true` で戻ります）。
+   - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`ai-status` 時点で終了済みなら `alreadyStopped: true` で戻ります。ただし 2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、その場合は `code: "conflict"`・`reason: "run_replaced"` が返ります。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
 5. **エラー時のリトライ方針を合わせる**：
    - `code: "conflict"`・`reason: "obsidian_not_running"` なら Obsidian が閉じているので起動せず見送ります。
-   - `code: "io_error"`・`reason: "timeout"` なら Obsidian が応答できなかったため次回巡回で再試行します。
+   - `code: "io_error"`・`reason: "timeout"` になった場合、Obsidian 側は URI を直列キュー（`registerAiRequestProtocol.ts`）で処理しているため、タイムアウト後に遅れて実行される可能性があります。同じ `start` / `stop --timer` を無条件に即リトライせず、次回巡回で `tco list --json` や `tco ai logs --json` で実状態を確認してから判断してください。
 
 ---
 

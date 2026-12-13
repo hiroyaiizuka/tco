@@ -34,18 +34,21 @@ export async function aiStartCommand(
         reason: result.reason,
         runs: result.runs,
         handledAt: result.handledAt,
+        ...(result.warnings && result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
       return;
     }
 
     const runSuffix = result.runId ? ` (run ${result.runId})` : '';
-    if (result.alreadyRunning) {
-      console.log(`${result.title} is already running${runSuffix}.`);
-    } else if (result.queued) {
-      console.log(`Queued AI task ${result.title}${runSuffix}.`);
-    } else {
-      console.log(`Started AI task ${result.title}${runSuffix}.`);
-    }
+    const lines = [
+      result.alreadyRunning
+        ? `${result.title} is already running${runSuffix}.`
+        : result.queued
+          ? `Queued AI task ${result.title}${runSuffix}.`
+          : `Started AI task ${result.title}${runSuffix}.`,
+      ...(result.warnings ?? []).map(warning => `Warning: ${warning}`),
+    ];
+    console.log(lines.join('\n'));
   } catch (err) {
     failCommand(err, { json: options.json });
   }

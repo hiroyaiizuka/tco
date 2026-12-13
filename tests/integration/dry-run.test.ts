@@ -67,16 +67,18 @@ describe('--dry-run and TCO_READONLY', () => {
           jest.spyOn(UriDispatchService.prototype, 'dispatch'),
         ]
       : [];
+    let diskWrites = 0;
     try {
       await runCli(['node', 'tco', ...args, '--vault', sandbox.vault, '--json']);
     } finally {
+      diskWrites = spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
       for (const spy of spies) spy.mockRestore();
     }
     const printed = log.mock.calls.at(-1)?.[0] as string | undefined;
     return {
       exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0],
       body: printed ? JSON.parse(printed) as Record<string, unknown> : {},
-      diskWrites: spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0),
+      diskWrites,
     };
   }
 
@@ -394,12 +396,24 @@ describe('--dry-run and TCO_READONLY', () => {
   });
 
   it('a write command run for real still writes and its output has no dryRun or plannedWrites', async () => {
-    const run = await tco(['add', 'Real task']);
+    const run = await tco(['add', 'Real task'], { countWrites: true });
 
     expect(run.exitCode).toBeUndefined();
     expect(run.body).not.toHaveProperty('dryRun');
     expect(run.body).not.toHaveProperty('plannedWrites');
+    expect(run.diskWrites).toBeGreaterThan(0);
     expect(sandbox.exists('TaskChute/Task/Real task.md')).toBe(true);
+  });
+
+  it('countWrites positive control: detects a live UriDispatchService.dispatch call', async () => {
+    const dispatchSpy = jest.spyOn(UriDispatchService.prototype, 'dispatch').mockResolvedValue(undefined);
+    try {
+      const service = new UriDispatchService();
+      await service.dispatch('obsidian://taskchute?vault=vault&op=ai-status&requestId=req-1');
+      expect(dispatchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      dispatchSpy.mockRestore();
+    }
   });
 
   it('--dry-run with TCO_READONLY=1 gives the dry-run output and exit 0', async () => {

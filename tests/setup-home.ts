@@ -11,6 +11,9 @@ import { join } from 'node:path';
  */
 const realHome = os.homedir();
 process.env.HOME = mkdtempSync(join(os.tmpdir(), 'tco-test-home-'));
+process.env.USERPROFILE = process.env.HOME;
+delete process.env.TCO_RUN_ID;
+delete process.env.TCO_BOT_ID;
 os.homedir = (): string => {
   const home = process.env.HOME;
   if (!home || home === realHome) {

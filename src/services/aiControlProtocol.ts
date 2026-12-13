@@ -91,9 +91,23 @@ export function validateRunId(raw: string): string {
   return trimmed;
 }
 
+function isValidRunInfo(value: unknown): value is AiRequestRunInfo {
+  if (!isObject(value)) return false;
+  return (
+    typeof value.runId === 'string' &&
+    value.runId.trim().length > 0 &&
+    (value.kind === 'task' || value.kind === 'session') &&
+    typeof value.status === 'string' &&
+    (value.taskId === null || typeof value.taskId === 'string') &&
+    (value.taskPath === null || typeof value.taskPath === 'string') &&
+    typeof value.tabOpen === 'boolean'
+  );
+}
+
 export function parseAiRequestResponse(
   raw: string,
   expectedRequestId: string,
+  expectedOp: string,
   responseRelPath: string,
 ): AiRequestResponse {
   let parsed: unknown;
@@ -111,15 +125,31 @@ export function parseAiRequestResponse(
     typeof parsed.ok !== 'boolean' ||
     typeof parsed.requestId !== 'string' ||
     typeof parsed.handledAt !== 'string' ||
-    !Array.isArray(parsed.runs)
+    !Array.isArray(parsed.runs) ||
+    (parsed.reason !== undefined && typeof parsed.reason !== 'string')
   ) {
     throw new TcoError('io_error', `Malformed TaskChute response in ${responseRelPath}.`);
+  }
+  if (parsed.schemaVersion !== 1) {
+    throw new TcoError(
+      'io_error',
+      `Unsupported schemaVersion in ${responseRelPath}: expected 1, got ${String(parsed.schemaVersion)}.`,
+    );
   }
   if (parsed.requestId !== expectedRequestId) {
     throw new TcoError(
       'io_error',
       `Mismatched requestId in ${responseRelPath}: expected ${expectedRequestId}, got ${parsed.requestId}.`,
     );
+  }
+  if (parsed.op !== expectedOp) {
+    throw new TcoError(
+      'io_error',
+      `Mismatched op in ${responseRelPath}: expected ${expectedOp}, got ${String(parsed.op)}.`,
+    );
+  }
+  if (!parsed.runs.every(isValidRunInfo)) {
+    throw new TcoError('io_error', `Malformed run entry in TaskChute response (${responseRelPath}).`);
   }
   return parsed as unknown as AiRequestResponse;
 }
@@ -156,7 +186,7 @@ function messageForFailure(response: AiRequestResponse): string {
     case 'unlicensed':
       return 'TaskChute Plus Pro license is not active in Obsidian; controlling AI tasks requires Pro.';
     case 'ai_disabled':
-      return 'AI tasks are disabled in TaskChute settings, or this machine is not set as the Active Runner Host.';
+      return 'AI tasks are disabled in TaskChute settings.';
     case 'not_desktop':
       return response.message || 'AI tasks can only run in the desktop Obsidian app.';
     default:
