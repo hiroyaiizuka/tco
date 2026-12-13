@@ -213,7 +213,16 @@ export function inheritedParentProject(
     : undefined;
 
   if (!parentProjectPath) {
-    return rawProject ? { project: rawProject } : {};
+    if (!rawProject) return {};
+    const childResolved = resolveTaskProjectPath(canonicalChild, { project: rawProject }, filesWithChild);
+    if (childResolved !== null) {
+      throw new TcoError(
+        'conflict',
+        `Parent task ${canonicalParent} has an unresolved project (${rawProject}) that would resolve to ${childResolved} ` +
+        `from ${canonicalChild}; pass --project or --goal explicitly, or fix the parent's project link. Nothing was written.`,
+      );
+    }
+    return { project: rawProject };
   }
 
   if (rawProject) {

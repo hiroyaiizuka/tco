@@ -279,5 +279,31 @@ describe('taskParent', () => {
       expect(inheritedParentProject(plainProject, 'TaskChute/Task/Child.md', vaultFiles))
         .toEqual({ project: 'ExternalProj' });
     });
+
+    it('rejects unresolved relative parent project when it would resolve to a note from child path (Round 3 #3)', () => {
+      const vaultFiles = [
+        'TaskChute/Projects/Launch.md',
+        'TaskChute/Task/Sub/P.md',
+      ];
+      const parentInSub: ResolvedParentTask = {
+        taskId: 'tc-task-sub-p',
+        title: 'P',
+        filePath: 'TaskChute/Task/Sub/P.md',
+        frontmatter: { project: '[[../Projects/Launch]]' },
+      };
+
+      // Parent at TaskChute/Task/Sub/P.md does NOT resolve ../Projects/Launch,
+      // but child at TaskChute/Task/Kid.md WOULD resolve it to TaskChute/Projects/Launch.md -> conflict
+      expect(() => inheritedParentProject(parentInSub, 'TaskChute/Task/Kid.md', vaultFiles))
+        .toThrow(/has an unresolved project.*that would resolve to TaskChute\/Projects\/Launch\.md/);
+
+      // Unresolved relative link that stays unresolved at child too is still copied as-is
+      const stillUnresolved: ResolvedParentTask = {
+        ...parentInSub,
+        frontmatter: { project: '[[../Projects/Nowhere]]' },
+      };
+      expect(inheritedParentProject(stillUnresolved, 'TaskChute/Task/Kid.md', vaultFiles))
+        .toEqual({ project: '[[../Projects/Nowhere]]' });
+    });
   });
 });

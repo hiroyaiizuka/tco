@@ -1,8 +1,10 @@
 import {
+  hasEffectiveObsidianGoal,
   isScheduledFor,
   minUnreadableMatchDepth,
   nestTaskHierarchy,
   resolveParentTaskPathWithUnreadable,
+  resolveProjectPathWithUnreadable,
   type TaskHierarchyNodeInput,
 } from '../../src/services/taskHierarchy';
 
@@ -144,6 +146,73 @@ describe('taskHierarchy', () => {
         ['TaskChute/Task/G/H/Deep.md', 'TaskChute/Task/Sub/Linker.md'],
         ['Other/G/H'],
       )).toBeNull();
+    });
+  });
+
+  describe('resolveProjectPathWithUnreadable & hasEffectiveObsidianGoal (Round 3 #2)', () => {
+    const staleProjectFm = { hasBlock: true, frontmatter: { goal: '[[TaskChute/Goals/G]]' } };
+    const realProjectFm = { hasBlock: true, frontmatter: { status: 'in-progress' } };
+    const readProjectObsidian = async (path: string) => {
+      if (path === 'TaskChute/Projects/Stale.md') return staleProjectFm;
+      if (path === 'Secret/Real.md') return realProjectFm;
+      return null;
+    };
+
+    it('holds project fallback when project_path sits inside an unreadable dir, falls back only when absence is certain, and preserves direct own goal', async () => {
+      const baseFiles = ['TaskChute/Goals/G.md', 'TaskChute/Projects/Stale.md', 'TaskChute/Task/Memo.md'];
+      const memoFm = {
+        project_path: 'Secret/Real.md',
+        project: '[[TaskChute/Projects/Stale]]',
+      };
+
+      // 1. Secret readable & Real.md exists -> uses Real.md (no goal) -> false
+      expect(resolveProjectPathWithUnreadable(
+        'TaskChute/Task/Memo.md', memoFm, [...baseFiles, 'Secret/Real.md'], [],
+      )).toBe('Secret/Real.md');
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: memoFm,
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: [...baseFiles, 'Secret/Real.md'],
+        unreadableDirs: [],
+        readProjectObsidian,
+      })).resolves.toBe(false);
+
+      // 2. Secret unreadable -> Real.md missing from vaultFiles, MUST NOT fall back to Stale.md -> null / false
+      expect(resolveProjectPathWithUnreadable(
+        'TaskChute/Task/Memo.md', memoFm, baseFiles, ['Secret'],
+      )).toBeNull();
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: memoFm,
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: baseFiles,
+        unreadableDirs: ['Secret'],
+        readProjectObsidian,
+      })).resolves.toBe(false);
+
+      // 3. Secret readable & Real.md deleted -> absence is certain -> falls back to Stale.md -> true
+      expect(resolveProjectPathWithUnreadable(
+        'TaskChute/Task/Memo.md', memoFm, baseFiles, [],
+      )).toBe('TaskChute/Projects/Stale.md');
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: memoFm,
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: baseFiles,
+        unreadableDirs: [],
+        readProjectObsidian,
+      })).resolves.toBe(true);
+
+      // 4. Secret unreadable, but task itself has direct goal -> true
+      await expect(hasEffectiveObsidianGoal({
+        taskPath: 'TaskChute/Task/Memo.md',
+        frontmatter: { ...memoFm, goal: '[[TaskChute/Goals/G]]' },
+        goalsFolder: 'TaskChute/Goals',
+        vaultFiles: baseFiles,
+        unreadableDirs: ['Secret'],
+        readProjectObsidian,
+      })).resolves.toBe(true);
     });
   });
 

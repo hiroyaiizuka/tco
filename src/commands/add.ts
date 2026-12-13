@@ -146,6 +146,9 @@ export async function addCommand(
         isNewChild: true,
         now,
       });
+      if (options.project === undefined && options.goal === undefined) {
+        inheritedParentProject(parentChoice.parent, candidateFilePath, parentChoice.vaultFiles);
+      }
     }
 
     const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));

@@ -117,7 +117,20 @@ export function resolveParentTaskPathWithUnreadable(
   return dest && dest !== canonicalSource ? dest : null;
 }
 
-function resolveProjectPathWithUnreadable(
+function isUnderUnreadableDir(path: string, unreadableDirs: readonly string[]): boolean {
+  if (unreadableDirs.length === 0) return false;
+  const normPath = normalizePathSlashes(path).normalize('NFC').toLowerCase();
+  if (!normPath) return false;
+  for (const dir of unreadableDirs) {
+    const normDir = normalizePathSlashes(dir).normalize('NFC').toLowerCase();
+    if (normDir === '' || normPath === normDir || normPath.startsWith(`${normDir}/`)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function resolveProjectPathWithUnreadable(
   taskPath: string,
   frontmatter: Record<string, unknown>,
   vaultFiles: readonly string[],
@@ -125,8 +138,10 @@ function resolveProjectPathWithUnreadable(
 ): string | null {
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
-    const found = findVaultFile(explicit.trim(), vaultFiles);
+    const trimmed = explicit.trim();
+    const found = findVaultFile(trimmed, vaultFiles);
     if (found) return found;
+    if (isUnderUnreadableDir(trimmed, unreadableDirs)) return null;
   }
   const linkpath = readWikilinkPath(frontmatter.project);
   if (!linkpath) return null;

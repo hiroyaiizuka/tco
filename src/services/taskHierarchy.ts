@@ -26,6 +26,7 @@ export {
   minUnreadableMatchDepth,
   resolveLinkWithUnreadable,
   resolveParentTaskPathWithUnreadable,
+  resolveProjectPathWithUnreadable,
 } from './taskHierarchyLinks.js';
 
 export interface TaskHierarchyNodeInput {
@@ -166,7 +167,7 @@ function toTaskRef(node: TaskHierarchyNode): TaskRef {
 
 export interface ReadTaskRelationsOptions {
   vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles' | 'listMarkdownFilesPartial' | 'getFileCreatedMillis'>;
-  pathService: Pick<PathService, 'getTaskFolderPath'>;
+  pathService: Pick<PathService, 'getTaskFolderPath'> & Partial<Pick<PathService, 'getProjectFolderPath'>>;
   goalService?: Pick<GoalService, 'isEnabled' | 'getGoalsFolder'>;
   targetFilePath: string;
   dateKey: string;
@@ -191,10 +192,16 @@ export async function readTaskRelations(
   const goalWalk = goalsFolder ? await vault.listMarkdownFilesPartial(goalsFolder) : { files: [], unreadableDirs: [] };
   const goalFiles = inVaultSpelling(goalWalk.files, walked);
 
+  const projectFolder = pathService.getProjectFolderPath?.() ?? null;
+  const projectWalk = projectFolder && projectFolder !== taskFolderPath && projectFolder !== goalsFolder
+    ? await vault.listMarkdownFilesPartial(projectFolder)
+    : { files: [], unreadableDirs: [] };
+  const projectFiles = inVaultSpelling(projectWalk.files, walked);
+
   const listed = new Set(walked);
-  const extraFiles = [...taskFiles, ...goalFiles].filter(file => !listed.has(file));
+  const extraFiles = [...taskFiles, ...goalFiles, ...projectFiles].filter(file => !listed.has(file));
   const vaultFiles = [...new Set([...walked, ...extraFiles])].sort();
-  const unreadableDirs = [...new Set([...vaultUnreadable, ...goalWalk.unreadableDirs])];
+  const unreadableDirs = [...new Set([...vaultUnreadable, ...goalWalk.unreadableDirs, ...projectWalk.unreadableDirs])];
   const canonicalTarget = canonicalVaultPath(targetFilePath, vaultFiles);
 
   const projectCache = new Map<string, Promise<{ hasBlock: boolean; frontmatter: Record<string, unknown> } | null>>();

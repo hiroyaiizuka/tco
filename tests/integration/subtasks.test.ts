@@ -1,4 +1,4 @@
-import { chmod, mkdir, rm, utimes } from 'node:fs/promises';
+import { chmod, mkdir, readdir, rm, symlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { createProgram, createServices, runCli } from '../../src/cli';
 import { addCommand } from '../../src/commands/add';
@@ -933,5 +933,169 @@ describe('tco add / edit / show subtasks (LEV-478)', () => {
     expect(memoShow.exitCode).toBeUndefined();
     expect(memoShow.body.parent).toBeNull();
     expect(memoShow.body.subtasks).toEqual([]);
+  });
+
+  it('Round 3 #1: rejects parent_goal hijacking identically when goalsFolder is a symlink inside the vault', async () => {
+    await box.write('TaskChute/Task/SymGoalParent.md', [
+      '---',
+      'taskId: tc-task-symgoal-p',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'goal: "[[TaskChute/Goals/G]]"',
+      '---',
+      '',
+    ].join('\n'));
+
+    // 1. Normal goalsFolder
+    await box.write('TaskChute/Goals/Nested/TopG.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\nparent_goal: "[[TopG]]"\n---\n');
+
+    const normalRes = await tco('add', 'TopG', '--date', DAY, '--parent', 'tc-task-symgoal-p');
+    expect(normalRes.exitCode).toBe(1);
+    expect(normalRes.body.code).toBe('conflict');
+    expect(normalRes.body.error).toContain('hijack the parent_goal link of goal');
+
+    // 2. Replace TaskChute/Goals with an in-vault symlink to Storage/LongPath/Subfolder/Goals
+    await rm(join(box.vault, 'TaskChute/Goals'), { recursive: true, force: true });
+    await box.write('Storage/LongPath/Subfolder/Goals/Nested/TopG.md', '---\nstatus: todo\n---\n');
+    await box.write('Storage/LongPath/Subfolder/Goals/G.md', '---\nstatus: todo\nparent_goal: "[[TopG]]"\n---\n');
+    await symlink(
+      join(box.vault, 'Storage/LongPath/Subfolder/Goals'),
+      join(box.vault, 'TaskChute/Goals'),
+      process.platform === 'win32' ? 'junction' : 'dir',
+    );
+
+    const goalShow = await tco('goal', 'show', 'G');
+    expect(goalShow.exitCode).toBeUndefined();
+    expect((goalShow.body.goal as { parent: unknown }).parent).toEqual({
+      path: 'TaskChute/Goals/Nested/TopG.md',
+      name: 'TopG',
+    });
+
+    const beforeTaskFiles = await readdir(join(box.vault, 'TaskChute/Task'));
+    const symlinkRes = await tco('add', 'TopG', '--date', DAY, '--parent', 'tc-task-symgoal-p');
+    expect(symlinkRes.exitCode).toBe(1);
+    expect(symlinkRes.body.code).toBe('conflict');
+    expect(symlinkRes.body.error).toContain('hijack the parent_goal link of goal');
+
+    // Also verify refusal happens before draining stdin
+    const services = await createServices(box.vault);
+    const readStdin = jest.fn(async () => 'prompt\n');
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+    await addCommand(
+      services,
+      'TopG',
+      { json: true, date: DAY, ai: true, promptFile: '-', parent: 'tc-task-symgoal-p' },
+      readStdin,
+    );
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toMatchObject({ success: false, code: 'conflict' });
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(await readdir(join(box.vault, 'TaskChute/Task'))).toEqual(beforeTaskFiles);
+  });
+
+  itWithPosixPermissions('Round 3 #2: does not fall back from unreadable project_path to stale project, while honoring deleted file and direct own goal', async () => {
+    await box.write('TaskChute/Goals/G.md', '---\nstatus: todo\n---\n');
+    await box.write('TaskChute/Projects/Stale.md', '---\nstatus: in-progress\ngoal: "[[TaskChute/Goals/G]]"\n---\n');
+    await box.write('Secret/Real.md', '---\nstatus: in-progress\n---\n');
+    await box.write('TaskChute/Task/FallbackRoot.md', '---\ntaskId: tc-task-fb-root\ntags: [task]\n---\n');
+    await box.write('TaskChute/Task/Memo.md', [
+      '---',
+      'project_path: Secret/Real.md',
+      'project: "[[TaskChute/Projects/Stale]]"',
+      'parent_task: "[[TaskChute/Task/FallbackRoot]]"',
+      '---',
+      '# Memo',
+      '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/MemoOwnGoal.md', [
+      '---',
+      'project_path: Secret/Real.md',
+      'project: "[[TaskChute/Projects/Stale]]"',
+      'goal: "[[TaskChute/Goals/G]]"',
+      'parent_task: "[[TaskChute/Task/FallbackRoot]]"',
+      '---',
+      '# MemoOwnGoal',
+      '',
+    ].join('\n'));
+
+    // 1. Secret readable & Real.md exists -> Memo excluded, MemoOwnGoal included
+    const readable = await tco('show', 'tc-task-fb-root', '--date', DAY);
+    expect(readable.exitCode).toBeUndefined();
+    expect((readable.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['MemoOwnGoal']);
+
+    // 2 & 3. Secret unreadable -> Memo STILL excluded (no fallback to Stale), MemoOwnGoal STILL included (own direct goal)
+    const secretDir = join(box.vault, 'Secret');
+    await chmod(secretDir, 0o000);
+    try {
+      const unreadable = await tco('show', 'tc-task-fb-root', '--date', DAY);
+      expect(unreadable.exitCode).toBeUndefined();
+      expect((unreadable.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['MemoOwnGoal']);
+    } finally {
+      await chmod(secretDir, 0o755);
+    }
+
+    // 4. Secret readable & Real.md deleted -> absence certain -> Memo falls back to Stale.md -> included
+    await rm(join(box.vault, 'Secret/Real.md'));
+    const deleted = await tco('show', 'tc-task-fb-root', '--date', DAY);
+    expect(deleted.exitCode).toBeUndefined();
+    expect((deleted.body.subtasks as Array<{ title: string }>).map(s => s.title)).toEqual(['Memo', 'MemoOwnGoal']);
+  });
+
+  it('Round 3 #3: add --parent rejects unresolved relative parent project that resolves at child path (before stdin), while copying unresolved plain strings', async () => {
+    await box.write('TaskChute/Projects/Launch.md', '---\nstatus: in-progress\ngoal: "[[Goal - Beta]]"\n---\n');
+    await box.write('TaskChute/Task/Sub/RelParent.md', [
+      '---',
+      'taskId: tc-task-rel-parent',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'project: "[[../Projects/Launch]]"',
+      '---',
+      '',
+    ].join('\n'));
+    await box.write('TaskChute/Task/Sub/PlainParent.md', [
+      '---',
+      'taskId: tc-task-plain-parent',
+      `target_date: ${DAY}`,
+      'tags: [task]',
+      'project: "UnresolvedPlain"',
+      '---',
+      '',
+    ].join('\n'));
+
+    const beforeFiles = await box.files();
+    const services = await createServices(box.vault);
+    const readStdin = jest.fn(async () => 'prompt\n');
+    const log = jest.mocked(console.log);
+    const exit = jest.mocked(process.exit);
+    log.mockClear();
+    exit.mockClear();
+
+    await addCommand(
+      services,
+      'Kid',
+      { json: true, date: DAY, ai: true, promptFile: '-', parent: 'tc-task-rel-parent' },
+      readStdin,
+    );
+    expect(exit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(log.mock.calls.at(-1)![0] as string)).toMatchObject({
+      success: false,
+      code: 'conflict',
+    });
+    expect(readStdin).not.toHaveBeenCalled();
+    expect(await box.files()).toEqual(beforeFiles);
+
+    // Explicit --project bypasses implicit inheritance and succeeds
+    const explicit = await tco('add', 'KidExplicit', '--date', DAY, '--parent', 'tc-task-rel-parent', '--project', 'Custom');
+    expect(explicit.exitCode).toBeUndefined();
+    expect(await box.readText(explicit.body.filePath as string)).toContain('project: Custom');
+
+    // Unresolved plain string project on parent is still copied to child
+    const plainChild = await tco('add', 'KidPlain', '--date', DAY, '--parent', 'tc-task-plain-parent');
+    expect(plainChild.exitCode).toBeUndefined();
+    expect(await box.readText(plainChild.body.filePath as string)).toContain('project: UnresolvedPlain');
   });
 });

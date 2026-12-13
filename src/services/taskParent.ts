@@ -53,7 +53,8 @@ export {
 
 export interface ParentResolveServices extends TaskSelectorServices {
   vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles'>;
-  pathService: Pick<PathService, 'getTaskFolderPath'>;
+  pathService: Pick<PathService, 'getTaskFolderPath'> &
+    Partial<Pick<PathService, 'getGoalFolderPath' | 'getProjectFolderPath'>>;
 }
 
 export interface ChooseParentOptions {
@@ -66,15 +67,24 @@ export interface ChooseParentOptions {
   now?: Date;
 }
 
-/** Load vault-wide markdown paths and task-folder paths aligned to vault spelling. */
+/** Load vault-wide markdown paths and task-folder (plus configured goal/project folder) paths aligned to vault spelling. */
 export async function listVaultAndTaskFiles(
   vault: Pick<VaultService, 'listMarkdownFiles'>,
   taskFolderPath: string,
+  extraFolders: readonly (string | null | undefined)[] = [],
 ): Promise<{ vaultFiles: readonly string[]; taskFiles: string[] }> {
   const walked = (await vault.listMarkdownFiles('')).sort();
   const taskFiles = inVaultSpelling(await vault.listMarkdownFiles(taskFolderPath), walked);
-  const listed = new Set(walked);
-  const vaultFiles = [...walked, ...taskFiles.filter(file => !listed.has(file))].sort();
+  const merged = new Set(walked);
+  for (const file of taskFiles) merged.add(file);
+  const seenFolders = new Set<string>([taskFolderPath]);
+  for (const folder of extraFolders) {
+    if (!folder || seenFolders.has(folder)) continue;
+    seenFolders.add(folder);
+    const folderFiles = inVaultSpelling(await vault.listMarkdownFiles(folder), walked);
+    for (const file of folderFiles) merged.add(file);
+  }
+  const vaultFiles = [...merged].sort();
   return { vaultFiles, taskFiles };
 }
 
@@ -108,6 +118,10 @@ async function loadVerifiedParentTask(
   const { vaultFiles, taskFiles } = await listVaultAndTaskFiles(
     services.vault,
     services.pathService.getTaskFolderPath(),
+    [
+      services.pathService.getGoalFolderPath?.(),
+      services.pathService.getProjectFolderPath?.(),
+    ],
   );
   const filePath = canonicalVaultPath(found.filePath, vaultFiles);
   const title = displayTitle({ frontmatter, name: taskNoteName(filePath) });
