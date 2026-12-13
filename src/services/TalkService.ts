@@ -155,7 +155,8 @@ export class TalkService {
   ): Promise<string | null> {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
-    const otherFiles = (await this.vault.listFiles('')).filter(file => !file.toLowerCase().endsWith('.md'));
+    // The complement of listMarkdownFiles (which keeps only names ending in lower-case `.md`), so `AGENTS.MD` is in one of the two.
+    const otherFiles = (await this.vault.listFiles('')).filter(file => !file.endsWith('.md'));
     const target = resolveLink(link, projectPath, [...vaultFiles, ...otherFiles].sort());
     if (!target) {
       warnings.push({

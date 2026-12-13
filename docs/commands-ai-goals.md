@@ -627,15 +627,16 @@ tco goal talk "講座を出す" --mode brainstorm --json
 **案A（`tco` コマンド案内）：** プラグインが提案ファイル（JSON）の書き方を案内する 2 行の代わりに、次のコマンドを `--dry-run --json` 付きで載せます。
 
 ```sh
-tco --vault '<Vault の絶対パス>' goal add "<子ゴール名>" --parent '<ゴールのパス>' --success-line "<達成ライン>" --due YYYY-MM-DD --dry-run --json
-tco --vault '<Vault の絶対パス>' add "<タスク名>" --goal '<ゴールのパス>' --date YYYY-MM-DD --dry-run --json
-tco --vault '<Vault の絶対パス>' project add "<プロジェクト名>" --goal '<ゴールのパス>' --dry-run --json
+tco --vault '<Vault の絶対パス>' goal add '<子ゴール名>' --parent '<ゴールのパス>' --purpose '<目的>' --success-line '<達成ライン>' --due YYYY-MM-DD --dry-run --json
+tco --vault '<Vault の絶対パス>' add '<タスク名>' --goal '<ゴールのパス>' --date YYYY-MM-DD --dry-run --json
+tco --vault '<Vault の絶対パス>' project add '<プロジェクト名>' --goal '<ゴールのパス>' --dry-run --json
 tco --vault '<Vault の絶対パス>' project list --json
-tco --vault '<Vault の絶対パス>' goal edit '<ゴールのパス>' --purpose "<目的>" --success-line "<達成ライン>" --dry-run --json
-tco --vault '<Vault の絶対パス>' goal log '<ゴールのパス>' "<記録の1行>" --dry-run --json
+tco --vault '<Vault の絶対パス>' goal edit '<ゴールのパス>' --purpose '<目的>' --success-line '<達成ライン>' --dry-run --json
+tco --vault '<Vault の絶対パス>' goal log '<ゴールのパス>' '<記録の1行>' --dry-run --json
 ```
 
 - どのコマンドにも、依頼文を作った Vault の絶対パスを `--vault` で付けます（`--vault`・`TCO_VAULT_PATH`・`~/.tcorc` のどれで Vault を選んだ時も）。あとで別の Vault が既定になっても、書き込み先は依頼文を作った Vault のままです。パスや名前はシェルの単一引用符（`'` は `'\''`）で囲みます。
+- AI が書き換える置き場所（`'<子ゴール名>'`・`'<目的>'` など）も単一引用符です。コードブロックの 1 行目のコメントで「外側の `'` を残して中身だけ書き換え、中の `'` は `'\''` と書く」よう案内します。本人の文に `$`・`` ` ``・`"` があっても、シェルに展開されずにそのまま書かれます。
 - `tco project add` は同じ名前でも番号を足して新しいプロジェクトを作るので、打ち直す前に `tco project list` で確かめるよう 1 行添えています。
 - ゴールのパスが `-` で始まる時は、`goal edit` / `goal log` の位置引数に `./` を付けます（オプションと読まれないように）。
 - ゴール名に `#` などが含まれて `[[リンク]]` でゴールに戻れない時は、リンクを書く 4 行（`goal add`・`add`・`project add`・`project list`）を載せず、改名を相談して打ち直す案内を添えます。パスで指す `goal edit` / `goal log` は残します。
@@ -872,12 +873,12 @@ tco project talk "告知と集客" --mode advance --json
 
 ```sh
 # 壁打ち（brainstorm）だけ
-tco --vault '<Vault の絶対パス>' project edit '<プロジェクトのパス>' --instructions "<AIへの指示>" --dry-run --json
+tco --vault '<Vault の絶対パス>' project edit '<プロジェクトのパス>' --instructions '<AIへの指示>' --dry-run --json
 # 両方のモード
-tco --vault '<Vault の絶対パス>' add "<タスク名>" --project '[[<プロジェクト>]]' --date YYYY-MM-DD --dry-run --json
+tco --vault '<Vault の絶対パス>' add '<タスク名>' --project '[[<プロジェクト>]]' --date YYYY-MM-DD --dry-run --json
 ```
 
-- `--vault` の固定・単一引用符・`-` で始まるパスへの `./`・制御文字の扱いは `goal talk` と同じです。
+- `--vault` の固定・単一引用符・`-` で始まるパスへの `./`・制御文字の扱いは `goal talk` と同じです。フォルダ名だけに制御文字があってリンク（`[[ノート名]]`）は使える時は、パスで指す `project edit` だけを省き、`add --project` は残します。
 - プロジェクトのリンク（`tco project list` の `linkValue` と同じ値）が `#` などでプロジェクトに戻れない時は、`add --project` の行を載せず、改名を相談して打ち直す案内を添えます。
 - 壁打ちでは、プロジェクトのノートの本文（`update.content`）はファイルを直接書き換えず、本文案をターミナルに出して確かめるよう添えます。
 

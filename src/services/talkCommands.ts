@@ -10,6 +10,8 @@
  */
 
 const COMMAND_HEADING = 'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：';
+/** First line of the sh block: the AI fills `'<…>'` in place, so `$`, `` ` `` and `"` in what it writes stay as text. */
+const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）';
 const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
 
 const NOTES = {
@@ -19,6 +21,8 @@ const NOTES = {
     `※ このゴールのノートのパスに改行などの制御文字を含むため、このゴールを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`,
   goalLink:
     `※ このゴール名は [[リンク]] で参照できない文字を含むため、子ゴール・タスク・プロジェクトをこのゴールにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`,
+  projectPathControl:
+    `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、AI への指示を書くコマンドは載せていません。書き込む前にフォルダ名の変更を私に相談し、${RETAKE}`,
   projectControl:
     `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`,
   projectLink:
@@ -72,9 +76,16 @@ function tcoIn(vaultRoot: string): string {
   return `tco --vault ${shellQuote(vaultRoot)}`;
 }
 
+/** A value for the AI to fill in, single-quoted like every other argument. */
+function slot(label: string): string {
+  return `'<${label}>'`;
+}
+
 function commandBlock(examples: readonly string[], notes: ReadonlySet<NoteKey>): string[] {
-  const block = examples.length > 0 ? [COMMAND_HEADING, '```sh', ...examples, '```'] : [];
-  const order: NoteKey[] = ['projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectControl', 'projectLink'];
+  const block = examples.length > 0 ? [COMMAND_HEADING, '```sh', QUOTING, ...examples, '```'] : [];
+  const order: NoteKey[] = [
+    'projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectPathControl', 'projectControl', 'projectLink',
+  ];
   return [...block, ...order.filter(key => notes.has(key)).map(key => NOTES[key])];
 }
 
@@ -89,19 +100,19 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
     ? []
     : [
         '# 子ゴールを足す（`goals`）',
-        `${tco} goal add "<子ゴール名>" --parent ${goal} --success-line "<達成ライン>" --due YYYY-MM-DD --dry-run --json`,
+        `${tco} goal add ${slot('子ゴール名')} --parent ${goal} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json`,
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        `${tco} add "<タスク名>" --goal ${goal} --date YYYY-MM-DD --dry-run --json`,
+        `${tco} add ${slot('タスク名')} --goal ${goal} --date YYYY-MM-DD --dry-run --json`,
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        `${tco} project add "<プロジェクト名>" --goal ${goal} --dry-run --json`,
+        `${tco} project add ${slot('プロジェクト名')} --goal ${goal} --dry-run --json`,
         `${tco} project list --json`,
       ];
   return commandBlock([
     ...linked,
     '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
-    `${tco} goal edit ${goalArg} --purpose "<目的>" --success-line "<達成ライン>" --dry-run --json`,
+    `${tco} goal edit ${goalArg} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --dry-run --json`,
     '# わかったこと・決めたことを記録する（`log`）',
-    `${tco} goal log ${goalArg} "<記録の1行>" --dry-run --json`,
+    `${tco} goal log ${goalArg} ${slot('記録の1行')} --dry-run --json`,
   ], new Set(target.linkUnresolvable ? ['goalLink'] : []));
 }
 
@@ -112,17 +123,18 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
   const tco = tcoIn(target.vaultRoot);
   const notes = new Set<NoteKey>(contentNote);
   const examples: string[] = [];
+  const linkControl = hasControlChars(target.projectLinkValue);
   if (mode === 'brainstorm') {
-    if (hasControlChars(target.projectVaultPath)) {
-      notes.add('projectControl');
-    } else {
+    if (!hasControlChars(target.projectVaultPath)) {
       examples.push(
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions "<AIへの指示>" --dry-run --json`,
+        `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions ${slot('AIへの指示')} --dry-run --json`,
       );
+    } else if (!linkControl) {
+      notes.add('projectPathControl');
     }
   }
-  if (hasControlChars(target.projectLinkValue)) {
+  if (linkControl) {
     notes.add('projectControl');
   } else if (target.linkUnresolvable) {
     notes.add('projectLink');
@@ -131,7 +143,7 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
       mode === 'brainstorm'
         ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）'
         : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
-      `${tco} add "<タスク名>" --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json`,
+      `${tco} add ${slot('タスク名')} --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json`,
     );
   }
   return commandBlock(examples, notes);

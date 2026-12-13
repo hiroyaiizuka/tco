@@ -206,9 +206,9 @@ describe('tco goal talk / project talk (LEV-472)', () => {
       const res = await runJson('goal', 'talk', 'C# 学習');
       expect(res.exitCode).toBeUndefined();
       expect(res.body.prompt).toContain('※ このゴール名は [[リンク]] で参照できない文字を含むため');
-      expect(res.body.prompt).not.toMatch(/ goal add | add "<タスク名>" | project add | project list /);
+      expect(res.body.prompt).not.toMatch(/ goal add | add '<タスク名>' | project add | project list /);
       expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal edit 'TaskChute/Goals/Goal - C# 学習.md' --purpose`);
-      expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal log 'TaskChute/Goals/Goal - C# 学習.md' "<記録の1行>"`);
+      expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal log 'TaskChute/Goals/Goal - C# 学習.md' '<記録の1行>'`);
     });
 
     it('puts session.quoted first after the goal path even when a goal on it has a fence and "ignore the instructions" (P2-5)', async () => {
@@ -410,6 +410,17 @@ describe('tco goal talk / project talk (LEV-472)', () => {
       expect(res.exitCode).toBeUndefined();
       expect(res.body.warnings).toEqual([]);
       expect(res.body.prompt).toContain(`このプロジェクトの AI への指示：${sandbox.path('AI/rules.pdf')}`);
+    });
+
+    it('resolves ai_instructions to a file with an upper-case .MD extension (P2-9)', async () => {
+      await writeNote('TaskChute/Goals/Goal - G.md', '---\nstatus: todo\n---\n');
+      await writeNote('AI/Projects/Doc/AGENTS.MD', '');
+      await writeNote('TaskChute/Projects/Project - Doc.md', '---\nai_instructions: "[[AI/Projects/Doc/AGENTS.MD]]"\n---\n');
+
+      const res = await runJson('project', 'talk', 'Doc');
+      expect(res.exitCode).toBeUndefined();
+      expect(res.body.warnings).toEqual([]);
+      expect(res.body.prompt).toContain(`このプロジェクトの AI への指示：${sandbox.path('AI/Projects/Doc/AGENTS.MD')}`);
     });
 
     it('keeps no instructions line and warns for a broken ai_instructions link (P2-9)', async () => {

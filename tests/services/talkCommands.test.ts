@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+
 import {
   goalCommandLines,
   hasControlChars,
@@ -8,6 +10,7 @@ import {
 // Plan A (tco only): the `tco` commands in `goal talk` / `project talk`, and what is left out when a value cannot be used.
 
 const HEADING = 'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：';
+const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）';
 const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
 const GOAL_LINK_NOTE =
   `※ このゴール名は [[リンク]] で参照できない文字を含むため、子ゴール・タスク・プロジェクトをこのゴールにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`;
@@ -15,6 +18,8 @@ const GOAL_CONTROL_NOTE =
   `※ このゴールのノートのパスに改行などの制御文字を含むため、このゴールを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`;
 const PROJECT_LINK_NOTE =
   `※ このプロジェクト名は [[リンク]] で参照できない文字を含むため、タスクをこのプロジェクトにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`;
+const PROJECT_PATH_CONTROL_NOTE =
+  `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、AI への指示を書くコマンドは載せていません。書き込む前にフォルダ名の変更を私に相談し、${RETAKE}`;
 const PROJECT_CONTROL_NOTE =
   `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`;
 const VAULT_CONTROL_NOTE =
@@ -39,17 +44,18 @@ describe('Plan A tco commands (talkCommands)', () => {
       expect(goalCommandLines({ vaultRoot: '/v a/b\'c', goalVaultPath: '-Goals/-G.md', linkUnresolvable: false })).toEqual([
         HEADING,
         '```sh',
+        QUOTING,
         '# 子ゴールを足す（`goals`）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal add "<子ゴール名>" --parent \'-Goals/-G.md\' --success-line "<達成ライン>" --due YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal add \'<子ゴール名>\' --parent \'-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --due YYYY-MM-DD --dry-run --json',
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v a/b\'\\\'\'c\' add "<タスク名>" --goal \'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' add \'<タスク名>\' --goal \'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json',
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        'tco --vault \'/v a/b\'\\\'\'c\' project add "<プロジェクト名>" --goal \'-Goals/-G.md\' --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' project add \'<プロジェクト名>\' --goal \'-Goals/-G.md\' --dry-run --json',
         'tco --vault \'/v a/b\'\\\'\'c\' project list --json',
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose "<目的>" --success-line "<達成ライン>" --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' "<記録の1行>" --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' \'<記録の1行>\' --dry-run --json',
         '```',
       ]);
     });
@@ -58,10 +64,11 @@ describe('Plan A tco commands (talkCommands)', () => {
       expect(goalCommandLines({ vaultRoot: '/v', goalVaultPath: 'Goals/Goal - C#.md', linkUnresolvable: true })).toEqual([
         HEADING,
         '```sh',
+        QUOTING,
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
-        'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose "<目的>" --success-line "<達成ライン>" --dry-run --json',
+        'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
-        'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' "<記録の1行>" --dry-run --json',
+        'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' \'<記録の1行>\' --dry-run --json',
         '```',
         GOAL_LINK_NOTE,
       ]);
@@ -90,10 +97,11 @@ describe('Plan A tco commands (talkCommands)', () => {
       expect(projectCommandLines(target, 'brainstorm')).toEqual([
         HEADING,
         '```sh',
+        QUOTING,
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions "<AIへの指示>" --dry-run --json',
+        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions \'<AIへの指示>\' --dry-run --json',
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add "<タスク名>" --project \'[[-P]]\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v\' add \'<タスク名>\' --project \'[[-P]]\' --date YYYY-MM-DD --dry-run --json',
         '```',
         CONTENT_NOTE,
       ]);
@@ -109,8 +117,9 @@ describe('Plan A tco commands (talkCommands)', () => {
       expect(projectCommandLines({ ...target, projectLinkValue: '[[Project - C#]]', linkUnresolvable: true }, 'brainstorm')).toEqual([
         HEADING,
         '```sh',
+        QUOTING,
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions "<AIへの指示>" --dry-run --json',
+        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions \'<AIへの指示>\' --dry-run --json',
         '```',
         CONTENT_NOTE,
         PROJECT_LINK_NOTE,
@@ -122,11 +131,12 @@ describe('Plan A tco commands (talkCommands)', () => {
       expect(lines).toEqual([
         HEADING,
         '```sh',
+        QUOTING,
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add "<タスク名>" --project \'[[X]]\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v\' add \'<タスク名>\' --project \'[[X]]\' --date YYYY-MM-DD --dry-run --json',
         '```',
         CONTENT_NOTE,
-        PROJECT_CONTROL_NOTE,
+        PROJECT_PATH_CONTROL_NOTE,
       ]);
     });
 
@@ -139,6 +149,28 @@ describe('Plan A tco commands (talkCommands)', () => {
     it('a vault path with a control character gives no command, only the vault note (and the content note)', () => {
       expect(projectCommandLines({ ...target, vaultRoot: '/v w' }, 'advance')).toEqual([VAULT_CONTROL_NOTE]);
       expect(projectCommandLines({ ...target, vaultRoot: '/v\nw' }, 'brainstorm')).toEqual([CONTENT_NOTE, VAULT_CONTROL_NOTE]);
+    });
+  });
+
+  describe('filling in the slots as the sh block says', () => {
+    const value = 'a "b" `printf x` $(printf y) $HOME it\'s \\ end';
+    const slot = /<[^<>'"]+>/g;
+    const posixIt = process.platform === 'win32' ? it.skip : it;
+
+    posixIt('reaches tco as written: no $, ` or " is expanded by /bin/sh', () => {
+      const lines = [
+        ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: 'Goals/G.md', linkUnresolvable: false }),
+        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
+      ].filter(line => line.startsWith('tco '));
+      for (const line of lines) {
+        const slots = line.match(slot)?.length ?? 0;
+        const filled = line.replace(slot, value.replace(/'/g, '\'\\\'\''));
+        const out = execFileSync('/bin/sh', ['-c', `set -- ${filled.slice('tco '.length)}; printf '%s\\0' "$@"`], {
+          encoding: 'utf8',
+          env: { PATH: process.env.PATH, HOME: '/nowhere' },
+        });
+        expect(out.split('\0').filter(arg => arg === value)).toHaveLength(slots);
+      }
     });
   });
 });
