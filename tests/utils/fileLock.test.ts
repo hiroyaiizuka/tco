@@ -137,6 +137,40 @@ describe('withFileLock', () => {
     expect(readFileSync(`${lock}.break`, 'utf8')).toBe('another waiter, right now');
   });
 
+  it('never takes away the fresh lock a holder made after this waiter found the old one stale', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+    const realStat = fsp.stat;
+    const realRename = fsp.rename;
+    let replaced = false;
+    const spies = [
+      jest.spyOn(fsp, 'stat').mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
+        const result = await realStat(...args);
+        if (!replaced && args[0] === lock) {
+          // Right after this look, another waiter removes the stale lock and takes a fresh one.
+          replaced = true;
+          writeFileSync(lock, 'fresh holder');
+        }
+        return result;
+      }),
+      // Were the lock ever moved away, a third waiter would take the empty path at once.
+      jest.spyOn(fsp, 'rename').mockImplementation(async (...args: Parameters<typeof fsp.rename>) => {
+        await realRename(...args);
+        if (args[0] === lock) writeFileSync(lock, 'a third waiter');
+      }),
+    ];
+
+    try {
+      await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(replaced).toBe(true);
+    expect(readFileSync(lock, 'utf8')).toBe('fresh holder');
+    expect(readdirSync(dir)).toEqual(['.x.lock']);
+  });
+
   it('waits longer by default than a lock left behind takes to count as stale', () => {
     expect(DEFAULT_LOCK_TIMING.waitMs).toBeGreaterThan(DEFAULT_LOCK_TIMING.staleMs);
   });

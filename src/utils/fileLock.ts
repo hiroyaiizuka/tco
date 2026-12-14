@@ -1,4 +1,4 @@
-import { link, open, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
+import { link, open, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
@@ -62,44 +62,39 @@ async function unlinkIfPresent(path: string): Promise<void> {
 }
 
 /**
- * Remove the file at `path` when it is older than staleMs, judging the very file removed: it is first renamed to a
- * name of this run's own (only one process can take a given file), then looked at. A fresh one, made by another
- * process after this run looked, is put back where its holder expects it. True when a stale file was removed or
- * nothing was there.
+ * Remove a `.break` left by a waiter that stopped while removing a stale lock. The path is never left empty for a
+ * moment: a second name (a hard link) shows which file is there now, and only the same stale file is removed, so a
+ * breaker another waiter has made since it was seen stays.
  */
-async function removeWhenStale(path: string, staleMs: number): Promise<boolean> {
-  const taken = `${path}.${randomBytes(8).toString('hex')}.stale`;
+async function removeStaleBreaker(breaker: string, staleMs: number): Promise<void> {
+  let seen;
   try {
-    await rename(path, taken);
-  } catch (err) {
-    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+    seen = await stat(breaker);
+  } catch {
+    return;
   }
-  const age = await ageOf(taken);
-  if (age !== null && age <= staleMs) {
-    await putBack(taken, path);
-    return false;
-  }
-  await unlinkIfPresent(taken);
-  return true;
-}
-
-/** Move `taken` back to `path`, never over a file made there meanwhile. */
-async function putBack(taken: string, path: string): Promise<void> {
+  if (Date.now() - seen.mtimeMs <= staleMs) return;
+  const aside = `${breaker}.${randomBytes(8).toString('hex')}`;
   try {
-    await link(taken, path);
+    await link(breaker, aside);
   } catch (err) {
-    // A disk without hard links: write the same bytes there instead, still only if nothing is there.
-    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
-      await writeFile(path, await readFile(taken), { flag: 'wx' }).catch(() => undefined);
-    }
+    // A disk without hard links: remove the file as seen above, the most this disk allows.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') await unlinkIfPresent(breaker);
+    return;
   }
-  await unlinkIfPresent(taken);
+  try {
+    const now = await stat(aside);
+    if (now.ino === seen.ino && now.mtimeMs === seen.mtimeMs) await unlinkIfPresent(breaker);
+  } finally {
+    await unlinkIfPresent(aside);
+  }
 }
 
 /**
- * Remove the lock file when it is older than staleMs. Removing goes through a second lock (`<path>.break`), so
- * waiters that found the same old file remove it one at a time; each removal judges the file it took, so none
- * removes the new holder's lock. True when the lock is gone (removed here, or released meanwhile).
+ * Remove the lock file when it is older than staleMs. Only a waiter holding the second lock (`<path>.break`) removes
+ * one, and it looks at the age again inside: a lock file is never replaced while it is there (a new one is made only
+ * where none is), and no other waiter removes it meanwhile, so the file looked at is the file removed.
+ * True when the lock is gone (removed here, or released meanwhile).
  */
 async function removeIfStale(path: string, token: string, timing: LockTiming): Promise<boolean> {
   const age = await ageOf(path);
@@ -108,12 +103,15 @@ async function removeIfStale(path: string, token: string, timing: LockTiming): P
   const breaker = `${path}.break`;
   if (!(await createExclusive(breaker, token))) {
     // Another waiter is removing it; a breaker as old as a stale lock was left by one that stopped mid-way.
-    const breakerAge = await ageOf(breaker);
-    if (breakerAge !== null && breakerAge > timing.staleMs) await removeWhenStale(breaker, timing.staleMs);
+    await removeStaleBreaker(breaker, timing.staleMs);
     return false;
   }
   try {
-    return await removeWhenStale(path, timing.staleMs);
+    const again = await ageOf(path);
+    if (again === null) return true;
+    if (again <= timing.staleMs) return false;
+    await unlinkIfPresent(path);
+    return true;
   } finally {
     await release(breaker, token);
   }

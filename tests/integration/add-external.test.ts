@@ -1,4 +1,4 @@
-import { utimesSync, writeFileSync } from 'node:fs';
+import { unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { markerLockPath } from '../../src/services/markedTask';
 import { TaskLoaderService } from '../../src/services/TaskLoaderService';
 import { VaultService } from '../../src/services/VaultService';
@@ -308,6 +308,26 @@ describe('tco add --source / --source-id', () => {
 
       expect(run.body).toMatchObject({ success: true, alreadyExists: true, taskId: 'tc-task-other', filePath: `${TASKS}/別の名前.md` });
       expect(markedNotes(box, 'gcal', 'abc')).toEqual([`${TASKS}/別の名前.md`]);
+      expect(hiddenInTaskFolder(box)).toEqual([]);
+    });
+
+    it.each([
+      ['--parent', '親タスク'],
+      ['--action-ai', 'AI助手'],
+    ])('checks %s again under the lock: a task removed while this add waited is refused, and nothing is written', async (option, target) => {
+      const made = await add(target, '--date', MON, ...(option === '--action-ai' ? ['--ai'] : []));
+      const real = VaultService.prototype.withLock;
+      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
+        // While this add waited for the marker's lock, another tco removed the task it names.
+        unlinkSync(box.path(made.body.filePath as string));
+        return real.call(this, path, fn, timing);
+      });
+
+      const run = await add('会議', '--date', MON, option, `title:${target}`, ...GCAL);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ success: false, code: 'not_found' });
+      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
       expect(hiddenInTaskFolder(box)).toEqual([]);
     });
 

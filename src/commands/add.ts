@@ -107,18 +107,20 @@ export async function addCommand(
     const request = aiSpec && await readAiTaskRequest(services, aiSpec, options, readStdin);
     const ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
 
-    if (goal && options.promptFile === '-') {
-      goal = await chooseTaskGoalAgain(services.goalService, goal);
-    }
-    if (options.promptFile === '-' && actions.some(action => action.type === 'run_ai_task')) {
-      await revalidateResolvedTaskActions(services, actions);
-    }
-
+    // A prompt on stdin, or another add of the same marker holding its lock, can keep this add waiting:
+    // what it resolved before is checked again right before writing.
+    const mayHaveWaited = options.promptFile === '-' || marker !== null;
     const write = async (): Promise<Written> => {
-      // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
+      if (goal && mayHaveWaited) {
+        goal = await chooseTaskGoalAgain(services.goalService, goal);
+      }
+      if (mayHaveWaited && actions.some(action => action.type === 'run_ai_task')) {
+        await revalidateResolvedTaskActions(services, actions);
+      }
+      // Named after everything is checked and read, so the name is still free.
       const filePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
       let chosenParent = parentChoice;
-      if (chosenParent && (options.promptFile === '-' || filePath !== candidateFilePath)) {
+      if (chosenParent && (mayHaveWaited || filePath !== candidateFilePath)) {
         const revalidated = await revalidateParentTaskChoice(services, chosenParent, {
           childFilePath: filePath,
           isNewChild: true,
