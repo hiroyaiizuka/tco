@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 export interface LockTiming {
   /** Give up after waiting this long for the holder. Longer than staleMs, so a lock left behind never stops a waiter. */
   readonly waitMs: number;
-  /** A lock file older than this was left by a process that stopped; it is removed. A holder refreshes it every staleMs / 3. */
+  /** A lock file older than this, whose holder is not running, was left by a process that stopped; it is removed. A holder refreshes it every staleMs / 3. */
   readonly staleMs: number;
   /** How often to look again while waiting. */
   readonly pollMs: number;
@@ -62,6 +62,44 @@ async function unlinkIfPresent(path: string): Promise<void> {
 }
 
 /**
+ * Whether the process whose token (`<pid> <random>`) is in the file still runs on this machine. Its lock is then
+ * not stale however old the mtime looks: the wall clock jumps forward when the machine wakes from sleep, before the
+ * holder's next refresh. A pid reused by another process keeps a lock that was left behind until the wait runs
+ * out (conflict, nothing written); a file without a token, or with a pid of another machine's, is judged by age.
+ */
+async function holderRuns(path: string): Promise<boolean> {
+  let content;
+  try {
+    content = await readFile(path, 'utf-8');
+  } catch {
+    return false;
+  }
+  const pid = content.match(/^(\d+) [0-9a-f]+$/u)?.[1];
+  if (pid === undefined) return false;
+  try {
+    process.kill(Number(pid), 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** A lock file (or `.break`) left by a process that stopped: older than staleMs, and its holder is not running. */
+async function leftBehind(path: string, age: number | null, staleMs: number): Promise<boolean> {
+  return age !== null && age > staleMs && !(await holderRuns(path));
+}
+
+/** Whether `path` is still the file `seen` described (the same inode, not written since). */
+async function isSameFile(path: string, seen: { ino: number; mtimeMs: number }): Promise<boolean> {
+  try {
+    const now = await stat(path);
+    return now.ino === seen.ino && now.mtimeMs === seen.mtimeMs;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Remove a `.break` left by a waiter that stopped while removing a stale lock. The path is never left empty for a
  * moment: a second name (a hard link) shows which file is there now, and only the same stale file is removed, so a
  * breaker another waiter has made since it was seen stays.
@@ -73,18 +111,17 @@ async function removeStaleBreaker(breaker: string, staleMs: number): Promise<voi
   } catch {
     return;
   }
-  if (Date.now() - seen.mtimeMs <= staleMs) return;
+  if (!(await leftBehind(breaker, Date.now() - seen.mtimeMs, staleMs))) return;
   const aside = `${breaker}.${randomBytes(8).toString('hex')}`;
   try {
     await link(breaker, aside);
   } catch (err) {
-    // A disk without hard links: remove the file as seen above, the most this disk allows.
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') await unlinkIfPresent(breaker);
+    // A disk without hard links: look again right before removing, the most this disk allows.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && await isSameFile(breaker, seen)) await unlinkIfPresent(breaker);
     return;
   }
   try {
-    const now = await stat(aside);
-    if (now.ino === seen.ino && now.mtimeMs === seen.mtimeMs) await unlinkIfPresent(breaker);
+    if (await isSameFile(aside, seen)) await unlinkIfPresent(breaker);
   } finally {
     await unlinkIfPresent(aside);
   }
@@ -99,7 +136,7 @@ async function removeStaleBreaker(breaker: string, staleMs: number): Promise<voi
 async function removeIfStale(path: string, token: string, timing: LockTiming): Promise<boolean> {
   const age = await ageOf(path);
   if (age === null) return true;
-  if (age <= timing.staleMs) return false;
+  if (!(await leftBehind(path, age, timing.staleMs))) return false;
   const breaker = `${path}.break`;
   if (!(await createExclusive(breaker, token))) {
     // Another waiter is removing it; a breaker as old as a stale lock was left by one that stopped mid-way.
@@ -109,7 +146,7 @@ async function removeIfStale(path: string, token: string, timing: LockTiming): P
   try {
     const again = await ageOf(path);
     if (again === null) return true;
-    if (again <= timing.staleMs) return false;
+    if (!(await leftBehind(path, again, timing.staleMs))) return false;
     await unlinkIfPresent(path);
     return true;
   } finally {

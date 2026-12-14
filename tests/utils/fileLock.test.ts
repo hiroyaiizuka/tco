@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -169,6 +170,54 @@ describe('withFileLock', () => {
     expect(replaced).toBe(true);
     expect(readFileSync(lock, 'utf8')).toBe('fresh holder');
     expect(readdirSync(dir)).toEqual(['.x.lock']);
+  });
+
+  it('keeps an old-looking lock while its holder still runs on this machine (the clock jumps on waking from sleep)', async () => {
+    writeFileSync(lock, `${process.pid} ${'a'.repeat(24)}`);
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+    expect(readFileSync(lock, 'utf8')).toBe(`${process.pid} ${'a'.repeat(24)}`);
+  });
+
+  it('removes an old lock whose holder has exited', async () => {
+    const { pid } = spawnSync(process.execPath, ['-e', '']);
+    writeFileSync(lock, `${pid} ${'b'.repeat(24)}`);
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).resolves.toBe('ran');
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('on a disk without hard links, still leaves a breaker another waiter made after the old one was seen', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    writeFileSync(`${lock}.break`, 'a waiter that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+    utimesSync(`${lock}.break`, old, old);
+    const realStat = fsp.stat;
+    let replaced = false;
+    const spies = [
+      jest.spyOn(fsp, 'link').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })),
+      jest.spyOn(fsp, 'stat').mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
+        const result = await realStat(...args);
+        if (!replaced && args[0] === `${lock}.break`) {
+          replaced = true;
+          writeFileSync(`${lock}.break`, 'another waiter, right now');
+        }
+        return result;
+      }),
+    ];
+
+    try {
+      await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+    expect(replaced).toBe(true);
+    expect(readFileSync(`${lock}.break`, 'utf8')).toBe('another waiter, right now');
   });
 
   it('waits longer by default than a lock left behind takes to count as stale', () => {
