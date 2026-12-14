@@ -27,6 +27,20 @@ function tempPathFor(absPath: string): string {
   return join(dirname(absPath), `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
 }
 
+/**
+ * The path the disk keeps for `absPath` (native realpath: symlinks followed, the stored letter case on a
+ * case-insensitive disk), or null when nothing is there.
+ */
+function realPathOrNull(absPath: string): string | null {
+  try {
+    return realpathSync.native(absPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
 async function writeExclusive(absPath: string, content: string): Promise<void> {
   const handle = await open(absPath, 'wx');
@@ -234,6 +248,19 @@ export class VaultService {
   /** Check if file exists */
   fileExists(vaultRelativePath: string): boolean {
     return existsSync(this.resolve(vaultRelativePath));
+  }
+
+  /**
+   * Whether two vault paths name one file on disk, read only, after resolve's vault boundary check: the same path, or
+   * two spellings of an existing file that reach the same real path (a symlinked folder; another letter case on a
+   * case-insensitive disk).
+   */
+  isSameFile(a: string, b: string): boolean {
+    const absA = this.resolve(a);
+    const absB = this.resolve(b);
+    if (absA === absB) return true;
+    const realA = realPathOrNull(absA);
+    return realA !== null && realA === realPathOrNull(absB);
   }
 
   /**

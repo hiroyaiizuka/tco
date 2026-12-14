@@ -115,7 +115,9 @@ export class TalkService {
     const otherFiles = this.otherFilesOnce(walkedFolders);
     const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
     const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
-    const instructionsElsewhere = await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
+    // Only brainstorm gives the project edit example this decides on.
+    const instructionsElsewhere = mode === 'brainstorm' &&
+      await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles, otherFiles);
 

@@ -65,8 +65,8 @@ function readBeforeFrontmatter(raw: string): Record<string, unknown> {
 
 /**
  * Where `--instructions` lands, from the project's `ai_instructions` link resolved against Markdown notes: a new AI
- * room (no link, or it reaches no note), refused (it reaches a project note), an old instructions note moved into a
- * new room, or the linked file rewritten in place.
+ * room (no link, or it reaches no note), refused (it reaches a project note: the same file on disk, under any
+ * spelling), an old instructions note moved into a new room, or the linked file rewritten in place.
  */
 export type InstructionsTarget =
   | { kind: 'new-room' } |
@@ -242,11 +242,11 @@ export class ProjectEditService {
     const link = readProjectInstructionsLink(before);
     const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
     if (linkedPath === null) return { kind: 'new-room' };
-    const resolvedLinked = this.vault.resolve(linkedPath);
-    if (linkedPath === projectPath || resolvedLinked === this.vault.resolve(projectPath)) {
+    // One file on disk under two spellings (a symlinked projects folder) is still the project note: compare real paths.
+    if (linkedPath === projectPath || this.vault.isSameFile(linkedPath, projectPath)) {
       return { kind: 'project-note', path: linkedPath, self: true };
     }
-    if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.resolve(path) === resolvedLinked)) {
+    if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.isSameFile(path, linkedPath))) {
       return { kind: 'project-note', path: linkedPath, self: false };
     }
     const current = await this.vault.readFile(linkedPath);

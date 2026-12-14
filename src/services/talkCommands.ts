@@ -58,7 +58,8 @@ export interface ProjectCommandTarget {
   linkUnresolvable: boolean;
   /**
    * True when `tco project edit --instructions` would not write the AI instructions the prompt names (another
-   * file, or a new AI room in place of the linked one), so its example is left out.
+   * file, or a new AI room in place of the linked one), so its example is left out. Decided in brainstorm only, the
+   * one mode with that example (false in advance).
    */
   instructionsElsewhere: boolean;
 }

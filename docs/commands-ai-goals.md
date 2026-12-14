@@ -821,7 +821,7 @@ tco project edit "Launch" --status done --dry-run --json
   - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
   - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：新しい AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を作り、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
   - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ新しい AI の部屋を作って `ai_instructions` を足します。
-  - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。
+  - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。同じノートかどうかはディスク上の実体で比べるので、シンボリックリンクのフォルダなど別の綴りで同じプロジェクトノートを指していても同じく断ります。
 - 編集オプションが 1 つも無い時は exit 1 です。既に同じ値で書き込みが 0 件の時は `changed: false`・`changedFields: []` で exit 0（`TCO_READONLY=1` でも exit 0）。
 - 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。
 
@@ -872,7 +872,7 @@ tco project talk "告知と集客" --mode advance --json
 - `--mode` の不正な値や空／空白だけの `<プロジェクト>` は、設定も Vault も読む前に `code: "invalid_argument"` で exit 1 になります。
 - ゴール機能がオフの Vault やゴール未設定のプロジェクトでも動作します（その場合は `# ゴールの道筋` と `ゴール：...` 行が省略されます）。つながるゴールのノートが読めない時は、`goal talk` と同じく道筋を出しません。
 - `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクのタスク・ゴール・プロジェクト・AI の部屋のフォルダの中も。ただし Vault の外を指すフォルダの中は見ません）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
-- つながっている既存タスク（サブタスク含む）は `このプロジェクトにある今のタスク：` に並びます。一覧に入るタスクの集合と各行の文字はプラグインと同じ。並びだけは、プラグインが Obsidian の列挙順、tco がパス順（Vault 相対パスの Unicode コードポイント順。言語設定に左右されません）です。タスクの `project_path` が Vault の中にあるファイルを指していれば、拡張子を問わずそのファイルに属すとみなし（プラグインの `resolveTaskProjectFile` と同じ）、`project` のリンクがこのプロジェクトでも一覧に入れません。指す先が無ければ、`project` のリンクで決めます。
+- つながっている既存タスク（サブタスク含む）は `このプロジェクトにある今のタスク：` に並びます。一覧に入るタスクの集合と各行の文字はプラグインと同じ。並びだけは、プラグインが Obsidian の列挙順、tco がパス順（Vault 相対パスの Unicode コードポイント順。言語設定に左右されません）です。タスクの `project_path` が Vault の中にある既存のファイルを指す時は、拡張子を問わずそのファイルで決めます（プラグインの `resolveTaskProjectFile` と同じ）。そのファイルが相談中のプロジェクトなら一覧に入り、別のファイルなら `project` の値にかかわらず一覧から外します。指す先が無い時は `project` のリンクで決めます。
 
 **案A（`tco` コマンド案内）：**
 
@@ -884,7 +884,7 @@ tco --vault '<Vault の絶対パス>' add --project='[[<プロジェクト>]]' -
 ```
 
 - `--vault` の固定・単一引用符・`-` で始まるパスへの `./`・制御文字の扱いは `goal talk` と同じです。フォルダ名だけに制御文字があってリンク（`[[ノート名]]`）は使える時は、パスで指す `project edit` だけを省き、`add --project` は残します。
-- `project edit --instructions` は、`ai_instructions` を `.md` のノートだけで解決し、frontmatter を YAML のマージキー（`<<:`）も読む形で読みます。そのため、依頼文が示す AI への指示（プラグインと同じ解決）と、`project edit` が書き込むファイルが同じにならないことがあります（`.md` 以外のファイルを指している、隣に同じ名前に `.md` を足したノートがある、マージキーでリンクを書いている）。古い形の指示ノート（新しい AI の部屋に移して書く）や、プロジェクトのノートを指すリンク（`project edit` が断る）も同じです。その時は `project edit` の行を載せず、どのファイルに書くかを本人と確かめるよう添えます（`add --project` の行は残します）。標準の AI の部屋（空の `AGENTS.md` を含む）は同じファイルになるので、行は載ります。
+- `project edit --instructions` は、`ai_instructions` を `.md` のノートだけで解決し、frontmatter を YAML のマージキー（`<<:`）も読む形で読みます。そのため、依頼文が示す AI への指示（プラグインと同じ解決）と、`project edit` が書き込むファイルが同じにならないことがあります（`.md` 以外のファイルを指している、隣に同じ名前に `.md` を足したノートがある、マージキーでリンクを書いている）。古い形の指示ノート（新しい AI の部屋に移して書く）や、プロジェクトのノートを指すリンク（`project edit` が断る。シンボリックリンクのフォルダなど別の綴りで同じノートを指す時も）も同じです。その時は `project edit` の行を載せず、どのファイルに書くかを本人と確かめるよう添えます（`add --project` の行は残します）。標準の AI の部屋（空の `AGENTS.md` を含む）は同じファイルになるので、行は載ります。
 - `add --project` のリンクは `tco project list` の `linkValue` と同じ値です。通常はノート名（`[[Project - 告知と集客]]`）を使い、同じノート名のノートがほかにある時だけパス（`[[TaskChute/Projects/Project - 告知と集客]]`）を使います。プラグインがタスクに書くのと同じ形で、プラグインのタスク一覧はリンクをノート名で照らします。
 - プロジェクトのノートとまったく同じ名前のタスクを足すと、プラグインで足した時と同じく、リンクがタスク自身に解決されます（`getFirstLinkpathDest` がタスクと同じフォルダのノートを先に見るため）。タスク名はノート名と変えてください（依頼文のコメントでも AI にそう添えます）。
 - プロジェクトのリンクが `#` や同じ名前のノートなどでプロジェクトに戻らない時は、`add --project` の行を載せず、改名を相談して打ち直す案内を添えます。
