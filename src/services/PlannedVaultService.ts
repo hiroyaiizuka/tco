@@ -31,7 +31,7 @@ export class PlannedVaultService extends VaultService {
   override getFolderState(vaultRelativeDir: string, options: { strict?: boolean } = {}): FolderState {
     const onDisk = super.getFolderState(vaultRelativeDir, options);
     if (onDisk.filled) return onDisk;
-    const absDir = this.resolve(vaultRelativeDir);
+    const absDir = this.resolveFolder(vaultRelativeDir, options.strict ?? false);
     const planned = [...this.overlay].filter(([, content]) => content !== null).map(([absPath]) => absPath);
     const inside = [...planned, ...this.plannedFolders]
       .map(absPath => relative(absDir, absPath))

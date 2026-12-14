@@ -25,7 +25,7 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
 
   describe('the task folder it chooses (TaskChute/Task, the older spelling, with no folderNames in the settings)', () => {
     /** `name` fails with EIO for `folder` the `nth` time it is called there (1-based), and only that once. */
-    const failOnce = (name: 'statSync' | 'readdirSync', folder: string, nth: number): void => {
+    const failOnce = (name: 'statSync' | 'readdirSync' | 'realpathSync', folder: string, nth: number): void => {
       const real = fs[name] as (...args: unknown[]) => unknown;
       let calls = 0;
       jest.spyOn(fs, name).mockImplementation(((path: unknown, ...rest: unknown[]) => {
@@ -68,6 +68,20 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
 
       expect(again.body.error).toBe(`tco could not list ${TASKS} (EIO: i/o error, statSync), ${cannotTell} Make the folder ` +
         'readable and run the command again.');
+    });
+
+    it('names the folder when only a dry run resolves its path again and cannot, writing nothing', async () => {
+      await addMarked();
+      const before = diskTree(box);
+      failOnce('realpathSync', 'TaskChute', 2);
+
+      const planned = await add('--source', 'gcal', '--source-id', 'abc', '--dry-run');
+      jest.restoreAllMocks();
+
+      expect(planned.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(planned.body.error).toBe(`tco could not list TaskChute/Tasks (EIO: i/o error, realpathSync), ${cannotTell} Make the ` +
+        'folder readable and run the command again.');
+      expect(diskTree(box)).toEqual(before);
     });
 
     it('names the folder when tco cannot resolve its path in the vault, writing nothing', async () => {

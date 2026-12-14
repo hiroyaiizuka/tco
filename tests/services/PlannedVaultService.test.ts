@@ -13,7 +13,7 @@ import { WritePlan } from '../../src/utils/writePlan';
 const NON_WRITING = new Set([
   'constructor',
   'resolve',
-  // Private; resolve for getFolderState and walkFiles, which only read.
+  // resolve for getFolderState and walkFiles, which only read.
   'resolveFolder',
   'getVaultName',
   'toVaultRelative',

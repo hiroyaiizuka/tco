@@ -134,7 +134,7 @@ export class VaultService {
    * resolve, for a folder a lookup that must see every note looks at (`strict`): a path tco cannot resolve (an I/O
    * error from realpath) is a folder it could not look at, named by its vault path.
    */
-  private resolveFolder(vaultRelativeDir: string, strict: boolean): string {
+  protected resolveFolder(vaultRelativeDir: string, strict: boolean): string {
     try {
       return this.resolve(vaultRelativeDir);
     } catch (err) {
