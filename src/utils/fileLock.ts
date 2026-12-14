@@ -1,0 +1,118 @@
+import { open, readFile, stat, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+
+/** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
+export interface LockTiming {
+  /** Give up after waiting this long for the holder. */
+  readonly waitMs: number;
+  /** A lock file older than this was left by a process that stopped; it is removed. Far above any holder's run. */
+  readonly staleMs: number;
+  /** How often to look again while waiting. */
+  readonly pollMs: number;
+}
+
+export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 10_000, staleMs: 30_000, pollMs: 20 };
+
+/** Thrown when another process holds the lock past `waitMs`. */
+export class LockBusyError extends Error {
+  constructor(readonly lockPath: string, readonly timing: LockTiming) {
+    super(`${lockPath} is held by another process`);
+    this.name = 'LockBusyError';
+  }
+}
+
+const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
+
+/**
+ * Create `path` only if nothing is there, holding `token`. False when it is taken. On Windows a lock file
+ * another process is deleting at this moment refuses to open (EPERM/EACCES): that is taken too, for a moment.
+ */
+async function createExclusive(path: string, token: string): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(path, 'wx');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EEXIST') return false;
+    if (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) return false;
+    throw err;
+  }
+  try {
+    await handle.writeFile(token, 'utf-8');
+    await handle.close();
+    return true;
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await unlink(path).catch(() => undefined);
+    throw err;
+  }
+}
+
+/** How old the file is by its mtime, or null when it is gone. */
+async function ageOf(path: string): Promise<number | null> {
+  try {
+    return Date.now() - (await stat(path)).mtimeMs;
+  } catch {
+    return null;
+  }
+}
+
+async function unlinkIfPresent(path: string): Promise<void> {
+  await unlink(path).catch(() => undefined);
+}
+
+/**
+ * Remove the lock file when it is older than staleMs. Removing goes through a second lock (`<path>.break`) and
+ * looks at the age again inside it, so two waiters that both found the same old file cannot remove it once and
+ * then the new holder's file a second time. True when the lock is gone (removed here, or released meanwhile).
+ */
+async function removeIfStale(path: string, token: string, timing: LockTiming): Promise<boolean> {
+  const age = await ageOf(path);
+  if (age === null) return true;
+  if (age <= timing.staleMs) return false;
+  const breaker = `${path}.break`;
+  if (!(await createExclusive(breaker, token))) {
+    // Another waiter is removing it; a breaker as old as a stale lock was left by one that stopped mid-way.
+    const breakerAge = await ageOf(breaker);
+    if (breakerAge !== null && breakerAge > timing.staleMs) await unlinkIfPresent(breaker);
+    return false;
+  }
+  try {
+    const again = await ageOf(path);
+    if (again === null) return true;
+    if (again <= timing.staleMs) return false;
+    await unlinkIfPresent(path);
+    return true;
+  } finally {
+    await unlinkIfPresent(breaker);
+  }
+}
+
+/** Remove the lock file only while it still holds this run's token (another run may have taken it over as stale). */
+async function release(path: string, token: string): Promise<void> {
+  try {
+    if (await readFile(path, 'utf-8') === token) await unlink(path);
+  } catch {
+    // Gone already, or unreadable: a file left behind is removed as stale later.
+  }
+}
+
+/**
+ * Run `fn` while holding the lock file at `path` (an absolute path whose folder exists): one process at a time
+ * per path on this machine. Waits for a holder, removes a stale lock, throws LockBusyError after waitMs.
+ * The lock file is removed when `fn` settles, whether it returns or throws.
+ */
+export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
+  const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
+  const deadline = Date.now() + timing.waitMs;
+  while (!(await createExclusive(path, token))) {
+    const gone = await removeIfStale(path, token, timing);
+    if (Date.now() >= deadline) throw new LockBusyError(path, timing);
+    await sleep(gone ? 0 : timing.pollMs);
+  }
+  try {
+    return await fn();
+  } finally {
+    await release(path, token);
+  }
+}

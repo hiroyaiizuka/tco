@@ -3,6 +3,7 @@ import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
+import { withFileLock, type LockTiming } from '../utils/fileLock.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -157,6 +158,16 @@ export class VaultService {
     } finally {
       await unlink(tmpPath).catch(() => undefined);
     }
+  }
+
+  /**
+   * Run `fn` holding the lock file at `vaultRelativePath` (utils/fileLock.ts), one tco at a time on this
+   * machine; its folder is made first, as createFile makes it. The lock file is gone when `fn` settles.
+   */
+  async withLock<T>(vaultRelativePath: string, fn: () => Promise<T>, timing?: LockTiming): Promise<T> {
+    const absPath = this.resolve(vaultRelativePath);
+    await mkdir(dirname(absPath), { recursive: true });
+    return withFileLock(absPath, fn, timing);
   }
 
   /**

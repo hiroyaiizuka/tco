@@ -117,6 +117,11 @@ export class PlannedVaultService extends VaultService {
     return content === undefined ? super.isTrashNameTaken(name) : content !== null;
   }
 
+  /** No lock file: a planned run writes nothing, so there is nothing to keep another tco away from. */
+  override async withLock<T>(_vaultRelativePath: string, fn: () => Promise<T>): Promise<T> {
+    return fn();
+  }
+
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
     if (this.fileExists(vaultRelativePath)) return false;
     await this.assertWritable(vaultRelativePath);
