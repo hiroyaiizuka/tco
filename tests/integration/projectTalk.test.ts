@@ -224,5 +224,18 @@ describe('tco project talk (LEV-472)', () => {
       expect(res.exitCode).toBeUndefined();
       expect(res.body.prompt).toContain('  - SymTask');
     });
+
+    itWithPosixPermissions('resolves ai_instructions to a non-Markdown file inside a symlinked AI rooms folder (P2-9)', async () => {
+      await writeNote('TaskChute/Goals/Goal - G.md', '---\nstatus: todo\n---\n');
+      await writeNote('ExternalRooms/Doc/AGENTS.MD', '');
+      await writeNote('TaskChute/Projects/Project - Doc.md', '---\nai_instructions: "[[TaskChute/AI/Projects/Doc/AGENTS.MD]]"\n---\n');
+      fs.mkdirSync(sandbox.path('TaskChute/AI'), { recursive: true });
+      fs.symlinkSync(sandbox.path('ExternalRooms'), sandbox.path('TaskChute/AI/Projects'));
+
+      const res = await runJson('project', 'talk', 'Doc');
+      expect(res.exitCode).toBeUndefined();
+      expect(res.body.warnings).toEqual([]);
+      expect(res.body.prompt).toContain(`このプロジェクトの AI への指示：${sandbox.path('TaskChute/AI/Projects/Doc/AGENTS.MD')}`);
+    });
   });
 });

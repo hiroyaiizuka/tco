@@ -74,6 +74,13 @@ describe('Plan A tco commands (talkCommands)', () => {
       ]);
     });
 
+    it('fences the block with more backticks than any run in a path, so ``` in a name does not close it', () => {
+      const lines = goalCommandLines({ vaultRoot: '/v', goalVaultPath: 'Goals/A ```x````.md', linkUnresolvable: false });
+      expect(lines[1]).toBe('`````sh');
+      expect(lines.at(-1)).toBe('`````');
+      expect(lines.slice(2, -1).filter(line => line.startsWith('```'))).toEqual([]);
+    });
+
     it.each(CONTROL_SAMPLES)('gives no command for a goal path with %j, only the rename note', char => {
       expect(goalCommandLines({ vaultRoot: '/v', goalVaultPath: `Goals/A${char}\`\`\`.md`, linkUnresolvable: false }))
         .toEqual([GOAL_CONTROL_NOTE]);

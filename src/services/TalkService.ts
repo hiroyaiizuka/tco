@@ -25,7 +25,7 @@ import {
 import { FORBIDDEN_WIKILINK_CHARS, listVaultAndTaskFiles } from './taskParent.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
-import { countNoteNames, readWikilinkPath, resolveLink, shortestLinktext } from '../utils/wikilink.js';
+import { countNoteNames, linkpathOf, readWikilinkPath, resolveLink, shortestLinktext } from '../utils/wikilink.js';
 
 export type { TalkMode };
 export { isTalkMode, TALK_MODES };
@@ -113,10 +113,13 @@ export class TalkService {
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles);
 
-    const shortest = shortestLinktext(target.path, countNoteNames(vaultFiles));
-    const projectLinkValue = `[[${shortest}]]`;
+    // The vault path form, not the shortest: `tco add --project` writes the value as given, and a new task
+    // named like the project (`Task/LP制作.md` holding `[[LP制作]]`) would take the shortest link itself.
+    // An exact vault path is matched before the task's own folder.
+    const linktext = linkpathOf(target.path);
+    const projectLinkValue = `[[${linktext}]]`;
     const sampleTaskPath = taskFolder ? `${taskFolder}/task.md` : 'task.md';
-    const linkUnresolvable = FORBIDDEN_WIKILINK_CHARS.test(shortest) ||
+    const linkUnresolvable = FORBIDDEN_WIKILINK_CHARS.test(linktext) ||
       resolveTaskProjectPath(sampleTaskPath, { project: projectLinkValue }, vaultFiles) !== target.path;
 
     const prompt = buildProjectTalkPrompt(
@@ -156,7 +159,10 @@ export class TalkService {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
     // The complement of listMarkdownFiles (which keeps only names ending in lower-case `.md`), so `AGENTS.MD` is in one of the two.
-    const otherFiles = (await this.vault.listFiles('')).filter(file => !file.endsWith('.md'));
+    // The walk from the root does not enter a symlinked folder, so the AI rooms and projects folders are walked too, as for vaultFiles.
+    const folders = ['', this.pathService.getAiProjectsPath(), this.pathService.getProjectFolderPath()];
+    const listed = await Promise.all(folders.map(folder => this.vault.listFiles(folder)));
+    const otherFiles = [...new Set(listed.flat())].filter(file => !file.endsWith('.md'));
     const target = resolveLink(link, projectPath, [...vaultFiles, ...otherFiles].sort());
     if (!target) {
       warnings.push({

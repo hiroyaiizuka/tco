@@ -134,6 +134,21 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     runExamples(vaultA, vaultB, all.flatMap(exampleLines));
   });
 
+  it('a task named like the project still links to the project, not to itself', () => {
+    const { vaultA, vaultB } = seedVaults('vault-a', { goals: 'TaskChute/Goals', projects: 'TaskChute/Projects' }, {
+      goal: 'Goal - 講座を出す',
+      project: 'LP制作',
+    });
+    const [, , projectPrompt] = prompts(vaultA, vaultB, '講座を出す', 'LP制作');
+    const [line] = exampleLines(projectPrompt).filter(example => exampleArgs(example).slice(2, 4).join(' ') === 'add --project');
+    const added = tco(vaultB, exampleArgs(line, { '<タスク名>': 'LP制作' }).filter(arg => arg !== '--dry-run'));
+    expect({ status: added.status, stderr: added.stderr }).toEqual({ status: 0, stderr: '' });
+
+    const shown = tco(vaultB, ['--vault', vaultA, 'project', 'show', 'TaskChute/Projects/LP制作.md', '--json']);
+    const tasks = (JSON.parse(shown.stdout) as { tasks: Array<{ path: string }> }).tasks.map(task => task.path);
+    expect(tasks).toEqual([(JSON.parse(added.stdout) as { filePath: string }).filePath]);
+  });
+
   it('names and lines the AI fills in that start with - (they come after --)', () => {
     const { vaultA, vaultB } = seedVaults('vault-a', { goals: 'TaskChute/Goals', projects: 'TaskChute/Projects' }, {
       goal: 'Goal - 講座を出す',

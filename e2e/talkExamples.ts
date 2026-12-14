@@ -45,7 +45,7 @@ export function shellWords(line: string): string[] {
 
 /** The `tco …` lines of the prompt's sh block. */
 export function exampleLines(prompt: string): string[] {
-  const block = prompt.match(/```sh\n([\s\S]*?)\n```/)?.[1] ?? '';
+  const block = prompt.match(/(`{3,})sh\n([\s\S]*?)\n\1(?!`)/)?.[2] ?? '';
   return block.split('\n').filter(line => line.startsWith('tco '));
 }
 

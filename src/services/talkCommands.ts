@@ -84,8 +84,15 @@ function slot(label: string): string {
   return `'<${label}>'`;
 }
 
+/** A code fence longer than any run of backticks in `lines` (a path may hold ```), and at least 3. */
+function fenceFor(lines: readonly string[]): string {
+  const runs = lines.flatMap(line => line.match(/`+/g) ?? []).map(run => run.length);
+  return '`'.repeat(Math.max(3, ...runs.map(length => length + 1)));
+}
+
 function commandBlock(examples: readonly string[], notes: ReadonlySet<NoteKey>): string[] {
-  const block = examples.length > 0 ? [COMMAND_HEADING, '```sh', QUOTING, ...examples, '```'] : [];
+  const fence = fenceFor(examples);
+  const block = examples.length > 0 ? [COMMAND_HEADING, `${fence}sh`, QUOTING, ...examples, fence] : [];
   const order: NoteKey[] = [
     'projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectPathControl', 'projectControl', 'projectLink',
   ];
