@@ -84,6 +84,8 @@ describe('tco add --source / --source-id at once (CLI E2E)', () => {
     expect(hiddenInTaskFolder(sandbox)).toEqual([]);
   });
 
+  // Only that the add ends with the task: the holder may end before this add first looks. That the add waits while the
+  // holder runs is shown by tests/integration/add-external-lock.test.ts, which sees the add ask whether the pid runs.
   it('goes on once the process that holds the lock has ended', async () => {
     const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' });
     children.push(holder);

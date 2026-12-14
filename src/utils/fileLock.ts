@@ -281,7 +281,7 @@ const SAME_FOLDER: SameFolder = async () => true;
 /**
  * Run `fn` while holding the lock file at `path` (an absolute path in a folder that exists). While another process
  * holds it, look again every pollMs; after waitMs, LockBusyError. A lock whose holder no longer runs on this
- * machine is removed and taken. Anything at the path that is not a lock tco made: ForeignLockError at once. Right
+ * machine is removed and taken. Anything at the path that tco does not make there: ForeignLockError at once. Right
  * before each file it makes or removes, `sameFolder` is asked; when the folder changed, FolderChangedError.
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
