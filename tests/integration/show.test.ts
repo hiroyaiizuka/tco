@@ -11,6 +11,7 @@ const INSTANCE = `${DAILY}::${DAY}`;
 const TOP_KEYS = [
   'success', 'taskId', 'name', 'title', 'filePath', 'frontmatter', 'body', 'scheduledTime', 'estimatedMinutes', 'project',
   'projectPath', 'reminderTime', 'isRoutine', 'isAiTask', 'routine', 'targetDate', 'date', 'instances', 'shownOnDate', 'ai', 'lastAiRun', 'actions', 'parent', 'subtasks',
+  'externalSource', 'externalId',
 ];
 
 type Body = Record<string, unknown> & { instances: Array<Record<string, unknown>> };
@@ -57,6 +58,8 @@ describe('tco show', () => {
       actions: [],
       parent: null,
       subtasks: [],
+      externalSource: null,
+      externalId: null,
     });
     expect(body.instances[0]).toMatchObject({ instanceId: INSTANCE, state: 'idle', slotKey: '8:00-12:00', comments: [] });
   });
