@@ -109,16 +109,15 @@ export class TaskLoaderService {
   /**
    * Every note in the task folder, read once, with what came of it: a task (with its marker, when it has one),
    * a note whose frontmatter tco cannot parse, or one it could not read (permissions, I/O). A note removed
-   * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note), a
-   * task folder of either spelling that is there but cannot be looked at or listed is an UnlistableFolderError,
-   * not a folder without notes.
+   * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note),
+   * each read that decides where to look and what is there is whole or an UnreadableError: the plugin's settings
+   * (SettingsService.assertRead), the choice of the task folder's spelling, and its listing (VaultService).
    */
   async readTaskNotes({ strict = false }: { strict?: boolean } = {}): Promise<TaskNote[]> {
-    if (strict) {
-      for (const folder of this.pathService.getGroupFolderSpellings('task')) this.vault.assertFolderListable(folder);
-    }
+    if (strict) this.settingsService.assertRead();
+    const taskFolderPath = this.pathService.getTaskFolderPath({ strict });
     const notes: TaskNote[] = [];
-    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath(), { strict })) {
+    for (const filePath of await this.vault.listMarkdownFiles(taskFolderPath, { strict })) {
       let raw: string;
       try {
         raw = await this.vault.readFile(filePath);
@@ -126,15 +125,17 @@ export class TaskLoaderService {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
         continue;
       }
-      const marker = readExternalMarker(raw);
+      let read: { keys: string[]; task: TaskData };
       try {
         const { data } = this.frontmatterService.parseString(raw);
-        const task = this.buildTaskData(filePath, data);
-        const keys = Object.keys(data);
-        notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
+        read = { keys: Object.keys(data), task: this.buildTaskData(filePath, data) };
       } catch {
-        notes.push({ kind: 'unparsed', filePath, marker });
+        notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw) });
+        continue;
       }
+      const { keys, task } = read;
+      const marker = readExternalMarker(raw, keys);
+      notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
     }
     return notes;
   }

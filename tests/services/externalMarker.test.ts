@@ -175,6 +175,19 @@ describe('readExternalMarker', () => {
     expect(markerOfFrontmatter({ external_id: 'abc' })).toBeNull();
     expect(readExternalMarker('external_source: gcal\nexternal_id: abc\n')).toEqual({ kind: 'none' });
   });
+
+  it('cannot decide when tco\'s task reader read a marker key at the top level and Obsidian read neither', () => {
+    const closingWithSpace = noteWith(['external_source: gcal', 'external_id: abc']).replace(/\n---\n/u, '\n--- \n');
+    expect(readExternalMarker(closingWithSpace, ['target_date', 'taskId', 'external_source', 'external_id'])).toEqual({ kind: 'undecidable' });
+    expect(readExternalMarker(noteWith(['title: x']), ['target_date', 'external_id'])).toEqual({ kind: 'undecidable' });
+  });
+
+  it('takes no value from tco\'s task reader: a marker key both read is decided by Obsidian\'s reading alone', () => {
+    const keys = ['target_date', 'taskId', 'external_source', 'external_id'];
+    expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: 12345']), keys)).toEqual({ kind: 'none' });
+    expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: abc']), keys)).toEqual(marker('abc'));
+    expect(readExternalMarker(noteWith(['title: x']), ['target_date', 'title'])).toEqual({ kind: 'none' });
+  });
 });
 
 describe('tasksWithMarkerOnDay', () => {

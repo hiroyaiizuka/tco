@@ -1,10 +1,11 @@
 import { basename } from 'node:path';
 import type { TaskData } from '../types/index.js';
 import type { TaskLoaderService, TaskNote } from './TaskLoaderService.js';
-import { UnlistableFolderError, type VaultService } from './VaultService.js';
+import type { VaultService } from './VaultService.js';
 import { sameMarker, tasksWithMarkerOnDay, type ExternalMarker } from './externalMarker.js';
 import { FolderChangedError, ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
+import { UnreadableError } from '../utils/unreadable.js';
 
 /** The note a marked add finds on its day instead of writing one, and any more notes with the marker on that day. */
 export interface MarkedTaskFound {
@@ -83,8 +84,9 @@ function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, d
 /**
  * The first note by vault path holding `marker` on `dateKey`, the day as `tco list` decides it (also when the
  * day's list no longer shows it after `tco delete`). One task per marker per day: a note with the marker on
- * another day is not it, and is only read. Null when there is none. Throws, rather than answer null, when a note
- * it could not read may hold the marker.
+ * another day is not it, and is only read. Null when there is none. Throws, rather than answer null, when any read
+ * it takes the answer from failed (the plugin's settings, the task folder's choice and listing, a note, its
+ * frontmatter or its day), as that answer may be wrong.
  */
 export async function findMarkedTask(
   loader: TaskLoaderService,
@@ -96,9 +98,8 @@ export async function findMarkedTask(
   try {
     notes = await loader.readTaskNotes({ strict: true });
   } catch (err) {
-    if (!(err instanceof UnlistableFolderError)) throw err;
-    throw new TcoError('io_error', `tco could not list ${err.folder} (${(err.reason as Error).message}), ` +
-      `${cannotTell(marker, dateKey)} Make the folder readable and run the command again.`);
+    if (!(err instanceof UnreadableError)) throw err;
+    throw new TcoError('io_error', `${err.what}, ${cannotTell(marker, dateKey)} ${err.fix}`);
   }
   refuseUnsureNotes(notes, marker, dateKey);
   const tasks = notes.flatMap(note => (note.kind === 'task' ? [note.task] : []));

@@ -28,8 +28,8 @@ export class PlannedVaultService extends VaultService {
   }
 
   /** As on disk, with the folders and notes planned so far: a planned note's folders exist and are filled. */
-  override getFolderState(vaultRelativeDir: string): FolderState {
-    const onDisk = super.getFolderState(vaultRelativeDir);
+  override getFolderState(vaultRelativeDir: string, options: { strict?: boolean } = {}): FolderState {
+    const onDisk = super.getFolderState(vaultRelativeDir, options);
     if (onDisk.filled) return onDisk;
     const absDir = this.resolve(vaultRelativeDir);
     const planned = [...this.overlay].filter(([, content]) => content !== null).map(([absPath]) => absPath);

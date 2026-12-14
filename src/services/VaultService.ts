@@ -7,6 +7,7 @@ import { FolderChangedError, withFileLock, type LockTiming } from '../utils/file
 import { pinFolder } from '../utils/folderIdentity.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
 
 /** Snapshot of a file read from the vault, used for CAS optimistic-lock writes. */
 export interface VaultFileSnapshot {
@@ -43,24 +44,20 @@ function realPathOrNull(absPath: string): string | null {
   }
 }
 
-/** A missing folder (or a file in the way of one): what a listing takes for no notes. */
-const isMissing = (err: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '');
-
 /**
- * A listing that must see every note (tco add's lookup) could not look at or list `folder` (a vault path), which is
- * there: permissions or I/O, anything but "not there".
+ * `folder` (a vault path) is there, or may be, but tco could not look at or list it (permissions, I/O: anything
+ * but "not there"), so a lookup that must see every note cannot take it for an empty or a missing folder.
  */
-export class UnlistableFolderError extends Error {
-  constructor(readonly folder: string, readonly reason: unknown) {
-    super(`${folder} could not be listed: ${(reason as Error).message}`);
-    this.name = 'UnlistableFolderError';
-  }
-}
+const unlistable = (folder: string, reason: unknown): UnreadableError =>
+  new UnreadableError(`tco could not list ${folder} (${(reason as Error).message})`, 'Make the folder readable and run the command again.');
 
-/** How to list a folder: also its sub folders (the default), and whether a folder that cannot be listed throws. */
+/** How to list a folder: also its sub folders (the default), and whether what a listing passes over throws. */
 export interface ListOptions {
   recursive?: boolean;
-  /** UnlistableFolderError for a folder that is there but cannot be looked at or listed, instead of no files. */
+  /**
+   * Every note must be seen (tco add's lookup): an UnreadableError for a folder that is there but cannot be looked
+   * at or listed, and for a link, which tco does not follow (Obsidian may), instead of passing over them.
+   */
   strict?: boolean;
 }
 
@@ -306,21 +303,26 @@ export class VaultService {
   /**
    * Whether a folder exists inside the vault and holds at least one non-hidden
    * entry (matching Obsidian's TFolder.children, which skips dotfiles like .DS_Store).
+   * A folder tco cannot look at is missing, and one it cannot list is empty, unless `strict`: then either is an
+   * UnreadableError, and only "not there" (ENOENT, ENOTDIR) is a missing folder.
    */
-  getFolderState(vaultRelativeDir: string): FolderState {
+  getFolderState(vaultRelativeDir: string, { strict = false }: { strict?: boolean } = {}): FolderState {
     const absDir = this.resolve(vaultRelativeDir);
     let info;
     try {
       info = statSync(absDir);
-    } catch {
+    } catch (err) {
+      if (strict && !isMissing(err)) throw unlistable(vaultRelativeDir, err);
       return { exists: false, filled: false };
     }
     if (!info.isDirectory()) return { exists: false, filled: false };
     try {
       const entries = readdirSync(absDir);
       return { exists: true, filled: entries.some(name => !name.startsWith('.')) };
-    } catch {
-      return { exists: true, filled: false };
+    } catch (err) {
+      if (!strict) return { exists: true, filled: false };
+      if (isMissing(err)) return { exists: false, filled: false };
+      throw unlistable(vaultRelativeDir, err);
     }
   }
 
@@ -337,23 +339,10 @@ export class VaultService {
 
   /**
    * List all .md files in a directory (recursive, unless `recursive: false`: only those right in it). A folder
-   * that is not there has none; one that cannot be looked at has none too, unless `strict`.
+   * that is not there has none; one that cannot be looked at has none too, and links are passed over, unless `strict`.
    */
   async listMarkdownFiles(vaultRelativeDir: string, { recursive = true, strict = false }: ListOptions = {}): Promise<string[]> {
     return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'), strict);
-  }
-
-  /**
-   * For a lookup that must see every note: UnlistableFolderError when the folder is there but cannot be looked at
-   * or listed, which getFolderState takes for a missing or an empty folder. Reads only.
-   */
-  assertFolderListable(vaultRelativeDir: string): void {
-    const absDir = this.resolve(vaultRelativeDir);
-    try {
-      if (statSync(absDir).isDirectory()) readdirSync(absDir);
-    } catch (err) {
-      if (!isMissing(err)) throw new UnlistableFolderError(vaultRelativeDir, err);
-    }
   }
 
   /**
@@ -370,7 +359,7 @@ export class VaultService {
     try {
       info = statSync(absDir);
     } catch (err) {
-      if (strict && !isMissing(err)) throw new UnlistableFolderError(vaultRelativeDir, err);
+      if (strict && !isMissing(err)) throw unlistable(vaultRelativeDir, err);
       return [];
     }
     if (!info.isDirectory()) return [];
@@ -385,13 +374,17 @@ export class VaultService {
         if (!strict) throw err;
         // Removed since it was seen: no notes in it.
         if (isMissing(err)) return;
-        throw new UnlistableFolderError(currentRelativeDir, err);
+        throw unlistable(currentRelativeDir, err);
       }
 
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
         const childAbsPath = join(currentAbsDir, entry.name);
         const childRelativePath = currentRelativeDir ? `${currentRelativeDir}/${entry.name}` : entry.name;
+        if (strict && entry.isSymbolicLink()) {
+          throw new UnreadableError(`${childRelativePath} is a link, which tco does not follow and Obsidian may`,
+            `Put the note or folder itself there, or move the link out of ${baseRelativeDir}, and run the command again.`);
+        }
 
         if (entry.isDirectory()) {
           if (recursive) await walk(childAbsPath, childRelativePath);

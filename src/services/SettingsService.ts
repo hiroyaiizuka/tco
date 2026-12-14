@@ -3,6 +3,7 @@ import type { VaultService } from './VaultService.js';
 import { FOLDER_NAME_PAIRS, type FolderKind, type FolderNameChoices } from './folderNames.js';
 import { DEFAULT_GOAL_TITLE_PREFIX, DEFAULT_PROJECT_TITLE_PREFIX } from './goalConfig.js';
 import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/security.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
 
 /** The TaskChute plugin's folder in the vault. */
 export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
@@ -111,28 +112,44 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
 
 export class SettingsService {
   private settings: TaskChuteSettings | null = null;
+  /** Why data.json, which is there or may be, could not be read as JSON: the defaults stand in for it. */
+  private unread: string | null = null;
 
   constructor(private readonly vault: VaultService) {}
 
-  /** Load settings from data.json */
+  /**
+   * Load settings from data.json. One that is not there, or is JSON but no object (which the plugin reads as no
+   * settings too), gives the defaults. So does one that cannot be read or is not JSON, for every command but
+   * tco add's lookup of a marker (assertRead).
+   */
   async loadSettings(): Promise<TaskChuteSettings> {
     if (this.settings) return this.settings;
+    this.settings = { ...DEFAULT_SETTINGS, ...await this.readSettingsFile() };
+    return this.settings;
+  }
 
-    if (!this.vault.fileExists(SETTINGS_PATH)) {
-      this.settings = { ...DEFAULT_SETTINGS };
-      return this.settings;
-    }
-
+  private async readSettingsFile(): Promise<Partial<TaskChuteSettings>> {
+    // existsSync also says "not there" when tco may not look (a folder it cannot search); the read tells which.
+    const seen = this.vault.fileExists(SETTINGS_PATH);
+    let parsed: unknown;
     try {
-      const raw = await this.vault.readFile(SETTINGS_PATH);
-      const rawParsed = JSON.parse(raw) as Record<string, unknown>;
-      const safeFields = pickAllowedKeys<Record<string, unknown>>(rawParsed, ALLOWED_SETTINGS_KEYS);
-      this.settings = { ...DEFAULT_SETTINGS, ...normalizeSettings(safeFields) };
-      return this.settings;
-    } catch {
-      this.settings = { ...DEFAULT_SETTINGS };
-      return this.settings;
+      parsed = JSON.parse(await this.vault.readFile(SETTINGS_PATH));
+    } catch (err) {
+      if (seen || !isMissing(err)) this.unread = (err as Error).message;
+      return {};
     }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    return normalizeSettings(pickAllowedKeys<Record<string, unknown>>(parsed as Record<string, unknown>, ALLOWED_SETTINGS_KEYS));
+  }
+
+  /**
+   * For a lookup that must not run on the defaults when data.json says otherwise: an UnreadableError when data.json
+   * is there, or tco cannot tell, but could not be read as JSON. Settings that were read, or are not there, pass.
+   */
+  assertRead(): void {
+    if (this.unread === null) return;
+    throw new UnreadableError(`tco could not read ${SETTINGS_PATH} (${this.unread}), which says where the task folder is`,
+      'Make the file readable, as valid JSON, and run the command again.');
   }
 
   /** Get cached settings (must call loadSettings first) */

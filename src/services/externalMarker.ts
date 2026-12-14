@@ -67,8 +67,9 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
 
 /**
  * A note's marker: there (with the frontmatter's top-level keys, as Obsidian reads them), not there, or
- * undecidable (Obsidian cannot read the frontmatter, and it holds `external_` or an escape that can spell a key,
- * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see).
+ * undecidable: Obsidian cannot read the frontmatter, and it holds `external_` or an escape that can spell a key,
+ * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see; or tco's
+ * task reader finds a marker key at the top level where Obsidian finds neither (they found other blocks).
  */
 export type MarkerReading =
   | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
@@ -82,26 +83,35 @@ const NO_MARKER: MarkerReading = { kind: 'none' };
  */
 const KEY_ESCAPE = /\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|\r?$)/mu;
 
+const UNDECIDABLE: MarkerReading = { kind: 'undecidable' };
+
+const isMarkerKey = (key: string): boolean => key === EXTERNAL_SOURCE_KEY || key === EXTERNAL_ID_KEY;
+
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
  * after a leading BOM. An unquoted `123_456` or `0b101` is that string, `12345` or `0o17` a number (no marker),
  * as the plugin sees them after it rewrites the block without the quotes YAML 1.2 does not need.
- * The one reader behind tco list, tco show and tco add's lookup.
+ * The one reader behind tco list, tco show and tco add's lookup. `taskKeys` are the top-level keys tco's task
+ * reader (gray-matter) read from the same text: with a marker key among them where Obsidian reads neither (a
+ * delimiter line `--- ` with a space after it is one for gray-matter, none for Obsidian), the note is undecidable.
+ * Their values never make a marker.
  */
-export function readExternalMarker(raw: string): MarkerReading {
+export function readExternalMarker(raw: string, taskKeys: readonly string[] = []): MarkerReading {
   const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
   const yaml = frontMatterYaml(text);
+  const noKeyForObsidian = taskKeys.some(isMarkerKey) ? UNDECIDABLE : NO_MARKER;
   // A key can be spelled with an escape ("external\x5fsource"): only a block with neither `external_` nor a
   // backslash cannot hold one, and only that one goes unread.
-  if (yaml === null || (!yaml.includes('external_') && !yaml.includes('\\'))) return NO_MARKER;
+  if (yaml === null || (!yaml.includes('external_') && !yaml.includes('\\'))) return noKeyForObsidian;
   let frontmatter;
   try {
     frontmatter = readFrontMatter(text);
   } catch {
-    return yaml.includes('external_') || KEY_ESCAPE.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
+    return yaml.includes('external_') || KEY_ESCAPE.test(yaml) ? UNDECIDABLE : noKeyForObsidian;
   }
   const marker = markerOfFrontmatter(frontmatter);
-  return marker ? { kind: 'marker', marker, keys: Object.keys(frontmatter) } : NO_MARKER;
+  if (marker) return { kind: 'marker', marker, keys: Object.keys(frontmatter) };
+  return Object.keys(frontmatter).some(isMarkerKey) ? NO_MARKER : noKeyForObsidian;
 }
 
 export const sameMarker = (a: ExternalMarker, b: ExternalMarker): boolean => a.source === b.source && a.id === b.id;

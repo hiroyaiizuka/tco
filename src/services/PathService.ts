@@ -8,7 +8,12 @@ const SUBDIR_AI_LOGS = 'AI/Logs';
 const SUBDIR_AI_PROJECTS = 'AI/Projects';
 
 export interface FolderStateReader {
-  getFolderState(vaultRelativeDir: string): FolderState;
+  getFolderState(vaultRelativeDir: string, options?: { strict?: boolean }): FolderState;
+}
+
+/** How a folder kind is chosen: `strict` (tco add's lookup) when a folder that cannot be looked at must stop the command. */
+export interface FolderChoice {
+  strict?: boolean;
 }
 
 /**
@@ -20,7 +25,8 @@ export interface FolderStateReader {
  * so reads and writes within one command always agree.
  */
 export class PathService {
-  private readonly decided = new Map<FolderKind, string>();
+  /** Each kind's folder as first chosen, and whether that choice read every folder it looked at (`strict`). */
+  private readonly decided = new Map<FolderKind, { path: string; strict: boolean }>();
 
   constructor(
     private readonly settings: TaskChuteSettings,
@@ -50,10 +56,14 @@ export class PathService {
     return this.join(this.resolveBase(), GROUP);
   }
 
-  /** <base>/TaskChute/<Task|Tasks, …>, whichever this vault uses. Decided once per kind. */
-  getGroupFolderPath(kind: FolderKind): string {
+  /**
+   * <base>/TaskChute/<Task|Tasks, …>, whichever this vault uses. Decided once per kind, and kept for every later
+   * call: a strict choice reads each spelling it looks at or throws (VaultService.getFolderState), so a failed look
+   * never picks the other spelling. A strict call after a lenient choice chooses again, strictly.
+   */
+  getGroupFolderPath(kind: FolderKind, { strict = false }: FolderChoice = {}): string {
     const cached = this.decided.get(kind);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined && (cached.strict || !strict)) return cached.path;
 
     const group = this.groupPath();
     const { singular, plural } = FOLDER_NAME_PAIRS[kind];
@@ -62,22 +72,16 @@ export class PathService {
       singular,
       plural,
       remembered,
-      stateOf: name => this.vault.getFolderState(this.join(group, name)),
+      stateOf: name => this.vault.getFolderState(this.join(group, name), { strict }),
     });
     const resolved = this.join(group, decision.name);
-    this.decided.set(kind, resolved);
+    this.decided.set(kind, { path: resolved, strict });
     return resolved;
   }
 
-  /** Both spellings of a folder kind (<base>/TaskChute/Tasks and …/Task): the folders getGroupFolderPath looks at to choose. */
-  getGroupFolderSpellings(kind: FolderKind): string[] {
-    const { singular, plural } = FOLDER_NAME_PAIRS[kind];
-    return [this.join(this.groupPath(), plural), this.join(this.groupPath(), singular)];
-  }
-
   /** Get <base>/TaskChute/Tasks (or Task in older vaults) folder path */
-  getTaskFolderPath(): string {
-    return this.getGroupFolderPath('task');
+  getTaskFolderPath(choice: FolderChoice = {}): string {
+    return this.getGroupFolderPath('task', choice);
   }
 
   /** Get <base>/TaskChute/Logs (or Log in older vaults) folder path */
