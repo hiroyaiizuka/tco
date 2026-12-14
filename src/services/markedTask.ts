@@ -52,7 +52,7 @@ export function duplicateMarkerWarnings(found: MarkedTaskFound): DuplicateMarker
     code: 'duplicate-external-marker',
     path: duplicate.filePath,
     message: `${duplicate.filePath} also has external_source "${marker?.source}" and external_id "${marker?.id}"; ` +
-      `tco answered with ${found.task.filePath}, the first by path, and changed neither.`,
+      `tco answered with ${found.task.filePath}, the first by path, and changed none of them.`,
   }));
 }
 
@@ -91,7 +91,7 @@ export async function withMarkerLock<T>(
     if (!(err instanceof LockBusyError)) throw err;
     throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +
       `${marker.id}) and has held ${lockPath} for over ${Math.round(err.timing.waitMs / 1000)} seconds; nothing was written. ` +
-      'Run the command again when that tco is done. Do not remove the lock file by hand: one a tco left when it stopped ' +
+      'Run the command again when that tco is done. Do not remove the lock file by hand while a tco may hold it: one a tco left when it stopped ' +
       `is removed by the next tco, once nobody has refreshed it for ${Math.round(err.timing.staleMs / 1000)} seconds.`);
   }
 }

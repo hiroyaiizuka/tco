@@ -223,6 +223,20 @@ describe('tco add --source / --source-id', () => {
     expect(diskTree(box)).toEqual(before);
   });
 
+  it('warns once for each other note when three hold the marker, and says it changed none of them', async () => {
+    const first = await add('会議', '--date', MON, ...GCAL);
+    const note = await box.readText(`${TASKS}/会議.md`);
+    await box.write(`${TASKS}/0 写し.md`, note.replace(first.body.taskId as string, 'tc-task-copied'));
+    await box.write(`${TASKS}/1 写し.md`, note.replace(first.body.taskId as string, 'tc-task-copied-2'));
+
+    const again = await add('会議', '--date', MON, ...GCAL);
+
+    expect(again.body).toMatchObject({ alreadyExists: true, filePath: `${TASKS}/0 写し.md` });
+    const warnings = again.body.warnings as Array<{ path: string; message: string }>;
+    expect(warnings.map(warning => warning.path)).toEqual([`${TASKS}/1 写し.md`, `${TASKS}/会議.md`]);
+    for (const warning of warnings) expect(warning.message).toMatch(/the first by path, and changed none of them\.$/);
+  });
+
   it('skips a note it cannot read, as tco list does', async () => {
     await box.write(`${TASKS}/壊れた.md`, '---\nfoo: [unclosed\n---\n');
     const first = await add('会議', '--date', MON, ...GCAL);
