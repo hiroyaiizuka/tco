@@ -1,0 +1,104 @@
+import { existsSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
+
+const QUICK: LockTiming = { waitMs: 150, staleMs: 60_000, pollMs: 5 };
+
+describe('withFileLock', () => {
+  let dir: string;
+  let lock: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'tco-lock-'));
+    lock = join(dir, '.x.lock');
+  });
+
+  it('holds the lock file while fn runs and removes it after, returning what fn returns', async () => {
+    const result = await withFileLock(lock, async () => {
+      expect(existsSync(lock)).toBe(true);
+      return 42;
+    }, QUICK);
+
+    expect(result).toBe(42);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('removes the lock file when fn throws, and passes the error on', async () => {
+    await expect(withFileLock(lock, async () => {
+      throw new Error('boom');
+    }, QUICK)).rejects.toThrow('boom');
+
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('runs one holder at a time: the others wait and then run, in turn', async () => {
+    let inside = 0;
+    let most = 0;
+    const order: number[] = [];
+    await Promise.all([0, 1, 2, 3, 4, 5].map(n => withFileLock(lock, async () => {
+      inside += 1;
+      most = Math.max(most, inside);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      order.push(n);
+      inside -= 1;
+    }, { waitMs: 5_000, staleMs: 60_000, pollMs: 2 })));
+
+    expect(most).toBe(1);
+    expect(order.sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('gives up with LockBusyError after waitMs while a fresh lock is held, leaving that lock alone', async () => {
+    writeFileSync(lock, 'someone else');
+    const fn = jest.fn(async () => undefined);
+
+    await expect(withFileLock(lock, fn, QUICK)).rejects.toBeInstanceOf(LockBusyError);
+
+    expect(fn).not.toHaveBeenCalled();
+    expect(readdirSync(dir)).toEqual(['.x.lock']);
+  });
+
+  it('removes a lock left older than staleMs and runs', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).resolves.toBe('ran');
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('removes a stale breaker left by a waiter that stopped while removing, and then the stale lock', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    writeFileSync(`${lock}.break`, 'a waiter that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+    utimesSync(`${lock}.break`, old, old);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).resolves.toBe('ran');
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('does not remove a stale lock while a fresh breaker shows another waiter is removing it', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    writeFileSync(`${lock}.break`, 'another waiter, right now');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+    expect(readdirSync(dir).sort()).toEqual(['.x.lock', '.x.lock.break']);
+  });
+
+  it('leaves a lock another run took over: release removes only its own', async () => {
+    await withFileLock(lock, async () => {
+      writeFileSync(lock, 'taken over as stale by another run');
+    }, QUICK);
+
+    expect(readdirSync(dir)).toEqual(['.x.lock']);
+  });
+
+  it('fails at once when the folder is not there', async () => {
+    await expect(withFileLock(join(dir, 'missing', '.x.lock'), async () => undefined, QUICK))
+      .rejects.toMatchObject({ code: 'ENOENT' });
+  });
+});
