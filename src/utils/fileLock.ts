@@ -19,14 +19,16 @@ export interface LockTiming {
 export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 30_000, pollMs: 20 };
 
 /**
- * What held the lock at the last look: a process (`runs` false when its pid is gone but another waiter's
- * `breaker` file, left by a waiter that was killed, keeps the lock from being removed); a file with no whole token
- * yet (made a moment ago and being written, or left by a process killed right after making it); or nothing that
- * stayed (another process took or released it as this one looked).
+ * What held the lock at the last look: a process (`runs` false when its pid is gone but a `breaker` file, of
+ * another waiter removing the lock or of one killed while it did, keeps the lock from being removed); a file with
+ * no whole token yet (made a moment ago and being written, or left by a process killed right after making it); a
+ * file Windows would not let this process open (another program has it open, or a process is removing it); or
+ * nothing that stayed (another process took or released it as this one looked).
  */
 export type LockHolder =
   | { readonly kind: 'process'; readonly pid: number; readonly runs: boolean; readonly breaker: string } |
   { readonly kind: 'no-token' } |
+  { readonly kind: 'unopenable' } |
   { readonly kind: 'changing' };
 
 /** Thrown after waitMs while the lock is held. */
@@ -194,7 +196,8 @@ const breakerOf = (path: string, dead: Token): string => `${path}.${dead.random}
 
 function holderOf(path: string, seen: Seen, alive: boolean): LockHolder {
   if (seen.kind === 'token') return { kind: 'process', pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) };
-  return seen.kind === 'no-token' ? { kind: 'no-token' } : { kind: 'changing' };
+  if (seen.kind === 'no-token') return { kind: 'no-token' };
+  return seen.kind === 'busy' ? { kind: 'unopenable' } : { kind: 'changing' };
 }
 
 /**

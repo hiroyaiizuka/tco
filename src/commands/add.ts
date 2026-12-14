@@ -1,6 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
 import { markerFields, printFound } from './addFound.js';
-import { aiTaskSpecOf, PROMPT_FILE, readAiTaskRequest, type AiTaskOptions } from '../services/aiTaskRequest.js';
+import { aiTaskSpecOf, PROMPT_FILE, readAiTaskRequest, type AiTaskOptions } from './addAi.js';
 import { checkMarkedTaskName, markerFromOptions, markerFrontmatterLines } from '../services/externalMarker.js';
 import { goalsFolderOf, type GoalWarning } from '../services/GoalService.js';
 import { findMarkedTask, lookAgainAndWrite, type MarkedOutcome } from '../services/markedTask.js';

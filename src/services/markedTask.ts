@@ -97,6 +97,10 @@ function busyMessage(lockPath: string, err: LockBusyError, marker: ExternalMarke
   const after = `nothing was written for ${markerOptions(marker)}. Run the command again`;
   const holder = err.holder;
   if (holder.kind === 'changing') return `${waited}, which another tco took or released as tco looked at it; ${after}.`;
+  if (holder.kind === 'unopenable') {
+    return `${waited}, which Windows would not let tco open (another program has it open, or a tco was removing it); ` +
+      `${after}.`;
+  }
   if (holder.kind === 'no-token') {
     return `${waited}, which holds no whole token (a tco made it a moment ago, or was killed right after making it); ` +
       `${after}. If no tco is running, remove the file by hand.`;

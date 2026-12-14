@@ -1,5 +1,5 @@
-import type { PathService } from './PathService.js';
-import type { VaultService } from './VaultService.js';
+import type { PathService } from '../services/PathService.js';
+import type { VaultService } from '../services/VaultService.js';
 import { checkPrompt, parseAiTaskHost, tokenizeArgString, type AiTaskSpec } from '../utils/aiTaskNote.js';
 import { resolveRecipeReference } from '../utils/recipeReference.js';
 import { isSafeString } from '../utils/security.js';

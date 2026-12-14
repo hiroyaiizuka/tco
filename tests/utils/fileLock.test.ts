@@ -340,11 +340,15 @@ describe('withFileLock', () => {
     beforeEach(() => Object.defineProperty(process, 'platform', { value: 'win32' }));
     afterEach(() => Object.defineProperty(process, 'platform', platform));
 
-    it('waits as for a holder while a lock file being deleted refuses to open', async () => {
+    it('waits as for a holder while a lock file refuses to open, and says Windows would not open it', async () => {
       writeFileSync(lock, held(process.pid));
       jest.spyOn(fsp, 'open').mockRejectedValue(refused());
 
-      await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+      const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
+
+      expect(err).toBeInstanceOf(LockBusyError);
+      expect((err as LockBusyError).holder).toEqual({ kind: 'unopenable' });
+      expect(readFileSync(lock, 'utf8')).toBe(held(process.pid));
     });
 
     it('fails at once when the folder refuses the lock file and nothing is there (no right to write in it)', async () => {

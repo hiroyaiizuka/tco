@@ -5,7 +5,7 @@
 ```text
 src/
 ├─ cli.ts        commander の登録と配線だけ。Vault のパスを決めて services を組み、commands に渡す
-├─ commands/     1 コマンド 1 ファイル。引数の検査と出力（人向け / --json）
+├─ commands/     1 コマンド 1 ファイル。引数の検査と出力（人向け / --json）。add の補助は `addFound.ts`（既にあった時の出力）と `addAi.ts`（--ai の引数だけの検査と、レシピ・プロンプト（stdin）の読み）
 ├─ services/     Vault の読み書きとデータの規則
 │   ├─ ConfigService        ~/.tcorc と Vault のパスの解決（--vault > TCO_VAULT_PATH > ~/.tcorc）
 │   ├─ VaultService         Vault 内のファイルの読み書き（Vault の外へは出ない）
@@ -39,7 +39,6 @@ src/
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
 │   ├─ externalMarker.ts    外の予定の目印（`external_source`・`external_id`）の検査・書く行・ただ 1 つの読み（BOM を外し、Obsidian と同じ YAML 1.2 の読みで両方が文字列の時だけ。読めなければ「決められない」）・日ごとの突き合わせ
 │   ├─ markedTask.ts        add --source の「その日に同じ目印があるか」（`TaskLoaderService.isDueOn`。読めない・決められないノートがあれば止める）・重複の warning・タスクフォルダの `.tco-add.lock` の中で探し直して書く（`utils/fileLock.ts`）
-│   ├─ aiTaskRequest.ts     add --ai の引数だけの検査と、レシピ・プロンプト（stdin）の読み（add.ts から分けた）
 │   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
 │   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md`・`skills/calendar.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
@@ -106,7 +105,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - ハードリンクの無いファイルシステム（`link` が `ENOTSUP` など）で新しいノートを作る時は、最後のパスを `wx` で空のまま取り、同じフォルダの隠しの一時ファイルに書いて閉じ、`rename` で取った所へ置く（`VaultService.claimThenRename`）。読む側に見えるのは、無い・空・全部のどれか。前の版は取ったパスにその場で書き、途中で失敗すると消したので、その間に別の add が見つけて成功を返したノートが消えた（review 7）。Windows で、取った空のファイルをほかのプロセス（Obsidian の索引やウイルス対策）が開いていて置き換えを断る（`EPERM`・`EACCES`・`EBUSY`）間は、20ms ごとに 1 秒まで試し直す（前提：開いたプロセスが 1 秒以内に閉じる。崩れると add は失敗する）。失敗したら、取った空のファイル（同じ inode で 0 バイトの時だけ。取った物を見られなかった時は 0 バイトなら）と一時ファイルを消す。ハードリンクのある時は変えない。
   - プラグインの画面で消したタスクはノートごとごみ箱へ行くので目印も消え、次の取り込みでまた作られる（tco からは消したことが見えない）。その日の一覧から消しただけ（`tco delete`、日次状態の `deletedInstances`）なら、その日にある物と数えて作らない。
   - 既にあると分かった時は、ゴール・親・アクション・レシピを解かず、`--prompt-file -` の stdin も読まない（取り込みの 2 回目以降を軽く、失敗しない物にするため）。そのために、引数だけで分かる検査（名前・日付・時刻・`--goal` の空・アクションの並び・AI のオプションと `--prompt` の NUL・`--parent` の書き方・目印）を、タスクのノートを探す前・何かを書く前にすべて済ませるよう並べ替えた（Vault の場所とプラグインの設定は、その前にコマンドの始めで読む。review 10）。`--recipe` はレシピのフォルダ（設定）と照らし、`--prompt-file <パス>` はファイルを読むので、どちらも既にある時は見ない（無いファイルでも、既にあれば exit 0）。目印を付けない add の成功の出力とノートは、前とバイト単位で同じ。2 つ以上の誤りがある時は、先に言う誤りと `code` が変わりうる（`--goal aa --host x` は `goal_feature_off` から `invalid_argument` に）。綴りを誤ったオプション（`--sourc`）には、commander が `--source` を候補として足す（review 14）。
-  - 既知の振る舞い（この PR では直さない。review 11）：`tco list` が実行ログから終えた行を戻す時（`TaskStateService`）、タスクをパスより先に表示名でも拾う（`tasks.find` がパスか名前の一致の早い方を取る）。同じ表示名の別のタスクがあると、終えた行の `externalSource`・`externalId` がそちらの物になりうる。前からある戻し方で、プラグインと同じかを確かめる必要があるので、別のチケットにする。
+  - 既知の振る舞い（この PR では直さない。review 11）：`tco list` が実行ログから終えた行を戻す時（`TaskStateService`）、タスクをパスより先に表示名でも拾う（`tasks.find` がパスか名前の一致の早い方を取る）。同じ表示名の別のタスクがあると、終えた行の `externalSource`・`externalId` がそちらの物になりうる。前からある戻し方で、プラグインと同じかを確かめる必要があるので、別のチケットにする。それまで、手引き（`skills/calendar.md`）は終えた行を消す候補にしない。
 
 - 2026-12-14 `tco goal talk` / `tco project talk`（LEV-472）。TaskChute プラグイン `3.1.3`（`1ac4f7be`）の `goalSessionPrompts.ts`（`JA`・`fillPrompt`）・`goalSession.ts`・`AiTaskInitialPrompt.ts`（`buildGoalPathBlock(..., { subject: 'goal' })`）・`ja.ts`（`goals.pathPrompt.introGoal`）・`ProjectInstructionsStore.findNote` を `goalTalkPrompt.ts`・`talkVault.ts`・`TalkService.ts` に移植し、提案ファイル（JSON）書き込みに関する 2 行と末尾ブロックのみを案A（`--dry-run` 先行の `tco` コマンド案内、シェル引数は `shellQuote` でエスケープ）へ置換した。プロンプト本文の `{name}` / `{goal}` はプラグインに合わせてファイル basename、`--json` の `target.name` は `goal show` / `project show` に合わせて表示名とする。`talkVault.ts` は Obsidian YAML 1.2（`hasObsidianFrontMatter` / `readFrontMatter`）で frontmatter を読むため YAML 1.1 マージキー（`<<: *base`）や不正区切り（`--- `）由来の偽リンクを拾わず、`listVaultAndTaskFiles` でシンボリックリンク化されたフォルダも補完する。`src/cli.ts` では `goalTalkGiven` / `projectTalkGiven` を `program` の `preSubcommand` でクリアして同一 `createProgram()` インスタンス再利用時の `--mode` 残留を防ぐ。崩れる条件：プラグインが `goalSessionPrompts.ts`・`goalSession.ts`・`ja.ts` の `introGoal` 文面や `ProjectInstructionsStore.findNote` の仕様を変えた場合は fixture テストと文面を更新する。
   - PR #41 round-3 の見直し：`ProjectEditService` の「`ai_instructions` のリンク先がプロジェクトのノート（自分・ほかのプロジェクト）か」は、パスの文字列ではなく `VaultService.isSameFile`（境界検査の後、`realpathSync.native` で実体を比べる。読むだけ）で決める。プロジェクトのフォルダが Vault の中の別のフォルダへのシンボリックリンクだと、プロジェクトの一覧は設定の綴り（`LinkedProjects/…`）、Vault 全体の一覧とリンク先はディスクの綴り（`RealProjects/…`）になり、文字列では別物に見えてプロジェクトの本文を指示として置き換えていた。`project edit --instructions` はこの時も通常の同じパスの時と同じ `conflict` で断り、talk は同じ判定で例を省く。実体で比べるのは、edit の Markdown の一覧（Vault 全体の走査はシンボリックリンクのフォルダに入らない）から解決できたリンク先だけ。設定側の綴りで書いたリンク（`[[LinkedProjects/Alpha]]`）は解決できず、リンク先が無い時と同じく新しい部屋を作る計画になる（main から同じ動き。プロジェクトの本文は置き換えない。talk は依頼文が示すファイルと違うので例を省く）。別名でない時の動きと `plannedWrites` は変わらない（base と 47 組を比べて同じ）。所属・リンクが戻るか・道筋の判定は、プラグインが Obsidian のパスで照らすので、文字列のまま比べる（別名の時は安全側に省く）。
