@@ -230,28 +230,51 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
     });
 
-    it('leaves no half-written file when the fallback write fails partway', async () => {
+    describe('where the file system has no hard links', () => {
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
-      const realOpen = fsPromises.open;
-      const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
-      const openSpy = jest.spyOn(fsPromises, 'open').mockImplementationOnce(async (path, flags) => {
-        const handle = await realOpen(path, flags);
-        jest.spyOn(handle, 'writeFile').mockImplementationOnce(async data => {
-          await handle.write(String(data).slice(0, 3));
-          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+      const target = () => join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+      let linkSpy: jest.SpyInstance;
+
+      beforeEach(() => {
+        linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('ENOTSUP: operation not supported'), { code: 'ENOTSUP' }));
+      });
+      afterEach(() => jest.restoreAllMocks());
+
+      it('lets a reader see no file, an empty one or the whole file, never part of it', async () => {
+        const realRename = fsPromises.rename;
+        const seenBeforeRename: string[] = [];
+        jest.spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+          seenBeforeRename.push(await readFile(target(), 'utf-8'));
+          return realRename(from, to);
         });
-        return handle;
+
+        expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+
+        expect(linkSpy).toHaveBeenCalledTimes(1);
+        expect(seenBeforeRename).toEqual(['']);
+        expect(await readFile(target(), 'utf-8')).toBe('{"days":{}}');
+        expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
       });
 
-      try {
-        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('ENOSPC');
-      } finally {
-        linkSpy.mockRestore();
-        openSpy.mockRestore();
-      }
+      it('leaves no file when the whole file cannot take the place of its empty claim', async () => {
+        jest.spyOn(fsPromises, 'rename').mockRejectedValue(Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' }));
 
-      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('EIO');
+
+        expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+      });
+
+      it('leaves a file another writer put at the path meanwhile', async () => {
+        jest.spyOn(fsPromises, 'rename').mockImplementation(async () => {
+          await writeFile(target(), 'another writer', 'utf-8');
+          throw Object.assign(new Error('EIO: i/o error, rename'), { code: 'EIO' });
+        });
+
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('EIO');
+
+        expect(await readFile(target(), 'utf-8')).toBe('another writer');
+      });
     });
 
     it('leaves a file that is already there untouched (another writer got there first)', async () => {

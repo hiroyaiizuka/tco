@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
+import { basename } from 'node:path';
 import type { TaskData } from '../types/index.js';
-import type { TaskLoaderService } from './TaskLoaderService.js';
+import type { TaskLoaderService, TaskNote } from './TaskLoaderService.js';
 import type { VaultService } from './VaultService.js';
-import { tasksWithMarkerOnDay, type ExternalMarker } from './externalMarker.js';
-import { LockBusyError, type LockTiming } from '../utils/fileLock.js';
+import { sameMarker, tasksWithMarkerOnDay, type ExternalMarker } from './externalMarker.js';
+import { ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
 
 /** The note a marked add finds on its day instead of writing one, and any more notes with the marker on that day. */
@@ -29,10 +29,35 @@ function isDueSafely(loader: TaskLoaderService, task: TaskData, dateKey: string,
   }
 }
 
+const markerOptions = (marker: ExternalMarker): string => `--source ${marker.source} --source-id ${marker.id}`;
+
+/**
+ * The notes that keep the lookup from telling whether the marker is there: one tco could not read, and one whose
+ * marker it cannot read (Obsidian cannot read its frontmatter and a line of it starts with a marker key) or whose
+ * frontmatter only Obsidian reads while it holds this very marker.
+ */
+function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, dateKey: string): void {
+  const nothing = `so tco cannot tell whether ${markerOptions(marker)} is already on ${dateKey}; nothing was written.`;
+  const unreadable = notes.filter(note => note.kind === 'unreadable');
+  if (unreadable.length > 0) {
+    const reasons = unreadable.map(note => `${note.filePath} (${(note.error as Error).message})`).join(', ');
+    throw new TcoError('io_error', `tco could not read ${reasons}, ${nothing} Make the note readable, or move it out of ` +
+      'the task folder, and run the command again.');
+  }
+  const unsure = notes.filter(note => note.kind !== 'unreadable' && (note.marker.kind === 'undecidable' ||
+    (note.kind === 'unparsed' && note.marker.kind === 'marker' && sameMarker(note.marker.marker, marker))));
+  if (unsure.length > 0) {
+    const paths = unsure.map(note => note.filePath).join(', ');
+    throw new TcoError('io_error', `tco cannot read the frontmatter of ${paths} the way Obsidian does, and it may hold ` +
+      `external_source and external_id, ${nothing} Fix the frontmatter (for example in Obsidian) and run the command again.`);
+  }
+}
+
 /**
  * The first note by vault path holding `marker` on `dateKey`, the day as `tco list` decides it (also when the
  * day's list no longer shows it after `tco delete`). One task per marker per day: a note with the marker on
- * another day is not it, and is only read. Null when there is none.
+ * another day is not it, and is only read. Null when there is none. Throws, rather than answer null, when a note
+ * it could not read may hold the marker.
  */
 export async function findMarkedTask(
   loader: TaskLoaderService,
@@ -40,7 +65,9 @@ export async function findMarkedTask(
   dateKey: string,
   now: Date,
 ): Promise<MarkedTaskFound | null> {
-  const tasks = await loader.loadTaskNotes();
+  const notes = await loader.readTaskNotes();
+  refuseUnsureNotes(notes, marker, dateKey);
+  const tasks = notes.flatMap(note => (note.kind === 'task' ? [note.task] : []));
   const [task, ...duplicates] = tasksWithMarkerOnDay(tasks, marker, candidate => isDueSafely(loader, candidate, dateKey, now));
   return task ? { task, date: dateKey, duplicates } : null;
 }
@@ -57,50 +84,62 @@ export function duplicateMarkerWarnings(found: MarkedTaskFound): DuplicateMarker
 }
 
 /**
- * The lock file every add of one marker shares: in the task folder, hidden by its leading dot (Obsidian, the
- * plugin and tco's own listings skip it), named by the marker alone, so adds of it under any name wait for each
- * other. Adds of one marker for two days wait for each other too; that costs a moment, never a second note.
+ * The lock every marked add of a task folder takes for its look again, naming and write (a moment each): hidden by
+ * its leading dot (Obsidian, the plugin and tco's own listings skip it), one name for every marker, so marked adds
+ * into one folder go one at a time.
  */
-const MARKER_LOCK_NAME = /^\.tco-add-[0-9a-f]{32}\.lock$/u;
+export const ADD_LOCK_NAME = '.tco-add.lock';
 
-export function markerLockPath(taskFolderPath: string, marker: ExternalMarker): string {
-  const hash = createHash('sha256').update(JSON.stringify([marker.source, marker.id])).digest('hex').slice(0, 32);
-  return `${taskFolderPath}/.tco-add-${hash}.lock`;
+function busyMessage(lockPath: string, err: LockBusyError, marker: ExternalMarker): string {
+  const waited = `Waited ${Math.round(err.waitedMs / 1000)} seconds for ${lockPath}`;
+  const after = `nothing was written for ${markerOptions(marker)}. Run the command again`;
+  const holder = err.holder;
+  if (holder === null) {
+    return `${waited}, which is empty (a tco made it a moment ago, or was killed right after making it); ${after}. ` +
+      'If no tco is running, remove the file by hand.';
+  }
+  if (!holder.runs) {
+    const breaker = `${lockPath.slice(0, lockPath.lastIndexOf('/') + 1)}${basename(holder.breaker)}`;
+    return `${waited}: its holder (process ${holder.pid}) no longer runs, but ${breaker} is there (a tco was ` +
+      `killed while it removed the lock); ${after}. If no tco is running, remove both files by hand.`;
+  }
+  return `${waited}, which process ${holder.pid} holds: it runs on this machine (another tco adding a task to this ` +
+    `folder, or a process that reuses the pid of a tco that was killed); ${after}. If no tco is running, remove the ` +
+    'file by hand.';
 }
 
+/** What a marked add came to: the task already on the day, or what `write` returned. */
+export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly written: W };
+
 /**
- * Run `fn` while no other tco on this machine runs it for the same marker. A holder past the wait is a conflict:
- * another tco is adding the same item right now (or one that stopped left the lock, removed once stale).
- * `fn` calls `assertHeld` right before it writes: a conflict, writing nothing, when this tco was paused so long
- * that another took the lock over (and may have added the item). Then the locks of other markers that killed tcos
- * left behind are removed: one of an item never added again is otherwise never looked at.
+ * Look the marker up again and, when it is not on the day, `write`, while no other marked add into
+ * `taskFolderPath` does so on this machine. Past the wait, look once more (the adds ahead may have added the
+ * item); only then a conflict, writing nothing.
  */
-export async function withMarkerLock<T>(
-  vault: Pick<VaultService, 'withLock' | 'sweepLeftLocks'>,
+export async function lookAgainAndWrite<W>(
+  services: { vault: Pick<VaultService, 'withLockIn'>; taskLoaderService: TaskLoaderService },
   taskFolderPath: string,
-  marker: ExternalMarker,
-  fn: (assertHeld: () => Promise<void>) => Promise<T>,
+  lookup: { marker: ExternalMarker; dateKey: string; now: Date },
+  write: () => Promise<W>,
   timing?: LockTiming,
-): Promise<T> {
-  const lockPath = markerLockPath(taskFolderPath, marker);
+): Promise<MarkedOutcome<W>> {
+  const { marker, dateKey, now } = lookup;
+  const look = () => findMarkedTask(services.taskLoaderService, marker, dateKey, now);
+  const lockPath = `${taskFolderPath}/${ADD_LOCK_NAME}`;
   try {
-    return await vault.withLock(lockPath, async lock => {
-      try {
-        return await fn(async () => {
-          if (await lock.stillHeld()) return;
-          throw new TcoError('conflict', `This tco was paused while it held ${lockPath} for --source ${marker.source} ` +
-            `--source-id ${marker.id}, and another tco took the lock over; nothing was written. Run the command again: ` +
-            'it answers with the task if the other tco added it.');
-        });
-      } finally {
-        await vault.sweepLeftLocks(taskFolderPath, name => MARKER_LOCK_NAME.test(name) && `${taskFolderPath}/${name}` !== lockPath, timing);
-      }
+    return await services.vault.withLockIn(taskFolderPath, ADD_LOCK_NAME, async (): Promise<MarkedOutcome<W>> => {
+      const found = await look();
+      return found ? { found } : { written: await write() };
     }, timing);
   } catch (err) {
+    if (err instanceof ForeignLockError) {
+      throw new TcoError('conflict', `${lockPath} is ${err.what}, not a lock tco made; tco did not read, change or remove ` +
+        `it, and nothing was written for ${markerOptions(marker)}. If no tco is running, remove it by hand and run the ` +
+        'command again.');
+    }
     if (!(err instanceof LockBusyError)) throw err;
-    throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +
-      `${marker.id}) and has held ${lockPath} for over ${Math.round(err.timing.waitMs / 1000)} seconds; nothing was written. ` +
-      'Run the command again when that tco is done. Do not remove the lock file by hand while a tco may hold it: one a tco left when it stopped ' +
-      `is removed by the next tco, once nobody has refreshed it for ${Math.round(err.timing.staleMs / 1000)} seconds.`);
+    const found = await look();
+    if (found) return { found };
+    throw new TcoError('conflict', busyMessage(lockPath, err, marker));
   }
 }

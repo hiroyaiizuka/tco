@@ -1,9 +1,7 @@
-import { unlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { markerLockPath } from '../../src/services/markedTask';
 import { TaskLoaderService } from '../../src/services/TaskLoaderService';
 import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, at } from './execution-sandbox';
-import { addAt, addText, cli, diskTree, hiddenInTaskFolder, markedNotes, TASKS } from './externalHarness';
+import { addText, cli, diskTree, markedNotes, TASKS } from './externalHarness';
 
 const MON = '2026-12-14';
 const NOW = at(MON, '09:00:00');
@@ -51,7 +49,7 @@ describe('tco add --source / --source-id', () => {
   it('writes nothing on the second run of the same command, takes no lock, and answers with the first task', async () => {
     const first = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
     const before = diskTree(box);
-    const lock = jest.spyOn(VaultService.prototype, 'withLock');
+    const lock = jest.spyOn(VaultService.prototype, 'withLockIn');
 
     const second = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
 
@@ -155,6 +153,40 @@ describe('tco add --source / --source-id', () => {
     expect(over.body).toMatchObject({ success: false, code: 'invalid_argument' });
   });
 
+  it('counts the id\'s length in Unicode code points: 1024 emoji are taken, 1025 are refused', async () => {
+    const before = diskTree(box);
+    const over = await add('絵文字', '--date', MON, '--source', 'gcal', '--source-id', '😀'.repeat(1025));
+    expect(diskTree(box)).toEqual(before);
+    const run = await add('絵文字', '--date', MON, '--source', 'gcal', '--source-id', '😀'.repeat(1024));
+
+    expect(over.body).toMatchObject({ success: false, code: 'invalid_argument' });
+    expect(over.body.error).toBe('--source-id is too long (1025 characters, counted as Unicode code points). Maximum is 1024.');
+    expect(run.body).toMatchObject({ success: true, alreadyExists: false, externalId: '😀'.repeat(1024) });
+  });
+
+  describe('a name that makes a hidden note', () => {
+    it.each(['', '.hidden', '.'])('is refused for a marked add (%j), reading and writing nothing', async name => {
+      const before = diskTree(box);
+      const lookup = jest.spyOn(TaskLoaderService.prototype, 'readTaskNotes');
+
+      const runs = [await add(name, '--date', MON, ...GCAL), await add(name, '--date', MON, ...GCAL)];
+
+      for (const run of runs) {
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
+        expect(run.body.error).toContain('needs a name that does not start with "." and is not empty');
+      }
+      expect(lookup).not.toHaveBeenCalled();
+      expect(diskTree(box)).toEqual(before);
+    });
+
+    it('is still made by an add without a marker, as before', async () => {
+      const run = await add('.hidden', '--date', MON);
+
+      expect(run.body).toMatchObject({ success: true, filePath: `${TASKS}/.hidden.md` });
+    });
+  });
+
   it('writes the marker after the AI task keys, and finds the AI task again', async () => {
     const args = ['--date', MON, '--ai', '--prompt', '調べて', '--source', 'linear', '--source-id', 'LEV-123'];
     const created = await add('調べる', ...args);
@@ -237,7 +269,7 @@ describe('tco add --source / --source-id', () => {
     for (const warning of warnings) expect(warning.message).toMatch(/the first by path, and changed none of them\.$/);
   });
 
-  it('skips a note it cannot read, as tco list does', async () => {
+  it('skips a note whose frontmatter tco cannot parse and that has no marker line, as tco list does', async () => {
     await box.write(`${TASKS}/壊れた.md`, '---\nfoo: [unclosed\n---\n');
     const first = await add('会議', '--date', MON, ...GCAL);
     const again = await add('会議', '--date', MON, ...GCAL);
@@ -247,7 +279,7 @@ describe('tco add --source / --source-id', () => {
   });
 
   it('does not look the marker up for a date that does not exist', async () => {
-    const lookup = jest.spyOn(TaskLoaderService.prototype, 'loadTaskNotes');
+    const lookup = jest.spyOn(TaskLoaderService.prototype, 'readTaskNotes');
 
     const run = await add('会議', '--date', '2026-02-30', ...GCAL);
 
@@ -294,141 +326,6 @@ describe('tco add --source / --source-id', () => {
       expect(existing.body).toMatchObject({ success: true, alreadyExists: true, taskId: created.body.taskId });
       expect(existing.body).not.toHaveProperty('plannedWrites');
       expect(diskTree(box)).toEqual(after);
-    });
-  });
-
-  describe('the lock per marker', () => {
-    const lockPath = markerLockPath(TASKS, { source: 'gcal', id: 'abc' });
-
-    it('is a hidden file in the task folder named by the marker alone, and none is left behind', async () => {
-      expect(lockPath).toMatch(/^TaskChute\/Task\/\.tco-add-[0-9a-f]{32}\.lock$/);
-      expect(markerLockPath(TASKS, { source: 'gcal', id: 'abd' })).not.toBe(lockPath);
-
-      await add('会議', '--date', MON, ...GCAL);
-      await add('会議', '--date', '2026-12-15', ...GCAL);
-
-      expect(hiddenInTaskFolder(box)).toEqual([]);
-    });
-
-    it('looks again under the lock: a note another tco wrote meanwhile is the answer, and none is added', async () => {
-      const real = VaultService.prototype.withLock;
-      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
-        // Another tco added the same event between this add's first look and its lock.
-        writeFileSync(box.path(`${TASKS}/別の名前.md`), `---\ntarget_date: ${MON}\ntaskId: tc-task-other\nexternal_source: gcal\nexternal_id: abc\n---\n`);
-        return real.call(this, path, fn, timing);
-      });
-
-      const run = await add('会議', '--date', MON, ...GCAL);
-
-      expect(run.body).toMatchObject({ success: true, alreadyExists: true, taskId: 'tc-task-other', filePath: `${TASKS}/別の名前.md` });
-      expect(markedNotes(box, 'gcal', 'abc')).toEqual([`${TASKS}/別の名前.md`]);
-      expect(hiddenInTaskFolder(box)).toEqual([]);
-    });
-
-    it.each([
-      ['--parent', '親タスク'],
-      ['--action-ai', 'AI助手'],
-    ])('checks %s again under the lock: a task removed while this add waited is refused, and nothing is written', async (option, target) => {
-      const made = await add(target, '--date', MON, ...(option === '--action-ai' ? ['--ai'] : []));
-      const real = VaultService.prototype.withLock;
-      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
-        // While this add waited for the marker's lock, another tco removed the task it names.
-        unlinkSync(box.path(made.body.filePath as string));
-        return real.call(this, path, fn, timing);
-      });
-
-      const run = await add('会議', '--date', MON, option, `title:${target}`, ...GCAL);
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({ success: false, code: 'not_found' });
-      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
-      expect(hiddenInTaskFolder(box)).toEqual([]);
-    });
-
-    it('checks --goal again under the lock, and says the goal changed while this add ran', async () => {
-      await box.writeJson('.obsidian/plugins/taskchute-plus/data.json', { locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' });
-      await box.write('TaskChute/Goals/Goal - Ship.md', '---\nstatus: in-progress\n---\n## 目的\n');
-      const real = VaultService.prototype.withLock;
-      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
-        // While this add waited for the marker's lock, another tco removed the goal.
-        unlinkSync(box.path('TaskChute/Goals/Goal - Ship.md'));
-        return real.call(this, path, fn, timing);
-      });
-
-      const run = await add('会議', '--date', MON, '--goal', 'Ship', ...GCAL);
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body.error).toContain('The goal TaskChute/Goals/Goal - Ship.md changed while this add ran');
-      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
-    });
-
-    it('removes the locks killed tcos left for other items, and leaves the ones that may still be held', async () => {
-      const lockOf = (digit: string) => `${TASKS}/.tco-add-${digit.repeat(32)}.lock`;
-      const old = (Date.now() - 3_600_000) / 1000;
-      const left = (relative: string, content: string, aged: boolean) => {
-        writeFileSync(box.path(relative), content);
-        if (aged) utimesSync(box.path(relative), old, old);
-      };
-      left(lockOf('1'), 'a tco that stopped', true);
-      left(`${lockOf('2')}.break`, 'a waiter that stopped', true);
-      left(lockOf('3'), `${process.pid} ${'a'.repeat(24)}`, true);
-      left(lockOf('4'), 'a tco that stopped', false);
-      left(`${TASKS}/.not-a-tco-lock`, 'someone else', true);
-      const hidden = ['.not-a-tco-lock', `.tco-add-${'3'.repeat(32)}.lock`, `.tco-add-${'4'.repeat(32)}.lock`];
-
-      const planned = await add('会議', '--date', MON, ...GCAL, '--dry-run');
-      expect(planned.body).toMatchObject({ success: true, alreadyExists: false });
-      expect(hiddenInTaskFolder(box)).toHaveLength(5);
-
-      const run = await add('会議', '--date', MON, ...GCAL);
-
-      expect(run.body).toMatchObject({ success: true, alreadyExists: false });
-      expect(hiddenInTaskFolder(box).sort()).toEqual(hidden);
-    });
-
-    it('writes nothing when another tco took its lock over while it was paused, and says to run again', async () => {
-      const real = VaultService.prototype.withLock;
-      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
-        return real.call(this, path, async held => {
-          // Paused past staleMs (Ctrl-Z) while holding the lock: another tco judged it left behind and took it.
-          writeFileSync(box.path(path), `${process.pid} ${'0'.repeat(24)}`);
-          return fn(held);
-        }, timing);
-      });
-
-      const run = await add('会議', '--date', MON, ...GCAL);
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toContain('another tco took the lock over; nothing was written');
-      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
-    });
-
-    it('gives up with conflict while another tco holds the lock, writing nothing', async () => {
-      writeFileSync(box.path(lockPath), 'another tco');
-      const before = diskTree(box);
-
-      const run = await addAt(box, NOW, '会議', { date: MON, source: 'gcal', sourceId: 'abc' }, { waitMs: 100, staleMs: 60_000, pollMs: 5 });
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toContain('Another tco is adding the same external item (--source gcal --source-id abc)');
-      // The holder may still be running (it keeps the lock fresh): the message must not send anyone to delete it.
-      expect(run.body.error).toContain('Do not remove the lock file by hand');
-      expect(run.body.error).toContain('removed by the next tco, once nobody has refreshed it for 60 seconds');
-      expect(diskTree(box)).toEqual(before);
-    });
-
-    it('removes a lock left by a tco that stopped, and adds', async () => {
-      writeFileSync(box.path(lockPath), 'a tco that stopped');
-      const old = (Date.now() - 3_600_000) / 1000;
-      utimesSync(box.path(lockPath), old, old);
-
-      const run = await add('会議', '--date', MON, ...GCAL);
-
-      expect(run.body).toMatchObject({ success: true, alreadyExists: false });
-      expect(markedNotes(box, 'gcal', 'abc')).toEqual([`${TASKS}/会議.md`]);
-      expect(hiddenInTaskFolder(box)).toEqual([]);
     });
   });
 });

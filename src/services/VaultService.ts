@@ -3,7 +3,7 @@ import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
-import { sweepLeftLocks, withFileLock, type HeldLock, type LockTiming } from '../utils/fileLock.js';
+import { withFileLock, type LockTiming } from '../utils/fileLock.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -42,15 +42,20 @@ function realPathOrNull(absPath: string): string | null {
   }
 }
 
-/** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
-async function writeExclusive(absPath: string, content: string): Promise<void> {
-  const handle = await open(absPath, 'wx');
+/**
+ * Put the whole file `tmpPath` at `absPath` only if nothing is there, without a hard link: claim `absPath` as an
+ * empty file (an exclusive create, so never one that is there), then rename the temp file over the claim. A reader
+ * sees no file, an empty one or the whole file, never part of it. When the rename fails, the claim is removed
+ * while it is still the empty file made here.
+ */
+async function claimThenRename(tmpPath: string, absPath: string): Promise<void> {
+  const claim = await open(absPath, 'wx');
+  const claimed = await claim.stat().finally(() => claim.close());
   try {
-    await handle.writeFile(content, 'utf-8');
-    await handle.close();
+    await rename(tmpPath, absPath);
   } catch (err) {
-    await handle.close().catch(() => undefined);
-    await unlink(absPath).catch(() => undefined);
+    const now = await stat(absPath).catch(() => null);
+    if (now && now.ino === claimed.ino && now.size === 0) await unlink(absPath).catch(() => undefined);
     throw err;
   }
 }
@@ -134,10 +139,10 @@ export class VaultService {
    * Create a file that is not there yet, whole or not at all: the content goes
    * to a temp file that is then hard-linked to the target, which fails if
    * anything already sits there. Where link() fails otherwise (exFAT, network
-   * and synced folders have no hard links) it falls back to an exclusive write
-   * of the target, still never replacing a file, and removes what it wrote if
-   * that write fails partway. Returns false, touching nothing, when another
-   * writer created the file first.
+   * and synced folders have no hard links) the target is claimed empty and the
+   * whole temp file renamed over it (claimThenRename), still never replacing a
+   * file. Either way a reader never sees part of the content. Returns false,
+   * touching nothing, when another writer created the file first.
    */
   async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
     const absPath = this.resolve(vaultRelativePath);
@@ -149,7 +154,7 @@ export class VaultService {
         await link(tmpPath, absPath);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
-        await writeExclusive(absPath, content);
+        await claimThenRename(tmpPath, absPath);
       }
       return true;
     } catch (err) {
@@ -161,18 +166,14 @@ export class VaultService {
   }
 
   /**
-   * Run `fn` holding the lock file at `vaultRelativePath` (utils/fileLock.ts), one tco at a time on this
-   * machine; its folder is made first, as createFile makes it. The lock file is gone when `fn` settles.
+   * Run `fn` holding the lock file `lockName` in the folder `vaultRelativeDir` (utils/fileLock.ts), one tco at a
+   * time on this machine; the folder is made first, as createFile makes it. Only the folder goes through the
+   * boundary check: the lock file comes and goes while others wait, and is never followed when it is a link.
    */
-  async withLock<T>(vaultRelativePath: string, fn: (lock: HeldLock) => Promise<T>, timing?: LockTiming): Promise<T> {
-    const absPath = this.resolve(vaultRelativePath);
-    await mkdir(dirname(absPath), { recursive: true });
-    return withFileLock(absPath, fn, timing);
-  }
-
-  /** Remove lock files in the folder that stopped processes left behind (utils/fileLock.ts `sweepLeftLocks`). */
-  async sweepLeftLocks(vaultRelativeDir: string, isLockName: (name: string) => boolean, timing?: LockTiming): Promise<void> {
-    await sweepLeftLocks(this.resolve(vaultRelativeDir), isLockName, timing);
+  async withLockIn<T>(vaultRelativeDir: string, lockName: string, fn: () => Promise<T>, timing?: LockTiming): Promise<T> {
+    const absDir = this.resolve(vaultRelativeDir);
+    await mkdir(absDir, { recursive: true });
+    return withFileLock(join(absDir, lockName), fn, timing);
   }
 
   /**

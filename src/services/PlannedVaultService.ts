@@ -1,7 +1,6 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { sha256Hex, VaultService, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
-import type { HeldLock } from '../utils/fileLock.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -119,13 +118,8 @@ export class PlannedVaultService extends VaultService {
   }
 
   /** No lock file: a planned run writes nothing, so there is nothing to keep another tco away from. */
-  override async withLock<T>(_vaultRelativePath: string, fn: (lock: HeldLock) => Promise<T>): Promise<T> {
-    return fn({ stillHeld: async () => true });
-  }
-
-  /** A planned run removes nothing, not even a lock left behind. */
-  override async sweepLeftLocks(): Promise<void> {
-    // Nothing to do.
+  override async withLockIn<T>(_vaultRelativeDir: string, _lockName: string, fn: () => Promise<T>): Promise<T> {
+    return fn();
   }
 
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {

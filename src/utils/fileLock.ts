@@ -1,125 +1,234 @@
-import { readdir, readFile, utimes } from 'node:fs/promises';
-import { join } from 'node:path';
-import {
-  AwakeClock, BREAKER_SUFFIX, createExclusive, MAX_STEP_MS, newToken, release, removeIfLeftBehind, removeIfStale, Stillness, type Watch,
-} from './lockFiles.js';
+import { constants } from 'node:fs';
+import { lstat, open, unlink } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
-/** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
+/**
+ * A lock file that one process on this machine holds at a time. The holder writes its token (`<pid> <random>`)
+ * into a file it made with an exclusive create. A lock is never taken from a process that runs, however long it
+ * holds it: a waiter removes one only when its holder's pid no longer runs here. Anything at the path that is not
+ * a small regular file holding a token is not read, changed or removed.
+ */
+
+/** How long to wait while the lock is held, and how often to look again meanwhile. */
 export interface LockTiming {
-  /**
-   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts five seconds, or staleMs / 3, at
-   * most). Longer than staleMs, so a lock left behind never stops a waiter.
-   */
   readonly waitMs: number;
-  /**
-   * A lock file nobody has refreshed for this long (a waiter saw it unchanged; or it is older and its holder does
-   * not run) was left by a process that stopped or froze; it is removed. A holder refreshes it every staleMs / 3.
-   */
-  readonly staleMs: number;
-  /** How often to look again while waiting. */
   readonly pollMs: number;
 }
 
-export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 40_000, staleMs: 30_000, pollMs: 20 };
+export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 30_000, pollMs: 20 };
 
 /**
- * The lock `fn` holds. A run paused past staleMs (Ctrl-Z, a frozen machine) can have it taken over as left behind:
- * look right before writing.
+ * Who held the lock at the last look: a process (`runs` false when its pid is gone but another waiter's
+ * `breaker` file, left by a waiter that was killed, keeps the lock from being removed), or nobody yet (an empty
+ * file: made a moment ago, or left by a process killed right after making it).
  */
-export interface HeldLock {
-  /** Whether the lock file still holds this run's token. */
-  stillHeld(): Promise<boolean>;
-}
+export type LockHolder = { readonly pid: number; readonly runs: boolean; readonly breaker: string } | null;
 
-/** Thrown when another process holds the lock past `waitMs`. */
+/** Thrown after waitMs while the lock is held. */
 export class LockBusyError extends Error {
-  constructor(readonly lockPath: string, readonly timing: LockTiming) {
+  constructor(readonly lockPath: string, readonly holder: LockHolder, readonly waitedMs: number) {
     super(`${lockPath} is held by another process`);
     this.name = 'LockBusyError';
   }
 }
 
+/** Thrown at once when the lock path holds something tco does not make there; it was left as it is. */
+export class ForeignLockError extends Error {
+  constructor(readonly path: string, readonly what: string) {
+    super(`${path} is ${what}`);
+    this.name = 'ForeignLockError';
+  }
+}
+
+/** A token is at most this long: a pid of up to 10 digits, a space and 24 hex digits. */
+const MAX_TOKEN_BYTES = 35;
+const TOKEN_RE = /^([1-9][0-9]{0,9}) ([0-9a-f]{24})$/u;
+const MAX_PID = 2 ** 31 - 1;
+
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Bring the lock file's mtime to now while it still holds this run's token. */
-async function touchIfOwn(path: string, token: string): Promise<void> {
+const errorCode = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code;
+
+/** On Windows, a file another process is deleting refuses to be opened or removed for a moment. */
+function isBusyOnWindows(err: unknown): boolean {
+  const code = errorCode(err);
+  return process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
+}
+
+/** What is at the lock path. */
+type Seen =
+  | { readonly kind: 'none' } |
+  { readonly kind: 'busy' } |
+  { readonly kind: 'empty' } |
+  { readonly kind: 'token'; readonly token: string; readonly pid: number; readonly random: string };
+
+type Token = Extract<Seen, { kind: 'token' }>;
+
+function foreignKind(info: { isSymbolicLink(): boolean; isDirectory(): boolean; isFile(): boolean }): string | null {
+  if (info.isSymbolicLink()) return 'a symbolic link';
+  if (info.isDirectory()) return 'a folder';
+  if (!info.isFile()) return 'a special file (a FIFO, socket or device)';
+  return null;
+}
+
+/**
+ * Look at the lock path without following a link or stopping on a FIFO: a regular file of at most a token's size
+ * is read; anything else, or a file whose content is not a token, is a ForeignLockError.
+ */
+async function see(path: string): Promise<Seen> {
+  let info;
   try {
-    if (await readFile(path, 'utf-8') !== token) return;
-    const now = new Date();
-    await utimes(path, now, now);
-  } catch {
-    // Gone or unreadable: nothing to keep fresh.
+    info = await lstat(path);
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return { kind: 'none' };
+    if (isBusyOnWindows(err)) return { kind: 'busy' };
+    throw err;
+  }
+  const what = foreignKind(info);
+  if (what !== null) throw new ForeignLockError(path, what);
+  if (info.size > MAX_TOKEN_BYTES) throw new ForeignLockError(path, 'a file tco did not make');
+
+  let handle;
+  try {
+    handle = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  } catch (err) {
+    if (errorCode(err) === 'ENOENT') return { kind: 'none' };
+    if (errorCode(err) === 'ELOOP') throw new ForeignLockError(path, 'a symbolic link');
+    if (isBusyOnWindows(err)) return { kind: 'busy' };
+    throw err;
+  }
+  let content: string;
+  try {
+    // Replaced since the lstat: judge what is open now.
+    const opened = foreignKind(await handle.stat());
+    if (opened !== null) throw new ForeignLockError(path, opened);
+    const buffer = Buffer.alloc(MAX_TOKEN_BYTES + 1);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+    if (bytesRead > MAX_TOKEN_BYTES) throw new ForeignLockError(path, 'a file tco did not make');
+    content = buffer.toString('utf8', 0, bytesRead);
+  } finally {
+    await handle.close().catch(() => undefined);
+  }
+  if (content === '') return { kind: 'empty' };
+  const match = content.match(TOKEN_RE);
+  const pid = Number(match?.[1]);
+  if (!match || pid > MAX_PID) throw new ForeignLockError(path, 'a file tco did not make');
+  return { kind: 'token', token: content, pid, random: match[2] };
+}
+
+/** Whether `pid` names a process on this machine. Only "no such process" (ESRCH) says no; EPERM is a process too. */
+function runs(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return errorCode(err) !== 'ESRCH';
   }
 }
 
 /**
- * Refresh a held lock every staleMs / 3 for as long as the holder runs, so a slow holder (a large vault, a slow disk)
- * is not taken for one that stopped. Only a process that stopped, or froze, leaves its lock unchanged.
+ * Make `path` with `content` only if nothing is there. False when something is. On Windows a file being deleted
+ * refuses to open (EPERM, EACCES, EBUSY) while it is still there: that is taken too, for a moment. With nothing
+ * there the refusal is the folder's (no right to write in it): that is thrown, after one more try.
  */
-function keepFresh(path: string, token: string, timing: LockTiming): () => void {
-  const beat = setInterval(() => void touchIfOwn(path, token), Math.max(1, Math.floor(timing.staleMs / 3)));
-  beat.unref();
-  return () => clearInterval(beat);
+async function createExclusive(path: string, content: string, again = false): Promise<boolean> {
+  let handle;
+  try {
+    handle = await open(path, 'wx');
+  } catch (err) {
+    if (errorCode(err) === 'EEXIST') return false;
+    if (!isBusyOnWindows(err)) throw err;
+    try {
+      await lstat(path);
+      return false;
+    } catch (lookErr) {
+      if (errorCode(lookErr) !== 'ENOENT') return false;
+    }
+    if (again) throw err;
+    return createExclusive(path, content, true);
+  }
+  try {
+    await handle.writeFile(content, 'utf-8');
+    await handle.close();
+    return true;
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await unlink(path).catch(() => undefined);
+    throw err;
+  }
+}
+
+/** Remove a file this run may remove; on Windows one busy for a moment is tried again a few times. */
+async function remove(path: string, pollMs: number): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await unlink(path);
+      return;
+    } catch (err) {
+      if (errorCode(err) === 'ENOENT') return;
+      if (!isBusyOnWindows(err) || attempt >= 50) throw err;
+      await sleep(pollMs);
+    }
+  }
+}
+
+const breakerOf = (path: string, dead: Token): string => `${path}.${dead.random}.break`;
+
+/**
+ * Remove the lock `dead`, whose pid no longer runs. Only the waiter that makes `<path>.<random>.break` removes
+ * it, and only while the lock still holds that token: the random part names that one lock, so no waiter removes
+ * a lock made after it, and no other waiter removes it meanwhile. False when another waiter is at it.
+ */
+async function removeDead(path: string, dead: Token, token: string, pollMs: number): Promise<boolean> {
+  const breaker = breakerOf(path, dead);
+  if (!(await createExclusive(breaker, token))) return false;
+  try {
+    const now = await see(path);
+    if (now.kind === 'token' && now.token === dead.token) await remove(path, pollMs);
+    return true;
+  } finally {
+    await remove(breaker, pollMs);
+  }
+}
+
+/** Remove the lock file only while it holds this run's token. */
+async function release(path: string, token: string, pollMs: number): Promise<void> {
+  try {
+    const now = await see(path);
+    if (now.kind === 'token' && now.token === token) await remove(path, pollMs);
+  } catch {
+    // Gone, replaced or busy: not this run's lock to remove. One left with this pid goes once this process exits.
+  }
 }
 
 /**
- * Run `fn` while holding the lock file at `path` (an absolute path whose folder exists): one process at a time
- * per path on this machine. Waits for a holder, removes a stale lock, throws LockBusyError after waitMs awake.
+ * Run `fn` while holding the lock file at `path` (an absolute path in a folder that exists). While another process
+ * holds it, look again every pollMs; after waitMs, LockBusyError. A lock whose holder no longer runs on this
+ * machine is removed and taken. Anything at the path that is not a lock tco made: ForeignLockError at once.
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
-export async function withFileLock<T>(path: string, fn: (lock: HeldLock) => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
-  const token = newToken();
-  const clock = new AwakeClock(Math.min(MAX_STEP_MS, timing.staleMs / 3));
-  const watch: Watch = { lock: new Stillness(), breaker: new Stillness() };
-  let waitedMs = 0;
-  while (!(await createExclusive(path, token))) {
-    const stepMs = clock.step();
-    waitedMs += stepMs;
-    const gone = await removeIfStale(path, token, timing.staleMs, watch, stepMs);
+export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
+  const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
+  const started = performance.now();
+  let holder: LockHolder = null;
+  // Past waitMs, one more try when the lock was just released or removed: the path is free, take it.
+  for (let lastTry = false; !(await createExclusive(path, token));) {
+    const waitedMs = performance.now() - started;
+    if (lastTry) throw new LockBusyError(path, holder, waitedMs);
+    const seen = await see(path);
+    const alive = seen.kind !== 'token' || runs(seen.pid);
+    holder = seen.kind === 'token' ? { pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) } : null;
+    const lookAgainNow = seen.kind === 'none' || (!alive && await removeDead(path, seen as Token, token, timing.pollMs));
     if (waitedMs >= timing.waitMs) {
-      // A stale lock removed just as the wait ran out leaves the path free: take it rather than give up.
-      if (gone && await createExclusive(path, token)) break;
-      throw new LockBusyError(path, timing);
+      if (!lookAgainNow) throw new LockBusyError(path, holder, waitedMs);
+      lastTry = true;
     }
-    await sleep(timing.pollMs);
+    if (!lookAgainNow) await sleep(timing.pollMs);
   }
-  const stopKeepingFresh = keepFresh(path, token, timing);
-  const held: HeldLock = { stillHeld: async () => await readFile(path, 'utf-8').catch(() => null) === token };
   try {
-    return await fn(held);
+    return await fn();
   } finally {
-    stopKeepingFresh();
-    await release(path, token);
-  }
-}
-
-/**
- * Remove the lock files in `folder` (those `isLockName` names, and their `.break`) that processes which stopped
- * left behind: older than staleMs, their holder not running here. A lock of an item never locked again (a tco
- * killed while it held it) is otherwise never looked at. Each goes the way a waiter removes one (under its
- * `.break`, only the very file judged), so one another run holds, or took meanwhile, stays. Best effort: a file
- * it cannot judge or remove is left for the next sweep.
- */
-export async function sweepLeftLocks(folder: string, isLockName: (name: string) => boolean, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<void> {
-  let names: string[];
-  try {
-    names = await readdir(folder);
-  } catch {
-    return;
-  }
-  const token = newToken();
-  for (const name of names) {
-    const lockName = name.endsWith(BREAKER_SUFFIX) ? name.slice(0, -BREAKER_SUFFIX.length) : name;
-    if (!isLockName(lockName)) continue;
-    try {
-      if (name === lockName) {
-        await removeIfStale(join(folder, name), token, timing.staleMs, { lock: new Stillness(), breaker: new Stillness() }, 0);
-      } else if (!names.includes(lockName)) {
-        // A `.break` whose lock is gone: left by a waiter that stopped right after removing a lock left behind.
-        await removeIfLeftBehind(join(folder, name), timing.staleMs);
-      }
-    } catch {
-      // Left for the next sweep.
-    }
+    await release(path, token, timing.pollMs);
   }
 }

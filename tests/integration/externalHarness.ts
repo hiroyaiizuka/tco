@@ -1,29 +1,34 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse as parseYaml } from 'yaml';
 import { runCli } from '../../src/cli';
 import { addCommand, type AddOptions } from '../../src/commands/add';
-import { FrontmatterService } from '../../src/services/FrontmatterService';
-import { markerOfFrontmatter } from '../../src/services/externalMarker';
-import { VaultService } from '../../src/services/VaultService';
 import type { LockTiming } from '../../src/utils/fileLock';
 import { posixRelative, type CommandRun, type ExecutionSandbox } from './execution-sandbox';
 
 export const TASKS = 'TaskChute/Task';
 
-/** Every file and folder under the sandbox (vault and HOME): a file by mtime and sha256, a folder by mtime. */
+/**
+ * Every file and folder under the sandbox (vault and HOME): a file by mtime and sha256, a folder by mtime, a link
+ * by where it points and anything else (a FIFO) by its mtime, neither followed nor read.
+ */
 export function diskTree(box: ExecutionSandbox): Map<string, string> {
   const entries = new Map<string, string>();
   const walk = (dir: string): void => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const path = join(dir, entry.name);
       const key = posixRelative(box.workDir, path);
-      const { mtimeMs } = statSync(path);
+      const { mtimeMs } = lstatSync(path);
       if (entry.isDirectory()) {
         entries.set(`${key}/`, `${mtimeMs}`);
         walk(path);
-      } else {
+      } else if (entry.isSymbolicLink()) {
+        entries.set(key, `link ${readlinkSync(path)}`);
+      } else if (entry.isFile()) {
         entries.set(key, `${mtimeMs} ${createHash('sha256').update(readFileSync(path)).digest('hex')}`);
+      } else {
+        entries.set(key, `special ${mtimeMs}`);
       }
     }
   };
@@ -31,13 +36,28 @@ export function diskTree(box: ExecutionSandbox): Map<string, string> {
   return entries;
 }
 
-/** The task notes holding this marker, read as tco reads it, by vault path. */
+/**
+ * The frontmatter of a note's text, read apart from tco's own code: the lines between a first line `---` and the
+ * next `---` (after a BOM), as YAML 1.2. Null without a block or when YAML 1.2 cannot read it.
+ */
+export function yaml12Frontmatter(text: string): Record<string, unknown> | null {
+  const lines = text.replace(/^\uFEFF/u, '').split(/\r?\n/u);
+  const close = lines.indexOf('---', 1);
+  if (lines[0] !== '---' || close < 0) return null;
+  try {
+    const data: unknown = parseYaml(lines.slice(1, close).join('\n'));
+    return data !== null && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  } catch {
+    return null;
+  }
+}
+
+/** The task notes whose frontmatter holds this marker as two strings (read by yaml12Frontmatter), by vault path. */
 export function markedNotes(box: ExecutionSandbox, source: string, id: string): string[] {
-  const frontmatter = new FrontmatterService(new VaultService(box.vault));
   return readdirSync(box.path(TASKS)).filter(name => name.endsWith('.md')).sort()
     .filter(name => {
-      const marker = markerOfFrontmatter(frontmatter.noteFromText(readFileSync(box.path(`${TASKS}/${name}`), 'utf-8')).frontmatter);
-      return marker?.source === source && marker.id === id;
+      const data = yaml12Frontmatter(readFileSync(box.path(`${TASKS}/${name}`), 'utf-8'));
+      return data?.external_source === source && data.external_id === id;
     })
     .map(name => `${TASKS}/${name}`);
 }
