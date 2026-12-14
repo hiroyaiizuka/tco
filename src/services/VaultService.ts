@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
+import { pinFolder } from '../utils/folderIdentity.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -61,22 +62,6 @@ export interface ListOptions {
   recursive?: boolean;
   /** UnlistableFolderError for a folder that is there but cannot be looked at or listed, instead of no files. */
   strict?: boolean;
-}
-
-/** A folder as the disk has it: the real path, and the device and inode (0 where the file system gives none). */
-interface FolderIdentity {
-  real: string;
-  dev: bigint;
-  ino: bigint;
-}
-
-const sameIdentity = (a: FolderIdentity, b: FolderIdentity | null): boolean =>
-  b !== null && a.real === b.real && a.dev === b.dev && a.ino === b.ino;
-
-/** Whether `path` is outside the folder `root` (both absolute). */
-function outside(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
 }
 
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
@@ -209,22 +194,9 @@ export class VaultService {
     const absDir = this.resolve(vaultRelativeDir);
     await mkdir(absDir, { recursive: true });
     const lockPath = join(absDir, lockName);
-    const pinned = await this.folderIdentity(absDir);
-    if (pinned === null) throw new FolderChangedError(absDir, false);
-    const sameFolder = async (): Promise<boolean> => sameIdentity(pinned, await this.folderIdentity(absDir));
+    const sameFolder = await pinFolder(this.vaultPath, absDir);
+    if (sameFolder === null) throw new FolderChangedError(absDir, false);
     return withFileLock(lockPath, fn, timing, sameFolder);
-  }
-
-  /** The folder at `absDir` as the disk has it, or null when it is not a folder inside the vault or cannot be looked at. */
-  private async folderIdentity(absDir: string): Promise<FolderIdentity | null> {
-    try {
-      const real = realpathSync(absDir);
-      if (outside(realpathSync(this.vaultPath), real)) return null;
-      const info = await stat(absDir, { bigint: true });
-      return info.isDirectory() ? { real, dev: info.dev, ino: info.ino } : null;
-    } catch {
-      return null;
-    }
   }
 
   /**

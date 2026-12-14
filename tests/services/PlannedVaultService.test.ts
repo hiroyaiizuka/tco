@@ -37,7 +37,6 @@ const NON_WRITING = new Set([
   // Throws when a folder cannot be listed; reads only (stat and readdir).
   'assertFolderListable',
   // Private; only withLockIn calls it, which PlannedVaultService overrides (it reads a folder's real path and stat).
-  'folderIdentity',
 ]);
 
 describe('PlannedVaultService', () => {
