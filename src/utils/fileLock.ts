@@ -1,9 +1,9 @@
-import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
+import { link, open, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
-  /** Give up after waiting this long for the holder. */
+  /** Give up after waiting this long for the holder. Longer than staleMs, so a lock left behind never stops a waiter. */
   readonly waitMs: number;
   /** A lock file older than this was left by a process that stopped; it is removed. A holder refreshes it every staleMs / 3. */
   readonly staleMs: number;
@@ -11,7 +11,7 @@ export interface LockTiming {
   readonly pollMs: number;
 }
 
-export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 10_000, staleMs: 30_000, pollMs: 20 };
+export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 40_000, staleMs: 30_000, pollMs: 20 };
 
 /** Thrown when another process holds the lock past `waitMs`. */
 export class LockBusyError extends Error {
@@ -62,9 +62,44 @@ async function unlinkIfPresent(path: string): Promise<void> {
 }
 
 /**
- * Remove the lock file when it is older than staleMs. Removing goes through a second lock (`<path>.break`) and
- * looks at the age again inside it, so two waiters that both found the same old file cannot remove it once and
- * then the new holder's file a second time. True when the lock is gone (removed here, or released meanwhile).
+ * Remove the file at `path` when it is older than staleMs, judging the very file removed: it is first renamed to a
+ * name of this run's own (only one process can take a given file), then looked at. A fresh one, made by another
+ * process after this run looked, is put back where its holder expects it. True when a stale file was removed or
+ * nothing was there.
+ */
+async function removeWhenStale(path: string, staleMs: number): Promise<boolean> {
+  const taken = `${path}.${randomBytes(8).toString('hex')}.stale`;
+  try {
+    await rename(path, taken);
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+  const age = await ageOf(taken);
+  if (age !== null && age <= staleMs) {
+    await putBack(taken, path);
+    return false;
+  }
+  await unlinkIfPresent(taken);
+  return true;
+}
+
+/** Move `taken` back to `path`, never over a file made there meanwhile. */
+async function putBack(taken: string, path: string): Promise<void> {
+  try {
+    await link(taken, path);
+  } catch (err) {
+    // A disk without hard links: write the same bytes there instead, still only if nothing is there.
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') {
+      await writeFile(path, await readFile(taken), { flag: 'wx' }).catch(() => undefined);
+    }
+  }
+  await unlinkIfPresent(taken);
+}
+
+/**
+ * Remove the lock file when it is older than staleMs. Removing goes through a second lock (`<path>.break`), so
+ * waiters that found the same old file remove it one at a time; each removal judges the file it took, so none
+ * removes the new holder's lock. True when the lock is gone (removed here, or released meanwhile).
  */
 async function removeIfStale(path: string, token: string, timing: LockTiming): Promise<boolean> {
   const age = await ageOf(path);
@@ -74,17 +109,13 @@ async function removeIfStale(path: string, token: string, timing: LockTiming): P
   if (!(await createExclusive(breaker, token))) {
     // Another waiter is removing it; a breaker as old as a stale lock was left by one that stopped mid-way.
     const breakerAge = await ageOf(breaker);
-    if (breakerAge !== null && breakerAge > timing.staleMs) await unlinkIfPresent(breaker);
+    if (breakerAge !== null && breakerAge > timing.staleMs) await removeWhenStale(breaker, timing.staleMs);
     return false;
   }
   try {
-    const again = await ageOf(path);
-    if (again === null) return true;
-    if (again <= timing.staleMs) return false;
-    await unlinkIfPresent(path);
-    return true;
+    return await removeWhenStale(path, timing.staleMs);
   } finally {
-    await unlinkIfPresent(breaker);
+    await release(breaker, token);
   }
 }
 
@@ -127,9 +158,9 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
   const deadline = Date.now() + timing.waitMs;
   while (!(await createExclusive(path, token))) {
-    const gone = await removeIfStale(path, token, timing);
+    if (await removeIfStale(path, token, timing)) continue;
     if (Date.now() >= deadline) throw new LockBusyError(path, timing);
-    await sleep(gone ? 0 : timing.pollMs);
+    await sleep(timing.pollMs);
   }
   const stopKeepingFresh = keepFresh(path, token, timing);
   try {

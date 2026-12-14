@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
+import { markerFields, printFound } from './addFound.js';
 import { aiTaskSpecOf, PROMPT_FILE, readAiTaskRequest, type AiTaskOptions } from '../services/aiTaskRequest.js';
-import { markerFromOptions, markerFrontmatterLines, type ExternalMarker } from '../services/externalMarker.js';
+import { markerFromOptions, markerFrontmatterLines } from '../services/externalMarker.js';
 import { goalsFolderOf, type GoalWarning } from '../services/GoalService.js';
-import { duplicateMarkerWarnings, findMarkedTask, withMarkerLock, type MarkedTaskFound } from '../services/markedTask.js';
+import { findMarkedTask, withMarkerLock, type MarkedTaskFound } from '../services/markedTask.js';
 import {
   collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
   type TaskActionToken,
@@ -20,7 +21,6 @@ import { generateTaskId } from '../utils/id.js';
 import { formatOutput } from '../utils/output.js';
 import { checkQuery, isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
 import { formatTaskActionsSummary, taskActionsFrontmatterLines } from '../utils/taskActions.js';
-import { displayTitle } from '../utils/taskTitle.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 import { stdinReader } from '../utils/textInput.js';
 
@@ -195,14 +195,16 @@ export async function addCommand(
     };
 
     if (options.json) {
+      // A marked add gives every key, null when unset, the same as when the task is already there.
+      const unset = marker ? null : undefined;
       console.log(formatOutput({
         success: true,
         taskId,
         name,
         filePath,
         date: dateKey,
-        scheduledTime: frontmatter.scheduled_time,
-        reminderTime: frontmatter.reminder_time,
+        scheduledTime: frontmatter.scheduled_time ?? unset,
+        reminderTime: frontmatter.reminder_time ?? unset,
         ...aiFields,
         ...(goalChoice && goalLines ? { goal: goalRef(goalChoice), warnings: goalLines.warnings } : {}),
         ...(parentRef ? { parent: parentRef } : {}),
@@ -288,42 +290,6 @@ function newTaskFrontmatter(dateKey: string, taskId: string, options: AddOptions
     frontmatter.reminder_time = `${rh}:${rm}`;
   }
   return frontmatter;
-}
-
-function markerFields(marker: ExternalMarker, alreadyExists: boolean) {
-  return { alreadyExists, externalSource: marker.source, externalId: marker.id };
-}
-
-/**
- * The note the add found, with its values as they are now (not the name or time this add was given), so a
- * caller sees that the item was renamed or moved since. Nothing was written.
- */
-function printFound(found: MarkedTaskFound, json: boolean): void {
-  const { task } = found;
-  const marker = task.externalMarker as ExternalMarker;
-  const warnings = duplicateMarkerWarnings(found);
-  if (json) {
-    console.log(formatOutput({
-      success: true,
-      taskId: task.taskId ?? null,
-      name: displayTitle(task),
-      filePath: task.filePath,
-      date: found.date,
-      scheduledTime: task.scheduledTime ?? null,
-      reminderTime: task.reminderTime ?? null,
-      ...markerFields(marker, true),
-      ...(warnings.length > 0 ? { warnings } : {}),
-    }, true));
-    return;
-  }
-  console.log(`Already exists: ${displayTitle(task)}`);
-  console.log(`  ID: ${task.taskId ?? '-'}`);
-  console.log(`  Date: ${found.date}`);
-  console.log(`  File: ${task.filePath}`);
-  if (task.scheduledTime) console.log(`  Time: ${task.scheduledTime}`);
-  if (task.reminderTime) console.log(`  Reminder: ${task.reminderTime}`);
-  console.log(`  Source: ${marker.source} ${marker.id}`);
-  for (const warning of warnings) console.log(`Warning: ${warning.message}`);
 }
 
 /** Pick the next free vault path in `taskFolderPath` for `name`: `name.md`, `name (1).md`, ... */

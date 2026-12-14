@@ -1,7 +1,8 @@
-import { existsSync, mkdtempSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
+import { DEFAULT_LOCK_TIMING, LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
 
 const QUICK: LockTiming = { waitMs: 150, staleMs: 60_000, pollMs: 5 };
 
@@ -106,6 +107,38 @@ describe('withFileLock', () => {
 
     expect(events).toEqual(['holder in', 'holder out', 'waiter in']);
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  it('leaves a breaker another waiter made right after this one found the old breaker stale', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    writeFileSync(`${lock}.break`, 'a waiter that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+    utimesSync(`${lock}.break`, old, old);
+    const realStat = fsp.stat;
+    let replaced = false;
+    const spy = jest.spyOn(fsp, 'stat').mockImplementation(async (...args: Parameters<typeof fsp.stat>) => {
+      const result = await realStat(...args);
+      if (!replaced && args[0] === `${lock}.break`) {
+        // Between this look and the removal, another waiter removes the old breaker and makes its own.
+        replaced = true;
+        writeFileSync(`${lock}.break`, 'another waiter, right now');
+      }
+      return result;
+    });
+
+    try {
+      await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(replaced).toBe(true);
+    expect(readdirSync(dir).sort()).toEqual(['.x.lock', '.x.lock.break']);
+    expect(readFileSync(`${lock}.break`, 'utf8')).toBe('another waiter, right now');
+  });
+
+  it('waits longer by default than a lock left behind takes to count as stale', () => {
+    expect(DEFAULT_LOCK_TIMING.waitMs).toBeGreaterThan(DEFAULT_LOCK_TIMING.staleMs);
   });
 
   it('leaves a lock another run took over: release removes only its own', async () => {
