@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { itWithPosixPermissions } from '../permissions';
 import { type TalkJsonBody, talkHarness } from './talkHarness';
 import { exampleArgs, exampleLines } from '../../e2e/talkExamples';
+import { VaultService } from '../../src/services/VaultService';
 
 const INSTRUCTIONS_ELSEWHERE_NOTE = '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、古い形の指示ノートで新しい AI の部屋に移る、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
 
@@ -229,6 +230,33 @@ describe('tco project talk (LEV-472)', () => {
         expect(res.exitCode).toBeUndefined();
         expect(res.body.warnings).toEqual([]);
         expect(res.body.prompt).toContain('このプロジェクトにある今のタスク：\n  - A\n  - B\n  - F3\n  - F4\n');
+      }
+    });
+
+    it('reads a miscased projects folder setting in the vault\'s spelling, so a project_path in that case falls back to project, as on a case-insensitive disk', async () => {
+      await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {
+        locationMode: 'vaultRoot',
+        goalFeatureEnabled: true,
+        goalsFolder: 'TaskChute/Goals',
+        projectsFolder: 'taskchute/projects',
+      });
+      await writeNote('TaskChute/Projects/Project - Q.md', '---\nstatus: todo\n---\n');
+      await writeNote('TaskChute/Projects/x.pdf', 'pdf');
+      await writeNote('TaskChute/Task/A.md', '---\ntaskId: tc-task-A\nproject: "[[Project - Q]]"\n---\n');
+      // Obsidian finds a file by its path only in the vault's own spelling, so this one goes back to project.
+      await writeNote('TaskChute/Task/M.md', '---\ntaskId: tc-task-M\nproject_path: taskchute/projects/x.pdf\nproject: "[[Project - Q]]"\n---\n');
+      await writeNote('TaskChute/Task/R.md', '---\ntaskId: tc-task-R\nproject_path: TaskChute/Projects/x.pdf\nproject: "[[Project - Q]]"\n---\n');
+      const resolve = VaultService.prototype.resolve;
+      const spy = jest.spyOn(VaultService.prototype, 'resolve').mockImplementation(function (this: VaultService, path: string) {
+        return resolve.call(this, path.replace(/^taskchute\/projects(?=\/|$)/, 'TaskChute/Projects'));
+      });
+      try {
+        const res = await runJson('project', 'talk', 'Q', '--mode', 'advance');
+        expect(res.exitCode).toBeUndefined();
+        expect(res.body.target?.path).toBe('TaskChute/Projects/Project - Q.md');
+        expect(res.body.prompt).toContain('このプロジェクトにある今のタスク：\n  - A\n  - M\n');
+      } finally {
+        spy.mockRestore();
       }
     });
 
