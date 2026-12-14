@@ -153,9 +153,18 @@ describe('readExternalMarker', () => {
     expect(readExternalMarker(noteWith([keyLine, 'note: "x"#c']))).toEqual({ kind: 'undecidable' });
   });
 
-  it('is no marker when Obsidian cannot read the block and no line starts with a marker key', () => {
+  it.each([
+    ['a flow mapping', '{external_source: gcal, external_id: abc, tags: [task'],
+    ['explicit keys', '? external_source\n: gcal\n? external_id\n: abc\nnote: "x"#c'],
+    ['a flow mapping with escaped keys', '{"external\\x5fsource": gcal, "external\\x5fid": abc, tags: [task'],
+    ['a value holding "external_"', 'note: "x"#c\nother: external_id: abc'],
+  ])('cannot decide when Obsidian cannot read a block with %s, which may hold the marker', (_case, yaml) => {
+    expect(readExternalMarker(`---\n${yaml}\n---\nbody\n`)).toEqual({ kind: 'undecidable' });
+  });
+
+  it('is no marker when Obsidian cannot read the block and it holds neither "external_" nor an escape', () => {
     expect(readExternalMarker(noteWith(['note: "x"#c']))).toEqual({ kind: 'none' });
-    expect(readExternalMarker(noteWith(['note: "x"#c', 'other: external_id: abc']))).toEqual({ kind: 'none' });
+    expect(readExternalMarker(noteWith(['note: "x"#c', 'path: C:\\Users\\me']))).toEqual({ kind: 'none' });
   });
 
   it('is no marker with one of the two keys, or without a block Obsidian recognizes', () => {

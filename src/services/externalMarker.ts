@@ -67,8 +67,8 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
 
 /**
  * A note's marker: there (with the frontmatter's top-level keys, as Obsidian reads them), not there, or
- * undecidable (Obsidian cannot read the frontmatter, and a line of it starts with one of the two keys or with a
- * quoted key holding an escape, so the note may hold a marker that neither tco nor the plugin can see).
+ * undecidable (Obsidian cannot read the frontmatter, and it holds `external_` or an escape in double quotes, so
+ * the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see).
  */
 export type MarkerReading =
   | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
@@ -76,10 +76,8 @@ export type MarkerReading =
   { readonly kind: 'undecidable' };
 
 const NO_MARKER: MarkerReading = { kind: 'none' };
-/** A top-level line with a marker key: bare, in double or in single quotes, with spaces or tabs before the colon. */
-const MARKER_LINE = /^(?:external_(?:source|id)|"external_(?:source|id)"|'external_(?:source|id)')[ \t]*:/mu;
-/** A top-level line whose key is in double quotes with an escape in it ("external\x5fsource"), which may spell a marker key. */
-const ESCAPED_KEY_LINE = /^"[^"\n]*\\[^\n]*"[ \t]*:/mu;
+/** A backslash after a double quote on its line: an escape in double quotes may spell a key ("external\x5fsource"). */
+const ESCAPE_IN_DOUBLE_QUOTES = /"[^"\n]*\\/u;
 
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
@@ -97,7 +95,7 @@ export function readExternalMarker(raw: string): MarkerReading {
   try {
     frontmatter = readFrontMatter(text);
   } catch {
-    return MARKER_LINE.test(yaml) || ESCAPED_KEY_LINE.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
+    return yaml.includes('external_') || ESCAPE_IN_DOUBLE_QUOTES.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
   }
   const marker = markerOfFrontmatter(frontmatter);
   return marker ? { kind: 'marker', marker, keys: Object.keys(frontmatter) } : NO_MARKER;
