@@ -14,7 +14,7 @@ const COMMAND_HEADING = 'tco での書き方（先に `--dry-run` で見せて�
  * First line of the sh block: the AI fills `'<…>'` in place, so `$`, `` ` `` and `"` in what it writes stay as
  * text; names and lines come after `--`, so one that starts with `-` is not read as an option.
  */
-const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）。-- より後ろは名前や文として読まれる（- で始まってもよい）';
+const QUOTING = '# sh（bash・zsh）の書き方。\'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）。-- より後ろは名前や文として読まれる（- で始まってもよい）';
 const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
 
 const NOTES = {
