@@ -68,6 +68,7 @@ export async function addCommand(
     const taskId = generateTaskId();
     const frontmatter = newTaskFrontmatter(dateKey, taskId, options);
     // Every check of the arguments alone comes first: a wrong one fails the same whether or not the task is there.
+    // `--recipe` is not one: it is checked against the recipe folder (a setting) only when the task is made.
     const marker = markerFromOptions(options.source, options.sourceId);
     const goalQuery = options.goal === undefined ? undefined : checkQuery('--goal', options.goal);
     const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));

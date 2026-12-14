@@ -201,7 +201,7 @@ describe('withFileLock', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it('keeps waiting through a sleep of the machine, counting at most five seconds of it, and runs once the holder is done', async () => {
+  it.each([60_000, 3_000])('keeps waiting through a sleep of the machine, counting little of it (staleMs %d), and runs once the holder is done', async staleMs => {
     writeFileSync(lock, `${process.pid} ${'f'.repeat(24)}`);
     const realNow = performance.now.bind(performance);
     const realDateNow = Date.now.bind(Date);
@@ -222,13 +222,28 @@ describe('withFileLock', () => {
       await expect(withFileLock(lock, async () => {
         events.push('waiter in');
         return 'ran';
-      }, { waitMs: 8_000, staleMs: 60_000, pollMs: 5 })).resolves.toBe('ran');
+      }, { waitMs: 8_000, staleMs, pollMs: 5 })).resolves.toBe('ran');
     } finally {
       clearTimeout(holderDone);
       for (const spy of spies) spy.mockRestore();
     }
     expect(looks).toBeGreaterThan(2);
     expect(events).toEqual(['holder out', 'waiter in']);
+  });
+
+  it('fails at once when it may not remove a lock left behind, rather than waiting as for a holder', async () => {
+    writeFileSync(lock, 'a tco that stopped');
+    const old = (Date.now() - 120_000) / 1000;
+    utimesSync(lock, old, old);
+    const spy = jest.spyOn(fsp, 'unlink').mockRejectedValue(Object.assign(new Error('EACCES: permission denied, unlink'), { code: 'EACCES' }));
+
+    try {
+      await expect(withFileLock(lock, async () => 'ran', { waitMs: 1_000, staleMs: 60_000, pollMs: 5 }))
+        .rejects.toMatchObject({ code: 'EACCES' });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(readFileSync(lock, 'utf8')).toBe('a tco that stopped');
   });
 
   describe('on Windows', () => {

@@ -505,7 +505,7 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
 }
 ```
 
-`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。既にあった時のキーは上のものだけ（2 つ以上あれば `warnings` も）で、作った時に付く `goal`・`parent`・`actions`・`isAiTask`・`ai` は出ません。ノートの今の値は `tco show <taskId> --json` で読みます（`taskId` の無いノート、たとえば手で作ったノートでは `taskId` が `null` なので、`title:<name>` で指します）。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
+`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。同じ名前のノートが既にあるとファイル名に ` (1)` などが付くので、作った時の `name`（渡した名前）と違うことがあります。既にあった時のキーは上のものだけ（2 つ以上あれば `warnings` も）で、作った時に付く `goal`・`parent`・`actions`・`isAiTask`・`ai` は出ません。ノートの今の値は `tco show <taskId> --json` で読みます（`taskId` の無いノート、たとえば手で作ったノートでは `taskId` が `null` なので、`title:<name>` で指します）。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
 
 **サブタスクとして追加（`--parent`）：** プラグイン（v3.1.3）と同じ形式で frontmatter に `parent_task: "[[<linktext>]]"` を書きます（多段ネスト対応、ゴール機能がオフの Vault でも動作）。
 

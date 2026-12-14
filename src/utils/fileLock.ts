@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
   /**
-   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts five seconds at
+   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts five seconds, or staleMs / 3, at
    * most). Longer than staleMs, so a lock left behind never stops a waiter.
    */
   readonly waitMs: number;
@@ -53,7 +53,7 @@ async function createExclusive(path: string, token: string, again = false): Prom
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') return false;
-    if (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) {
+    if (isBusyOnWindows(err)) {
       if (!(await isAbsent(path))) return false;
       if (!again) return createExclusive(path, token, true);
     }
@@ -89,29 +89,31 @@ async function lookAt(path: string): Promise<Look | null> {
 
 const sameLook = (a: Look, b: Look): boolean => a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
 
-async function unlinkIfPresent(path: string): Promise<void> {
-  await unlink(path).catch(() => undefined);
+/** On Windows, a file another process has open or is deleting refuses for a moment. */
+function isBusyOnWindows(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException).code;
+  return process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
 }
 
-/**
- * The most one step between two looks counts: a machine that slept between them adds no more. Longer than a slow
- * disk takes for a look, and short enough that a holder asleep too refreshes (every staleMs / 3) before a waiter
- * that woke with it counts staleMs.
- */
+/** The most one step between two looks counts (less when staleMs / 3 is less): longer than a slow disk takes for a look. */
 const MAX_STEP_MS = 5_000;
 
 /**
  * The time a waiter spends awake, step by step between its looks on the monotonic clock, each step counted up to
- * MAX_STEP_MS. Neither the wait nor how long a file stayed the same counts a sleep of the machine: the wall clock
+ * `maxStepMs`. Neither the wait nor how long a file stayed the same counts a sleep of the machine: the wall clock
  * jumps forward on waking (as the monotonic clock does on some systems), before the holder, asleep too, refreshes.
+ * With `maxStepMs` at most staleMs / 3, a waiter that woke with the holder counts less than staleMs before the
+ * holder's next refresh (every staleMs / 3).
  */
 class AwakeClock {
   private last = performance.now();
 
-  /** The time since the last step, counted up to MAX_STEP_MS. */
+  constructor(private readonly maxStepMs: number) {}
+
+  /** The time since the last step, counted up to maxStepMs. */
   step(): number {
     const at = performance.now();
-    const stepMs = Math.min(at - this.last, MAX_STEP_MS);
+    const stepMs = Math.min(at - this.last, this.maxStepMs);
     this.last = at;
     return stepMs;
   }
@@ -162,12 +164,22 @@ async function leftBehind(path: string, look: Look, stillMs: number, staleMs: nu
   return Date.now() - look.mtimeMs > staleMs && !(await holderRuns(path));
 }
 
-/** Remove the file at `path` only while it is still the one `look` described. True when nothing is there after. */
+/**
+ * Remove the file at `path` only while it is still the one `look` described. True when nothing is there after;
+ * false while it is there (another file, or busy on Windows for a moment). A refusal to remove it (no right to
+ * write in the folder) is thrown, not waited out as a lock another tco holds.
+ */
 async function removeIfSame(path: string, look: Look): Promise<boolean> {
   const now = await lookAt(path);
   if (now === null) return true;
   if (!sameLook(now, look)) return false;
-  await unlinkIfPresent(path);
+  try {
+    await unlink(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return true;
+    if (isBusyOnWindows(err)) return false;
+    throw err;
+  }
   return true;
 }
 
@@ -243,7 +255,7 @@ async function release(path: string, token: string): Promise<void> {
  */
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
-  const clock = new AwakeClock();
+  const clock = new AwakeClock(Math.min(MAX_STEP_MS, timing.staleMs / 3));
   const watch: Watch = { lock: new Stillness(), breaker: new Stillness() };
   let waitedMs = 0;
   while (!(await createExclusive(path, token))) {
