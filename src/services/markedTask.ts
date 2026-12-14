@@ -69,17 +69,24 @@ export function markerLockPath(taskFolderPath: string, marker: ExternalMarker): 
 /**
  * Run `fn` while no other tco on this machine runs it for the same marker. A holder past the wait is a conflict:
  * another tco is adding the same item right now (or one that stopped left the lock, removed once stale).
+ * `fn` calls `assertHeld` right before it writes: a conflict, writing nothing, when this tco was paused so long
+ * that another took the lock over (and may have added the item).
  */
 export async function withMarkerLock<T>(
   vault: Pick<VaultService, 'withLock'>,
   taskFolderPath: string,
   marker: ExternalMarker,
-  fn: () => Promise<T>,
+  fn: (assertHeld: () => Promise<void>) => Promise<T>,
   timing?: LockTiming,
 ): Promise<T> {
   const lockPath = markerLockPath(taskFolderPath, marker);
   try {
-    return await vault.withLock(lockPath, fn, timing);
+    return await vault.withLock(lockPath, lock => fn(async () => {
+      if (await lock.stillHeld()) return;
+      throw new TcoError('conflict', `This tco was paused while it held ${lockPath} for --source ${marker.source} ` +
+        `--source-id ${marker.id}, and another tco took the lock over; nothing was written. Run the command again: ` +
+        'it answers with the task if the other tco added it.');
+    }), timing);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +

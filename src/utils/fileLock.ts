@@ -20,6 +20,15 @@ export interface LockTiming {
 
 export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 40_000, staleMs: 30_000, pollMs: 20 };
 
+/**
+ * The lock `fn` holds. A run paused past staleMs (Ctrl-Z, a frozen machine) can have it taken over as left behind:
+ * look right before writing.
+ */
+export interface HeldLock {
+  /** Whether the lock file still holds this run's token. */
+  stillHeld(): Promise<boolean>;
+}
+
 /** Thrown when another process holds the lock past `waitMs`. */
 export class LockBusyError extends Error {
   constructor(readonly lockPath: string, readonly timing: LockTiming) {
@@ -192,7 +201,9 @@ interface Watch {
 /**
  * Remove the lock file when it was left behind. Only a waiter holding the second lock (`<path>.break`) removes one,
  * and only the very file it judged (still the same look inside): a lock file is never replaced while it is there (a
- * new one is made only where none is), and no other waiter removes it meanwhile. A `.break` left by a waiter that
+ * new one is made only where none is), and no other waiter removes it meanwhile. Only a holder paused past staleMs
+ * that wakes between that look and the removal, and releases, lets a new lock be made there and removed (a holder
+ * that wakes to find its lock taken writes nothing: HeldLock). A `.break` left by a waiter that
  * stopped mid-way is judged the same way and removed while it is the same file; it is watched from the first look
  * together with the lock, so a lock and a breaker both left behind clear within one wait.
  * True when the lock is gone (removed here, or released meanwhile).
@@ -253,7 +264,7 @@ async function release(path: string, token: string): Promise<void> {
  * per path on this machine. Waits for a holder, removes a stale lock, throws LockBusyError after waitMs awake.
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
-export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
+export async function withFileLock<T>(path: string, fn: (lock: HeldLock) => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
   const clock = new AwakeClock(Math.min(MAX_STEP_MS, timing.staleMs / 3));
   const watch: Watch = { lock: new Stillness(), breaker: new Stillness() };
@@ -270,8 +281,9 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
     await sleep(timing.pollMs);
   }
   const stopKeepingFresh = keepFresh(path, token, timing);
+  const held: HeldLock = { stillHeld: async () => await readFile(path, 'utf-8').catch(() => null) === token };
   try {
-    return await fn();
+    return await fn(held);
   } finally {
     stopKeepingFresh();
     await release(path, token);

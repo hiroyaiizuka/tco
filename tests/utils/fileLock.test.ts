@@ -281,6 +281,16 @@ describe('withFileLock', () => {
     expect(DEFAULT_LOCK_TIMING.waitMs).toBeGreaterThan(DEFAULT_LOCK_TIMING.staleMs);
   });
 
+  it('tells fn whether it still holds the lock: a run paused past staleMs may have had it taken over', async () => {
+    const seen = await withFileLock(lock, async held => {
+      const before = await held.stillHeld();
+      writeFileSync(lock, 'taken over as stale by another run');
+      return [before, await held.stillHeld()];
+    }, QUICK);
+
+    expect(seen).toEqual([true, false]);
+  });
+
   it('leaves a lock another run took over: release removes only its own', async () => {
     await withFileLock(lock, async () => {
       writeFileSync(lock, 'taken over as stale by another run');

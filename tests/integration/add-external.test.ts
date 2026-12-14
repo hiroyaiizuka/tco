@@ -331,6 +331,24 @@ describe('tco add --source / --source-id', () => {
       expect(hiddenInTaskFolder(box)).toEqual([]);
     });
 
+    it('writes nothing when another tco took its lock over while it was paused, and says to run again', async () => {
+      const real = VaultService.prototype.withLock;
+      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
+        return real.call(this, path, async held => {
+          // Paused past staleMs (Ctrl-Z) while holding the lock: another tco judged it left behind and took it.
+          writeFileSync(box.path(path), `${process.pid} ${'0'.repeat(24)}`);
+          return fn(held);
+        }, timing);
+      });
+
+      const run = await add('会議', '--date', MON, ...GCAL);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ success: false, code: 'conflict' });
+      expect(run.body.error).toContain('another tco took the lock over; nothing was written');
+      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
+    });
+
     it('gives up with conflict while another tco holds the lock, writing nothing', async () => {
       writeFileSync(box.path(lockPath), 'another tco');
       const before = diskTree(box);

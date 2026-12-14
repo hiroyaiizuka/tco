@@ -111,7 +111,7 @@ export async function addCommand(
     // A prompt on stdin, or another add of the same marker holding its lock, can keep this add waiting:
     // what it resolved before is checked again right before writing.
     const mayHaveWaited = options.promptFile === '-' || marker !== null;
-    const write = async (): Promise<Written> => {
+    const write = async (assertHeld?: () => Promise<void>): Promise<Written> => {
       if (goal && mayHaveWaited) {
         goal = await chooseTaskGoalAgain(services.goalService, goal);
       }
@@ -163,6 +163,7 @@ export async function addCommand(
         : undefined;
       const actionLines = taskActionsFrontmatterLines(actions);
 
+      await assertHeld?.();
       await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
         ...ai?.lines ?? [],
         ...goalLines?.lines ?? [],
@@ -175,9 +176,9 @@ export async function addCommand(
 
     // One add per marker at a time on this machine: the look again and the write happen under its lock.
     const outcome: { found: MarkedTaskFound } | { written: Written } = marker
-      ? await withMarkerLock(services.vault, taskFolderPath, marker, async () => {
+      ? await withMarkerLock(services.vault, taskFolderPath, marker, async assertHeld => {
           const foundNow = await findMarkedTask(services.taskLoaderService, marker, dateKey, now);
-          return foundNow ? { found: foundNow } : { written: await write() };
+          return foundNow ? { found: foundNow } : { written: await write(assertHeld) };
         }, lockTiming)
       : { written: await write() };
     if ('found' in outcome) {
