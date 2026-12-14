@@ -22,7 +22,7 @@ tco doctor --json
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
 - 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。
-- 例外は 2 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` は文面だけを出します。
+- 例外は 3 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` と `tco goal talk <goal>` / `tco project talk <project>` は `--json` 無しで依頼文だけを出します。
 
 ```sh
 tco move tc-task-xxx --date tomorrow --json
@@ -177,10 +177,12 @@ tco add "レポート提出" --date tomorrow --json
 | `tco goal add <name>` | ゴールノートを作る（`--parent` `--due` `--purpose` `--success-line`） | ○ |
 | `tco goal edit <goal>` | ゴールの親・状態・期限・目的・達成ライン・並び順を直す（`--parent`/`--no-parent` `--status` `--due`/`--no-due` `--purpose` `--success-line` `--order`） | ○ |
 | `tco goal log <goal> <text>` | ゴールの記録末尾に日付つきで 1 行追記する（`--task <taskId>` でタスクへリンク） | ○ |
+| `tco goal talk <goal>` | ゴールの壁打ち・進める用 AI 依頼文を出す（`--mode`） | |
 | `tco project list` | プロジェクトの一覧（`--status`） | |
 | `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
 | `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |
 | `tco project edit <project>` | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） | ○ |
+| `tco project talk <project>` | プロジェクトの壁打ち・進める用 AI 依頼文を出す（`--mode`） | |
 | `tco skills list` | tco に同梱の手引きの一覧 | |
 | `tco skills get <name>` | 手引きを 1 つ出す | |
 

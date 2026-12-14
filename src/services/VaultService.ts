@@ -27,6 +27,20 @@ function tempPathFor(absPath: string): string {
   return join(dirname(absPath), `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
 }
 
+/**
+ * The path the disk keeps for `absPath` (native realpath: symlinks followed, the stored letter case on a
+ * case-insensitive disk), or null when nothing is there.
+ */
+function realPathOrNull(absPath: string): string | null {
+  try {
+    return realpathSync.native(absPath);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+    throw err;
+  }
+}
+
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
 async function writeExclusive(absPath: string, content: string): Promise<void> {
   const handle = await open(absPath, 'wx');
@@ -237,6 +251,19 @@ export class VaultService {
   }
 
   /**
+   * Whether two vault paths name one file on disk, read only, after resolve's vault boundary check: the same path, or
+   * two spellings of an existing file that reach the same real path (a symlinked folder; another letter case on a
+   * case-insensitive disk).
+   */
+  isSameFile(a: string, b: string): boolean {
+    const absA = this.resolve(a);
+    const absB = this.resolve(b);
+    if (absA === absB) return true;
+    const realA = realPathOrNull(absA);
+    return realA !== null && realA === realPathOrNull(absB);
+  }
+
+  /**
    * Whether a folder exists inside the vault and holds at least one non-hidden
    * entry (matching Obsidian's TFolder.children, which skips dotfiles like .DS_Store).
    */
@@ -270,6 +297,18 @@ export class VaultService {
 
   /** List all .md files in a directory (recursive, unless `recursive: false`: only those right in it) */
   async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'));
+  }
+
+  /**
+   * List every file in a directory and its sub folders, of any kind (a link
+   * can point at a PDF or an image), skipping dot entries as listMarkdownFiles does.
+   */
+  async listFiles(vaultRelativeDir: string): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, true, () => true);
+  }
+
+  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
     if (!existsSync(absDir)) return [];
     let info;
@@ -295,7 +334,7 @@ export class VaultService {
           continue;
         }
 
-        if (entry.isFile() && entry.name.endsWith('.md')) {
+        if (entry.isFile() && keep(entry.name)) {
           result.push(childRelativePath);
         }
       }

@@ -26,6 +26,12 @@ const NON_WRITING = new Set([
   // Read-only helpers for `tco show` subtask hierarchy (never touch disk writes).
   'listMarkdownFilesPartial',
   'getFileCreatedMillis',
+  // Lists files of any kind for `tco project talk`, which only reads (nothing is planned while it runs).
+  'listFiles',
+  // Private; the folder walk listMarkdownFiles and listFiles share (it only reads).
+  'walkFiles',
+  // Compares the real paths of two files already on disk; project edit asks it while planning, before any write.
+  'isSameFile',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
 ]);

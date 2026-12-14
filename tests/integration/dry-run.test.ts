@@ -13,7 +13,7 @@ import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
 const SYNC_FS_WRITES = ['writeFileSync', 'appendFileSync', 'mkdirSync', 'renameSync', 'linkSync', 'unlinkSync', 'openSync', 'rmSync', 'copyFileSync', 'cpSync'] as const;
 /** Commands that write nothing; --dry-run and TCO_READONLY leave them as they are. */
-const READ_ONLY_COMMANDS = ['today', 'list', 'show', 'log', 'doctor', 'ai logs', 'goal list', 'goal tree', 'goal show', 'project list', 'project show', 'context', 'skills list', 'skills get'];
+const READ_ONLY_COMMANDS = ['today', 'list', 'show', 'log', 'doctor', 'ai logs', 'goal list', 'goal tree', 'goal show', 'goal talk', 'project list', 'project show', 'project talk', 'context', 'skills list', 'skills get'];
 const VAULT_WRITES = ['writeFile', 'writeFileIfUnchanged', 'appendFile', 'createFile', 'deleteFile', 'moveToTrash', 'restoreFromTrash', 'ensureDir', 'ensureVaultDir'] as const;
 
 interface Run {

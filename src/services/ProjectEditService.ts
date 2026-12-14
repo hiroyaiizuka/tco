@@ -63,6 +63,17 @@ function readBeforeFrontmatter(raw: string): Record<string, unknown> {
   return FRONTMATTER_OPEN.test(raw) ? loadFrontmatter(splitNote(raw).lines) : {};
 }
 
+/**
+ * Where `--instructions` lands, from the project's `ai_instructions` link resolved against Markdown notes: a new AI
+ * room (no link, or it reaches no note), refused (it reaches a project note: the same file on disk, under any
+ * spelling), an old instructions note moved into a new room, or the linked file rewritten in place.
+ */
+export type InstructionsTarget =
+  | { kind: 'new-room' } |
+  { kind: 'project-note'; path: string; self: boolean } |
+  { kind: 'legacy-note'; path: string; current: string } |
+  { kind: 'in-place'; path: string; current: string };
+
 function aiInstructionsUpdate(room: ProjectRoom): FrontmatterUpdate {
   const link = roomLinkValue(room);
   return [
@@ -207,6 +218,43 @@ export class ProjectEditService {
     }
   }
 
+  /**
+   * Where `--instructions` would land for the project note `rawProject` at `projectPath`, decided as `plan` decides
+   * it (the note read as edit reads it, the link against `vaultFiles`, ProjectService.findProject's Markdown notes),
+   * without writing. Read-only, so `tco project talk` can check that its example writes the instructions it names.
+   * Throws when the frontmatter does not load or the linked note cannot be read, as edit does.
+   */
+  async instructionsTarget(
+    rawProject: string,
+    projectPath: string,
+    vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
+  ): Promise<InstructionsTarget> {
+    return this.targetOf(projectPath, readBeforeFrontmatter(rawProject), vaultFiles, projectPaths);
+  }
+
+  private async targetOf(
+    projectPath: string,
+    before: Record<string, unknown>,
+    vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
+  ): Promise<InstructionsTarget> {
+    const link = readProjectInstructionsLink(before);
+    const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
+    if (linkedPath === null) return { kind: 'new-room' };
+    // One file on disk under two spellings (a symlinked projects folder) is still the project note: compare real paths.
+    if (linkedPath === projectPath || this.vault.isSameFile(linkedPath, projectPath)) {
+      return { kind: 'project-note', path: linkedPath, self: true };
+    }
+    if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.isSameFile(path, linkedPath))) {
+      return { kind: 'project-note', path: linkedPath, self: false };
+    }
+    const current = await this.vault.readFile(linkedPath);
+    return this.isLegacyInstructionsNote(current)
+      ? { kind: 'legacy-note', path: linkedPath, current }
+      : { kind: 'in-place', path: linkedPath, current };
+  }
+
   private async planInstructions(
     projectPath: string,
     before: Record<string, unknown>,
@@ -215,33 +263,30 @@ export class ProjectEditService {
     rawInstructions: string,
   ): Promise<InstructionsWriteAction> {
     const body = rawInstructions.replace(/\r\n/g, '\n').trim();
-    const link = readProjectInstructionsLink(before);
-    const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
-
-    if (linkedPath !== null) {
-      const resolvedLinked = this.vault.resolve(linkedPath);
-      if (linkedPath === projectPath || resolvedLinked === this.vault.resolve(projectPath)) {
-        throw new TcoError('conflict', `ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`);
-      }
-      if (projectPaths.has(linkedPath) || [...projectPaths].some(path => this.vault.resolve(path) === resolvedLinked)) {
-        throw new TcoError('conflict', `ai_instructions in ${projectPath} links to another project note (${linkedPath}); refusing to overwrite a project note. Nothing was written.`);
-      }
-      const current = await this.vault.readFile(linkedPath);
-      if (this.isLegacyInstructionsNote(current)) {
+    const target = await this.targetOf(projectPath, before, vaultFiles, projectPaths);
+    switch (target.kind) {
+      case 'project-note':
+        throw new TcoError('conflict', target.self
+          ? `ai_instructions in ${projectPath} links to the project note itself; refusing to overwrite the project note. Nothing was written.`
+          : `ai_instructions in ${projectPath} links to another project note (${target.path}); refusing to overwrite a project note. Nothing was written.`);
+      case 'legacy-note': {
         const room = this.allocateRoom(projectPath);
-        const agentsContent = replaceBody(legacyToAgents(current), body);
-        return { kind: 'migrate-legacy', legacyPath: linkedPath, room, agentsContent };
+        const agentsContent = replaceBody(legacyToAgents(target.current), body);
+        return { kind: 'migrate-legacy', legacyPath: target.path, room, agentsContent };
       }
-      const next = replaceBody(current, body);
-      if (next === current) return { kind: 'none' };
-      return { kind: 'update-existing', path: linkedPath, current, next };
+      case 'in-place': {
+        const next = replaceBody(target.current, body);
+        if (next === target.current) return { kind: 'none' };
+        return { kind: 'update-existing', path: target.path, current: target.current, next };
+      }
+      case 'new-room': {
+        // No room yet (ai_instructions unset or target does not exist):
+        // empty text makes nothing (ProjectInstructionsStore.saveNow).
+        if (!body) return { kind: 'none' };
+        const room = this.allocateRoom(projectPath);
+        return { kind: 'create-room', room, agentsContent: `${body}\n` };
+      }
     }
-
-    // No room yet (ai_instructions unset or target does not exist):
-    // empty text makes nothing (ProjectInstructionsStore.saveNow).
-    if (!body) return { kind: 'none' };
-    const room = this.allocateRoom(projectPath);
-    return { kind: 'create-room', room, agentsContent: `${body}\n` };
   }
 
   private allocateRoom(projectPath: string): ProjectRoom {

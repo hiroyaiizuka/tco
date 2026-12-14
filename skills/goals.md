@@ -163,6 +163,27 @@ tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" -
 - プラグインの AI 提案適用と同じ `- YYYY-MM-DD <1行>` 形式でゴールノート末尾に追記します（`## ログ` 見出しは作りません）。ノートが `## 目的` や `## 達成ライン` で終わっている時だけ先に `## メモ`（英語見出しなら `## Notes`）を補うので、後から `tco goal edit --success-line` で書き換えても記録が消えません。
 - `--task <taskId>`（`running` や `title:<表示名>` も可）を付けると行末に `（[[...]]）` の wikilink が添えられます。並列更新で別プロセスが先にノートを書き換えていた場合は `code: "conflict"` で止まるので、読み直して再実行します。
 
+### 壁打ち・進める用の依頼文を出す
+
+ゴールやプロジェクトについて壁打ちしたい・次の一手を決めたいときは、`tco goal talk` / `tco project talk` でプラグインと同じ日本語依頼文を取得できます（読むだけで、何も書きません）。
+
+```sh
+tco goal talk "講座を出す" --json
+tco goal talk "講座を出す" --mode advance --json
+tco project talk "告知と集客" --json
+tco project talk "告知と集客" --mode advance --json
+```
+
+- `--mode` は `brainstorm`（既定・壁打ち）または `advance`（進める）です。`--json` を外すと標準出力に依頼文だけを出し、そのままパイプや貼り付けに使えます。
+- 依頼文の末尾には、本人の OK のあとに `--dry-run` で確認してから書き込む `tco` コマンド（`tco goal add` / `tco add` / `tco project add` / `tco project list` / `tco goal edit` / `tco goal log` / `tco project edit`）が添えられます。ノートを直接書き換えたり、プラグイン用の提案 JSON ファイルを自分で作ったりしません。
+- 添えられるコマンドには、依頼文を作った Vault が `tco --vault '<Vault の絶対パス>'` で付いています。そのまま打てば、既定の Vault が変わっていても同じ Vault に書きます。
+- コマンドは sh（bash・zsh）の書き方です。PowerShell や cmd.exe では引用の書き方が違うので、bash などで実行します。
+- `'<子ゴール名>'` などの置き場所は、外側の `'` を残して中身だけ書き換えます。中に `'` があれば `'\''` と書きます（`"…"` に変えると、`$` や `` ` `` がシェルに展開されます）。名前や記録の 1 行は `--` の後ろにあるので、`-` で始まってもかまいません（`--` は消さない）。`--purpose='<目的>'` のような `=` も消しません（`-V…` で始まる値がオプションと読まれないように）。
+- `tco project add` は同じ名前でも番号を足して新しいプロジェクトを作ります。打ち直す前に `tco project list --json` で、もうできていないか確かめます。
+- 名前に `#` などがあって `[[リンク]]` で戻れない時や、パスに制御文字がある時は、そのコマンドの代わりに改名を相談する案内が出ます。改名したら `talk` を打ち直して取り直します。
+- `tco project edit --instructions` が依頼文の示す AI への指示と別のファイルに書くことになる時（指示が `.md` 以外のファイルにあるなど）は、そのコマンドは載らず、どのファイルに書くかを本人と確かめる案内が出ます。
+- `tco project talk` はゴール機能がオフの Vault やゴール未設定のプロジェクトでも使えます。
+
 ## 6. 周りを見る
 
 どれも読むだけです。
@@ -195,7 +216,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco goal list --json`、`tco goal tree --json` | exit 0。`goalFeature: "off"`・`goals: []` |
-| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json`、`tco goal log <goal> "記録" --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
+| `tco goal show <goal> --json`、`tco goal add <name> --json`、`tco goal edit <goal> --status in-progress --json`、`tco goal log <goal> "記録" --json`、`tco goal talk <goal> --json` | exit 1（`code: "goal_feature_off"`）。`Goal feature is off (goalFeatureEnabled is not enabled in plugin settings).` |
 | `tco add <name> --goal <goal>`、`tco edit <taskId> --goal <goal>`、`tco edit <taskId> --no-goal`、`tco project add <name> --goal <goal>`、`tco project edit <project> --goal <goal>`、`tco project edit <project> --no-goal` | exit 1（`goal show` と同じ `error`）。何も書かない |
 
 効くゴールが無い時は、次のどちらかで進めます。

@@ -37,6 +37,8 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       expect(result.stdout).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
     }
     expect(result.stdout).toContain('--dry-run');
+    expect(sandbox.run('goal', '--help').stdout).toMatch(/^\s+talk\b/m);
+    expect(sandbox.run('project', '--help').stdout).toMatch(/^\s+talk\b/m);
   });
 
   it('list --json がその日のタスクを JSON で返す', () => {

@@ -231,19 +231,22 @@ export function readLinkedGoalPath(
 /**
  * The project note a task belongs to: `project_path` when set and pointing to an
  * existing vault file, otherwise `project: "[[Name]]"` resolved from `taskPath`.
- * Mirrors plugin ProjectInstructionsProvider.resolveTaskProjectFile.
+ * Mirrors plugin ProjectInstructionsProvider.resolveTaskProjectFile. The plugin
+ * takes `project_path` to a file of any kind; `otherFiles` lists the files besides
+ * the Markdown `vaultFiles` it may name (none unless a caller lists them).
  */
 export function resolveTaskProjectPath(
   taskPath: string,
   frontmatter: Record<string, unknown> | null | undefined,
   vaultFiles: readonly string[],
+  otherFiles: readonly string[] = [],
 ): string | null {
   if (!frontmatter) return null;
   const explicit = frontmatter.project_path;
   if (typeof explicit === 'string' && explicit.trim()) {
     const normalized = obsidianNormalizePath(explicit.trim());
     if (normalized !== '/') {
-      const found = findVaultFile(normalized, vaultFiles);
+      const found = findVaultFile(normalized, vaultFiles) ?? findVaultFile(normalized, otherFiles);
       if (found) return found;
     }
   }

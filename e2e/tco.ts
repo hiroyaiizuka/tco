@@ -31,7 +31,20 @@ export function assertBuilt(): void {
  * runner variable is passed on.
  */
 export function runTco(target: TcoTarget, args: string[], input?: string, extraEnv: Record<string, string> = {}): RunResult {
-  const result = spawnSync(process.execPath, [CLI, ...args, '--vault', target.vault], {
+  return spawnTco(target, [...args, '--vault', target.vault], input, extraEnv);
+}
+
+/**
+ * Run `args` exactly as given, nothing added after them: for a command line that
+ * carries its own `--vault` and may end in `-- <operand>` (the Plan A examples of
+ * `tco goal talk` / `tco project talk`). HOME and TCO_VAULT_PATH still point into `target`.
+ */
+export function runTcoAsWritten(target: TcoTarget, args: string[]): RunResult {
+  return spawnTco(target, args);
+}
+
+function spawnTco(target: TcoTarget, args: string[], input?: string, extraEnv: Record<string, string> = {}): RunResult {
+  const result = spawnSync(process.execPath, [CLI, ...args], {
     cwd: target.home,
     encoding: 'utf8',
     input,
