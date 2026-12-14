@@ -1,5 +1,6 @@
 import type { ExternalMarker, TaskData } from '../types/index.js';
 import { editKeys } from '../utils/noteText.js';
+import { frontMatterYaml, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { TcoError } from '../utils/tcoError.js';
 
 export type { ExternalMarker } from '../types/index.js';
@@ -35,10 +36,23 @@ export function markerFromOptions(source: string | undefined, sourceId: string |
   if (sourceId !== sourceId.trim()) {
     throw new TcoError('invalid_argument', '--source-id must not start or end with a space (a full-width space, NBSP or U+FEFF too); pass the id exactly as the source gives it.');
   }
-  if (sourceId.length > MAX_SOURCE_ID_LENGTH) {
-    throw new TcoError('invalid_argument', `--source-id is too long (${sourceId.length} chars). Maximum is ${MAX_SOURCE_ID_LENGTH} characters.`);
+  const codePoints = Array.from(sourceId).length;
+  if (codePoints > MAX_SOURCE_ID_LENGTH) {
+    throw new TcoError('invalid_argument', `--source-id is too long (${codePoints} characters, counted as Unicode code points). ` +
+      `Maximum is ${MAX_SOURCE_ID_LENGTH}.`);
   }
   return { source, id: sourceId };
+}
+
+/**
+ * A marked add's task name must make a note tco and the plugin list: an empty name or one starting with "."
+ * makes a hidden note (`.md`, `.x.md`) that the next add of the item would not find, so it would add it again.
+ */
+export function checkMarkedTaskName(name: string): void {
+  if (name !== '' && !name.startsWith('.')) return;
+  throw new TcoError('invalid_argument', `A task added with --source and --source-id needs a name that does not start with "." ` +
+    `and is not empty: "${name}" would make a hidden note that tco list and the plugin skip, so the next add of the ` +
+    'same item would add it again. Give the task a visible name; nothing was written.');
 }
 
 /**
@@ -50,6 +64,39 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
   const id = frontmatter[EXTERNAL_ID_KEY];
   return typeof source === 'string' && typeof id === 'string' ? { source, id } : null;
 }
+
+/**
+ * A note's marker: there, not there, or undecidable (Obsidian cannot read the frontmatter, and a line of it
+ * starts with one of the two keys, so the note may hold a marker that neither tco nor the plugin can see).
+ */
+export type MarkerReading =
+  | { readonly kind: 'marker'; readonly marker: ExternalMarker } |
+  { readonly kind: 'none' } |
+  { readonly kind: 'undecidable' };
+
+const NO_MARKER: MarkerReading = { kind: 'none' };
+const MARKER_LINE = /^external_(?:source|id):/mu;
+
+/**
+ * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
+ * after a leading BOM. An unquoted `123_456` or `0b101` is that string, `12345` or `0o17` a number (no marker),
+ * as the plugin sees them after it rewrites the block without the quotes YAML 1.2 does not need.
+ * The one reader behind tco list, tco show and tco add's lookup.
+ */
+export function readExternalMarker(raw: string): MarkerReading {
+  if (!raw.includes(EXTERNAL_SOURCE_KEY) && !raw.includes(EXTERNAL_ID_KEY)) return NO_MARKER;
+  const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+  let frontmatter;
+  try {
+    frontmatter = readFrontMatter(text);
+  } catch {
+    return MARKER_LINE.test(frontMatterYaml(text) ?? '') ? { kind: 'undecidable' } : NO_MARKER;
+  }
+  const marker = markerOfFrontmatter(frontmatter);
+  return marker ? { kind: 'marker', marker } : NO_MARKER;
+}
+
+export const sameMarker = (a: ExternalMarker, b: ExternalMarker): boolean => a.source === b.source && a.id === b.id;
 
 /** The marker's two frontmatter lines (no line ends), quoted so that each reads back as the same string. */
 export function markerFrontmatterLines(marker: ExternalMarker): string[] {

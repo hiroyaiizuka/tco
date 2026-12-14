@@ -1,8 +1,7 @@
 import {
-  markerFromOptions, markerFrontmatterLines, markerOfFrontmatter, tasksWithMarkerOnDay, MAX_SOURCE_ID_LENGTH, MAX_SOURCE_LENGTH,
+  markerFromOptions, markerFrontmatterLines, markerOfFrontmatter, readExternalMarker, tasksWithMarkerOnDay, MAX_SOURCE_ID_LENGTH,
+  MAX_SOURCE_LENGTH,
 } from '../../src/services/externalMarker';
-import { FrontmatterService } from '../../src/services/FrontmatterService';
-import { VaultService } from '../../src/services/VaultService';
 import type { TaskData } from '../../src/types';
 import { processFrontMatter } from '../../src/utils/obsidianFrontmatter';
 import { TcoError } from '../../src/utils/tcoError';
@@ -69,24 +68,26 @@ describe('markerFromOptions', () => {
     expect(markerFromOptions('gcal', 'x'.repeat(MAX_SOURCE_ID_LENGTH))?.id).toHaveLength(MAX_SOURCE_ID_LENGTH);
     for (const id of AWKWARD_IDS) expect(markerFromOptions('gcal', id)?.id).toBe(id);
   });
+
+  it('counts the length in Unicode code points, not UTF-16 units', () => {
+    expect(markerFromOptions('gcal', '😀'.repeat(MAX_SOURCE_ID_LENGTH))?.id).toBe('😀'.repeat(MAX_SOURCE_ID_LENGTH));
+    expect(invalid('gcal', '😀'.repeat(MAX_SOURCE_ID_LENGTH + 1))).toContain('(1025 characters, counted as Unicode code points)');
+  });
 });
 
-describe('the marker in the frontmatter', () => {
-  const frontmatter = new FrontmatterService(new VaultService('/nonexistent-vault-for-parse-only'));
-
+describe('readExternalMarker', () => {
   /** A note as createFile writes it: the marker lines last. */
-  function noteWith(lines: string[]): string {
-    return ['---', 'target_date: 2026-12-14', 'taskId: tc-task-x', ...lines, '---', '', '# x', ''].join('\n');
+  function noteWith(lines: string[], before: string[] = []): string {
+    return ['---', 'target_date: 2026-12-14', 'taskId: tc-task-x', ...before, ...lines, '---', '', '# x', ''].join('\n');
   }
 
-  it.each(AWKWARD_IDS)('writes %j so that it reads back as the same string, in both readers', id => {
+  const marker = (id: string) => ({ kind: 'marker', marker: { source: 'gcal', id } });
+
+  it.each(AWKWARD_IDS)('reads %j back as the same string as tco writes it', id => {
     const lines = markerFrontmatterLines({ source: 'gcal', id });
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe('external_source: gcal');
-    const raw = noteWith(lines);
-    const { data } = frontmatter.parseString(raw);
-    expect(frontmatter.externalMarkerOf(raw, data)).toEqual({ source: 'gcal', id });
-    expect(markerOfFrontmatter(frontmatter.noteFromText(raw).frontmatter)).toEqual({ source: 'gcal', id });
+    expect(readExternalMarker(noteWith(lines))).toEqual(marker(id));
   });
 
   it.each(AWKWARD_IDS)('reads %j back as the same string after Obsidian rewrites the block, dropping quotes YAML 1.2 does not need', id => {
@@ -97,46 +98,48 @@ describe('the marker in the frontmatter', () => {
     });
 
     expect(rewritten).toContain('scheduled_time: 11:00');
-    expect(frontmatter.externalMarkerOf(rewritten, frontmatter.parseString(rewritten).data)).toEqual({ source: 'gcal', id });
+    expect(readExternalMarker(rewritten)).toEqual(marker(id));
   });
 
   it('reads hand-written values as Obsidian does: a date or HH:mm stays a string, a number or boolean is no marker', () => {
-    const marker = (line: string) => {
-      const raw = noteWith(['external_source: gcal', line]);
-      return frontmatter.externalMarkerOf(raw, frontmatter.parseString(raw).data);
-    };
-    expect(marker('external_id: 2026-12-14')).toEqual({ source: 'gcal', id: '2026-12-14' });
-    expect(marker('external_id: 12:30')).toEqual({ source: 'gcal', id: '12:30' });
-    expect(marker('external_id: abc')).toEqual({ source: 'gcal', id: 'abc' });
-    expect(marker('external_id: 123_456')).toEqual({ source: 'gcal', id: '123_456' });
-    expect(marker('external_id: 12345')).toBeNull();
-    expect(marker('external_id: 0o17')).toBeNull();
-    expect(marker('external_id: false')).toBeNull();
-    expect(marker('external_id:')).toBeNull();
-    expect(marker('external_id: [a]')).toBeNull();
+    const read = (line: string) => readExternalMarker(noteWith(['external_source: gcal', line]));
+    expect(read('external_id: 2026-12-14')).toEqual(marker('2026-12-14'));
+    expect(read('external_id: 12:30')).toEqual(marker('12:30'));
+    expect(read('external_id: 123_456')).toEqual(marker('123_456'));
+    expect(read('external_id: 0b101')).toEqual(marker('0b101'));
+    for (const line of ['external_id: 12345', 'external_id: 0o17', 'external_id: false', 'external_id:', 'external_id: [a]']) {
+      expect(read(line)).toEqual({ kind: 'none' });
+    }
   });
 
-  it('reads a block Obsidian cannot read as written, so tco still finds the task it lists', () => {
-    // A comment right after a quoted value: js-yaml 3 reads it, YAML 1.2 refuses it.
-    const raw = noteWith(['external_source: gcal', 'external_id: 2026-12-14', 'note: "x"#c']);
-    const { data } = frontmatter.parseString(raw);
-
-    expect(frontmatter.externalMarkerOf(raw, data)).toEqual({ source: 'gcal', id: '2026-12-14' });
+  it('reads the text after a BOM', () => {
+    expect(readExternalMarker(`\uFEFF${noteWith(['external_source: gcal', 'external_id: 123_456'])}`)).toEqual(marker('123_456'));
+    expect(readExternalMarker(`\uFEFF${noteWith(['external_source: gcal', 'external_id: 0o17'])}`)).toEqual({ kind: 'none' });
   });
 
-  it('is no marker, without throwing, when neither Obsidian nor the as-written reading reads the block', () => {
-    // The same key twice once a date stays a string; gray-matter reads the first as a Date, so tco lists the task.
-    const raw = noteWith(['external_source: gcal', 'external_id: abc', '2026-12-14: a', '\'2026-12-14\': b']);
-    const { data } = frontmatter.parseString(raw);
-
-    expect(data.external_id).toBe('abc');
-    expect(frontmatter.externalMarkerOf(raw, data)).toBeNull();
+  it('reads past a key line "---other: 1", which gray-matter takes for the end of the block', () => {
+    expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: abc'], ['---other: 1']))).toEqual(marker('abc'));
   });
 
-  it('is no marker with one of the two keys', () => {
-    const raw = noteWith(['external_source: gcal']);
-    expect(frontmatter.externalMarkerOf(raw, frontmatter.parseString(raw).data)).toBeNull();
+  it.each([
+    ['a comment right after a quoted value', 'note: "x"#c'],
+    ['the same key twice once a date stays a string', '2026-12-14: a\n\'2026-12-14\': b'],
+  ])('cannot decide with %s, which Obsidian cannot read, when a line starts with a marker key', (_case, line) => {
+    for (const id of ['123_457', '0o16', 'abc']) {
+      expect(readExternalMarker(noteWith(['external_source: gcal', `external_id: ${id}`, line]))).toEqual({ kind: 'undecidable' });
+    }
+    expect(readExternalMarker(noteWith(['external_id: abc', line]))).toEqual({ kind: 'undecidable' });
+  });
+
+  it('is no marker when Obsidian cannot read the block and no line starts with a marker key', () => {
+    expect(readExternalMarker(noteWith(['note: "x"#c']))).toEqual({ kind: 'none' });
+    expect(readExternalMarker(noteWith(['note: "x"#c', 'other: external_id: abc']))).toEqual({ kind: 'none' });
+  });
+
+  it('is no marker with one of the two keys, or without a block Obsidian recognizes', () => {
+    expect(readExternalMarker(noteWith(['external_source: gcal']))).toEqual({ kind: 'none' });
     expect(markerOfFrontmatter({ external_id: 'abc' })).toBeNull();
+    expect(readExternalMarker('external_source: gcal\nexternal_id: abc\n')).toEqual({ kind: 'none' });
   });
 });
 

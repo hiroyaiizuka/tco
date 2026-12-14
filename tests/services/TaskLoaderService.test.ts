@@ -240,7 +240,6 @@ describe('TaskLoaderService', () => {
           data: frontmatterByPath[raw],
           content: '',
         })),
-        externalMarkerOf: jest.fn(() => null),
       };
       const dayStateService = {
         loadDay: jest.fn().mockResolvedValue({

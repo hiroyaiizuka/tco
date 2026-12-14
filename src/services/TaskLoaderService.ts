@@ -13,6 +13,13 @@ import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
+import { readExternalMarker, type MarkerReading } from './externalMarker.js';
+
+/** A note of the task folder as read: a task, a note whose frontmatter tco cannot parse, or one it could not read. */
+export type TaskNote =
+  | { readonly kind: 'task'; readonly filePath: string; readonly task: TaskData; readonly marker: MarkerReading } |
+  { readonly kind: 'unparsed'; readonly filePath: string; readonly marker: MarkerReading } |
+  { readonly kind: 'unreadable'; readonly filePath: string; readonly error: unknown };
 
 /**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
@@ -91,26 +98,35 @@ export class TaskLoaderService {
     return { instances, tasks, executions, dayState };
   }
 
-  /** Every task note in the task folder, due on any day; a note that cannot be parsed is left out. */
+  /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */
   async loadTaskNotes(): Promise<TaskData[]> {
-    return this.loadTaskFiles(await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath()));
+    return (await this.readTaskNotes()).flatMap(note => (note.kind === 'task' ? [note.task] : []));
   }
 
-  /** Parse every task note once; a note that cannot be parsed is skipped. */
-  private async loadTaskFiles(mdFiles: string[]): Promise<TaskData[]> {
-    const tasks: TaskData[] = [];
-    for (const filePath of mdFiles) {
+  /**
+   * Every note in the task folder, read once, with what came of it: a task (with its marker, when it has one),
+   * a note whose frontmatter tco cannot parse, or one it could not read (permissions, I/O). A note removed
+   * between the listing and the read is left out.
+   */
+  async readTaskNotes(): Promise<TaskNote[]> {
+    const notes: TaskNote[] = [];
+    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
+      let raw: string;
       try {
-        const raw = await this.vault.readFile(filePath);
-        const { data } = this.frontmatterService.parseString(raw);
-        const task = this.buildTaskData(filePath, data);
-        const marker = this.frontmatterService.externalMarkerOf(raw, data);
-        tasks.push(marker ? { ...task, externalMarker: marker } : task);
+        raw = await this.vault.readFile(filePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
+        continue;
+      }
+      const marker = readExternalMarker(raw);
+      try {
+        const task = this.buildTaskData(filePath, this.frontmatterService.parseString(raw).data);
+        notes.push({ kind: 'task', filePath, marker, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
       } catch {
-        // Skip files that can't be parsed
+        notes.push({ kind: 'unparsed', filePath, marker });
       }
     }
-    return tasks;
+    return notes;
   }
 
   /**
