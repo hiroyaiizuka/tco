@@ -68,7 +68,8 @@ tco add "A社と打ち合わせ" --date 2026-12-14 --time 14:00 --estimate 30 --
 tco edit <taskId> --time 10:30 --estimate 45 --dry-run --json
 ```
 
-- `alreadyExists: true` なのに `tco list` に出ないタスクは、人がその日の一覧から消した物です。戻すかを人に聞き、戻すなら `tco restore` を打ちます。
+- `warnings` に `duplicate-external-marker` がある時は、同じ予定のタスクがその日に 2 つ以上あります（2 台の端末で取り込んだ時など）。返ったのはパスの順で最初の 1 つで、見えている方とは限りません。戻す・消す前に、`warnings` の `path` も含めて全部を人に見せます。
+- `alreadyExists: true` なのに `tco list` に出ないタスクは、人がその日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを人に聞き、戻すなら `tco restore` を打ちます。
 
 ```sh
 tco restore <taskId> --date 2026-12-14 --json
