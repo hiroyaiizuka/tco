@@ -1,4 +1,5 @@
 import { chmodSync } from 'node:fs';
+import { TaskLoaderService } from '../../src/services/TaskLoaderService';
 import { VaultService } from '../../src/services/VaultService';
 import { processFrontMatter } from '../../src/utils/obsidianFrontmatter';
 import { itWithPosixPermissions } from '../permissions';
@@ -142,6 +143,39 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
       await rewriteAsThePlugin(created.body.filePath as string);
 
       expect((await add('abc')).body).toMatchObject({ success: true, alreadyExists: false });
+    });
+  });
+
+  describe('a note holding the marker whose day tco cannot work out', () => {
+    const failDayOf = (filePath: string): void => {
+      const isDueOn = TaskLoaderService.prototype.isDueOn;
+      jest.spyOn(TaskLoaderService.prototype, 'isDueOn').mockImplementation(function (this: TaskLoaderService, task, ...rest) {
+        if (task.filePath === filePath) throw new Error('routine_week is not a week');
+        return isDueOn.call(this, task, ...rest);
+      });
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('stops the add with io_error, naming it and writing nothing', async () => {
+      const created = await add('abc');
+      const before = diskTree(box);
+      failDayOf(created.body.filePath as string);
+
+      const again = await add('abc');
+
+      expect(again.exitCode).toBe(1);
+      expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(again.body.error).toBe(`tco cannot tell which day ${TASKS}/予定.md is on (routine_week is not a week), and it holds ` +
+        `--source gcal --source-id abc, so tco cannot tell whether that is already on ${MON}; nothing was written. Fix the ` +
+        'note\'s frontmatter and run the command again.');
+      expect(diskTree(box)).toEqual(before);
+    });
+
+    it('does not stop the add of another item', async () => {
+      const created = await add('abc');
+      failDayOf(created.body.filePath as string);
+
+      expect((await add('other')).body).toMatchObject({ success: true, alreadyExists: false });
     });
   });
 });

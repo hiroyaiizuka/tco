@@ -19,11 +19,15 @@ export interface LockTiming {
 export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 30_000, pollMs: 20 };
 
 /**
- * Who held the lock at the last look: a process (`runs` false when its pid is gone but another waiter's
- * `breaker` file, left by a waiter that was killed, keeps the lock from being removed), or nobody yet (an empty
- * file: made a moment ago, or left by a process killed right after making it).
+ * What held the lock at the last look: a process (`runs` false when its pid is gone but another waiter's
+ * `breaker` file, left by a waiter that was killed, keeps the lock from being removed); a file with no whole token
+ * yet (made a moment ago and being written, or left by a process killed right after making it); or nothing that
+ * stayed (another process took or released it as this one looked).
  */
-export type LockHolder = { readonly pid: number; readonly runs: boolean; readonly breaker: string } | null;
+export type LockHolder =
+  | { readonly kind: 'process'; readonly pid: number; readonly runs: boolean; readonly breaker: string } |
+  { readonly kind: 'no-token' } |
+  { readonly kind: 'changing' };
 
 /** Thrown after waitMs while the lock is held. */
 export class LockBusyError extends Error {
@@ -44,6 +48,8 @@ export class ForeignLockError extends Error {
 /** A token is at most this long: a pid of up to 10 digits, a space and 24 hex digits. */
 const MAX_TOKEN_BYTES = 35;
 const TOKEN_RE = /^([1-9][0-9]{0,9}) ([0-9a-f]{24})$/u;
+/** The start of a token, as a reader may catch one its holder is still writing. */
+const TOKEN_START_RE = /^(?:[1-9][0-9]{0,9}(?: [0-9a-f]{0,23})?)?$/u;
 const MAX_PID = 2 ** 31 - 1;
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
@@ -60,7 +66,7 @@ function isBusyOnWindows(err: unknown): boolean {
 type Seen =
   | { readonly kind: 'none' } |
   { readonly kind: 'busy' } |
-  { readonly kind: 'empty' } |
+  { readonly kind: 'no-token' } |
   { readonly kind: 'token'; readonly token: string; readonly pid: number; readonly random: string };
 
 type Token = Extract<Seen, { kind: 'token' }>;
@@ -110,7 +116,7 @@ async function see(path: string): Promise<Seen> {
   } finally {
     await handle.close().catch(() => undefined);
   }
-  if (content === '') return { kind: 'empty' };
+  if (TOKEN_START_RE.test(content)) return { kind: 'no-token' };
   const match = content.match(TOKEN_RE);
   const pid = Number(match?.[1]);
   if (!match || pid > MAX_PID) throw new ForeignLockError(path, 'a file tco did not make');
@@ -211,14 +217,16 @@ async function release(path: string, token: string, pollMs: number): Promise<voi
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
   const started = performance.now();
-  let holder: LockHolder = null;
+  let holder: LockHolder = { kind: 'changing' };
   // Past waitMs, one more try when the lock was just released or removed: the path is free, take it.
   for (let lastTry = false; !(await createExclusive(path, token));) {
     const waitedMs = performance.now() - started;
     if (lastTry) throw new LockBusyError(path, holder, waitedMs);
     const seen = await see(path);
     const alive = seen.kind !== 'token' || runs(seen.pid);
-    holder = seen.kind === 'token' ? { pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) } : null;
+    holder = seen.kind === 'token'
+      ? { kind: 'process', pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) }
+      : seen.kind === 'no-token' ? { kind: 'no-token' } : { kind: 'changing' };
     const lookAgainNow = seen.kind === 'none' || (!alive && await removeDead(path, seen as Token, token, timing.pollMs));
     if (waitedMs >= timing.waitMs) {
       if (!lookAgainNow) throw new LockBusyError(path, holder, waitedMs);

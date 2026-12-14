@@ -20,16 +20,18 @@ export interface DuplicateMarkerWarning {
   message: string;
 }
 
-/** The day test of `tco list` (TaskLoaderService.isDueOn); a note whose frontmatter it cannot evaluate is not on the day. */
-function isDueSafely(loader: TaskLoaderService, task: TaskData, dateKey: string, now: Date): boolean {
+const markerOptions = (marker: ExternalMarker): string => `--source ${marker.source} --source-id ${marker.id}`;
+
+/** The day test of `tco list` (TaskLoaderService.isDueOn) for a note holding the marker; one it cannot evaluate stops the add. */
+function isOnDay(loader: TaskLoaderService, task: TaskData, marker: ExternalMarker, dateKey: string, now: Date): boolean {
   try {
     return loader.isDueOn(task, dateKey, now);
-  } catch {
-    return false;
+  } catch (err) {
+    throw new TcoError('io_error', `tco cannot tell which day ${task.filePath} is on (${(err as Error).message}), and it holds ` +
+      `${markerOptions(marker)}, so tco cannot tell whether that is already on ${dateKey}; nothing was written. Fix the ` +
+      'note\'s frontmatter and run the command again.');
   }
 }
-
-const markerOptions = (marker: ExternalMarker): string => `--source ${marker.source} --source-id ${marker.id}`;
 
 /**
  * The notes that keep the lookup from telling whether the marker is there: one tco could not read, and one whose
@@ -68,7 +70,7 @@ export async function findMarkedTask(
   const notes = await loader.readTaskNotes();
   refuseUnsureNotes(notes, marker, dateKey);
   const tasks = notes.flatMap(note => (note.kind === 'task' ? [note.task] : []));
-  const [task, ...duplicates] = tasksWithMarkerOnDay(tasks, marker, candidate => isDueSafely(loader, candidate, dateKey, now));
+  const [task, ...duplicates] = tasksWithMarkerOnDay(tasks, marker, candidate => isOnDay(loader, candidate, marker, dateKey, now));
   return task ? { task, date: dateKey, duplicates } : null;
 }
 
@@ -94,9 +96,10 @@ function busyMessage(lockPath: string, err: LockBusyError, marker: ExternalMarke
   const waited = `Waited ${Math.round(err.waitedMs / 1000)} seconds for ${lockPath}`;
   const after = `nothing was written for ${markerOptions(marker)}. Run the command again`;
   const holder = err.holder;
-  if (holder === null) {
-    return `${waited}, which is empty (a tco made it a moment ago, or was killed right after making it); ${after}. ` +
-      'If no tco is running, remove the file by hand.';
+  if (holder.kind === 'changing') return `${waited}, which another tco took or released as tco looked at it; ${after}.`;
+  if (holder.kind === 'no-token') {
+    return `${waited}, which holds no whole token (a tco made it a moment ago, or was killed right after making it); ` +
+      `${after}. If no tco is running, remove the file by hand.`;
   }
   if (!holder.runs) {
     const breaker = `${lockPath.slice(0, lockPath.lastIndexOf('/') + 1)}${basename(holder.breaker)}`;

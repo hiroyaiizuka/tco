@@ -77,7 +77,7 @@ describe('withFileLock', () => {
       const err = await withFileLock(lock, ran, QUICK).catch((caught: unknown) => caught);
 
       expect(err).toBeInstanceOf(LockBusyError);
-      expect((err as LockBusyError).holder).toEqual({ pid: holder.pid, runs: true, breaker: `${lock}.${RANDOM}.break` });
+      expect((err as LockBusyError).holder).toEqual({ kind: 'process', pid: holder.pid, runs: true, breaker: `${lock}.${RANDOM}.break` });
       expect(ran).not.toHaveBeenCalled();
       expect(readFileSync(lock, 'utf8')).toBe(held(holder.pid as number));
       expect(readdirSync(dir)).toEqual(['.tco-add.lock']);
@@ -128,8 +128,36 @@ describe('withFileLock', () => {
       const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
 
       expect(err).toBeInstanceOf(LockBusyError);
-      expect((err as LockBusyError).holder).toBeNull();
+      expect((err as LockBusyError).holder).toEqual({ kind: 'no-token' });
       expect(readFileSync(lock, 'utf8')).toBe('');
+    });
+
+    it.each(['4242', '4242 ', `4242 ${'ab'.repeat(5)}`])('waits on a token its holder is still writing (%p), and leaves it', async content => {
+      writeFileSync(lock, content);
+
+      const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
+
+      expect(err).toBeInstanceOf(LockBusyError);
+      expect((err as LockBusyError).holder).toEqual({ kind: 'no-token' });
+      expect(readFileSync(lock, 'utf8')).toBe(content);
+    });
+
+    it('says the lock changed hands when it was free at the last look but another took it first', async () => {
+      const holder = sleeper();
+      children.push(holder);
+      writeFileSync(lock, held(holder.pid as number));
+      const realLstat = fsp.lstat;
+      // Each look finds the path free, and each try to make it finds another's lock there.
+      jest.spyOn(fsp, 'lstat').mockImplementation(async (path, ...rest) => {
+        if (String(path) === lock) throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+        return realLstat(path, ...rest);
+      });
+
+      const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
+
+      expect(err).toBeInstanceOf(LockBusyError);
+      expect((err as LockBusyError).holder).toEqual({ kind: 'changing' });
+      expect(readFileSync(lock, 'utf8')).toBe(held(holder.pid as number));
     });
 
     it('is not removed while another waiter is removing it: the breaker it left keeps the lock, and both stay', async () => {
@@ -140,7 +168,7 @@ describe('withFileLock', () => {
       const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
 
       expect(err).toBeInstanceOf(LockBusyError);
-      expect((err as LockBusyError).holder).toEqual({ pid, runs: false, breaker: `${lock}.${RANDOM}.break` });
+      expect((err as LockBusyError).holder).toEqual({ kind: 'process', pid, runs: false, breaker: `${lock}.${RANDOM}.break` });
       expect(readdirSync(dir).sort()).toEqual(['.tco-add.lock', `.tco-add.lock.${RANDOM}.break`]);
     });
 
