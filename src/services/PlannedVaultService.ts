@@ -123,6 +123,11 @@ export class PlannedVaultService extends VaultService {
     return fn({ stillHeld: async () => true });
   }
 
+  /** A planned run removes nothing, not even a lock left behind. */
+  override async sweepLeftLocks(): Promise<void> {
+    // Nothing to do.
+  }
+
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
     if (this.fileExists(vaultRelativePath)) return false;
     await this.assertWritable(vaultRelativePath);

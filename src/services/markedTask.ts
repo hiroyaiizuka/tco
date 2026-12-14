@@ -61,6 +61,8 @@ export function duplicateMarkerWarnings(found: MarkedTaskFound): DuplicateMarker
  * plugin and tco's own listings skip it), named by the marker alone, so adds of it under any name wait for each
  * other. Adds of one marker for two days wait for each other too; that costs a moment, never a second note.
  */
+const MARKER_LOCK_NAME = /^\.tco-add-[0-9a-f]{32}\.lock$/u;
+
 export function markerLockPath(taskFolderPath: string, marker: ExternalMarker): string {
   const hash = createHash('sha256').update(JSON.stringify([marker.source, marker.id])).digest('hex').slice(0, 32);
   return `${taskFolderPath}/.tco-add-${hash}.lock`;
@@ -70,10 +72,11 @@ export function markerLockPath(taskFolderPath: string, marker: ExternalMarker): 
  * Run `fn` while no other tco on this machine runs it for the same marker. A holder past the wait is a conflict:
  * another tco is adding the same item right now (or one that stopped left the lock, removed once stale).
  * `fn` calls `assertHeld` right before it writes: a conflict, writing nothing, when this tco was paused so long
- * that another took the lock over (and may have added the item).
+ * that another took the lock over (and may have added the item). Then the locks of other markers that killed tcos
+ * left behind are removed: one of an item never added again is otherwise never looked at.
  */
 export async function withMarkerLock<T>(
-  vault: Pick<VaultService, 'withLock'>,
+  vault: Pick<VaultService, 'withLock' | 'sweepLeftLocks'>,
   taskFolderPath: string,
   marker: ExternalMarker,
   fn: (assertHeld: () => Promise<void>) => Promise<T>,
@@ -81,12 +84,18 @@ export async function withMarkerLock<T>(
 ): Promise<T> {
   const lockPath = markerLockPath(taskFolderPath, marker);
   try {
-    return await vault.withLock(lockPath, lock => fn(async () => {
-      if (await lock.stillHeld()) return;
-      throw new TcoError('conflict', `This tco was paused while it held ${lockPath} for --source ${marker.source} ` +
-        `--source-id ${marker.id}, and another tco took the lock over; nothing was written. Run the command again: ` +
-        'it answers with the task if the other tco added it.');
-    }), timing);
+    return await vault.withLock(lockPath, async lock => {
+      try {
+        return await fn(async () => {
+          if (await lock.stillHeld()) return;
+          throw new TcoError('conflict', `This tco was paused while it held ${lockPath} for --source ${marker.source} ` +
+            `--source-id ${marker.id}, and another tco took the lock over; nothing was written. Run the command again: ` +
+            'it answers with the task if the other tco added it.');
+        });
+      } finally {
+        await vault.sweepLeftLocks(taskFolderPath, name => MARKER_LOCK_NAME.test(name) && `${taskFolderPath}/${name}` !== lockPath, timing);
+      }
+    }, timing);
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +

@@ -3,7 +3,7 @@ import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
-import { withFileLock, type HeldLock, type LockTiming } from '../utils/fileLock.js';
+import { sweepLeftLocks, withFileLock, type HeldLock, type LockTiming } from '../utils/fileLock.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -168,6 +168,11 @@ export class VaultService {
     const absPath = this.resolve(vaultRelativePath);
     await mkdir(dirname(absPath), { recursive: true });
     return withFileLock(absPath, fn, timing);
+  }
+
+  /** Remove lock files in the folder that stopped processes left behind (utils/fileLock.ts `sweepLeftLocks`). */
+  async sweepLeftLocks(vaultRelativeDir: string, isLockName: (name: string) => boolean, timing?: LockTiming): Promise<void> {
+    await sweepLeftLocks(this.resolve(vaultRelativeDir), isLockName, timing);
   }
 
   /**

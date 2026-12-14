@@ -345,7 +345,7 @@ describe('tco add --source / --source-id', () => {
       expect(hiddenInTaskFolder(box)).toEqual([]);
     });
 
-    it('checks --goal again under the lock, and says the goal changed while this add waited', async () => {
+    it('checks --goal again under the lock, and says the goal changed while this add ran', async () => {
       await box.writeJson('.obsidian/plugins/taskchute-plus/data.json', { locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' });
       await box.write('TaskChute/Goals/Goal - Ship.md', '---\nstatus: in-progress\n---\n## 目的\n');
       const real = VaultService.prototype.withLock;
@@ -358,8 +358,32 @@ describe('tco add --source / --source-id', () => {
       const run = await add('会議', '--date', MON, '--goal', 'Ship', ...GCAL);
 
       expect(run.exitCode).toBe(1);
-      expect(run.body.error).toContain('The goal TaskChute/Goals/Goal - Ship.md changed while this add waited');
+      expect(run.body.error).toContain('The goal TaskChute/Goals/Goal - Ship.md changed while this add ran');
       expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
+    });
+
+    it('removes the locks killed tcos left for other items, and leaves the ones that may still be held', async () => {
+      const lockOf = (digit: string) => `${TASKS}/.tco-add-${digit.repeat(32)}.lock`;
+      const old = (Date.now() - 3_600_000) / 1000;
+      const left = (relative: string, content: string, aged: boolean) => {
+        writeFileSync(box.path(relative), content);
+        if (aged) utimesSync(box.path(relative), old, old);
+      };
+      left(lockOf('1'), 'a tco that stopped', true);
+      left(`${lockOf('2')}.break`, 'a waiter that stopped', true);
+      left(lockOf('3'), `${process.pid} ${'a'.repeat(24)}`, true);
+      left(lockOf('4'), 'a tco that stopped', false);
+      left(`${TASKS}/.not-a-tco-lock`, 'someone else', true);
+      const hidden = ['.not-a-tco-lock', `.tco-add-${'3'.repeat(32)}.lock`, `.tco-add-${'4'.repeat(32)}.lock`];
+
+      const planned = await add('会議', '--date', MON, ...GCAL, '--dry-run');
+      expect(planned.body).toMatchObject({ success: true, alreadyExists: false });
+      expect(hiddenInTaskFolder(box)).toHaveLength(5);
+
+      const run = await add('会議', '--date', MON, ...GCAL);
+
+      expect(run.body).toMatchObject({ success: true, alreadyExists: false });
+      expect(hiddenInTaskFolder(box).sort()).toEqual(hidden);
     });
 
     it('writes nothing when another tco took its lock over while it was paused, and says to run again', async () => {

@@ -114,7 +114,7 @@ export async function addCommand(
     const mayHaveWaited = options.promptFile === '-' || marker !== null;
     const write = async (assertHeld?: () => Promise<void>): Promise<Written> => {
       if (goal && mayHaveWaited) {
-        const during = [options.promptFile === '-' ? 'stdin was read' : '', marker ? 'this add waited' : ''].filter(Boolean).join(' or ');
+        const during = [options.promptFile === '-' ? 'stdin was read' : '', marker ? 'this add ran' : ''].filter(Boolean).join(' or ');
         goal = await chooseTaskGoalAgain(services.goalService, goal, during);
       }
       if (mayHaveWaited && actions.some(action => action.type === 'run_ai_task')) {
@@ -203,7 +203,7 @@ export async function addCommand(
     };
 
     if (options.json) {
-      // A marked add gives every key, null when unset, the same as when the task is already there.
+      // A marked add always gives scheduledTime and reminderTime (null when unset), as the found output does.
       const unset = marker ? null : undefined;
       console.log(formatOutput({
         success: true,
