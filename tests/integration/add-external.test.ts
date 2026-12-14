@@ -122,7 +122,10 @@ describe('tco add --source / --source-id', () => {
     await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
     const before = diskTree(box);
 
-    for (const wrong of [['--time', '25:00'], ['--estimate', '1441'], ['--remind', '5'], ['--open-in', 'nowhere'], ['--ai', '--host', 'x']]) {
+    for (const wrong of [
+      ['--time', '25:00'], ['--estimate', '1441'], ['--remind', '5'], ['--open-in', 'nowhere'], ['--ai', '--host', 'x'],
+      ['--ai', '--prompt', 'a\0b'], ['--parent', 'not-a-selector'], ['--parent', 'title:'],
+    ]) {
       const run = await add('会議', '--date', MON, ...wrong, ...GCAL);
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
@@ -317,6 +320,9 @@ describe('tco add --source / --source-id', () => {
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict' });
       expect(run.body.error).toContain('Another tco is adding the same external item (--source gcal --source-id abc)');
+      // The holder may still be running (it keeps the lock fresh): the message must not send anyone to delete it.
+      expect(run.body.error).toContain('Do not remove the lock file by hand');
+      expect(run.body.error).toContain('removed by itself 60 seconds after its holder stopped');
       expect(diskTree(box)).toEqual(before);
     });
 

@@ -36,6 +36,7 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `tests/integration/ai-task.test.ts` › stops a timer whose note is gone even when the task folder cannot be read through | 同上 |
 | `tests/services/VaultService.test.ts` › never reads a subfolder with recursive: false | 同上（読めるフォルダで `recursive: false` の一覧を見るテストは、別に Windows でも回る） |
 | `tests/services/TaskContextService.test.ts` › reads a goal note it cannot open… | ファイルの `0o000` が読み取りを止めない |
+| `tests/utils/fileLock.test.ts` › gives up after waitMs when the path cannot be made yet holds no lock to age | ファイルへのシンボリックリンクを作るのに特権が要る |
 | `tests/services/VaultService.test.ts` › writeFile › keeps the mode of the file it replaces | `0o600` のモードが残らない（置き換えて一時ファイルを残さない半分は、別のテストとして Windows でも回る） |
 
 ## CLI E2E

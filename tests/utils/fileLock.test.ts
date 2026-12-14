@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -148,6 +148,14 @@ describe('withFileLock', () => {
 
     expect(readdirSync(dir)).toEqual(['.x.lock']);
   });
+
+  // A file symlink needs a privilege on Windows (docs/harness.md).
+  (process.platform === 'win32' ? it.skip : it)('gives up after waitMs when the path cannot be made yet holds no lock to age', async () => {
+    // open 'wx' refuses the dangling link (EEXIST) while stat finds nothing behind it.
+    symlinkSync(join(dir, 'nowhere'), lock);
+
+    await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+  }, 2_000);
 
   it('fails at once when the folder is not there', async () => {
     await expect(withFileLock(join(dir, 'missing', '.x.lock'), async () => undefined, QUICK))

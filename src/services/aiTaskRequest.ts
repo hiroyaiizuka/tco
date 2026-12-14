@@ -53,6 +53,7 @@ export function aiTaskSpecOf(options: AiTaskOptions): AiTaskSpec | undefined {
   if (options.prompt !== undefined && options.promptFile !== undefined) {
     throw new TcoError('invalid_argument', '--prompt and --prompt-file cannot be used together.');
   }
+  if (options.prompt !== undefined) checkPrompt(options.prompt);
   return spec;
 }
 

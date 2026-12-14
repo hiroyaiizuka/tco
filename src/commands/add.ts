@@ -4,6 +4,7 @@ import { aiTaskSpecOf, PROMPT_FILE, readAiTaskRequest, type AiTaskOptions } from
 import { markerFromOptions, markerFrontmatterLines } from '../services/externalMarker.js';
 import { goalsFolderOf, type GoalWarning } from '../services/GoalService.js';
 import { findMarkedTask, withMarkerLock, type MarkedTaskFound } from '../services/markedTask.js';
+import { parseTaskSelector } from '../services/taskSelector.js';
 import {
   collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
   type TaskActionToken,
@@ -71,6 +72,7 @@ export async function addCommand(
     const goalQuery = options.goal === undefined ? undefined : checkQuery('--goal', options.goal);
     const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));
     const aiSpec = aiTaskSpecOf(options);
+    if (options.parent !== undefined) parseTaskSelector(options.parent);
 
     // Found without a lock, the add writes nothing at all (not even a lock file), and reads nothing more.
     const found = marker && await findMarkedTask(services.taskLoaderService, marker, dateKey, now);

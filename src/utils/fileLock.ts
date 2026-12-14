@@ -158,8 +158,12 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
   const deadline = Date.now() + timing.waitMs;
   while (!(await createExclusive(path, token))) {
-    if (await removeIfStale(path, token, timing)) continue;
-    if (Date.now() >= deadline) throw new LockBusyError(path, timing);
+    const gone = await removeIfStale(path, token, timing);
+    if (Date.now() >= deadline) {
+      // A stale lock removed just as the wait ran out leaves the path free: take it rather than give up.
+      if (gone && await createExclusive(path, token)) break;
+      throw new LockBusyError(path, timing);
+    }
     await sleep(timing.pollMs);
   }
   const stopKeepingFresh = keepFresh(path, token, timing);

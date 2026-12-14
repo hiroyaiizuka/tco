@@ -83,7 +83,8 @@ export async function withMarkerLock<T>(
   } catch (err) {
     if (!(err instanceof LockBusyError)) throw err;
     throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +
-      `${marker.id}) right now; nothing was written. Run the command again in a moment. If no other tco is running, ` +
-      `${lockPath} was left by one that stopped and is cleared ${Math.round(err.timing.staleMs / 1000)} seconds after it was made.`);
+      `${marker.id}) and has held ${lockPath} for over ${Math.round(err.timing.waitMs / 1000)} seconds; nothing was written. ` +
+      'Run the command again when that tco is done. Do not remove the lock file by hand: a tco that stopped leaves it ' +
+      `behind, and it is removed by itself ${Math.round(err.timing.staleMs / 1000)} seconds after its holder stopped.`);
   }
 }
