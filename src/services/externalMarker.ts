@@ -33,7 +33,7 @@ export function markerFromOptions(source: string | undefined, sourceId: string |
   if (sourceId.trim() === '') throw new TcoError('invalid_argument', '--source-id must not be empty.');
   if (CONTROL_RE.test(sourceId)) throw new TcoError('invalid_argument', '--source-id must not contain control characters.');
   if (sourceId !== sourceId.trim()) {
-    throw new TcoError('invalid_argument', '--source-id must not start or end with a space; pass the id exactly as the source gives it.');
+    throw new TcoError('invalid_argument', '--source-id must not start or end with a space (a full-width space, NBSP or U+FEFF too); pass the id exactly as the source gives it.');
   }
   if (sourceId.length > MAX_SOURCE_ID_LENGTH) {
     throw new TcoError('invalid_argument', `--source-id is too long (${sourceId.length} chars). Maximum is ${MAX_SOURCE_ID_LENGTH} characters.`);

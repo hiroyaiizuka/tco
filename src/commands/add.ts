@@ -114,7 +114,8 @@ export async function addCommand(
     const mayHaveWaited = options.promptFile === '-' || marker !== null;
     const write = async (assertHeld?: () => Promise<void>): Promise<Written> => {
       if (goal && mayHaveWaited) {
-        goal = await chooseTaskGoalAgain(services.goalService, goal, marker ? 'this add waited' : 'stdin was read');
+        const during = [options.promptFile === '-' ? 'stdin was read' : '', marker ? 'this add waited' : ''].filter(Boolean).join(' or ');
+        goal = await chooseTaskGoalAgain(services.goalService, goal, during);
       }
       if (mayHaveWaited && actions.some(action => action.type === 'run_ai_task')) {
         await revalidateResolvedTaskActions(services, actions);

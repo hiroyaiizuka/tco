@@ -59,6 +59,7 @@ describe('markerFromOptions', () => {
     [' abc', 'must not start or end with a space'],
     ['abc ', 'must not start or end with a space'],
     ['abc　', 'must not start or end with a space'],
+    ['\uFEFFabc', 'must not start or end with a space'],
     ['a'.repeat(MAX_SOURCE_ID_LENGTH + 1), 'too long'],
   ])('refuses the id %j', (id, message) => {
     expect(invalid('gcal', id)).toContain(message);
