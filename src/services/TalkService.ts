@@ -100,7 +100,7 @@ export class TalkService {
     const { project: target } = await this.projectService.findProject(query);
     const goalsFolder = this.goalService.isEnabled() ? this.goalService.getGoalsFolder() : null;
     const taskFolder = this.pathService.getTaskFolderPath();
-    const { vaultFiles, taskFiles } = await this.listVaultFiles(goalsFolder);
+    const { vaultFiles, taskFiles, walkedFolders } = await this.listVaultFiles(goalsFolder);
     const loadedGoals = await loadObsidianGoals(this.vault, this.goalService, vaultFiles);
     const note = await readObsidianNote(this.vault, target.path);
 
@@ -109,7 +109,7 @@ export class TalkService {
       warnings.push({ code: 'invalid-frontmatter', path: target.path, message: note.error });
     }
 
-    const instructionsPath = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, warnings);
+    const instructionsPath = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, walkedFolders, warnings);
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles);
 
@@ -136,16 +136,24 @@ export class TalkService {
     return { prompt, target: { kind: 'project', path: target.path, name: target.name }, mode, warnings };
   }
 
-  private async listVaultFiles(goalsFolder: string | null): Promise<{ vaultFiles: readonly string[]; taskFiles: string[] }> {
+  /**
+   * The markdown files a link can resolve to, the task folder's files, and the folders walked besides the root
+   * for them (the root walk does not enter a symlinked folder).
+   */
+  private async listVaultFiles(
+    goalsFolder: string | null,
+  ): Promise<{ vaultFiles: readonly string[]; taskFiles: string[]; walkedFolders: string[] }> {
     const taskFolder = this.pathService.getTaskFolderPath();
     const existingGoalsFolder = goalsFolder && this.vault.getFolderState(goalsFolder).exists ? goalsFolder : null;
-    return listVaultAndTaskFiles(this.vault, taskFolder, [existingGoalsFolder, ...this.linkFolders()]);
+    const extraFolders = existingGoalsFolder ? [existingGoalsFolder, ...this.linkFolders()] : this.linkFolders();
+    const { vaultFiles, taskFiles } = await listVaultAndTaskFiles(this.vault, taskFolder, extraFolders);
+    return { vaultFiles, taskFiles, walkedFolders: [...new Set([taskFolder, ...extraFolders])] };
   }
 
   /**
-   * The projects and AI rooms folders, walked besides the root (which does not enter a symlinked folder) only
-   * so links into them resolve. One whose real path is outside the vault is left out: tco lists nothing there,
-   * and a talk does not fail for a folder it only looks in.
+   * The projects and AI rooms folders, walked only so links into them resolve. One whose real path is outside
+   * the vault is left out: tco lists nothing there, and a talk does not fail for them. (Not the task folder:
+   * PathService's folder lookup, which `goal show` and `tco list` run too, already fails when it is outside.)
    */
   private linkFolders(): string[] {
     return [this.pathService.getProjectFolderPath(), this.pathService.getAiProjectsPath()].filter(folder => {
@@ -168,14 +176,14 @@ export class TalkService {
     projectPath: string,
     frontmatter: Record<string, unknown>,
     vaultFiles: readonly string[],
+    walkedFolders: readonly string[],
     warnings: TalkWarning[],
   ): Promise<string | null> {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
     // The complement of listMarkdownFiles (which keeps only names ending in lower-case `.md`), so `AGENTS.MD` is in one of the two.
-    // The walk from the root does not enter a symlinked folder, so the AI rooms and projects folders are walked too, as for vaultFiles.
-    const folders = ['', ...this.linkFolders()];
-    const listed = await Promise.all(folders.map(folder => this.vault.listFiles(folder)));
+    // Walked from the root and the folders vaultFiles was walked from, so both lists cover the same folders.
+    const listed = await Promise.all(['', ...walkedFolders].map(folder => this.vault.listFiles(folder)));
     const otherFiles = [...new Set(listed.flat())].filter(file => !file.endsWith('.md'));
     const target = resolveLink(link, projectPath, [...vaultFiles, ...otherFiles].sort());
     if (!target) {

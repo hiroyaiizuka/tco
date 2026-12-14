@@ -871,7 +871,7 @@ tco project talk "告知と集客" --mode advance --json
 - `<プロジェクト>` は `tco project show` / `tco project edit` と同じ仕組みで解決します（Vault 相対パス・ノート名（`.md` は省略可）・表示名。候補・`ambiguous`・`not_found` も同じ）。
 - `--mode` の不正な値や空／空白だけの `<プロジェクト>` は、設定も Vault も読む前に `code: "invalid_argument"` で exit 1 になります。
 - ゴール機能がオフの Vault やゴール未設定のプロジェクトでも動作します（その場合は `# ゴールの道筋` と `ゴール：...` 行が省略されます）。つながるゴールのノートが読めない時は、`goal talk` と同じく道筋を出しません。
-- `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクの AI の部屋・プロジェクトのフォルダの中も。ただし Vault の外を指すフォルダの中は見ません）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
+- `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクのタスク・ゴール・プロジェクト・AI の部屋のフォルダの中も。ただし Vault の外を指すフォルダの中は見ません）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
 - つながっている既存タスク（サブタスク含む）は `このプロジェクトにある今のタスク：` に並びます。一覧に入るタスクの集合と各行の文字はプラグインと同じ。並びだけは、プラグインが Obsidian の列挙順、tco がパス順（Vault 相対パスの Unicode コードポイント順。言語設定に左右されません）です。
 
 **案A（`tco` コマンド案内）：**
