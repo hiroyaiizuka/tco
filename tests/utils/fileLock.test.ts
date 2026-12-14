@@ -142,6 +142,23 @@ describe('withFileLock', () => {
       expect(readFileSync(lock, 'utf8')).toBe(content);
     });
 
+    it('says the lock changed hands when, past the wait, it removed a dead lock and another took the path first', async () => {
+      writeFileSync(lock, held(exitedPid()));
+      const holder = sleeper();
+      children.push(holder);
+      const realUnlink = fsp.unlink;
+      jest.spyOn(fsp, 'unlink').mockImplementation(async path => {
+        await realUnlink(path);
+        if (String(path) === lock) writeFileSync(lock, held(holder.pid as number));
+      });
+
+      const err = await withFileLock(lock, async () => 'ran', { waitMs: 0, pollMs: 5 }).catch((caught: unknown) => caught);
+
+      expect(err).toBeInstanceOf(LockBusyError);
+      expect((err as LockBusyError).holder).toEqual({ kind: 'changing' });
+      expect(readFileSync(lock, 'utf8')).toBe(held(holder.pid as number));
+    });
+
     it('says the lock changed hands when it was free at the last look but another took it first', async () => {
       const holder = sleeper();
       children.push(holder);

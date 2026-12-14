@@ -1,9 +1,9 @@
 import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
-import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { constants, existsSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
-import { withFileLock, type LockTiming } from '../utils/fileLock.js';
+import { isBusyOnWindows, withFileLock, type LockTiming } from '../utils/fileLock.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -50,13 +50,32 @@ function realPathOrNull(absPath: string): string | null {
  */
 async function claimThenRename(tmpPath: string, absPath: string): Promise<void> {
   const claim = await open(absPath, 'wx');
-  const claimed = await claim.stat().finally(() => claim.close());
+  let claimed: Stats | null = null;
   try {
-    await rename(tmpPath, absPath);
+    claimed = await claim.stat();
+    await claim.close();
+    await renameOverClaim(tmpPath, absPath);
   } catch (err) {
+    await claim.close().catch(() => undefined);
     const now = await stat(absPath).catch(() => null);
-    if (now && now.ino === claimed.ino && now.size === 0) await unlink(absPath).catch(() => undefined);
+    if (now && now.size === 0 && (claimed === null || now.ino === claimed.ino)) await unlink(absPath).catch(() => undefined);
     throw err;
+  }
+}
+
+/**
+ * On Windows, a file another process has open (Obsidian's indexer or a virus scanner looking at the new claim)
+ * refuses to be replaced for a moment: try again for up to a second before giving up.
+ */
+async function renameOverClaim(tmpPath: string, absPath: string): Promise<void> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await rename(tmpPath, absPath);
+      return;
+    } catch (err) {
+      if (!isBusyOnWindows(err) || attempt >= 50) throw err;
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
   }
 }
 

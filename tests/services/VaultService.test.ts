@@ -275,6 +275,40 @@ describe('VaultService', () => {
 
         expect(await readFile(target(), 'utf-8')).toBe('another writer');
       });
+
+      it('removes its empty claim when it cannot look at it', async () => {
+        const realOpen = fsPromises.open;
+        jest.spyOn(fsPromises, 'open').mockImplementation(async (path, ...rest) => {
+          const handle = await realOpen(path, ...rest);
+          if (path === target()) jest.spyOn(handle, 'stat').mockRejectedValue(Object.assign(new Error('ESTALE: stale file handle, fstat'), { code: 'ESTALE' }));
+          return handle;
+        });
+
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('ESTALE');
+
+        expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+      });
+
+      describe('on Windows', () => {
+        const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+        beforeEach(() => Object.defineProperty(process, 'platform', { value: 'win32' }));
+        afterEach(() => Object.defineProperty(process, 'platform', platform));
+
+        it.each(['EPERM', 'EACCES', 'EBUSY'])('tries again while another process has the claim open (%s), then puts the whole file', async code => {
+          const realRename = fsPromises.rename;
+          let refusals = 2;
+          const renameSpy = jest.spyOn(fsPromises, 'rename').mockImplementation(async (from, to) => {
+            if (refusals-- > 0) throw Object.assign(new Error(`${code}: in use, rename`), { code });
+            return realRename(from, to);
+          });
+
+          expect(await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).toBe(true);
+
+          expect(renameSpy).toHaveBeenCalledTimes(3);
+          expect(await readFile(target(), 'utf-8')).toBe('{"days":{}}');
+          expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
+        });
+      });
     });
 
     it('leaves a file that is already there untouched (another writer got there first)', async () => {

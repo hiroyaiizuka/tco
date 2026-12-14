@@ -103,8 +103,8 @@ function busyMessage(lockPath: string, err: LockBusyError, marker: ExternalMarke
   }
   if (!holder.runs) {
     const breaker = `${lockPath.slice(0, lockPath.lastIndexOf('/') + 1)}${basename(holder.breaker)}`;
-    return `${waited}: its holder (process ${holder.pid}) no longer runs, but ${breaker} is there (a tco was ` +
-      `killed while it removed the lock); ${after}. If no tco is running, remove both files by hand.`;
+    return `${waited}: its holder (process ${holder.pid}) no longer runs, but ${breaker} was there (another tco ` +
+      `removing the lock, or one killed while it removed it); ${after}. If no tco is running, remove both files by hand.`;
   }
   return `${waited}, which process ${holder.pid} holds: it runs on this machine (another tco adding a task to this ` +
     `folder, or a process that reuses the pid of a tco that was killed); ${after}. If no tco is running, remove the ` +

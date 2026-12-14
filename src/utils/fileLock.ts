@@ -56,8 +56,8 @@ const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(r
 
 const errorCode = (err: unknown): string | undefined => (err as NodeJS.ErrnoException).code;
 
-/** On Windows, a file another process is deleting refuses to be opened or removed for a moment. */
-function isBusyOnWindows(err: unknown): boolean {
+/** On Windows, a file another process is deleting, or has open, refuses to be opened, removed or replaced for a moment. */
+export function isBusyOnWindows(err: unknown): boolean {
   const code = errorCode(err);
   return process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
 }
@@ -181,6 +181,11 @@ async function remove(path: string, pollMs: number): Promise<void> {
 
 const breakerOf = (path: string, dead: Token): string => `${path}.${dead.random}.break`;
 
+function holderOf(path: string, seen: Seen, alive: boolean): LockHolder {
+  if (seen.kind === 'token') return { kind: 'process', pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) };
+  return seen.kind === 'no-token' ? { kind: 'no-token' } : { kind: 'changing' };
+}
+
 /**
  * Remove the lock `dead`, whose pid no longer runs. Only the waiter that makes `<path>.<random>.break` removes
  * it, and only while the lock still holds that token: the random part names that one lock, so no waiter removes
@@ -224,10 +229,9 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
     if (lastTry) throw new LockBusyError(path, holder, waitedMs);
     const seen = await see(path);
     const alive = seen.kind !== 'token' || runs(seen.pid);
-    holder = seen.kind === 'token'
-      ? { kind: 'process', pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) }
-      : seen.kind === 'no-token' ? { kind: 'no-token' } : { kind: 'changing' };
     const lookAgainNow = seen.kind === 'none' || (!alive && await removeDead(path, seen as Token, token, timing.pollMs));
+    // The path was free, or this waiter removed the dead lock: if the next try fails, another took it meanwhile.
+    holder = lookAgainNow ? { kind: 'changing' } : holderOf(path, seen, alive);
     if (waitedMs >= timing.waitMs) {
       if (!lookAgainNow) throw new LockBusyError(path, holder, waitedMs);
       lastTry = true;

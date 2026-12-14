@@ -177,7 +177,7 @@ describe('tco add --source / --source-id: the task folder\'s lock', () => {
     expect(hiddenInTaskFolder(box)).toEqual([]);
   });
 
-  it('says a killed waiter left a breaker when the dead holder\'s lock cannot be removed', async () => {
+  it('says a breaker was there when the dead holder\'s lock could not be removed', async () => {
     const pid = exitedPid();
     writeFileSync(box.path(LOCK), `${pid} ${'ab'.repeat(12)}`);
     writeFileSync(box.path(`${LOCK}.${'ab'.repeat(12)}.break`), '');
@@ -185,7 +185,8 @@ describe('tco add --source / --source-id: the task folder\'s lock', () => {
     const run = await addMarked('会議', QUICK);
 
     expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-    expect(run.body.error).toContain(`its holder (process ${pid}) no longer runs, but ${LOCK}.${'ab'.repeat(12)}.break is there`);
+    expect(run.body.error).toContain(`its holder (process ${pid}) no longer runs, but ${LOCK}.${'ab'.repeat(12)}.break was there ` +
+      '(another tco removing the lock, or one killed while it removed it)');
     expect(run.body.error).toContain('If no tco is running, remove both files by hand.');
   });
 
