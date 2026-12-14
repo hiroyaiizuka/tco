@@ -10,7 +10,7 @@ const GCAL = ['--source', 'gcal', '--source-id', 'abc_20261214T010000Z'];
 const PARALLEL = 8;
 
 type Added = {
-  success: boolean; taskId: string; name: string; filePath: string; date: string; scheduledTime?: string;
+  success: boolean; taskId: string; name: string; filePath: string; date: string; scheduledTime?: string | null;
   alreadyExists: boolean; externalSource: string; externalId: string;
 };
 
@@ -77,7 +77,7 @@ describe('tco add --source / --source-id (CLI E2E)', () => {
       status: 0,
       body: {
         success: true, taskId: first.body.taskId, name: '会議', filePath: 'TaskChute/Task/会議.md', date: MON, scheduledTime: '10:00',
-        alreadyExists: true, externalSource: 'gcal', externalId: 'abc_20261214T010000Z',
+        reminderTime: null, alreadyExists: true, externalSource: 'gcal', externalId: 'abc_20261214T010000Z',
       },
     });
     expect(diskTree(sandbox)).toEqual(before);

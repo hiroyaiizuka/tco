@@ -305,12 +305,12 @@ function printFound(found: MarkedTaskFound, json: boolean): void {
   if (json) {
     console.log(formatOutput({
       success: true,
-      taskId: task.taskId,
+      taskId: task.taskId ?? null,
       name: displayTitle(task),
       filePath: task.filePath,
       date: found.date,
-      scheduledTime: task.scheduledTime,
-      reminderTime: task.reminderTime,
+      scheduledTime: task.scheduledTime ?? null,
+      reminderTime: task.reminderTime ?? null,
       ...markerFields(marker, true),
       ...(warnings.length > 0 ? { warnings } : {}),
     }, true));

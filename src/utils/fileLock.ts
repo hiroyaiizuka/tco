@@ -1,11 +1,11 @@
-import { open, readFile, stat, unlink } from 'node:fs/promises';
+import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
   /** Give up after waiting this long for the holder. */
   readonly waitMs: number;
-  /** A lock file older than this was left by a process that stopped; it is removed. Far above any holder's run. */
+  /** A lock file older than this was left by a process that stopped; it is removed. A holder refreshes it every staleMs / 3. */
   readonly staleMs: number;
   /** How often to look again while waiting. */
   readonly pollMs: number;
@@ -88,6 +88,27 @@ async function removeIfStale(path: string, token: string, timing: LockTiming): P
   }
 }
 
+/** Bring the lock file's mtime to now while it still holds this run's token. */
+async function touchIfOwn(path: string, token: string): Promise<void> {
+  try {
+    if (await readFile(path, 'utf-8') !== token) return;
+    const now = new Date();
+    await utimes(path, now, now);
+  } catch {
+    // Gone or unreadable: nothing to keep fresh.
+  }
+}
+
+/**
+ * Keep a held lock younger than staleMs for as long as the holder runs, so a slow holder (a large vault, a slow
+ * disk) is not taken for one that stopped. Only a process that stopped, or froze, lets its lock grow stale.
+ */
+function keepFresh(path: string, token: string, timing: LockTiming): () => void {
+  const beat = setInterval(() => void touchIfOwn(path, token), Math.max(1, Math.floor(timing.staleMs / 3)));
+  beat.unref();
+  return () => clearInterval(beat);
+}
+
 /** Remove the lock file only while it still holds this run's token (another run may have taken it over as stale). */
 async function release(path: string, token: string): Promise<void> {
   try {
@@ -110,9 +131,11 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
     if (Date.now() >= deadline) throw new LockBusyError(path, timing);
     await sleep(gone ? 0 : timing.pollMs);
   }
+  const stopKeepingFresh = keepFresh(path, token, timing);
   try {
     return await fn();
   } finally {
+    stopKeepingFresh();
     await release(path, token);
   }
 }

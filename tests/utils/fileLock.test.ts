@@ -89,6 +89,25 @@ describe('withFileLock', () => {
     expect(readdirSync(dir).sort()).toEqual(['.x.lock', '.x.lock.break']);
   });
 
+  it('keeps the lock fresh while a slow holder runs past staleMs, so a waiter does not take it as stale', async () => {
+    const timing: LockTiming = { waitMs: 5_000, staleMs: 300, pollMs: 5 };
+    const events: string[] = [];
+    const holder = withFileLock(lock, async () => {
+      events.push('holder in');
+      await new Promise(resolve => setTimeout(resolve, 1_000));
+      events.push('holder out');
+    }, timing);
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    const waiter = withFileLock(lock, async () => {
+      events.push('waiter in');
+    }, timing);
+    await Promise.all([holder, waiter]);
+
+    expect(events).toEqual(['holder in', 'holder out', 'waiter in']);
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
   it('leaves a lock another run took over: release removes only its own', async () => {
     await withFileLock(lock, async () => {
       writeFileSync(lock, 'taken over as stale by another run');

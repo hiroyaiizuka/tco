@@ -9,6 +9,7 @@ const MON = '2026-12-14';
 const NOW = at(MON, '09:00:00');
 const GCAL = ['--source', 'gcal', '--source-id', 'abc'];
 const MARKED_KEYS = ['success', 'taskId', 'name', 'filePath', 'date', 'scheduledTime', 'alreadyExists', 'externalSource', 'externalId'];
+const FOUND_KEYS = ['success', 'taskId', 'name', 'filePath', 'date', 'scheduledTime', 'reminderTime', 'alreadyExists', 'externalSource', 'externalId'];
 
 describe('tco add --source / --source-id', () => {
   const box = new ExecutionSandbox();
@@ -56,14 +57,23 @@ describe('tco add --source / --source-id', () => {
     const second = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
 
     expect(second.exitCode).toBeUndefined();
-    expect(Object.keys(second.body)).toEqual(MARKED_KEYS);
+    expect(Object.keys(second.body)).toEqual(FOUND_KEYS);
     expect(second.body).toEqual({
       success: true, taskId: first.body.taskId, name: '会議', filePath: `${TASKS}/会議.md`, date: MON, scheduledTime: '10:00',
-      alreadyExists: true, externalSource: 'gcal', externalId: 'abc',
+      reminderTime: null, alreadyExists: true, externalSource: 'gcal', externalId: 'abc',
     });
     expect(diskTree(box)).toEqual(before);
     expect(lock).not.toHaveBeenCalled();
     expect(markedNotes(box, 'gcal', 'abc')).toEqual([`${TASKS}/会議.md`]);
+  });
+
+  it('answers a task with no time and no reminder with null for both, every key there', async () => {
+    const first = await add('会議', '--date', MON, ...GCAL);
+
+    const second = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
+
+    expect(Object.keys(second.body)).toEqual(FOUND_KEYS);
+    expect(second.body).toMatchObject({ taskId: first.body.taskId, scheduledTime: null, reminderTime: null, alreadyExists: true });
   });
 
   it('answers with the note as it is, not the name and time given: a renamed or retimed event writes nothing', async () => {
