@@ -20,6 +20,8 @@ const PROJECT_LINK_NOTE =
   `※ このプロジェクトの [[リンク]] がこのプロジェクトに戻らない（名前にリンクで使えない文字がある、同じ名前のノートがあるなど）ため、タスクをこのプロジェクトにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`;
 const PROJECT_PATH_CONTROL_NOTE =
   `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、AI への指示を書くコマンドは載せていません。書き込む前にフォルダ名の変更を私に相談し、${RETAKE}`;
+const PROJECT_INSTRUCTIONS_NOTE =
+  '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
 const PROJECT_CONTROL_NOTE =
   `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`;
 const VAULT_CONTROL_NOTE =
@@ -98,6 +100,7 @@ describe('Plan A tco commands (talkCommands)', () => {
       projectVaultPath: '-Projects/-P.md',
       projectLinkValue: '[[-P]]',
       linkUnresolvable: false,
+      instructionsElsewhere: false,
     };
 
     it('brainstorm: instructions then tasks, ./ before a path that starts with -, then the content note', () => {
@@ -112,6 +115,21 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```',
         CONTENT_NOTE,
       ]);
+    });
+
+    it('brainstorm, when project edit would write other instructions than the prompt names: the task command and a note, no edit command', () => {
+      const elsewhere = { ...target, instructionsElsewhere: true };
+      expect(projectCommandLines(elsewhere, 'brainstorm')).toEqual([
+        HEADING,
+        '```sh',
+        QUOTING,
+        '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く。タスク名をプロジェクトのノート名と同じにしない）',
+        'tco --vault \'/v\' add --project=\'[[-P]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+        '```',
+        CONTENT_NOTE,
+        PROJECT_INSTRUCTIONS_NOTE,
+      ]);
+      expect(projectCommandLines(elsewhere, 'advance')).toEqual(projectCommandLines(target, 'advance'));
     });
 
     it('advance with an unlinkable name gives no command at all, only the rename note', () => {
@@ -167,7 +185,7 @@ describe('Plan A tco commands (talkCommands)', () => {
     posixIt('reaches tco as written: no $, ` or " is expanded by /bin/sh', () => {
       const lines = [
         ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: 'Goals/G.md', linkUnresolvable: false }),
-        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
+        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false, instructionsElsewhere: false }, 'brainstorm'),
       ].filter(line => line.startsWith('tco --vault '));
       expect(lines).toHaveLength(8);
       for (const line of lines) {
@@ -185,7 +203,7 @@ describe('Plan A tco commands (talkCommands)', () => {
     it('joins every option value with =, so a value such as -Vite is not read as the -V flag', () => {
       const lines = [
         ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: '-Vision/G.md', linkUnresolvable: false }),
-        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
+        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false, instructionsElsewhere: false }, 'brainstorm'),
       ].filter(line => line.startsWith('tco --vault '));
       expect(lines).toHaveLength(8);
       for (const line of lines) {

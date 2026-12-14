@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import { itWithPosixPermissions } from '../permissions';
 import { type TalkJsonBody, talkHarness } from './talkHarness';
+import { exampleArgs, exampleLines } from '../../e2e/talkExamples';
+
+const INSTRUCTIONS_ELSEWHERE_NOTE = '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
 
 describe('tco project talk (LEV-472)', () => {
   const { sandbox, runJson, writeNote, seedHierarchy } = talkHarness();
@@ -33,7 +36,7 @@ describe('tco project talk (LEV-472)', () => {
       expect(advance.exitCode).toBeUndefined();
       expect(advance.body.mode).toBe('advance');
       expect(advance.body.prompt).toContain('TaskChute のプロジェクト「Project - 告知と集客」を進めてください。');
-      expect(advance.body.prompt).not.toContain('tco project edit');
+      expect(advance.body.prompt).not.toContain('--instructions=');
     });
 
     it('lists existing tasks by vault path compared by code point, whatever the locale or UTF-16 order', async () => {
@@ -147,6 +150,93 @@ describe('tco project talk (LEV-472)', () => {
       expect(res.exitCode).toBeUndefined();
       expect(res.body.prompt).not.toContain('このプロジェクトの AI への指示：');
       expect(res.body.warnings?.map(w => w.code)).toEqual(['instructions-not-found']);
+    });
+
+    it('runs its project edit example onto the AI instructions file the prompt names (R2-1)', async () => {
+      await seedHierarchy();
+      const agents = sandbox.path('TaskChute/AI/Projects/Project - 告知と集客/AGENTS.md');
+
+      const res = await runJson('project', 'talk', '告知と集客（表示名）');
+      expect(res.body.prompt).toContain(`このプロジェクトの AI への指示：${agents}`);
+      expect(res.body.prompt).not.toContain(INSTRUCTIONS_ELSEWHERE_NOTE);
+      const lines = exampleLines(res.body.prompt ?? '').filter(line => line.includes(' project edit '));
+      expect(lines).toHaveLength(1);
+
+      const edit = await runJson(...exampleArgs(lines[0]));
+      expect(edit.exitCode).toBeUndefined();
+      expect(edit.body.plannedWrites).toEqual([{ op: 'write', path: agents, bytes: expect.any(Number) }]);
+    });
+
+    it('leaves out the project edit example, keeping the task one, when edit would write another file (R2-1)', async () => {
+      await writeNote('TaskChute/Goals/Goal - G.md', '---\nstatus: todo\n---\n');
+      // project edit resolves links against Markdown notes only: [[AI/rules.pdf]] reaches rules.pdf.md, [[AI/A.MD]] nothing (a new room).
+      await writeNote('AI/rules.pdf', 'pdf');
+      await writeNote('AI/rules.pdf.md', '別の文書\n');
+      await writeNote('AI/A.MD', '大文字\n');
+      await writeNote('AI/Other.md', '他の指示\n');
+      await writeNote('TaskChute/Projects/Project - Pdf.md', '---\nai_instructions: "[[AI/rules.pdf]]"\n---\n');
+      await writeNote('TaskChute/Projects/Project - Upper.md', '---\nai_instructions: "[[AI/A.MD]]"\n---\n');
+      // The plugin reads YAML 1.2 (no merge keys) and finds no link; project edit's reader merges it in.
+      await writeNote('TaskChute/Projects/Project - Merged.md', [
+        '---',
+        'base: &base',
+        '  ai_instructions: "[[AI/Other]]"',
+        '<<: *base',
+        '---',
+        '',
+      ].join('\n'));
+
+      const shown: Record<string, string | null> = { Pdf: 'AI/rules.pdf', Upper: 'AI/A.MD', Merged: null };
+      for (const [name, file] of Object.entries(shown)) {
+        const res = await runJson('project', 'talk', name);
+        expect(res.exitCode).toBeUndefined();
+        const prompt = res.body.prompt ?? '';
+        if (file) expect(prompt).toContain(`このプロジェクトの AI への指示：${sandbox.path(file)}`);
+        else expect(prompt).not.toContain('このプロジェクトの AI への指示：');
+        expect(prompt).not.toContain('--instructions=');
+        expect(prompt).toContain(INSTRUCTIONS_ELSEWHERE_NOTE);
+        expect(prompt).toContain(`add --project='[[Project - ${name}]]' --date YYYY-MM-DD --dry-run --json -- '<タスク名>'`);
+      }
+    });
+
+    it('leaves out a task whose project_path names another existing file of any kind, as the plugin does (R2-2)', async () => {
+      await writeNote('TaskChute/Goals/Goal - G2.md', '---\nstatus: todo\n---\n');
+      await writeNote('TaskChute/Projects/Project - P.md', '---\nstatus: todo\ngoal: "[[Goal - G2]]"\n---\n');
+      await writeNote('AI/A.MD', '大文字\n');
+      await writeNote('AI/rules.pdf', 'pdf');
+      for (const name of ['A', 'B']) {
+        await writeNote(`TaskChute/Task/${name}.md`, `---\ntaskId: tc-task-${name}\nproject: "[[Project - P]]"\n---\n`);
+      }
+      // project_path wins over project when it names a file in the vault, whatever its extension.
+      await writeNote('TaskChute/Task/F.md', '---\ntaskId: tc-task-F\ngoal: "[[Goal - G2]]"\nproject_path: AI/A.MD\nproject: "[[Project - P]]"\n---\n');
+      await writeNote('TaskChute/Task/F2.md', '---\ntaskId: tc-task-F2\nproject_path: AI/rules.pdf\nproject: "[[Project - P]]"\n---\n');
+      // Nothing there (or only in another case): back to project, as before.
+      await writeNote('TaskChute/Task/F3.md', '---\ntaskId: tc-task-F3\nproject_path: AI/none.pdf\nproject: "[[Project - P]]"\n---\n');
+      await writeNote('TaskChute/Task/F4.md', '---\ntaskId: tc-task-F4\nproject_path: ai/a.md\nproject: "[[Project - P]]"\n---\n');
+
+      for (const mode of ['brainstorm', 'advance']) {
+        const res = await runJson('project', 'talk', 'P', '--mode', mode);
+        expect(res.exitCode).toBeUndefined();
+        expect(res.body.warnings).toEqual([]);
+        expect(res.body.prompt).toContain('このプロジェクトにある今のタスク：\n  - A\n  - B\n  - F3\n  - F4\n');
+      }
+    });
+
+    it('links tasks by note name, and by path only when another note has the same name', async () => {
+      await writeNote('TaskChute/Goals/Goal - G.md', '---\nstatus: todo\n---\n');
+      await writeNote('TaskChute/Projects/Project - 一意.md', '---\nstatus: todo\n---\n');
+      await writeNote('TaskChute/Projects/Project - 重名.md', '---\nstatus: todo\n---\n');
+      await writeNote('Other/Project - 重名.md', 'note\n');
+
+      const lines: string[] = [];
+      for (const query of ['一意', 'TaskChute/Projects/Project - 重名.md']) {
+        const res = await runJson('project', 'talk', query, '--mode', 'advance');
+        lines.push(...exampleLines(res.body.prompt ?? '').filter(line => line.includes(' add --project=')).map(line => line.slice(line.indexOf(' add '))));
+      }
+      expect(lines).toEqual([
+        ' add --project=\'[[Project - 一意]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+        ' add --project=\'[[TaskChute/Projects/Project - 重名]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+      ]);
     });
 
     it('succeeds when goal feature is off or project has no goal, omitting goal path and goal line', async () => {

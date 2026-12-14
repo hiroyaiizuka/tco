@@ -86,13 +86,19 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     for (const line of new Set(lines)) {
       const words = shellWords(line);
       if (process.platform !== 'win32') {
-        // A real sh splits the line into the same words as shellWords.
-        const sh = spawnSync('/bin/sh', ['-c', `set -- ${line}; for a in "$@"; do printf '%s\\0' "$a"; done`], { encoding: 'utf8' });
+        // A real sh splits the line into the same words as shellWords (HOME and the working folder are the sandbox's).
+        const sh = spawnSync('/bin/sh', ['-c', `set -- ${line}; for a in "$@"; do printf '%s\\0' "$a"; done`], {
+          encoding: 'utf8',
+          cwd: sandbox.home,
+          env: { PATH: '/usr/bin:/bin', HOME: sandbox.home, USERPROFILE: sandbox.home },
+        });
         expect(sh.status).toBe(0);
         expect(sh.stdout.split('\0').slice(0, -1)).toEqual(words);
       }
       expect(words.slice(0, 3)).toEqual(['tco', '--vault', vaultA]);
       const args = exampleArgs(line, values);
+      // Filling the placeholders must leave the vault as written: a different one is never run.
+      expect(args.slice(0, 2)).toEqual(['--vault', vaultA]);
       const res = tco(vaultB, args);
       expect({ line, status: res.status, stderr: res.stderr }).toEqual({ line, status: 0, stderr: '' });
       const body = JSON.parse(res.stdout) as PlannedJson;
@@ -117,8 +123,8 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     runExamples(vaultA, vaultB, all.flatMap(exampleLines));
   });
 
-  it('names and a vault folder with spaces, quotes and $', () => {
-    const { vaultA, vaultB } = seedVaults('vault A\'s $HOME', { goals: 'My Goals', projects: 'My Projects' }, {
+  it('names and a vault folder with spaces, quotes, $ and the date placeholder', () => {
+    const { vaultA, vaultB } = seedVaults('vault A\'s $HOME YYYY-MM-DD', { goals: 'My Goals', projects: 'My Projects' }, {
       goal: 'Goal - It\'s a $x `y` plan',
       project: 'Project - Bob\'s $(id) list',
     });

@@ -52,6 +52,7 @@ const PROJECT_COMMANDS_TARGET = {
   projectVaultPath: 'TaskChute/Projects/Project - 告知と集客.md',
   projectLinkValue: '[[Project - 告知と集客]]',
   linkUnresolvable: false,
+  instructionsElsewhere: false,
 };
 
 const PLUGIN_GOAL_PATH_FIXTURE = [
@@ -297,7 +298,7 @@ describe('goalTalkPrompt parity with TaskChute plugin v3.1.3 (1ac4f7be)', () => 
       {
         projectName: 'Project - 単独',
         projectNotePath: '/v/TaskChute/Projects/Project - 単独.md',
-        commands: { vaultRoot: '/v', projectVaultPath: 'TaskChute/Projects/Project - 単独.md', projectLinkValue: '[[Project - 単独]]', linkUnresolvable: false },
+        commands: { vaultRoot: '/v', projectVaultPath: 'TaskChute/Projects/Project - 単独.md', projectLinkValue: '[[Project - 単独]]', linkUnresolvable: false, instructionsElsewhere: false },
         instructionsPath: null,
         goalName: null,
         existingTasks: [],
@@ -323,6 +324,7 @@ describe('goalTalkPrompt parity with TaskChute plugin v3.1.3 (1ac4f7be)', () => 
           projectVaultPath: 'Projects/Project - $& $(rm -rf /) `id` \'quote\'.md',
           projectLinkValue: '[[Project - $& $(rm -rf /) `id` \'quote\']]',
           linkUnresolvable: false,
+          instructionsElsewhere: false,
         },
         instructionsPath: '/v/AI/$&/AGENTS.md',
         goalName: 'Goal - $& $$',

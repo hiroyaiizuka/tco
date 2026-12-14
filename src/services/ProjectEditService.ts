@@ -63,6 +63,22 @@ function readBeforeFrontmatter(raw: string): Record<string, unknown> {
   return FRONTMATTER_OPEN.test(raw) ? loadFrontmatter(splitNote(raw).lines) : {};
 }
 
+function linkedInstructionsPath(before: Record<string, unknown>, projectPath: string, vaultFiles: readonly string[]): string | null {
+  const link = readProjectInstructionsLink(before);
+  return link ? resolveLink(link, projectPath, vaultFiles) : null;
+}
+
+/**
+ * The file `tco project edit --instructions` reads and writes for the project note `rawProject` at `projectPath`:
+ * its `ai_instructions` link, read as edit reads the note, resolved against `vaultFiles` (ProjectService.findProject's
+ * Markdown notes). Null when edit would make a new AI room instead (no link, or it reaches no note). Read-only, so
+ * `tco project talk` can check that its example writes the instructions it names. Throws when the frontmatter does
+ * not load, as edit does.
+ */
+export function instructionsEditTarget(rawProject: string, projectPath: string, vaultFiles: readonly string[]): string | null {
+  return linkedInstructionsPath(readBeforeFrontmatter(rawProject), projectPath, vaultFiles);
+}
+
 function aiInstructionsUpdate(room: ProjectRoom): FrontmatterUpdate {
   const link = roomLinkValue(room);
   return [
@@ -215,8 +231,7 @@ export class ProjectEditService {
     rawInstructions: string,
   ): Promise<InstructionsWriteAction> {
     const body = rawInstructions.replace(/\r\n/g, '\n').trim();
-    const link = readProjectInstructionsLink(before);
-    const linkedPath = link ? resolveLink(link, projectPath, vaultFiles) : null;
+    const linkedPath = linkedInstructionsPath(before, projectPath, vaultFiles);
 
     if (linkedPath !== null) {
       const resolvedLinked = this.vault.resolve(linkedPath);

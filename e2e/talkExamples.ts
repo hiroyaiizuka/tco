@@ -49,13 +49,21 @@ export function exampleLines(prompt: string): string[] {
   return block.split('\n').filter(line => line.startsWith('tco '));
 }
 
+const DATE_OPTIONS: ReadonlySet<string> = new Set(['--date', '--due']);
+
 /**
- * The arguments after `tco` of one example line, placeholders filled in (`values` over EXAMPLE_VALUES),
- * also where an option holds one (`--purpose=<目的>`).
+ * The arguments after `tco` of one example line, placeholders filled in (`values` over EXAMPLE_VALUES):
+ * `YYYY-MM-DD` only as the value of `--date` / `--due`, a `<…>` slot only as a whole word or a whole
+ * `--option=<…>` value. The vault root and note paths stay as written, even when they hold the same text.
  */
 export function exampleArgs(line: string, values: Readonly<Record<string, string>> = {}): string[] {
   const filled: Readonly<Record<string, string>> = { ...EXAMPLE_VALUES, ...values };
-  return shellWords(line).slice(1).map(word => word.replace(/<[^<>]+>|YYYY-MM-DD/g, slot => filled[slot] ?? slot));
+  const words = shellWords(line).slice(1);
+  return words.map((word, i) => {
+    if (word === 'YYYY-MM-DD') return i > 0 && DATE_OPTIONS.has(words[i - 1]) ? filled[word] : word;
+    const slot = /^(--[a-z-]+=)?(<[^<>]+>)$/.exec(word);
+    return slot ? `${slot[1] ?? ''}${filled[slot[2]] ?? slot[2]}` : word;
+  });
 }
 
 /** The task names the prompt lists under "このプロジェクトにある今のタスク：". */

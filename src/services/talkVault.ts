@@ -234,19 +234,24 @@ function compareCodePoints(left: string, right: string): number {
  * plugin's goal tree gives a project session (GoalTreeView.runProjectSession).
  * The plugin lists them in Obsidian's in-memory folder order (folder.children),
  * which the disk cannot give back, so tco lists them by vault path, compared
- * by code point.
+ * by code point. A task whose `project_path` names a file of another kind
+ * belongs to that file, as in the plugin; `otherFiles` gives those files, and
+ * is asked for only when a task has a `project_path`.
  */
 export async function listObsidianProjectTaskNames(
   vault: VaultService,
   projectPath: string,
   taskFiles: readonly string[],
   vaultFiles: readonly string[],
+  otherFiles: () => Promise<readonly string[]>,
 ): Promise<string[]> {
   const matched: Array<{ name: string; path: string }> = [];
   for (const taskPath of taskFiles) {
     const note = await readObsidianNote(vault, taskPath);
     if (note.error) continue;
-    if (resolveTaskProjectPath(taskPath, note.frontmatter, vaultFiles) !== projectPath) continue;
+    const explicit = note.frontmatter.project_path;
+    const others = typeof explicit === 'string' && explicit.trim() ? await otherFiles() : [];
+    if (resolveTaskProjectPath(taskPath, note.frontmatter, vaultFiles, others) !== projectPath) continue;
     matched.push({ name: displayTitle({ frontmatter: note.frontmatter, name: taskNoteName(taskPath) }), path: taskPath });
   }
   matched.sort((left, right) => compareCodePoints(left.path, right.path));

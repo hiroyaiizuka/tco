@@ -12,6 +12,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { GOAL_SETUP_WARNINGS, type GoalService, type GoalWarning } from './GoalService.js';
 import type { ProjectService, ProjectWarning } from './ProjectService.js';
+import { instructionsEditTarget } from './ProjectEditService.js';
 import { GOAL_LINK_KEY, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
@@ -21,6 +22,7 @@ import {
   loadObsidianGoals,
   readObsidianNote,
   type ObsidianGoalsResult,
+  type ParsedObsidianNote,
 } from './talkVault.js';
 import { FORBIDDEN_WIKILINK_CHARS, listVaultAndTaskFiles } from './taskParent.js';
 import { taskNoteName } from '../utils/taskTitle.js';
@@ -65,6 +67,26 @@ export function parseTalkRequest(kind: 'Goal' | 'Project', query: string, mode: 
   return { query, mode };
 }
 
+/**
+ * Whether `tco project edit --instructions` would write somewhere other than `shown`, the AI instructions the prompt
+ * names (null: none, so edit making a new room is the same): edit reads the note with merge keys and resolves the link
+ * against Markdown notes only. True too when edit could not run on the note (unreadable, or frontmatter it cannot load).
+ */
+function writesInstructionsElsewhere(
+  note: ParsedObsidianNote,
+  projectPath: string,
+  shown: string | null,
+  editVaultFiles: readonly string[],
+): boolean {
+  if (!note.readable) return true;
+  try {
+    return instructionsEditTarget(note.raw, projectPath, editVaultFiles) !== shown;
+  } catch (error) {
+    if (error instanceof TcoError) return true;
+    throw error;
+  }
+}
+
 export class TalkService {
   constructor(
     private readonly vault: VaultService,
@@ -97,7 +119,7 @@ export class TalkService {
   }
 
   async projectTalk({ query, mode }: TalkRequest): Promise<TalkResult> {
-    const { project: target } = await this.projectService.findProject(query);
+    const { project: target, vaultFiles: editVaultFiles } = await this.projectService.findProject(query);
     const goalsFolder = this.goalService.isEnabled() ? this.goalService.getGoalsFolder() : null;
     const taskFolder = this.pathService.getTaskFolderPath();
     const { vaultFiles, taskFiles, walkedFolders } = await this.listVaultFiles(goalsFolder);
@@ -109,9 +131,12 @@ export class TalkService {
       warnings.push({ code: 'invalid-frontmatter', path: target.path, message: note.error });
     }
 
-    const instructionsPath = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, walkedFolders, warnings);
+    const otherFiles = this.otherFilesOnce(walkedFolders);
+    const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
+    const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
+    const instructionsElsewhere = writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles);
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
-    const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles);
+    const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles, otherFiles);
 
     // `tco project list`'s linkValue, taken from the same lookup: `[[note name]]` as the plugin writes it (the path
     // only when another note has the name). Not the vault path form: the plugin's task list matches note names only.
@@ -129,7 +154,13 @@ export class TalkService {
         goalName,
         existingTasks,
         goalPath: goalPathBlock,
-        commands: { vaultRoot: this.vault.resolve(''), projectVaultPath: target.path, projectLinkValue, linkUnresolvable },
+        commands: {
+          vaultRoot: this.vault.resolve(''),
+          projectVaultPath: target.path,
+          projectLinkValue,
+          linkUnresolvable,
+          instructionsElsewhere,
+        },
       },
       mode,
     );
@@ -168,24 +199,34 @@ export class TalkService {
   }
 
   /**
-   * Matches plugin `ProjectInstructionsStore.findNote`: the file `ai_instructions`
-   * links to, of any kind (getFirstLinkpathDest gives any TFile), as an absolute
-   * path even when AGENTS.md is empty.
+   * Matches plugin `ProjectInstructionsStore.findNote`: the vault path of the file
+   * `ai_instructions` links to, of any kind (getFirstLinkpathDest gives any TFile),
+   * even when AGENTS.md is empty.
    */
+  /**
+   * The files that are not in vaultFiles, of every other kind: the complement of listMarkdownFiles (which keeps only
+   * names ending in lower-case `.md`, so `AGENTS.MD` is here). Walked from the root and the folders vaultFiles was
+   * walked from, so both lists cover the same folders; listed once, and only when first asked for.
+   */
+  private otherFilesOnce(walkedFolders: readonly string[]): () => Promise<readonly string[]> {
+    let listed: Promise<readonly string[]> | null = null;
+    return () => {
+      listed ??= Promise.all(['', ...walkedFolders].map(folder => this.vault.listFiles(folder)))
+        .then(lists => [...new Set(lists.flat())].filter(file => !file.endsWith('.md')).sort());
+      return listed;
+    };
+  }
+
   private async resolveInstructionsPath(
     projectPath: string,
     frontmatter: Record<string, unknown>,
     vaultFiles: readonly string[],
-    walkedFolders: readonly string[],
+    otherFiles: () => Promise<readonly string[]>,
     warnings: TalkWarning[],
   ): Promise<string | null> {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
-    // The complement of listMarkdownFiles (which keeps only names ending in lower-case `.md`), so `AGENTS.MD` is in one of the two.
-    // Walked from the root and the folders vaultFiles was walked from, so both lists cover the same folders.
-    const listed = await Promise.all(['', ...walkedFolders].map(folder => this.vault.listFiles(folder)));
-    const otherFiles = [...new Set(listed.flat())].filter(file => !file.endsWith('.md'));
-    const target = resolveLink(link, projectPath, [...vaultFiles, ...otherFiles].sort());
+    const target = resolveLink(link, projectPath, [...vaultFiles, ...await otherFiles()].sort());
     if (!target) {
       warnings.push({
         code: 'instructions-not-found',
@@ -194,7 +235,7 @@ export class TalkService {
       });
       return null;
     }
-    return this.vault.resolve(target);
+    return target;
   }
 
   private resolveProjectGoal(

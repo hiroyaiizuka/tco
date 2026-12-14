@@ -14,6 +14,8 @@ export interface TalkJsonBody {
   error?: string;
   code?: string;
   candidates?: Array<{ path: string; name: string }>;
+  /** From a `--dry-run` of a Plan A example run through the same runner. */
+  plannedWrites?: Array<{ op: string; path: string; bytes?: number }>;
 }
 
 export interface TalkHarness {

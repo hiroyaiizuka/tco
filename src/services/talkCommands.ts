@@ -26,6 +26,8 @@ const NOTES = {
     `※ このゴールの [[リンク]] がこのゴールに戻らない（名前にリンクで使えない文字がある、同じ名前のノートがあるなど）ため、子ゴール・タスク・プロジェクトをこのゴールにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`,
   projectPathControl:
     `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、AI への指示を書くコマンドは載せていません。書き込む前にフォルダ名の変更を私に相談し、${RETAKE}`,
+  projectInstructions:
+    '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。',
   projectControl:
     `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`,
   projectLink:
@@ -54,6 +56,11 @@ export interface ProjectCommandTarget {
   projectLinkValue: string;
   /** True when `projectLinkValue` would not lead back to the project note. */
   linkUnresolvable: boolean;
+  /**
+   * True when `tco project edit --instructions` would not write the AI instructions the prompt names (another
+   * file, or a new AI room in place of the linked one), so its example is left out.
+   */
+  instructionsElsewhere: boolean;
 }
 
 /** Single-quotes a value for a POSIX shell (`'` -> `'\''`). */
@@ -94,7 +101,7 @@ function commandBlock(examples: readonly string[], notes: ReadonlySet<NoteKey>):
   const fence = fenceFor(examples);
   const block = examples.length > 0 ? [COMMAND_HEADING, `${fence}sh`, QUOTING, ...examples, fence] : [];
   const order: NoteKey[] = [
-    'projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectPathControl', 'projectControl', 'projectLink',
+    'projectContent', 'vaultControl', 'goalControl', 'goalLink', 'projectPathControl', 'projectInstructions', 'projectControl', 'projectLink',
   ];
   return [...block, ...order.filter(key => notes.has(key)).map(key => NOTES[key])];
 }
@@ -135,13 +142,15 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
   const examples: string[] = [];
   const linkControl = hasControlChars(target.projectLinkValue);
   if (mode === 'brainstorm') {
-    if (!hasControlChars(target.projectVaultPath)) {
+    if (hasControlChars(target.projectVaultPath)) {
+      if (!linkControl) notes.add('projectPathControl');
+    } else if (target.instructionsElsewhere) {
+      notes.add('projectInstructions');
+    } else {
       examples.push(
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
         `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions=${slot('AIへの指示')} --dry-run --json`,
       );
-    } else if (!linkControl) {
-      notes.add('projectPathControl');
     }
   }
   if (linkControl) {
