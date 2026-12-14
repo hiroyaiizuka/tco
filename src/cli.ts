@@ -383,7 +383,8 @@ export function createProgram(): Command {
     .option('--recipe <path>', 'AI task: a recipe note in the plugin\'s recipe folder (TaskChute/Recipes), by its vault path or [[vault path]]')
     .option('--source <source>', 'Where the task comes from outside TaskChute, e.g. gcal (with --source-id): lowercase letters, ' +
     'digits and "-". Written as external_source')
-    .option('--source-id <id>', 'The item\'s id in that source, written as external_id exactly as given. One task per item per day: ' +
+    .option('--source-id <id>', 'The item\'s id in that source (up to 1024 Unicode code points), written as external_id exactly as given. ' +
+    'With it, the task name must be visible (not empty, not starting with "."). One task per item per day: ' +
     'when a task with the same --source and --source-id is already on the day, nothing is written and that task is returned ' +
     '(alreadyExists: true); on another day a new task is added and the other day\'s is left as it is')
     .option('--action-url <url>', 'Start action (⚡): open a URL when the task starts (repeatable)', collectToken(addActionTokens, 'url'))
