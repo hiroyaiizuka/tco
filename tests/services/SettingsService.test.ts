@@ -3,7 +3,7 @@ import { SettingsService } from '../../src/services/SettingsService';
 function createMockVault(fileContent: string | null) {
   return {
     fileExists: jest.fn().mockReturnValue(fileContent !== null),
-    readFile: jest.fn().mockResolvedValue(fileContent ?? ''),
+    readFileBytes: jest.fn().mockResolvedValue(Buffer.from(fileContent ?? '', 'utf-8')),
   };
 }
 

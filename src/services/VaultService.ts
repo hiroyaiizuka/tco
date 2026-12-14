@@ -53,7 +53,8 @@ const unlistable = (folder: string, reason: unknown): UnreadableError =>
 
 /**
  * Whether a link may stand for files a listing keeps: one to a folder, or to a file whose link name it keeps (a
- * note). One to nothing, or to another file (an image), does not; one tco cannot follow may.
+ * note). One to nothing, or to another file (an image), does not; one whose target tco cannot stat may. Only the
+ * target's kind is looked at (stat), wherever it is: its content is never read or written.
  */
 async function mayLeadToKept(absPath: string, keptName: boolean): Promise<boolean> {
   try {
@@ -69,8 +70,8 @@ export interface ListOptions {
   recursive?: boolean;
   /**
    * Every note must be seen (tco add's lookup): an UnreadableError for a folder that is there but cannot be looked
-   * at or listed, and for a link to a folder or a kept file, which tco does not follow (Obsidian may), instead of
-   * passing over them.
+   * at, resolved or listed, and for a link to a folder or a kept file, which tco does not list through (Obsidian
+   * may), instead of passing over them.
    */
   strict?: boolean;
 }
@@ -129,6 +130,19 @@ export class VaultService {
     return resolved;
   }
 
+  /**
+   * resolve, for a folder a lookup that must see every note looks at (`strict`): a path tco cannot resolve (an I/O
+   * error from realpath) is a folder it could not look at, named by its vault path.
+   */
+  private resolveFolder(vaultRelativeDir: string, strict: boolean): string {
+    try {
+      return this.resolve(vaultRelativeDir);
+    } catch (err) {
+      if (!strict || err instanceof TcoError) throw err;
+      throw unlistable(vaultRelativeDir, err);
+    }
+  }
+
   /** Vault folder name (matches Obsidian's window.app.vault.getName()). */
   getVaultName(): string {
     return basename(this.vaultPath);
@@ -142,6 +156,11 @@ export class VaultService {
   /** Read file content as string */
   async readFile(vaultRelativePath: string): Promise<string> {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
+  }
+
+  /** Read a file's bytes, which readFile gives as text with U+FFFD for any that are not UTF-8. */
+  async readFileBytes(vaultRelativePath: string): Promise<Buffer> {
+    return readFile(this.resolve(vaultRelativePath));
   }
 
   /**
@@ -321,7 +340,7 @@ export class VaultService {
    * UnreadableError, and only "not there" (ENOENT, ENOTDIR) is a missing folder.
    */
   getFolderState(vaultRelativeDir: string, { strict = false }: { strict?: boolean } = {}): FolderState {
-    const absDir = this.resolve(vaultRelativeDir);
+    const absDir = this.resolveFolder(vaultRelativeDir, strict);
     let info;
     try {
       info = statSync(absDir);
@@ -368,7 +387,7 @@ export class VaultService {
   }
 
   private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean, strict = false): Promise<string[]> {
-    const absDir = this.resolve(vaultRelativeDir);
+    const absDir = this.resolveFolder(vaultRelativeDir, strict);
     let info;
     try {
       info = statSync(absDir);

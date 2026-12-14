@@ -70,7 +70,7 @@ function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, d
   const unreadable = notes.filter(note => note.kind === 'unreadable');
   if (unreadable.length > 0) {
     const reasons = unreadable.map(note => `${note.filePath} (${(note.error as Error).message})`).join(', ');
-    throw new TcoError('io_error', `tco could not read ${reasons}, ${nothing} Make the note readable, or move it out of ` +
+    throw new TcoError('io_error', `tco could not read ${reasons}, ${nothing} Make the note readable as UTF-8, or move it out of ` +
       'the task folder, and run the command again.');
   }
   const unsure = notes.filter(note => (note.kind !== 'unreadable' && note.marker.kind === 'undecidable') || readApart(note, marker));

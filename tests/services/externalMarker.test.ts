@@ -182,6 +182,14 @@ describe('readExternalMarker', () => {
     expect(readExternalMarker(noteWith(['title: x']), ['target_date', 'external_id'])).toEqual({ kind: 'undecidable' });
   });
 
+  it('cannot decide when neither reader reads a frontmatter the note opens and a key may be anywhere in it', () => {
+    const cutClosing = noteWith(['external_source: gcal', 'external_id: abc']).replace(/\n---\n/u, '\n--\n');
+    expect(readExternalMarker(cutClosing, null)).toEqual({ kind: 'undecidable' });
+    expect(readExternalMarker(`\uFEFF---\ntitle: x\n--\nexternal\\x5fsource: gcal\n`, null)).toEqual({ kind: 'undecidable' });
+    expect(readExternalMarker(noteWith(['title: x']).replace(/\n---\n/u, '\n--\n'), null)).toEqual({ kind: 'none' });
+    expect(readExternalMarker('# memo\nexternal_source: gcal\nexternal_id: abc\n--\n', null)).toEqual({ kind: 'none' });
+  });
+
   it('takes no value from tco\'s task reader: a marker key both read is decided by Obsidian\'s reading alone', () => {
     const keys = ['target_date', 'taskId', 'external_source', 'external_id'];
     expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: 12345']), keys)).toEqual({ kind: 'none' });

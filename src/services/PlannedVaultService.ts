@@ -51,6 +51,11 @@ export class PlannedVaultService extends VaultService {
     return content;
   }
 
+  override async readFileBytes(vaultRelativePath: string): Promise<Buffer> {
+    const absPath = this.resolve(vaultRelativePath);
+    return this.overlay.has(absPath) ? Buffer.from(await this.readFile(vaultRelativePath), 'utf-8') : super.readFileBytes(vaultRelativePath);
+  }
+
   override async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
     const content = await this.readFile(vaultRelativePath);
     const info = await this.stat(vaultRelativePath);

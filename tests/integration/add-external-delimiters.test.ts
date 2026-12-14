@@ -57,6 +57,31 @@ describe('tco add --source / --source-id: a frontmatter whose delimiters the two
     expect(diskTree(box)).toEqual(before);
   });
 
+  it.each([
+    ['a closing line cut to --', (text: string) => text.replace(/\n---\n/u, '\n--\n')],
+    ['no closing line, with the body going on', (text: string) => text.replace(/\n---\n/u, '\n') + '打ち合わせのメモ\n'],
+  ])('stops the add for %s, which neither reader reads, and finds the note again once it is mended', async (_case, breakIt) => {
+    const created = await add();
+    const path = created.body.filePath as string;
+    const text = await box.readText(path);
+    await box.write(path, breakIt(text));
+    const before = diskTree(box);
+
+    const again = await add();
+
+    expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+    expect(again.body.error).toBe(stopped);
+    expect(diskTree(box)).toEqual(before);
+    await box.write(path, text);
+    expect((await add()).body).toMatchObject({ success: true, alreadyExists: true, filePath: path });
+  });
+
+  it('does not stop the add for a note neither reader reads that does not open with ---', async () => {
+    await box.write(`${TASKS}/メモ.md`, ['# メモ', 'external_source: gcal', 'external_id: abc', '--', ''].join('\n'));
+
+    expect((await add()).body).toMatchObject({ success: true, alreadyExists: false, filePath: `${TASKS}/予定.md` });
+  });
+
   it('does not stop the add for keys written as an example in the body', async () => {
     await box.write(`${TASKS}/手順.md`, ['---', `target_date: ${MON}`, 'taskId: tc-task-howto', '---', '', '例：', '---',
       'external_source: gcal', 'external_id: abc', '---', ''].join('\n'));

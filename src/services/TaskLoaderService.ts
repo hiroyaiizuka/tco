@@ -14,6 +14,7 @@ import { generateInstanceId } from '../utils/id.js';
 import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
+import { frontmatterIsUtf8 } from '../utils/utf8.js';
 
 /**
  * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
@@ -111,7 +112,8 @@ export class TaskLoaderService {
    * a note whose frontmatter tco cannot parse, or one it could not read (permissions, I/O). A note removed
    * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note),
    * each read that decides where to look and what is there is whole or an UnreadableError: the plugin's settings
-   * (SettingsService.assertRead), the choice of the task folder's spelling, and its listing (VaultService).
+   * (SettingsService.assertRead), the choice of the task folder's spelling, and its listing (VaultService); and a note
+   * whose frontmatter holds bytes that are not UTF-8 is one tco could not read (readWholeNote).
    */
   async readTaskNotes({ strict = false }: { strict?: boolean } = {}): Promise<TaskNote[]> {
     if (strict) this.settingsService.assertRead();
@@ -120,7 +122,7 @@ export class TaskLoaderService {
     for (const filePath of await this.vault.listMarkdownFiles(taskFolderPath, { strict })) {
       let raw: string;
       try {
-        raw = await this.vault.readFile(filePath);
+        raw = strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
         continue;
@@ -130,7 +132,7 @@ export class TaskLoaderService {
         const { data } = this.frontmatterService.parseString(raw);
         read = { keys: Object.keys(data), task: this.buildTaskData(filePath, data) };
       } catch {
-        notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw) });
+        notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw, null) });
         continue;
       }
       const { keys, task } = read;
@@ -138,6 +140,16 @@ export class TaskLoaderService {
       notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
     }
     return notes;
+  }
+
+  /**
+   * A note's text for a lookup that must read what it holds: an Error when the bytes either frontmatter reader reads
+   * are not UTF-8, which readFile would turn into U+FFFD and so into another id or key.
+   */
+  private async readWholeNote(filePath: string): Promise<string> {
+    const bytes = await this.vault.readFileBytes(filePath);
+    if (!frontmatterIsUtf8(bytes)) throw new Error('its frontmatter holds bytes that are not UTF-8');
+    return bytes.toString('utf-8');
   }
 
   /**

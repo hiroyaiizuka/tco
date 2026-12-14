@@ -68,8 +68,9 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
 /**
  * A note's marker: there (with the frontmatter's top-level keys, as Obsidian reads them), not there, or
  * undecidable: Obsidian cannot read the frontmatter, and it holds `external_` or an escape that can spell a key,
- * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see; or tco's
- * task reader finds a marker key at the top level where Obsidian finds neither (they found other blocks).
+ * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see; tco's
+ * task reader finds a marker key at the top level where Obsidian finds neither (they found other blocks); or the
+ * note opens a frontmatter whose end neither reader finds, and holds such a key anywhere.
  */
 export type MarkerReading =
   | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
@@ -87,19 +88,27 @@ const UNDECIDABLE: MarkerReading = { kind: 'undecidable' };
 
 const isMarkerKey = (key: string): boolean => key === EXTERNAL_SOURCE_KEY || key === EXTERNAL_ID_KEY;
 
+const mayHoldKey = (text: string): boolean => text.includes('external_') || KEY_ESCAPE.test(text);
+
+/** A first line that opens a frontmatter for tco's task reader (gray-matter): `---`, not `----`, and anything after it. */
+const OPENS_FRONTMATTER = /^---(?!-)/u;
+
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
  * after a leading BOM. An unquoted `123_456` or `0b101` is that string, `12345` or `0o17` a number (no marker),
  * as the plugin sees them after it rewrites the block without the quotes YAML 1.2 does not need.
  * The one reader behind tco list, tco show and tco add's lookup. `taskKeys` are the top-level keys tco's task
- * reader (gray-matter) read from the same text: with a marker key among them where Obsidian reads neither (a
- * delimiter line `--- ` with a space after it is one for gray-matter, none for Obsidian), the note is undecidable.
- * Their values never make a marker.
+ * reader (gray-matter) read from the same text, or null when it could not read the frontmatter. With a marker key
+ * among them where Obsidian reads neither (a delimiter line `--- ` with a space after it is one for gray-matter,
+ * none for Obsidian), the note is undecidable. Their values never make a marker. When neither reader reads a
+ * frontmatter the note opens (its closing line cut to `--`, or gone), where it ends is unknown, so a key anywhere
+ * in the note may be in it.
  */
-export function readExternalMarker(raw: string, taskKeys: readonly string[] = []): MarkerReading {
+export function readExternalMarker(raw: string, taskKeys: readonly string[] | null = []): MarkerReading {
   const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
   const yaml = frontMatterYaml(text);
-  const noKeyForObsidian = taskKeys.some(isMarkerKey) ? UNDECIDABLE : NO_MARKER;
+  if (taskKeys === null && yaml === null) return OPENS_FRONTMATTER.test(text) && mayHoldKey(text) ? UNDECIDABLE : NO_MARKER;
+  const noKeyForObsidian = taskKeys?.some(isMarkerKey) ? UNDECIDABLE : NO_MARKER;
   // A key can be spelled with an escape ("external\x5fsource"): only a block with neither `external_` nor a
   // backslash cannot hold one, and only that one goes unread.
   if (yaml === null || (!yaml.includes('external_') && !yaml.includes('\\'))) return noKeyForObsidian;
@@ -107,7 +116,7 @@ export function readExternalMarker(raw: string, taskKeys: readonly string[] = []
   try {
     frontmatter = readFrontMatter(text);
   } catch {
-    return yaml.includes('external_') || KEY_ESCAPE.test(yaml) ? UNDECIDABLE : noKeyForObsidian;
+    return mayHoldKey(yaml) ? UNDECIDABLE : noKeyForObsidian;
   }
   const marker = markerOfFrontmatter(frontmatter);
   if (marker) return { kind: 'marker', marker, keys: Object.keys(frontmatter) };

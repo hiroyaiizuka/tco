@@ -69,6 +69,24 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
       expect(again.body.error).toBe(`tco could not list ${TASKS} (EIO: i/o error, statSync), ${cannotTell} Make the folder ` +
         'readable and run the command again.');
     });
+
+    it('names the folder when tco cannot resolve its path in the vault, writing nothing', async () => {
+      await addMarked();
+      const before = diskTree(box);
+      const real = fs.realpathSync;
+      jest.spyOn(fs, 'realpathSync').mockImplementation(((path: fs.PathLike, ...rest: never[]) => {
+        if (String(path) === box.path(TASKS)) throw Object.assign(new Error('EIO: i/o error, realpath'), { code: 'EIO' });
+        return real(path, ...rest);
+      }) as never);
+
+      const again = await addMarked();
+      jest.restoreAllMocks();
+
+      expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(again.body.error).toBe(`tco could not list ${TASKS} (EIO: i/o error, realpath), ${cannotTell} Make the folder ` +
+        'readable and run the command again.');
+      expect(diskTree(box)).toEqual(before);
+    });
   });
 
   describe('the plugin settings that place the task folder (TaskChute under Work)', () => {
@@ -81,7 +99,7 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
       expect(run.body).toMatchObject({ success: false, code: 'io_error' });
       expect(run.body.error).toContain(`tco could not read ${SETTINGS_PATH} (${reason}`);
       expect(run.body.error).toContain(`), which says where the task folder is, ${cannotTell} Make the file readable, as valid ` +
-        'JSON, and run the command again.');
+        'JSON in UTF-8, and run the command again.');
     };
 
     itWithPosixPermissions('stops the add when the settings file cannot be read, not looking in the default place', async () => {
@@ -121,6 +139,24 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
 
       expect((await cli(box, 'list', MON)).exitCode).toBeUndefined();
       expect((await add()).body).toMatchObject({ success: true, filePath: `${TASKS}/予定.md` });
+    });
+
+    it('names the settings file when tco cannot resolve its path in the vault, writing nothing', async () => {
+      await addMarked();
+      const before = diskTree(box);
+      const real = fs.realpathSync;
+      jest.spyOn(fs, 'realpathSync').mockImplementation(((path: fs.PathLike, ...rest: never[]) => {
+        if (String(path) === box.path(SETTINGS_PATH)) throw Object.assign(new Error('EIO: i/o error, realpath'), { code: 'EIO' });
+        return real(path, ...rest);
+      }) as never);
+
+      const again = await addMarked();
+      jest.restoreAllMocks();
+
+      expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(again.body.error).toBe(`tco could not look for ${SETTINGS_PATH} (EIO: i/o error, realpath), which says where the ` +
+        'task folder is; nothing was written. Make the folders on its path readable and run the command again.');
+      expect(diskTree(box)).toEqual(before);
     });
 
     it('goes on with the defaults when there is no settings file, as when it was never written', async () => {

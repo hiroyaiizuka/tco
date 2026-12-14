@@ -44,8 +44,8 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
 
     it('stops the add with io_error on any other read failure (I/O), writing nothing', async () => {
       await box.write(`${TASKS}/壊れたディスク.md`, note([]));
-      const real = VaultService.prototype.readFile;
-      jest.spyOn(VaultService.prototype, 'readFile').mockImplementation(async function (this: VaultService, path) {
+      const real = VaultService.prototype.readFileBytes;
+      jest.spyOn(VaultService.prototype, 'readFileBytes').mockImplementation(async function (this: VaultService, path) {
         if (path.endsWith('壊れたディスク.md')) throw Object.assign(new Error('EIO: i/o error, read'), { code: 'EIO' });
         return real.call(this, path);
       });

@@ -3,7 +3,9 @@ import type { VaultService } from './VaultService.js';
 import { FOLDER_NAME_PAIRS, type FolderKind, type FolderNameChoices } from './folderNames.js';
 import { DEFAULT_GOAL_TITLE_PREFIX, DEFAULT_PROJECT_TITLE_PREFIX } from './goalConfig.js';
 import { pickAllowedKeys, isSafeKey, MAX_REMIND_MINUTES } from '../utils/security.js';
+import { TcoError } from '../utils/tcoError.js';
 import { isMissing, UnreadableError } from '../utils/unreadable.js';
+import { isUtf8 } from '../utils/utf8.js';
 
 /** The TaskChute plugin's folder in the vault. */
 export const PLUGIN_DIR = '.obsidian/plugins/taskchute-plus';
@@ -130,12 +132,22 @@ export class SettingsService {
 
   private async readSettingsFile(): Promise<Partial<TaskChuteSettings>> {
     // existsSync also says "not there" when tco may not look (a folder it cannot search); the read tells which.
-    const seen = this.vault.fileExists(SETTINGS_PATH);
-    let parsed: unknown;
+    const seen = this.lookForFile();
+    let text: string;
     try {
-      parsed = JSON.parse(await this.vault.readFile(SETTINGS_PATH));
+      const bytes = await this.vault.readFileBytes(SETTINGS_PATH);
+      // Read on as U+FFFD, as before, for every command but tco add's lookup, which may not take another folder name.
+      if (!isUtf8(bytes)) this.unread = 'it holds bytes that are not UTF-8';
+      text = bytes.toString('utf-8');
     } catch (err) {
       if (seen || !isMissing(err)) this.unread = (err as Error).message;
+      return {};
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch (err) {
+      this.unread ??= (err as Error).message;
       return {};
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
@@ -143,13 +155,27 @@ export class SettingsService {
   }
 
   /**
+   * Whether data.json is there, as existsSync tells. When tco cannot resolve its path in the vault (an I/O error),
+   * every command stops there, as before, with the vault path and what to do.
+   */
+  private lookForFile(): boolean {
+    try {
+      return this.vault.fileExists(SETTINGS_PATH);
+    } catch (err) {
+      if (err instanceof TcoError || isMissing(err)) throw err;
+      throw new TcoError('io_error', `tco could not look for ${SETTINGS_PATH} (${(err as Error).message}), which says where the ` +
+        'task folder is; nothing was written. Make the folders on its path readable and run the command again.', { cause: err });
+    }
+  }
+
+  /**
    * For a lookup that must not run on the defaults when data.json says otherwise: an UnreadableError when data.json
-   * is there, or tco cannot tell, but could not be read as JSON. Settings that were read, or are not there, pass.
+   * is there, or tco cannot tell, but could not be read as JSON in UTF-8. Settings that were read, or are not there, pass.
    */
   assertRead(): void {
     if (this.unread === null) return;
     throw new UnreadableError(`tco could not read ${SETTINGS_PATH} (${this.unread}), which says where the task folder is`,
-      'Make the file readable, as valid JSON, and run the command again.');
+      'Make the file readable, as valid JSON in UTF-8, and run the command again.');
   }
 
   /** Get cached settings (must call loadSettings first) */
