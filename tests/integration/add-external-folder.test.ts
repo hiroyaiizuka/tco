@@ -49,7 +49,7 @@ describe('tco add --source / --source-id: a task folder another program replaces
     const expectStopped = (run: Awaited<ReturnType<typeof addMarked>>): void => {
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link while this add waited ` +
+      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link, or could not be looked at, while this add waited ` +
         `for its lock, so tco made and removed no file there after that; nothing was written for ${MARKER_OPTIONS}. ` +
         'Check the task folder, then run the command again.');
     };
@@ -105,7 +105,7 @@ describe('tco add --source / --source-id: a task folder another program replaces
 
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link while this add held ` +
+      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link, or could not be looked at, while this add held ` +
         `its lock, after the add wrote its task ${TASKS}/会議.md for ${MARKER_OPTIONS}, so ${stillThere}`);
       expect(readdirSync(box.path(`${TASKS}.moved`))).toEqual(expect.arrayContaining(['.tco-add.lock', '会議.md']));
     });
@@ -117,7 +117,7 @@ describe('tco add --source / --source-id: a task folder another program replaces
 
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link while this add held ` +
+      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link, or could not be looked at, while this add held ` +
         `its lock, after the add found ${MARKER_OPTIONS} already on ${MON} in ${TASKS}/別の名前.md and wrote nothing for ` +
         `it, so ${stillThere}`);
       expect(readdirSync(box.path(`${TASKS}.moved`))).toEqual(expect.arrayContaining(['.tco-add.lock', '別の名前.md']));

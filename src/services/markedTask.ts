@@ -177,11 +177,12 @@ interface Written { readonly filePath: string }
 export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly written: W };
 
 /**
- * The task folder changed while the add waited for its lock (no outcome yet) or held it: then the lock is released
- * only after the look again and the write, so what the add came to is known and said.
+ * The task folder changed, or could not be looked at (pinFolder cannot tell which), while the add waited for its lock
+ * (no outcome yet) or held it: then the lock is released only after the look again and the write, so what the add
+ * came to is known and said.
  */
 function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, outcome?: MarkedOutcome<Written>): string {
-  const changed = `The task folder ${taskFolderPath} was moved, removed or replaced by a link while this add`;
+  const changed = `The task folder ${taskFolderPath} was moved, removed or replaced by a link, or could not be looked at, while this add`;
   if (!outcome) {
     return `${changed} waited for its lock, so tco made and removed no file there after that; nothing was written for ` +
       `${markerOptions(marker)}. Check the task folder, then run the command again.`;
