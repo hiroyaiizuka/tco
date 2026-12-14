@@ -111,6 +111,40 @@ describe('withFileLock', () => {
       expect(readdirSync(dir)).toEqual([]);
     });
 
+    it('is removed and taken at once when its pid is this process\'s but the token is not one this process holds', async () => {
+      // An earlier tco the system gave this pid was killed holding it.
+      writeFileSync(lock, held(process.pid));
+
+      const during = await withFileLock(lock, async () => readFileSync(lock, 'utf8'), LONG);
+
+      expect(during).toMatch(new RegExp(`^${process.pid} [0-9a-f]{24}$`));
+      expect(during).not.toBe(held(process.pid));
+      expect(readdirSync(dir)).toEqual([]);
+    });
+
+    it('is not taken by another lock of this process while this process holds it', async () => {
+      let letGo = (): void => undefined;
+      let entered = (): void => undefined;
+      const inside = new Promise<void>(resolve => {
+        entered = resolve;
+      });
+      const first = withFileLock(lock, () => new Promise<string>(resolve => {
+        letGo = () => resolve('first');
+        entered();
+      }), LONG);
+      await inside;
+      const heldToken = readFileSync(lock, 'utf8');
+
+      const second = await withFileLock(lock, async () => 'second', QUICK).catch((caught: unknown) => caught);
+      const stillHeld = readFileSync(lock, 'utf8');
+      letGo();
+
+      expect(second).toBeInstanceOf(LockBusyError);
+      expect(stillHeld).toBe(heldToken);
+      expect(await first).toBe('first');
+      expect(readdirSync(dir)).toEqual([]);
+    });
+
     it('counts a holder the system will not let this process signal (EPERM) as running', async () => {
       const pid = exitedPid();
       writeFileSync(lock, held(pid));
@@ -200,7 +234,9 @@ describe('withFileLock', () => {
 
     it('never removes a lock made after it judged the old one dead', async () => {
       writeFileSync(lock, held(exitedPid()));
-      const fresh = `${process.pid} ${'12'.repeat(12)}`;
+      const newHolder = sleeper();
+      children.push(newHolder);
+      const fresh = `${newHolder.pid} ${'12'.repeat(12)}`;
       const realOpen = fsp.open;
       jest.spyOn(fsp, 'open').mockImplementation(async (path, ...rest) => {
         const handle = await realOpen(path, ...rest);

@@ -131,6 +131,14 @@ describe('readExternalMarker', () => {
     expect(readExternalMarker(noteWith(['external_id: abc', line]))).toEqual({ kind: 'undecidable' });
   });
 
+  it.each([
+    ['double quotes', '"external_id": "abc"'],
+    ['single quotes', '\'external_source\': gcal'],
+    ['a space before the colon', 'external_id : abc'],
+  ])('cannot decide when the marker key Obsidian cannot read is written with %s', (_case, keyLine) => {
+    expect(readExternalMarker(noteWith([keyLine, 'note: "x"#c']))).toEqual({ kind: 'undecidable' });
+  });
+
   it('is no marker when Obsidian cannot read the block and no line starts with a marker key', () => {
     expect(readExternalMarker(noteWith(['note: "x"#c']))).toEqual({ kind: 'none' });
     expect(readExternalMarker(noteWith(['note: "x"#c', 'other: external_id: abc']))).toEqual({ kind: 'none' });

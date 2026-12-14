@@ -490,7 +490,7 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
   - 止まった tco（Ctrl-C など）が残したロックは、持ち主の pid がもうこの機械で動いていない時だけ、待つ側が外して進みます。動いているかは、待った時間やファイルの時刻では決めません。
   - ロックの場所に tco が作った物でない物（シンボリックリンク・フォルダ・FIFO などの特別なファイル・トークンでない中身のファイル）があれば、読まず・消さずに、すぐ `conflict` でそのパスを示して exit 1。tco が動いていなければ、人が消してから打ち直します。
   - 以前の版が残した `.tco-add-<32 桁>.lock` は、もう使わず、消しもしません（害はありません。消してかまいません）。
-- タスクフォルダに読めないノート（権限が無い・読み込みの失敗）があると、その日に同じ目印があるかを決められないので、`io_error` でそのパスを示し、何も書かずに exit 1。Obsidian が frontmatter を読めないノートで、その行が `external_source:` か `external_id:` で始まる物も同じです（`tco list`・`tco show` ではそのノートの `externalSource`・`externalId` は `null`）。探している間に消えたノートは数えません。
+- タスクフォルダに読めないノート（権限が無い・読み込みの失敗）があると、その日に同じ目印があるかを決められないので、`io_error` でそのパスを示し、何も書かずに exit 1。Obsidian が frontmatter を読めないノートで、その行が `external_source:` か `external_id:` で始まる物（キーを引用符で囲んだ物、`:` の前に空白がある物も）も同じです（`tco list`・`tco show` ではそのノートの `externalSource`・`externalId` は `null`）。探している間に消えたノートは数えません。
 - 同じ日に同じ目印のタスクが 2 つ以上ある時（2 台の端末で取り込んで同期で合わさった時など）は、パスの順で最初の 1 つを返し、`warnings` に `duplicate-external-marker` を出します。どれも書き換えません。
 - 既にあると分かれば、`--goal`・`--parent`・`--action-ai`・`--recipe` の先を探さず、`--prompt-file -` の stdin も読みません（大きなプロンプトをパイプで渡す側は、読まれずに閉じられて SIGPIPE を受けることがあります。`set -o pipefail` のスクリプトでは、tco の終了コードと結果の JSON で判断します）。`--dry-run` と `TCO_READONLY=1` でも、既にある物は exit 0 で返ります。
 

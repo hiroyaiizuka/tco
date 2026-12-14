@@ -123,7 +123,18 @@ async function see(path: string): Promise<Seen> {
   return { kind: 'token', token: content, pid, random: match[2] };
 }
 
-/** Whether `pid` names a process on this machine. Only "no such process" (ESRCH) says no; EPERM is a process too. */
+/** The tokens of the locks this process holds now. */
+const heldHere = new Set<string>();
+
+/**
+ * Whether the holder of `seen` runs. Another pid: whether it names a process on this machine (only "no such
+ * process", ESRCH, says no; EPERM is a process too). This process's own pid: only while it holds that very token,
+ * since a token it does not hold was left by an earlier process the system gave the same pid.
+ */
+function holderRuns(seen: Token): boolean {
+  return seen.pid === process.pid ? heldHere.has(seen.token) : runs(seen.pid);
+}
+
 function runs(pid: number): boolean {
   try {
     process.kill(pid, 0);
@@ -221,6 +232,21 @@ async function release(path: string, token: string, pollMs: number): Promise<voi
  */
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
+  // Counted as held from before the file is made, so no other lock of this process takes it for a dead one.
+  heldHere.add(token);
+  try {
+    await take(path, token, timing);
+    try {
+      return await fn();
+    } finally {
+      await release(path, token, timing.pollMs);
+    }
+  } finally {
+    heldHere.delete(token);
+  }
+}
+
+async function take(path: string, token: string, timing: LockTiming): Promise<void> {
   const started = performance.now();
   let holder: LockHolder = { kind: 'changing' };
   // Past waitMs, one more try when the lock was just released or removed: the path is free, take it.
@@ -228,7 +254,7 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
     const waitedMs = performance.now() - started;
     if (lastTry) throw new LockBusyError(path, holder, waitedMs);
     const seen = await see(path);
-    const alive = seen.kind !== 'token' || runs(seen.pid);
+    const alive = seen.kind !== 'token' || holderRuns(seen);
     const lookAgainNow = seen.kind === 'none' || (!alive && await removeDead(path, seen as Token, token, timing.pollMs));
     // The path was free, or this waiter removed the dead lock: if the next try fails, another took it meanwhile.
     holder = lookAgainNow ? { kind: 'changing' } : holderOf(path, seen, alive);
@@ -237,10 +263,5 @@ export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing
       lastTry = true;
     }
     if (!lookAgainNow) await sleep(timing.pollMs);
-  }
-  try {
-    return await fn();
-  } finally {
-    await release(path, token, timing.pollMs);
   }
 }

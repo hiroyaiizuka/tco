@@ -75,7 +75,8 @@ export type MarkerReading =
   { readonly kind: 'undecidable' };
 
 const NO_MARKER: MarkerReading = { kind: 'none' };
-const MARKER_LINE = /^external_(?:source|id):/mu;
+/** A top-level line with a marker key: bare, in double or in single quotes, with spaces or tabs before the colon. */
+const MARKER_LINE = /^(?:external_(?:source|id)|"external_(?:source|id)"|'external_(?:source|id)')[ \t]*:/mu;
 
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
