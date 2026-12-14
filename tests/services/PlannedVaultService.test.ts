@@ -34,6 +34,10 @@ const NON_WRITING = new Set([
   'isSameFile',
   // Private; only moveToTrash and restoreFromTrash call it, and both are overridden.
   'moveFile',
+  // Throws when a folder cannot be listed; reads only (stat and readdir).
+  'assertFolderListable',
+  // Private; only withLockIn calls it, which PlannedVaultService overrides (it reads a folder's real path and stat).
+  'folderIdentity',
 ]);
 
 describe('PlannedVaultService', () => {
