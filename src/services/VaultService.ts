@@ -51,12 +51,26 @@ function realPathOrNull(absPath: string): string | null {
 const unlistable = (folder: string, reason: unknown): UnreadableError =>
   new UnreadableError(`tco could not list ${folder} (${(reason as Error).message})`, 'Make the folder readable and run the command again.');
 
+/**
+ * Whether a link may stand for files a listing keeps: one to a folder, or to a file whose link name it keeps (a
+ * note). One to nothing, or to another file (an image), does not; one tco cannot follow may.
+ */
+async function mayLeadToKept(absPath: string, keptName: boolean): Promise<boolean> {
+  try {
+    const target = await stat(absPath);
+    return target.isDirectory() || (target.isFile() && keptName);
+  } catch (err) {
+    return !isMissing(err);
+  }
+}
+
 /** How to list a folder: also its sub folders (the default), and whether what a listing passes over throws. */
 export interface ListOptions {
   recursive?: boolean;
   /**
    * Every note must be seen (tco add's lookup): an UnreadableError for a folder that is there but cannot be looked
-   * at or listed, and for a link, which tco does not follow (Obsidian may), instead of passing over them.
+   * at or listed, and for a link to a folder or a kept file, which tco does not follow (Obsidian may), instead of
+   * passing over them.
    */
   strict?: boolean;
 }
@@ -382,6 +396,7 @@ export class VaultService {
         const childAbsPath = join(currentAbsDir, entry.name);
         const childRelativePath = currentRelativeDir ? `${currentRelativeDir}/${entry.name}` : entry.name;
         if (strict && entry.isSymbolicLink()) {
+          if (!(await mayLeadToKept(childAbsPath, keep(entry.name)))) continue;
           throw new UnreadableError(`${childRelativePath} is a link, which tco does not follow and Obsidian may`,
             `Put the note or folder itself there, or move the link out of ${baseRelativeDir}, and run the command again.`);
         }

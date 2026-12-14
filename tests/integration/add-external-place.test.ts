@@ -163,6 +163,14 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
       expect(outcome(await addMarked())).toBe('io_error');
     });
 
+    posixOnly('passes over a link that leads to no note: to an image, or to nothing', async () => {
+      await box.write('Notes/logo.png', 'png');
+      symlinkSync(box.path('Notes/logo.png'), box.path(`${TASKS}/logo.png`));
+      symlinkSync(box.path('Notes/消えた.md'), box.path(`${TASKS}/消えた.md`));
+
+      expect(outcome(await addMarked())).toBe(`made ${TASKS}/予定.md`);
+    });
+
     posixOnly('passes over a hidden link, as tco and the plugin skip a hidden name', async () => {
       await box.write('Notes/本物.md', real);
       symlinkSync(box.path('Notes/本物.md'), box.path(`${TASKS}/.リンク.md`));

@@ -41,7 +41,7 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `tests/integration/add-external-lock.test.ts` › something at the lock path… › is left alone… when it is a link to outside the vault・when it is a FIFO・when a FIFO is at the breaker path of a dead lock | 同上 |
 | `tests/integration/add-external-folder.test.ts` › a task folder another program replaces while the add waits › by a link to a folder outside the vault… | フォルダへのリンクを作るのに特権が要る（同じパスに別のフォルダを置き直すテストは Windows でも回る） |
 | `tests/integration/add-external-place.test.ts` › the plugin settings that place the task folder › stops the add when the settings file cannot be read…・when tco cannot tell whether the settings file is there | ファイルとフォルダの `0o000` が読み取りを止めない（JSON として読めない設定のテストは Windows でも回る） |
-| `tests/integration/add-external-place.test.ts` › a link in the task folder… › stops the add when a link to a note…・for a link to a folder too・passes over a hidden link… | リンクを作るのに特権が要る |
+| `tests/integration/add-external-place.test.ts` › a link in the task folder… › stops the add when a link to a note…・for a link to a folder too・passes over a link that leads to no note…・passes over a hidden link… | リンクを作るのに特権が要る |
 | `tests/services/VaultService.test.ts` › writeFile › keeps the mode of the file it replaces | `0o600` のモードが残らない（置き換えて一時ファイルを残さない半分は、別のテストとして Windows でも回る） |
 
 ## CLI E2E
