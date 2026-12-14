@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { join } from 'node:path';
 import { itWithPosixPermissions } from '../permissions';
 import { talkHarness } from './talkHarness';
 
@@ -115,8 +116,8 @@ describe('tco goal talk (LEV-472)', () => {
       const res = await runJson('goal', 'talk', 'C# 学習');
       expect(res.exitCode).toBeUndefined();
       expect(res.body.prompt).toContain('※ このゴール名は [[リンク]] で参照できない文字を含むため');
-      expect(res.body.prompt).not.toMatch(/ goal add | add --goal | project add | project list /);
-      expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal edit 'TaskChute/Goals/Goal - C# 学習.md' --purpose`);
+      expect(res.body.prompt).not.toMatch(/ goal add | add --goal=| project add | project list /);
+      expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal edit 'TaskChute/Goals/Goal - C# 学習.md' --purpose=`);
       expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal log 'TaskChute/Goals/Goal - C# 学習.md' --dry-run --json -- '<記録の1行>'`);
     });
 
@@ -195,6 +196,25 @@ describe('tco goal talk (LEV-472)', () => {
       expect(res.exitCode).toBeUndefined();
       expect(res.body.prompt).toContain('## 1. 親');
       expect(res.body.prompt).toContain('## 2. 子');
+    });
+
+    itWithPosixPermissions('works when the AI rooms folder links outside the vault, and lists nothing there', async () => {
+      await seedHierarchy();
+      const outside = join(sandbox.workDir, 'outside-rooms');
+      fs.mkdirSync(join(outside, 'P'), { recursive: true });
+      fs.writeFileSync(join(outside, 'P', 'AGENTS.MD'), '', 'utf8');
+      fs.rmSync(sandbox.path('TaskChute/AI/Projects'), { recursive: true, force: true });
+      fs.symlinkSync(outside, sandbox.path('TaskChute/AI/Projects'));
+      await writeNote('TaskChute/Projects/Project - 外.md', '---\nai_instructions: "[[TaskChute/AI/Projects/P/AGENTS.MD]]"\n---\n');
+
+      const goal = await runJson('goal', 'talk', '集客する');
+      expect(goal.exitCode).toBeUndefined();
+      expect(goal.body.target?.path).toBe('TaskChute/Goals/Goal - 集客する.md');
+
+      const project = await runJson('project', 'talk', '外');
+      expect(project.exitCode).toBeUndefined();
+      expect(project.body.prompt).not.toContain('このプロジェクトの AI への指示：');
+      expect(project.body.warnings?.map(w => w.code)).toEqual(['instructions-not-found']);
     });
   });
 });

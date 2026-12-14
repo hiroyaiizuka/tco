@@ -138,10 +138,25 @@ export class TalkService {
 
   private async listVaultFiles(goalsFolder: string | null): Promise<{ vaultFiles: readonly string[]; taskFiles: string[] }> {
     const taskFolder = this.pathService.getTaskFolderPath();
-    const projectsFolder = this.pathService.getProjectFolderPath();
-    const aiProjectsFolder = this.pathService.getAiProjectsPath();
     const existingGoalsFolder = goalsFolder && this.vault.getFolderState(goalsFolder).exists ? goalsFolder : null;
-    return listVaultAndTaskFiles(this.vault, taskFolder, [existingGoalsFolder, projectsFolder, aiProjectsFolder]);
+    return listVaultAndTaskFiles(this.vault, taskFolder, [existingGoalsFolder, ...this.linkFolders()]);
+  }
+
+  /**
+   * The projects and AI rooms folders, walked besides the root (which does not enter a symlinked folder) only
+   * so links into them resolve. One whose real path is outside the vault is left out: tco lists nothing there,
+   * and a talk does not fail for a folder it only looks in.
+   */
+  private linkFolders(): string[] {
+    return [this.pathService.getProjectFolderPath(), this.pathService.getAiProjectsPath()].filter(folder => {
+      try {
+        this.vault.resolve(folder);
+        return true;
+      } catch (error) {
+        if (error instanceof TcoError && error.code === 'invalid_argument') return false;
+        throw error;
+      }
+    });
   }
 
   /**
@@ -159,7 +174,7 @@ export class TalkService {
     if (!link) return null;
     // The complement of listMarkdownFiles (which keeps only names ending in lower-case `.md`), so `AGENTS.MD` is in one of the two.
     // The walk from the root does not enter a symlinked folder, so the AI rooms and projects folders are walked too, as for vaultFiles.
-    const folders = ['', this.pathService.getAiProjectsPath(), this.pathService.getProjectFolderPath()];
+    const folders = ['', ...this.linkFolders()];
     const listed = await Promise.all(folders.map(folder => this.vault.listFiles(folder)));
     const otherFiles = [...new Set(listed.flat())].filter(file => !file.endsWith('.md'));
     const target = resolveLink(link, projectPath, [...vaultFiles, ...otherFiles].sort());

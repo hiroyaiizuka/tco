@@ -126,22 +126,23 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     runExamples(vaultA, vaultB, all.flatMap(exampleLines));
   });
 
-  it('folders and notes that start with -', () => {
-    const { vaultA, vaultB } = seedVaults('vault-a', { goals: '-Goals', projects: '-Projects' }, { goal: '-G', project: '-P' });
-    const all = prompts(vaultA, vaultB, './-Goals/-G.md', './-Projects/-P.md');
-    expect(all.join('\n')).toContain('goal edit \'./-Goals/-G.md\'');
+  it('folders and notes that start with - (and with -V, the version flag)', () => {
+    const { vaultA, vaultB } = seedVaults('vault-a', { goals: '-VGoals', projects: '-Projects' }, { goal: '-VG', project: '-P' });
+    const all = prompts(vaultA, vaultB, './-VGoals/-VG.md', './-Projects/-P.md');
+    expect(all.join('\n')).toContain('goal edit \'./-VGoals/-VG.md\'');
+    expect(all.join('\n')).toContain('--parent=\'-VGoals/-VG.md\'');
     expect(all.join('\n')).toContain('project edit \'./-Projects/-P.md\'');
     runExamples(vaultA, vaultB, all.flatMap(exampleLines));
   });
 
-  it('names and lines the AI fills in that start with - (they come after --)', () => {
+  it('values the AI fills in that start with -V: names and lines come after --, option values are joined with =', () => {
     const { vaultA, vaultB } = seedVaults('vault-a', { goals: 'TaskChute/Goals', projects: 'TaskChute/Projects' }, {
       goal: 'Goal - 講座を出す',
       project: 'Project - 告知と集客',
     });
     const dashed = Object.fromEntries(Object.entries(EXAMPLE_VALUES)
       .filter(([slot]) => slot.startsWith('<'))
-      .map(([slot, value]) => [slot, `- ${value}`]));
+      .map(([slot, value]) => [slot, `-V${value}`]));
     const all = prompts(vaultA, vaultB, '講座を出す', '告知と集客');
     runExamples(vaultA, vaultB, all.flatMap(exampleLines), dashed);
   });

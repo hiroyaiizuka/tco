@@ -69,7 +69,7 @@ describe('tco project talk (LEV-472)', () => {
 
       const brainstorm = await runJson('project', 'talk', 'Project - C#');
       expect(brainstorm.body.prompt).not.toContain('--project');
-      expect(brainstorm.body.prompt).toContain(`tco --vault '${sandbox.vault}' project edit 'TaskChute/Projects/Project - C#.md' --instructions`);
+      expect(brainstorm.body.prompt).toContain(`tco --vault '${sandbox.vault}' project edit 'TaskChute/Projects/Project - C#.md' --instructions=`);
     });
 
     itWithPosixPermissions('gives no goal path when the project\'s goal cannot be read, and keeps the goal line (P2-6)', async () => {

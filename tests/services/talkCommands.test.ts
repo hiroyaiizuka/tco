@@ -46,14 +46,14 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# 子ゴールを足す（`goals`。目的や `due` が未定ならそのオプションを省く）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal add --parent \'-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --due YYYY-MM-DD --dry-run --json -- \'<子ゴール名>\'',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal add --parent=\'-Goals/-G.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --due YYYY-MM-DD --dry-run --json -- \'<子ゴール名>\'',
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v a/b\'\\\'\'c\' add --goal \'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+        'tco --vault \'/v a/b\'\\\'\'c\' add --goal=\'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        'tco --vault \'/v a/b\'\\\'\'c\' project add --goal \'-Goals/-G.md\' --dry-run --json -- \'<プロジェクト名>\'',
+        'tco --vault \'/v a/b\'\\\'\'c\' project add --goal=\'-Goals/-G.md\' --dry-run --json -- \'<プロジェクト名>\'',
         'tco --vault \'/v a/b\'\\\'\'c\' project list --json',
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
         'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
@@ -66,7 +66,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
-        'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
+        'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
         'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
@@ -106,9 +106,9 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions \'<AIへの指示>\' --dry-run --json',
+        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions=\'<AIへの指示>\' --dry-run --json',
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add --project \'[[-P]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+        'tco --vault \'/v\' add --project=\'[[-P]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '```',
         CONTENT_NOTE,
       ]);
@@ -126,7 +126,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions \'<AIへの指示>\' --dry-run --json',
+        'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions=\'<AIへの指示>\' --dry-run --json',
         '```',
         CONTENT_NOTE,
         PROJECT_LINK_NOTE,
@@ -140,7 +140,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add --project \'[[X]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
+        'tco --vault \'/v\' add --project=\'[[X]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '```',
         CONTENT_NOTE,
         PROJECT_PATH_CONTROL_NOTE,
@@ -176,8 +176,20 @@ describe('Plan A tco commands (talkCommands)', () => {
           encoding: 'utf8',
           env: { PATH: process.env.PATH, HOME: '/nowhere' },
         });
-        expect(out.split('\0').filter(arg => arg === value)).toHaveLength(slots);
+        // An option's value is joined with `=` (`--purpose=<value>`); a name or a line comes alone after `--`.
+        expect(out.split('\0').filter(arg => arg === value || arg.endsWith(`=${value}`))).toHaveLength(slots);
       }
+    });
+
+    it('joins every option value with =, so a value such as -Vite is not read as the -V flag', () => {
+      const lines = [
+        ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: '-Vision/G.md', linkUnresolvable: false }),
+        ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
+      ].filter(line => line.startsWith('tco '));
+      for (const line of lines) {
+        expect({ line, spaced: line.match(/ --(?:parent|purpose|success-line|goal|instructions|project) /g) }).toEqual({ line, spaced: null });
+      }
+      expect(lines.join('\n')).toContain('--parent=\'-Vision/G.md\'');
     });
   });
 });

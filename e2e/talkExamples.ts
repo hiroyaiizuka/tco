@@ -49,10 +49,13 @@ export function exampleLines(prompt: string): string[] {
   return block.split('\n').filter(line => line.startsWith('tco '));
 }
 
-/** The arguments after `tco` of one example line, placeholders filled in (`values` over EXAMPLE_VALUES). */
+/**
+ * The arguments after `tco` of one example line, placeholders filled in (`values` over EXAMPLE_VALUES),
+ * also where an option holds one (`--purpose=<目的>`).
+ */
 export function exampleArgs(line: string, values: Readonly<Record<string, string>> = {}): string[] {
   const filled: Readonly<Record<string, string>> = { ...EXAMPLE_VALUES, ...values };
-  return shellWords(line).slice(1).map(word => filled[word] ?? word);
+  return shellWords(line).slice(1).map(word => word.replace(/<[^<>]+>|YYYY-MM-DD/g, slot => filled[slot] ?? slot));
 }
 
 /** The task names the prompt lists under "このプロジェクトにある今のタスク：". */

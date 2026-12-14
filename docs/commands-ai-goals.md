@@ -627,17 +627,18 @@ tco goal talk "講座を出す" --mode brainstorm --json
 **案A（`tco` コマンド案内）：** プラグインが提案ファイル（JSON）の書き方を案内する 2 行の代わりに、次のコマンドを `--dry-run --json` 付きで載せます。
 
 ```sh
-tco --vault '<Vault の絶対パス>' goal add --parent '<ゴールのパス>' --purpose '<目的>' --success-line '<達成ライン>' --due YYYY-MM-DD --dry-run --json -- '<子ゴール名>'
-tco --vault '<Vault の絶対パス>' add --goal '<ゴールのパス>' --date YYYY-MM-DD --dry-run --json -- '<タスク名>'
-tco --vault '<Vault の絶対パス>' project add --goal '<ゴールのパス>' --dry-run --json -- '<プロジェクト名>'
+tco --vault '<Vault の絶対パス>' goal add --parent='<ゴールのパス>' --purpose='<目的>' --success-line='<達成ライン>' --due YYYY-MM-DD --dry-run --json -- '<子ゴール名>'
+tco --vault '<Vault の絶対パス>' add --goal='<ゴールのパス>' --date YYYY-MM-DD --dry-run --json -- '<タスク名>'
+tco --vault '<Vault の絶対パス>' project add --goal='<ゴールのパス>' --dry-run --json -- '<プロジェクト名>'
 tco --vault '<Vault の絶対パス>' project list --json
-tco --vault '<Vault の絶対パス>' goal edit '<ゴールのパス>' --purpose '<目的>' --success-line '<達成ライン>' --dry-run --json
+tco --vault '<Vault の絶対パス>' goal edit '<ゴールのパス>' --purpose='<目的>' --success-line='<達成ライン>' --dry-run --json
 tco --vault '<Vault の絶対パス>' goal log '<ゴールのパス>' --dry-run --json -- '<記録の1行>'
 ```
 
 - どのコマンドにも、依頼文を作った Vault の絶対パスを `--vault` で付けます（`--vault`・`TCO_VAULT_PATH`・`~/.tcorc` のどれで Vault を選んだ時も）。あとで別の Vault が既定になっても、書き込み先は依頼文を作った Vault のままです。パスや名前はシェルの単一引用符（`'` は `'\''`）で囲みます。
 - AI が書き換える置き場所（`'<子ゴール名>'`・`'<目的>'` など）も単一引用符です。コードブロックの 1 行目のコメントで「外側の `'` を残して中身だけ書き換え、中の `'` は `'\''` と書く」よう案内します。本人の文に `$`・`` ` ``・`"` があっても、シェルに展開されずにそのまま書かれます。
 - 名前や文を取る位置引数（`goal add` / `add` / `project add` の名前、`goal log` の記録の 1 行）は、オプションをすべて先に書いて `--` の後ろに置きます。名前や文が `-` で始まっても、オプションと読まれません。
+- オプションの値は `--purpose='<目的>'`・`--parent='<ゴールのパス>'` のように `=` でつなぎます。値が `-V` などで始まっても、バージョン表示（`-V`）などのオプションと読まれません。
 - コードブロックの囲み（```` ``` ````）は、コマンドの中のいちばん長いバッククォートの並びより長くします（パスに ```` ``` ```` があっても途中で閉じません）。
 - 例の `'<目的>'`・`'<達成ライン>'`・`--due` などのうち、決まっていないもの・変えないもののオプションは省くよう、各コメントで案内します（置き場所の文字がそのまま書かれないように）。
 - `tco project add` は同じ名前でも番号を足して新しいプロジェクトを作るので、打ち直す前に `tco project list` で確かめるよう 1 行添えています。
@@ -869,16 +870,16 @@ tco project talk "告知と集客" --mode advance --json
 - `<プロジェクト>` は `tco project show` / `tco project edit` と同じ仕組みで解決します（Vault 相対パス・ノート名（`.md` は省略可）・表示名。候補・`ambiguous`・`not_found` も同じ）。
 - `--mode` の不正な値や空／空白だけの `<プロジェクト>` は、設定も Vault も読む前に `code: "invalid_argument"` で exit 1 になります。
 - ゴール機能がオフの Vault やゴール未設定のプロジェクトでも動作します（その場合は `# ゴールの道筋` と `ゴール：...` 行が省略されます）。つながるゴールのノートが読めない時は、`goal talk` と同じく道筋を出しません。
-- `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクの AI の部屋・プロジェクトのフォルダの中も）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
+- `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクの AI の部屋・プロジェクトのフォルダの中も。ただし Vault の外を指すフォルダの中は見ません）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
 - つながっている既存タスク（サブタスク含む）は `このプロジェクトにある今のタスク：` に並びます。一覧に入るタスクの集合と各行の文字はプラグインと同じ。並びだけは、プラグインが Obsidian の列挙順、tco がパス順（Vault 相対パスの Unicode コードポイント順。言語設定に左右されません）です。
 
 **案A（`tco` コマンド案内）：**
 
 ```sh
 # 壁打ち（brainstorm）だけ
-tco --vault '<Vault の絶対パス>' project edit '<プロジェクトのパス>' --instructions '<AIへの指示>' --dry-run --json
+tco --vault '<Vault の絶対パス>' project edit '<プロジェクトのパス>' --instructions='<AIへの指示>' --dry-run --json
 # 両方のモード
-tco --vault '<Vault の絶対パス>' add --project '[[<プロジェクト>]]' --date YYYY-MM-DD --dry-run --json -- '<タスク名>'
+tco --vault '<Vault の絶対パス>' add --project='[[<プロジェクト>]]' --date YYYY-MM-DD --dry-run --json -- '<タスク名>'
 ```
 
 - `--vault` の固定・単一引用符・`-` で始まるパスへの `./`・制御文字の扱いは `goal talk` と同じです。フォルダ名だけに制御文字があってリンク（`[[ノート名]]`）は使える時は、パスで指す `project edit` だけを省き、`add --project` は残します。

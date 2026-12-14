@@ -110,17 +110,17 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
     ? []
     : [
         '# 子ゴールを足す（`goals`。目的や `due` が未定ならそのオプションを省く）',
-        `${tco} goal add --parent ${goal} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json -- ${slot('子ゴール名')}`,
+        `${tco} goal add --parent=${goal} --purpose=${slot('目的')} --success-line=${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json -- ${slot('子ゴール名')}`,
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        `${tco} add --goal ${goal} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
+        `${tco} add --goal=${goal} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        `${tco} project add --goal ${goal} --dry-run --json -- ${slot('プロジェクト名')}`,
+        `${tco} project add --goal=${goal} --dry-run --json -- ${slot('プロジェクト名')}`,
         `${tco} project list --json`,
       ];
   return commandBlock([
     ...linked,
     '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
-    `${tco} goal edit ${goalArg} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --dry-run --json`,
+    `${tco} goal edit ${goalArg} --purpose=${slot('目的')} --success-line=${slot('達成ライン')} --dry-run --json`,
     '# わかったこと・決めたことを記録する（`log`）',
     `${tco} goal log ${goalArg} --dry-run --json -- ${slot('記録の1行')}`,
   ], new Set(target.linkUnresolvable ? ['goalLink'] : []));
@@ -138,7 +138,7 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
     if (!hasControlChars(target.projectVaultPath)) {
       examples.push(
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
-        `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions ${slot('AIへの指示')} --dry-run --json`,
+        `${tco} project edit ${shellQuote(positional(target.projectVaultPath))} --instructions=${slot('AIへの指示')} --dry-run --json`,
       );
     } else if (!linkControl) {
       notes.add('projectPathControl');
@@ -153,7 +153,7 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
       mode === 'brainstorm'
         ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）'
         : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
-      `${tco} add --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
+      `${tco} add --project=${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
     );
   }
   return commandBlock(examples, notes);
