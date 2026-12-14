@@ -67,8 +67,8 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
 
 /**
  * A note's marker: there (with the frontmatter's top-level keys, as Obsidian reads them), not there, or
- * undecidable (Obsidian cannot read the frontmatter, and it holds `external_` or an escape in double quotes, so
- * the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see).
+ * undecidable (Obsidian cannot read the frontmatter, and it holds `external_` or an escape that can spell a key,
+ * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see).
  */
 export type MarkerReading =
   | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
@@ -76,8 +76,11 @@ export type MarkerReading =
   { readonly kind: 'undecidable' };
 
 const NO_MARKER: MarkerReading = { kind: 'none' };
-/** A backslash after a double quote on its line: an escape in double quotes may spell a key ("external\x5fsource"). */
-const ESCAPE_IN_DOUBLE_QUOTES = /"[^"\n]*\\/u;
+/**
+ * An escape that can spell a key: one that makes a character (`\x5f`, `\u005F`, `\U0000005F`), or a backslash at
+ * the end of a line, which joins `"exter\` and `nal_source"` on the next line. Other backslashes spell no key.
+ */
+const KEY_ESCAPE = /\\(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|\r?$)/mu;
 
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
@@ -95,7 +98,7 @@ export function readExternalMarker(raw: string): MarkerReading {
   try {
     frontmatter = readFrontMatter(text);
   } catch {
-    return yaml.includes('external_') || ESCAPE_IN_DOUBLE_QUOTES.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
+    return yaml.includes('external_') || KEY_ESCAPE.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
   }
   const marker = markerOfFrontmatter(frontmatter);
   return marker ? { kind: 'marker', marker, keys: Object.keys(frontmatter) } : NO_MARKER;

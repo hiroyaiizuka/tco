@@ -1,6 +1,6 @@
 import { VaultService } from '../../src/services/VaultService';
 import { resolve as pathResolve } from 'path';
-import { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import fsPromises, { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
@@ -214,8 +214,6 @@ describe('VaultService', () => {
     });
 
     it('falls back to an exclusive write where the file system has no hard links', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
       const spy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
 
@@ -231,8 +229,6 @@ describe('VaultService', () => {
     });
 
     it('leaves no half-written file when the fallback write fails partway', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
       const realOpen = fsPromises.open;
       const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
       const openSpy = jest.spyOn(fsPromises, 'open').mockImplementationOnce(async (path, flags) => {
@@ -255,8 +251,6 @@ describe('VaultService', () => {
     });
 
     it('never puts its file over one another writer put at the path while it wrote, where there are no hard links', async () => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
       const realOpen = fsPromises.open;
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
       const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }));
@@ -272,6 +266,7 @@ describe('VaultService', () => {
 
       try {
         await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}');
+        expect(linkSpy).toHaveBeenCalled();
       } finally {
         linkSpy.mockRestore();
         openSpy.mockRestore();
@@ -349,8 +344,6 @@ describe('VaultService', () => {
     it('keeps the old file whole when writing the new content fails partway', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
       await writeFile(target, '{"days":{"old":true}}', 'utf-8');
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
       const realWriteFile = fsPromises.writeFile;
       const spy = jest.spyOn(fsPromises, 'writeFile').mockImplementationOnce(async (path, data, options) => {
         await realWriteFile(path, String(data).slice(0, 5), options);

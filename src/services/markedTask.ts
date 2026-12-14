@@ -36,10 +36,17 @@ function isOnDay(loader: TaskLoaderService, task: TaskData, marker: ExternalMark
 const cannotTell = (marker: ExternalMarker, dateKey: string): string =>
   `so tco cannot tell whether ${markerOptions(marker)} is already on ${dateKey}; nothing was written.`;
 
-/** Two readings of one frontmatter name the same top-level keys. */
+/**
+ * A key both readers read as the same string. YAML 1.1 (gray-matter) and 1.2 (Obsidian) turn other keys, such as a
+ * date `2026-12-13` or a number `010`, into other strings from the same text; the keys that decide a day are plain names.
+ */
+const PLAIN_KEY = /^[A-Za-z_][A-Za-z0-9_-]*$/u;
+
+/** Two readings of one frontmatter name the same top-level keys among the plain names. */
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean => {
-  const inB = new Set(b);
-  return a.length === b.length && new Set(a).size === inB.size && a.every(key => inB.has(key));
+  const plainA = new Set(a.filter(key => PLAIN_KEY.test(key)));
+  const plainB = new Set(b.filter(key => PLAIN_KEY.test(key)));
+  return plainA.size === plainB.size && [...plainA].every(key => plainB.has(key));
 };
 
 /**
@@ -54,7 +61,7 @@ const readApart = (note: TaskNote, marker: ExternalMarker): boolean =>
 
 /**
  * The notes that keep the lookup from telling whether the marker is there: one tco could not read, and one whose
- * marker it cannot read (Obsidian cannot read its frontmatter, which holds `external_` or an escape in double quotes) or that
+ * marker it cannot read (Obsidian cannot read its frontmatter, which holds `external_` or an escape that can spell a key) or that
  * holds this very marker while tco's task reader reads its frontmatter apart from Obsidian (not at all, or other keys).
  */
 function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, dateKey: string): void {
@@ -162,6 +169,9 @@ function foreignMessage(taskFolderPath: string, err: ForeignLockError, marker: E
     'folder; then run the command again.';
 }
 
+/** What a write under the lock returns: at least the vault path of the note it wrote. */
+interface Written { readonly filePath: string }
+
 /** What a marked add came to: the task already on the day, or what `write` returned. */
 export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly written: W };
 
@@ -169,7 +179,7 @@ export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly 
  * The task folder changed while the add waited for its lock (no outcome yet) or held it: then the lock is released
  * only after the look again and the write, so what the add came to is known and said.
  */
-function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, outcome?: MarkedOutcome<unknown>): string {
+function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, outcome?: MarkedOutcome<Written>): string {
   const changed = `The task folder ${taskFolderPath} was moved, removed or replaced by a link while this add`;
   if (!outcome) {
     return `${changed} waited for its lock, so tco made and removed no file there after that; nothing was written for ` +
@@ -177,7 +187,7 @@ function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, ou
   }
   const came = 'found' in outcome
     ? `found ${markerOptions(marker)} already on ${outcome.found.date} in ${outcome.found.task.filePath} and wrote nothing for it`
-    : `wrote its task for ${markerOptions(marker)}`;
+    : `wrote its task ${outcome.written.filePath} for ${markerOptions(marker)}`;
   return `${changed} held its lock, after the add ${came}, so tco did not remove ${taskFolderPath}/${ADD_LOCK_NAME}. ` +
     'Check the task folder, then run the command again (it answers with the task when it is there).';
 }
@@ -187,7 +197,7 @@ function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, ou
  * `taskFolderPath` does so on this machine. Past the wait, look once more (the adds ahead may have added the
  * item); only then a conflict, writing nothing.
  */
-export async function lookAgainAndWrite<W>(
+export async function lookAgainAndWrite<W extends Written>(
   services: { vault: Pick<VaultService, 'withLockIn'>; taskLoaderService: TaskLoaderService },
   taskFolderPath: string,
   lookup: { marker: ExternalMarker; dateKey: string; now: Date },

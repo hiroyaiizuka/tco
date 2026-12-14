@@ -1,5 +1,5 @@
 import { spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
@@ -165,8 +165,6 @@ describe('tco add --source / --source-id: the task folder\'s lock', () => {
 
   it('is no error when the lock goes away while its path is checked: only the folder goes through the boundary check', async () => {
     writeFileSync(box.path(LOCK), `${exitedPid()} ${'ab'.repeat(12)}`);
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs');
     const realRealpath = fs.realpathSync;
     jest.spyOn(fs, 'realpathSync').mockImplementation(((path: string) => {
       // The holder lets go right after the path was seen to exist, before its real path is read.

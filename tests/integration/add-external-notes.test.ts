@@ -1,4 +1,4 @@
-import { chmodSync } from 'node:fs';
+import fs, { chmodSync } from 'node:fs';
 import { TaskLoaderService } from '../../src/services/TaskLoaderService';
 import { VaultService } from '../../src/services/VaultService';
 import { processFrontMatter } from '../../src/utils/obsidianFrontmatter';
@@ -151,6 +151,12 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
       expect((await add('other')).body).toMatchObject({ success: true, alreadyExists: false });
     });
 
+    it('finds the note when only keys that are no plain name read apart (a date, a number)', async () => {
+      await box.write(`${TASKS}/手.md`, cut([`target_date: ${MON}`, '2026-12-13: called back', '010: x', 'external_source: gcal', 'external_id: foo']));
+
+      expect((await add('foo')).body).toMatchObject({ success: true, alreadyExists: true, filePath: `${TASKS}/手.md` });
+    });
+
     it('does not stop the add for a note both read alike without target_date', async () => {
       await box.write(`${TASKS}/手.md`, cut(['external_source: gcal', 'external_id: foo']));
 
@@ -159,8 +165,6 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
   });
 
   describe('a task folder it cannot list', () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const fs = require('node:fs') as typeof import('node:fs');
     const failing = <F extends (...args: never[]) => unknown>(name: 'statSync' | 'readdirSync', folder: string): void => {
       const real = fs[name] as unknown as F;
       jest.spyOn(fs, name).mockImplementation(((path: string, ...rest: never[]) => {

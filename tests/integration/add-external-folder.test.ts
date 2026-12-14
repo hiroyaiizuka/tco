@@ -106,7 +106,7 @@ describe('tco add --source / --source-id: a task folder another program replaces
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'conflict' });
       expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link while this add held ` +
-        `its lock, after the add wrote its task for ${MARKER_OPTIONS}, so ${stillThere}`);
+        `its lock, after the add wrote its task ${TASKS}/会議.md for ${MARKER_OPTIONS}, so ${stillThere}`);
       expect(readdirSync(box.path(`${TASKS}.moved`))).toEqual(expect.arrayContaining(['.tco-add.lock', '会議.md']));
     });
 

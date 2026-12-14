@@ -158,13 +158,16 @@ describe('readExternalMarker', () => {
     ['explicit keys', '? external_source\n: gcal\n? external_id\n: abc\nnote: "x"#c'],
     ['a flow mapping with escaped keys', '{"external\\x5fsource": gcal, "external\\x5fid": abc, tags: [task'],
     ['a value holding "external_"', 'note: "x"#c\nother: external_id: abc'],
+    ['explicit keys joined across lines', '? "exter\\\n  nal_source"\n: gcal\n? "exter\\\n  nal_id"\n: abc\nnote: "x"#c'],
   ])('cannot decide when Obsidian cannot read a block with %s, which may hold the marker', (_case, yaml) => {
     expect(readExternalMarker(`---\n${yaml}\n---\nbody\n`)).toEqual({ kind: 'undecidable' });
   });
 
-  it('is no marker when Obsidian cannot read the block and it holds neither "external_" nor an escape', () => {
+  it('is no marker when Obsidian cannot read the block and it holds neither "external_" nor an escape that makes a character', () => {
     expect(readExternalMarker(noteWith(['note: "x"#c']))).toEqual({ kind: 'none' });
     expect(readExternalMarker(noteWith(['note: "x"#c', 'path: C:\\Users\\me']))).toEqual({ kind: 'none' });
+    // Not an escape YAML knows (\U wants 8 hex digits), so Obsidian cannot read it, but it spells no key.
+    expect(readExternalMarker(noteWith(['memo: "C:\\Users\\me"']))).toEqual({ kind: 'none' });
   });
 
   it('is no marker with one of the two keys, or without a block Obsidian recognizes', () => {
