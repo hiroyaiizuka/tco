@@ -41,7 +41,7 @@ const GOAL_COMMANDS = [
   'tco --vault \'/v\' project list --json',
   '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
   'tco --vault \'/v\' goal edit \'TaskChute/Goals/Goal - 講座を出す.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
-  '# わかったこと・決めたことを記録する（`log`）',
+  '# わかったこと・決めたことを記録する（`log`。日付は tco が今日の日付を頭に付けるので、本文には書かない）',
   'tco --vault \'/v\' goal log \'TaskChute/Goals/Goal - 講座を出す.md\' --dry-run --json -- \'<記録の1行>\'',
   '```',
 ];

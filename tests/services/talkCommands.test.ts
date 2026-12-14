@@ -54,7 +54,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         'tco --vault \'/v a/b\'\\\'\'c\' project list --json',
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
         'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
-        '# わかったこと・決めたことを記録する（`log`）',
+        '# わかったこと・決めたことを記録する（`log`。日付は tco が今日の日付を頭に付けるので、本文には書かない）',
         'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
       ]);
@@ -67,7 +67,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         QUOTING,
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
         'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
-        '# わかったこと・決めたことを記録する（`log`）',
+        '# わかったこと・決めたことを記録する（`log`。日付は tco が今日の日付を頭に付けるので、本文には書かない）',
         'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
         GOAL_LINK_NOTE,
