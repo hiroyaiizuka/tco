@@ -193,7 +193,7 @@ export function resolveLink(
 }
 
 /** A vault path as a link spells it: NFC, without `.md`. */
-export function linkpathOf(path: string): string {
+function linkpathOf(path: string): string {
   return normalizeVaultPath(path).normalize('NFC').replace(/\.md$/i, '');
 }
 

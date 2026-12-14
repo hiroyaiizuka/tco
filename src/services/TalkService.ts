@@ -25,7 +25,7 @@ import {
 import { FORBIDDEN_WIKILINK_CHARS, listVaultAndTaskFiles } from './taskParent.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
-import { countNoteNames, linkpathOf, readWikilinkPath, resolveLink, shortestLinktext } from '../utils/wikilink.js';
+import { countNoteNames, readWikilinkPath, resolveLink, shortestLinktext } from '../utils/wikilink.js';
 
 export type { TalkMode };
 export { isTalkMode, TALK_MODES };
@@ -113,10 +113,9 @@ export class TalkService {
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles);
 
-    // The vault path form, not the shortest: `tco add --project` writes the value as given, and a new task
-    // named like the project (`Task/LP制作.md` holding `[[LP制作]]`) would take the shortest link itself.
-    // An exact vault path is matched before the task's own folder.
-    const linktext = linkpathOf(target.path);
+    // `tco project list`'s linkValue: `[[note name]]` as the plugin writes it (the path only when another note has
+    // the name). Not the vault path form: the plugin's task list matches the link against project note names only.
+    const linktext = shortestLinktext(target.path, countNoteNames(vaultFiles));
     const projectLinkValue = `[[${linktext}]]`;
     const sampleTaskPath = taskFolder ? `${taskFolder}/task.md` : 'task.md';
     const linkUnresolvable = FORBIDDEN_WIKILINK_CHARS.test(linktext) ||
