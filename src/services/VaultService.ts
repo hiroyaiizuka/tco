@@ -42,6 +42,27 @@ function realPathOrNull(absPath: string): string | null {
   }
 }
 
+/** A missing folder (or a file in the way of one): what a listing takes for no notes. */
+const isMissing = (err: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '');
+
+/**
+ * A listing that must see every note (tco add's lookup) could not look at or list `folder` (a vault path), which is
+ * there: permissions or I/O, anything but "not there".
+ */
+export class UnlistableFolderError extends Error {
+  constructor(readonly folder: string, readonly reason: unknown) {
+    super(`${folder} could not be listed: ${(reason as Error).message}`);
+    this.name = 'UnlistableFolderError';
+  }
+}
+
+/** How to list a folder: also its sub folders (the default), and whether a folder that cannot be listed throws. */
+export interface ListOptions {
+  recursive?: boolean;
+  /** UnlistableFolderError for a folder that is there but cannot be looked at or listed, instead of no files. */
+  strict?: boolean;
+}
+
 /** A folder as the disk has it: the real path, and the device and inode (0 where the file system gives none). */
 interface FolderIdentity {
   real: string;
@@ -342,9 +363,25 @@ export class VaultService {
     return canWriteInPlace(this.resolve(vaultRelativePath));
   }
 
-  /** List all .md files in a directory (recursive, unless `recursive: false`: only those right in it) */
-  async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
-    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'));
+  /**
+   * List all .md files in a directory (recursive, unless `recursive: false`: only those right in it). A folder
+   * that is not there has none; one that cannot be looked at has none too, unless `strict`.
+   */
+  async listMarkdownFiles(vaultRelativeDir: string, { recursive = true, strict = false }: ListOptions = {}): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'), strict);
+  }
+
+  /**
+   * For a lookup that must see every note: UnlistableFolderError when the folder is there but cannot be looked at
+   * or listed, which getFolderState takes for a missing or an empty folder. Reads only.
+   */
+  assertFolderListable(vaultRelativeDir: string): void {
+    const absDir = this.resolve(vaultRelativeDir);
+    try {
+      if (statSync(absDir).isDirectory()) readdirSync(absDir);
+    } catch (err) {
+      if (!isMissing(err)) throw new UnlistableFolderError(vaultRelativeDir, err);
+    }
   }
 
   /**
@@ -355,13 +392,13 @@ export class VaultService {
     return this.walkFiles(vaultRelativeDir, true, () => true);
   }
 
-  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean): Promise<string[]> {
+  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean, strict = false): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);
-    if (!existsSync(absDir)) return [];
     let info;
     try {
       info = statSync(absDir);
-    } catch {
+    } catch (err) {
+      if (strict && !isMissing(err)) throw new UnlistableFolderError(vaultRelativeDir, err);
       return [];
     }
     if (!info.isDirectory()) return [];
@@ -369,7 +406,15 @@ export class VaultService {
     const result: string[] = [];
 
     const walk = async (currentAbsDir: string, currentRelativeDir: string): Promise<void> => {
-      const entries = await readdir(currentAbsDir, { withFileTypes: true });
+      let entries;
+      try {
+        entries = await readdir(currentAbsDir, { withFileTypes: true });
+      } catch (err) {
+        if (!strict) throw err;
+        // Removed since it was seen: no notes in it.
+        if (isMissing(err)) return;
+        throw new UnlistableFolderError(currentRelativeDir, err);
+      }
 
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;

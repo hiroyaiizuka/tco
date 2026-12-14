@@ -1,7 +1,7 @@
 import { basename } from 'node:path';
 import type { TaskData } from '../types/index.js';
 import type { TaskLoaderService, TaskNote } from './TaskLoaderService.js';
-import type { VaultService } from './VaultService.js';
+import { UnlistableFolderError, type VaultService } from './VaultService.js';
 import { sameMarker, tasksWithMarkerOnDay, type ExternalMarker } from './externalMarker.js';
 import { FolderChangedError, ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -33,21 +33,39 @@ function isOnDay(loader: TaskLoaderService, task: TaskData, marker: ExternalMark
   }
 }
 
+const cannotTell = (marker: ExternalMarker, dateKey: string): string =>
+  `so tco cannot tell whether ${markerOptions(marker)} is already on ${dateKey}; nothing was written.`;
+
+/** Two readings of one frontmatter name the same top-level keys. */
+const sameKeys = (a: readonly string[], b: readonly string[]): boolean => {
+  const inB = new Set(b);
+  return a.length === b.length && new Set(a).size === inB.size && a.every(key => inB.has(key));
+};
+
+/**
+ * Whether tco's task reader (gray-matter, which `TaskData` and the day come from) and Obsidian's (YAML 1.2, which
+ * the marker comes from) read another set of top-level keys from a note holding this very marker: then the day
+ * tco works out may not be the note's (a line `---other: 1` ends the block for gray-matter, and the target_date
+ * after it is lost).
+ */
+const readApart = (note: TaskNote, marker: ExternalMarker): boolean =>
+  note.kind !== 'unreadable' && note.marker.kind === 'marker' && sameMarker(note.marker.marker, marker) &&
+  (note.kind === 'unparsed' || !sameKeys(note.keys, note.marker.keys));
+
 /**
  * The notes that keep the lookup from telling whether the marker is there: one tco could not read, and one whose
- * marker it cannot read (Obsidian cannot read its frontmatter and a line of it starts with a marker key) or whose
- * frontmatter only Obsidian reads while it holds this very marker.
+ * marker it cannot read (Obsidian cannot read its frontmatter and a line of it starts with a marker key) or that
+ * holds this very marker while tco's task reader reads its frontmatter apart from Obsidian (not at all, or other keys).
  */
 function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, dateKey: string): void {
-  const nothing = `so tco cannot tell whether ${markerOptions(marker)} is already on ${dateKey}; nothing was written.`;
+  const nothing = cannotTell(marker, dateKey);
   const unreadable = notes.filter(note => note.kind === 'unreadable');
   if (unreadable.length > 0) {
     const reasons = unreadable.map(note => `${note.filePath} (${(note.error as Error).message})`).join(', ');
     throw new TcoError('io_error', `tco could not read ${reasons}, ${nothing} Make the note readable, or move it out of ` +
       'the task folder, and run the command again.');
   }
-  const unsure = notes.filter(note => note.kind !== 'unreadable' && (note.marker.kind === 'undecidable' ||
-    (note.kind === 'unparsed' && note.marker.kind === 'marker' && sameMarker(note.marker.marker, marker))));
+  const unsure = notes.filter(note => (note.kind !== 'unreadable' && note.marker.kind === 'undecidable') || readApart(note, marker));
   if (unsure.length > 0) {
     const paths = unsure.map(note => note.filePath).join(', ');
     throw new TcoError('io_error', `tco cannot read the frontmatter of ${paths} the way Obsidian does, and it may hold ` +
@@ -67,7 +85,14 @@ export async function findMarkedTask(
   dateKey: string,
   now: Date,
 ): Promise<MarkedTaskFound | null> {
-  const notes = await loader.readTaskNotes();
+  let notes: TaskNote[];
+  try {
+    notes = await loader.readTaskNotes({ strict: true });
+  } catch (err) {
+    if (!(err instanceof UnlistableFolderError)) throw err;
+    throw new TcoError('io_error', `tco could not list ${err.folder} (${(err.reason as Error).message}), ` +
+      `${cannotTell(marker, dateKey)} Make the folder readable and run the command again.`);
+  }
   refuseUnsureNotes(notes, marker, dateKey);
   const tasks = notes.flatMap(note => (note.kind === 'task' ? [note.task] : []));
   const [task, ...duplicates] = tasksWithMarkerOnDay(tasks, marker, candidate => isOnDay(loader, candidate, marker, dateKey, now));

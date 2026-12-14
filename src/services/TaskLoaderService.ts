@@ -15,9 +15,12 @@ import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 
-/** A note of the task folder as read: a task, a note whose frontmatter tco cannot parse, or one it could not read. */
+/**
+ * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
+ * note whose frontmatter tco cannot parse, or one it could not read.
+ */
 export type TaskNote =
-  | { readonly kind: 'task'; readonly filePath: string; readonly task: TaskData; readonly marker: MarkerReading } |
+  | { readonly kind: 'task'; readonly filePath: string; readonly task: TaskData; readonly marker: MarkerReading; readonly keys: readonly string[] } |
   { readonly kind: 'unparsed'; readonly filePath: string; readonly marker: MarkerReading } |
   { readonly kind: 'unreadable'; readonly filePath: string; readonly error: unknown };
 
@@ -106,11 +109,16 @@ export class TaskLoaderService {
   /**
    * Every note in the task folder, read once, with what came of it: a task (with its marker, when it has one),
    * a note whose frontmatter tco cannot parse, or one it could not read (permissions, I/O). A note removed
-   * between the listing and the read is left out.
+   * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note), a
+   * task folder of either spelling that is there but cannot be looked at or listed is an UnlistableFolderError,
+   * not a folder without notes.
    */
-  async readTaskNotes(): Promise<TaskNote[]> {
+  async readTaskNotes({ strict = false }: { strict?: boolean } = {}): Promise<TaskNote[]> {
+    if (strict) {
+      for (const folder of this.pathService.getGroupFolderSpellings('task')) this.vault.assertFolderListable(folder);
+    }
     const notes: TaskNote[] = [];
-    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
+    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath(), { strict })) {
       let raw: string;
       try {
         raw = await this.vault.readFile(filePath);
@@ -120,8 +128,10 @@ export class TaskLoaderService {
       }
       const marker = readExternalMarker(raw);
       try {
-        const task = this.buildTaskData(filePath, this.frontmatterService.parseString(raw).data);
-        notes.push({ kind: 'task', filePath, marker, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
+        const { data } = this.frontmatterService.parseString(raw);
+        const task = this.buildTaskData(filePath, data);
+        const keys = Object.keys(data);
+        notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
       } catch {
         notes.push({ kind: 'unparsed', filePath, marker });
       }

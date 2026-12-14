@@ -69,6 +69,12 @@ export class PathService {
     return resolved;
   }
 
+  /** Both spellings of a folder kind (<base>/TaskChute/Tasks and …/Task): the folders getGroupFolderPath looks at to choose. */
+  getGroupFolderSpellings(kind: FolderKind): string[] {
+    const { singular, plural } = FOLDER_NAME_PAIRS[kind];
+    return [this.join(this.groupPath(), plural), this.join(this.groupPath(), singular)];
+  }
+
   /** Get <base>/TaskChute/Tasks (or Task in older vaults) folder path */
   getTaskFolderPath(): string {
     return this.getGroupFolderPath('task');

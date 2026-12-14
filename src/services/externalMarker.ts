@@ -66,17 +66,20 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
 }
 
 /**
- * A note's marker: there, not there, or undecidable (Obsidian cannot read the frontmatter, and a line of it
- * starts with one of the two keys, so the note may hold a marker that neither tco nor the plugin can see).
+ * A note's marker: there (with the frontmatter's top-level keys, as Obsidian reads them), not there, or
+ * undecidable (Obsidian cannot read the frontmatter, and a line of it starts with one of the two keys or with a
+ * quoted key holding an escape, so the note may hold a marker that neither tco nor the plugin can see).
  */
 export type MarkerReading =
-  | { readonly kind: 'marker'; readonly marker: ExternalMarker } |
+  | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
   { readonly kind: 'none' } |
   { readonly kind: 'undecidable' };
 
 const NO_MARKER: MarkerReading = { kind: 'none' };
 /** A top-level line with a marker key: bare, in double or in single quotes, with spaces or tabs before the colon. */
 const MARKER_LINE = /^(?:external_(?:source|id)|"external_(?:source|id)"|'external_(?:source|id)')[ \t]*:/mu;
+/** A top-level line whose key is in double quotes with an escape in it ("external\x5fsource"), which may spell a marker key. */
+const ESCAPED_KEY_LINE = /^"[^"\n]*\\[^\n]*"[ \t]*:/mu;
 
 /**
  * The marker in a note's text, read only as Obsidian reads the frontmatter (YAML 1.2, utils/obsidianFrontmatter.ts),
@@ -85,16 +88,19 @@ const MARKER_LINE = /^(?:external_(?:source|id)|"external_(?:source|id)"|'extern
  * The one reader behind tco list, tco show and tco add's lookup.
  */
 export function readExternalMarker(raw: string): MarkerReading {
-  if (!raw.includes(EXTERNAL_SOURCE_KEY) && !raw.includes(EXTERNAL_ID_KEY)) return NO_MARKER;
   const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
+  const yaml = frontMatterYaml(text);
+  // A key can be spelled with an escape ("external\x5fsource"): only a block with neither `external_` nor a
+  // backslash cannot hold one, and only that one goes unread.
+  if (yaml === null || (!yaml.includes('external_') && !yaml.includes('\\'))) return NO_MARKER;
   let frontmatter;
   try {
     frontmatter = readFrontMatter(text);
   } catch {
-    return MARKER_LINE.test(frontMatterYaml(text) ?? '') ? { kind: 'undecidable' } : NO_MARKER;
+    return MARKER_LINE.test(yaml) || ESCAPED_KEY_LINE.test(yaml) ? { kind: 'undecidable' } : NO_MARKER;
   }
   const marker = markerOfFrontmatter(frontmatter);
-  return marker ? { kind: 'marker', marker } : NO_MARKER;
+  return marker ? { kind: 'marker', marker, keys: Object.keys(frontmatter) } : NO_MARKER;
 }
 
 export const sameMarker = (a: ExternalMarker, b: ExternalMarker): boolean => a.source === b.source && a.id === b.id;

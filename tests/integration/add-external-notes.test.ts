@@ -72,7 +72,7 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
 
   describe('the marker as Obsidian reads the note, after a BOM', () => {
     it.each([
-      ['a key line "---other: 1" that cuts the block for gray-matter', ['---other: 1', 'external_source: gcal', 'external_id: abc'], 'abc'],
+      ['keys written with escapes ("external\\x5fsource")', ['"external\\x5fsource": gcal', '"external\\x5fid": abc'], 'abc'],
       ['an unquoted 123_456 after a BOM', ['external_source: gcal', 'external_id: 123_456'], '123_456', '\uFEFF'],
       ['an unquoted 0b101 after a BOM', ['external_source: gcal', 'external_id: 0b101'], '0b101', '\uFEFF'],
     ])('finds the task with %s', async (_case, lines, id, bom = '') => {
@@ -84,6 +84,14 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
       expect(run.body).toMatchObject({ success: true, alreadyExists: true, taskId: 'tc-task-hand', externalId: id });
       expect(diskTree(box)).toEqual(before);
       expect(await rowOf('tc-task-hand')).toMatchObject({ externalSource: 'gcal', externalId: id });
+    });
+
+    it('shows the marker written with escaped keys in tco show, as tco list and the add read it', async () => {
+      await box.write(`${TASKS}/手.md`, note(['"external\\x5fsource": gcal', '"external\\x5fid": foo']));
+
+      const shown = await cli(box, 'show', 'tc-task-hand');
+
+      expect(shown.body).toMatchObject({ success: true, externalSource: 'gcal', externalId: 'foo' });
     });
 
     it('takes an unquoted 0o17 for the number YAML 1.2 reads, so no marker: the add makes a task', async () => {
@@ -114,6 +122,84 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
       await box.write(`${TASKS}/手.md`, note(['note: "x"#c']));
 
       expect((await add('abc')).body).toMatchObject({ success: true, alreadyExists: false });
+    });
+  });
+
+  describe('a note holding the marker that tco\'s task reader and Obsidian read other keys from', () => {
+    const cut = (keyLines: string[]): string => ['---', 'taskId: tc-task-hand', ...keyLines, '---', '', '# 手', ''].join('\n');
+
+    it.each([
+      ['"---other: 1" before target_date, so gray-matter loses the day', ['---other: 1', `target_date: ${MON}`, 'external_source: gcal', 'external_id: foo']],
+      ['"---other: 1" after target_date', [`target_date: ${MON}`, '---other: 1', 'external_source: gcal', 'external_id: foo']],
+    ])('stops the add with io_error, naming it and writing nothing: %s', async (_case, keyLines) => {
+      await box.write(`${TASKS}/手.md`, cut(keyLines));
+      const before = diskTree(box);
+
+      const run = await add('foo');
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(run.body.error).toBe(`tco cannot read the frontmatter of ${TASKS}/手.md the way Obsidian does, and it may hold ` +
+        `external_source and external_id, so tco cannot tell whether --source gcal --source-id foo is already on ${MON}; ` +
+        'nothing was written. Fix the frontmatter (for example in Obsidian) and run the command again.');
+      expect(diskTree(box)).toEqual(before);
+    });
+
+    it('does not stop the add of another item', async () => {
+      await box.write(`${TASKS}/手.md`, cut(['---other: 1', `target_date: ${MON}`, 'external_source: gcal', 'external_id: foo']));
+
+      expect((await add('other')).body).toMatchObject({ success: true, alreadyExists: false });
+    });
+
+    it('does not stop the add for a note both read alike without target_date', async () => {
+      await box.write(`${TASKS}/手.md`, cut(['external_source: gcal', 'external_id: foo']));
+
+      expect((await add('foo')).body).toMatchObject({ success: true });
+    });
+  });
+
+  describe('a task folder it cannot list', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require('node:fs') as typeof import('node:fs');
+    const failing = <F extends (...args: never[]) => unknown>(name: 'statSync' | 'readdirSync', folder: string): void => {
+      const real = fs[name] as unknown as F;
+      jest.spyOn(fs, name).mockImplementation(((path: string, ...rest: never[]) => {
+        if (String(path) === box.path(folder)) throw Object.assign(new Error(`EIO: i/o error, ${name}`), { code: 'EIO' });
+        return real(...[path, ...rest] as never[]);
+      }) as never);
+    };
+    afterEach(() => jest.restoreAllMocks());
+
+    it('stops the add with io_error when the task folder cannot be looked at, not taking it for an empty one', async () => {
+      await add('abc');
+      const before = diskTree(box);
+      failing('statSync', TASKS);
+
+      const again = await add('abc');
+      const list = await cli(box, 'list', MON);
+      jest.restoreAllMocks();
+
+      expect(again.exitCode).toBe(1);
+      expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(again.body.error).toBe(`tco could not list ${TASKS} (EIO: i/o error, statSync), so tco cannot tell whether ` +
+        `--source gcal --source-id abc is already on ${MON}; nothing was written. Make the folder readable and run the command again.`);
+      expect(diskTree(box)).toEqual(before);
+      expect(list.exitCode).toBeUndefined();
+    });
+
+    it('stops the add when the other spelling of the task folder holds notes it cannot list, not choosing this one for it', async () => {
+      const plural = 'TaskChute/Tasks';
+      await box.write(`${plural}/予定.md`, note(['external_source: gcal', 'external_id: abc']));
+      expect((await add('abc')).body).toMatchObject({ success: true, alreadyExists: true });
+      const before = diskTree(box);
+      failing('readdirSync', plural);
+
+      const again = await add('abc');
+      jest.restoreAllMocks();
+
+      expect(again.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(again.body.error).toContain(`tco could not list ${plural} (EIO: i/o error, readdirSync)`);
+      expect(diskTree(box)).toEqual(before);
     });
   });
 

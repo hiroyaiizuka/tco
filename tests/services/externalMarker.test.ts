@@ -81,7 +81,7 @@ describe('readExternalMarker', () => {
     return ['---', 'target_date: 2026-12-14', 'taskId: tc-task-x', ...before, ...lines, '---', '', '# x', ''].join('\n');
   }
 
-  const marker = (id: string) => ({ kind: 'marker', marker: { source: 'gcal', id } });
+  const marker = (id: string) => ({ kind: 'marker', marker: { source: 'gcal', id }, keys: expect.any(Array) });
 
   it.each(AWKWARD_IDS)('reads %j back as the same string as tco writes it', id => {
     const lines = markerFrontmatterLines({ source: 'gcal', id });
@@ -117,8 +117,22 @@ describe('readExternalMarker', () => {
     expect(readExternalMarker(`\uFEFF${noteWith(['external_source: gcal', 'external_id: 0o17'])}`)).toEqual({ kind: 'none' });
   });
 
-  it('reads past a key line "---other: 1", which gray-matter takes for the end of the block', () => {
-    expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: abc'], ['---other: 1']))).toEqual(marker('abc'));
+  it('reads past a key line "---other: 1", which gray-matter takes for the end of the block, and gives every key read', () => {
+    expect(readExternalMarker(noteWith(['external_source: gcal', 'external_id: abc'], ['---other: 1']))).toEqual({
+      kind: 'marker',
+      marker: { source: 'gcal', id: 'abc' },
+      keys: ['target_date', 'taskId', '---other', 'external_source', 'external_id'],
+    });
+  });
+
+  it('reads keys written with escapes, which hold no "external_" as written', () => {
+    const escaped = noteWith(['"external\\x5fsource": gcal', '"\\x65xternal\\u005Fid": foo']);
+    expect(escaped).not.toContain('external_');
+    expect(readExternalMarker(escaped)).toEqual(marker('foo'));
+  });
+
+  it('cannot decide when Obsidian cannot read the block and a quoted key holds an escape', () => {
+    expect(readExternalMarker(noteWith(['"external\\x5fid": abc', 'note: "x"#c']))).toEqual({ kind: 'undecidable' });
   });
 
   it.each([

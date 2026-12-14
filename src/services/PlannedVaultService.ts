@@ -1,5 +1,5 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { sha256Hex, VaultService, type VaultFileSnapshot } from './VaultService.js';
+import { sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
@@ -63,7 +63,7 @@ export class PlannedVaultService extends VaultService {
     return super.fileExists(vaultRelativePath);
   }
 
-  override async listMarkdownFiles(vaultRelativeDir: string, options: { recursive?: boolean } = {}): Promise<string[]> {
+  override async listMarkdownFiles(vaultRelativeDir: string, options: ListOptions = {}): Promise<string[]> {
     const listed = await super.listMarkdownFiles(vaultRelativeDir, options);
     if (this.overlay.size === 0) return listed;
     // Listed paths keep the folder as given ("./Notes/..."); compare by absolute path and list planned notes the same way.
