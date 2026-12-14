@@ -1,5 +1,6 @@
 import tcoGuide from '../../skills/tco.md';
 import goalsGuide from '../../skills/goals.md';
+import calendarGuide from '../../skills/calendar.md';
 import { TCO_VERSION } from '../utils/version.js';
 
 /**
@@ -38,7 +39,7 @@ function skill(name: string, markdown: string): Skill {
   };
 }
 
-export const SKILLS: readonly Skill[] = [skill('tco', tcoGuide), skill('goals', goalsGuide)];
+export const SKILLS: readonly Skill[] = [skill('tco', tcoGuide), skill('goals', goalsGuide), skill('calendar', calendarGuide)];
 
 export function findSkill(name: string): Skill | undefined {
   return SKILLS.find(s => s.name === name);

@@ -151,7 +151,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・親子タスク・その日の状態、`--date`） | |
 | `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示、`--format prompt`） | |
 | `tco log [date]` | その日の実行記録とサマリー（`--month <YYYY-MM>` で月） | |
-| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`） | ○ |
+| `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`、取り込み元の目印 `--source` `--source-id`） | ○ |
 | `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・親タスク（`--parent` `--no-parent`）・開始時アクション・本文・AI の設定を直す（`--action-url` `--open-in` `--action-ai` `--no-action`、`--ai` `--no-ai` `--host` など） | ○ |
 | `tco move <taskId>` | 別の日・時間帯へ動かす（`--date` `--slot` `--from`） | ○ |
 | `tco delete <taskId>` | その日から外す（`--permanent` でノートごと） | ○ |
@@ -190,5 +190,6 @@ tco add "レポート提出" --date tomorrow --json
 
 - 各コマンドのオプションと意味は `tco <コマンド> --help`（例：`tco stop --help`）。
 - ゴールのあるタスクを進める時は `tco skills get goals`。
+- カレンダーの予定の取り込みは `tco skills get calendar`。
 - 手引きの一覧は `tco skills list`。
 - 失敗の `error` の文が分からない時は、打ったコマンドと `error` をそのまま本人に見せて聞きます。推測で別のコマンドを重ねて打ちません。
