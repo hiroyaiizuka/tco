@@ -1,6 +1,7 @@
 import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
+import { EXTERNAL_ID_KEY, EXTERNAL_SOURCE_KEY, markerOfFrontmatter, type ExternalMarker } from './externalMarker.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -53,6 +54,15 @@ export class FrontmatterService {
   noteFromText(raw: string): { frontmatter: Record<string, unknown>; body: string } {
     const { data, content } = this.readAsWritten(raw);
     return { frontmatter: data, body: noteBody(content) };
+  }
+
+  /**
+   * The note's external marker, read as written (so a hand-typed `external_id: 2026-12-14` stays that string),
+   * given `data` as parseString read the same text. The one reader behind tco list, tco show and tco add's lookup.
+   */
+  externalMarkerOf(raw: string, data: Record<string, unknown>): ExternalMarker | null {
+    if (!Object.hasOwn(data, EXTERNAL_SOURCE_KEY) || !Object.hasOwn(data, EXTERNAL_ID_KEY)) return null;
+    return markerOfFrontmatter(this.readAsWritten(raw).data);
   }
 
   /**

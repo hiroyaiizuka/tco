@@ -381,6 +381,11 @@ export function createProgram(): Command {
     .option('--args <text>', 'AI task: extra CLI arguments as one shell-like string, written as a list')
     .option('--cwd <path>', 'AI task: the folder to run in (a relative one is read against the vault)')
     .option('--recipe <path>', 'AI task: a recipe note in the plugin\'s recipe folder (TaskChute/Recipes), by its vault path or [[vault path]]')
+    .option('--source <source>', 'Where the task comes from outside TaskChute, e.g. gcal (with --source-id): lowercase letters, ' +
+    'digits and "-". Written as external_source')
+    .option('--source-id <id>', 'The item\'s id in that source, written as external_id exactly as given. One task per item per day: ' +
+    'when a task with the same --source and --source-id is already on the day, nothing is written and that task is returned ' +
+    '(alreadyExists: true); on another day a new task is added and the other day\'s is left as it is')
     .option('--action-url <url>', 'Start action (⚡): open a URL when the task starts (repeatable)', collectToken(addActionTokens, 'url'))
     .option('--open-in <target>', 'Start action: where --action-url opens, "obsidian" (default) or "browser" (repeatable)', collectToken(addActionTokens, 'open-in'))
     .option('--action-ai <taskId>', 'Start action (⚡): start an existing AI task (tc-task-<id>, "running", or "title:<name>") when the task starts (repeatable)', collectToken(addActionTokens, 'ai'));

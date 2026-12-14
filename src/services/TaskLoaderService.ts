@@ -64,10 +64,8 @@ export class TaskLoaderService {
   async loadDay(dateKey: string, now: Date = new Date()): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
   }> {
-    const taskFolderPath = this.pathService.getTaskFolderPath();
-    const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
-    const tasks = await this.loadTaskFiles(mdFiles);
+    const tasks = await this.loadTaskNotes();
 
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey);
@@ -93,13 +91,21 @@ export class TaskLoaderService {
     return { instances, tasks, executions, dayState };
   }
 
+  /** Every task note in the task folder, due on any day; a note that cannot be parsed is left out. */
+  async loadTaskNotes(): Promise<TaskData[]> {
+    return this.loadTaskFiles(await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath()));
+  }
+
   /** Parse every task note once; a note that cannot be parsed is skipped. */
   private async loadTaskFiles(mdFiles: string[]): Promise<TaskData[]> {
     const tasks: TaskData[] = [];
     for (const filePath of mdFiles) {
       try {
-        const { data } = await this.frontmatterService.parseFrontmatter(filePath);
-        tasks.push(this.buildTaskData(filePath, data));
+        const raw = await this.vault.readFile(filePath);
+        const { data } = this.frontmatterService.parseString(raw);
+        const task = this.buildTaskData(filePath, data);
+        const marker = this.frontmatterService.externalMarkerOf(raw, data);
+        tasks.push(marker ? { ...task, externalMarker: marker } : task);
       } catch {
         // Skip files that can't be parsed
       }
