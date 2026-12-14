@@ -235,11 +235,11 @@ describe('withFileLock', () => {
     writeFileSync(lock, 'a tco that stopped');
     const old = (Date.now() - 120_000) / 1000;
     utimesSync(lock, old, old);
-    const spy = jest.spyOn(fsp, 'unlink').mockRejectedValue(Object.assign(new Error('EACCES: permission denied, unlink'), { code: 'EACCES' }));
+    const spy = jest.spyOn(fsp, 'unlink').mockRejectedValue(Object.assign(new Error('EROFS: read-only file system, unlink'), { code: 'EROFS' }));
 
     try {
       await expect(withFileLock(lock, async () => 'ran', { waitMs: 1_000, staleMs: 60_000, pollMs: 5 }))
-        .rejects.toMatchObject({ code: 'EACCES' });
+        .rejects.toMatchObject({ code: 'EROFS' });
     } finally {
       spy.mockRestore();
     }
@@ -274,6 +274,20 @@ describe('withFileLock', () => {
       } finally {
         spy.mockRestore();
       }
+    });
+
+    it('waits as for a holder while a lock left behind is still open somewhere and refuses to be removed', async () => {
+      writeFileSync(lock, 'a tco that stopped');
+      const old = (Date.now() - 120_000) / 1000;
+      utimesSync(lock, old, old);
+      const spy = jest.spyOn(fsp, 'unlink').mockRejectedValue(Object.assign(new Error('EBUSY: resource busy or locked, unlink'), { code: 'EBUSY' }));
+
+      try {
+        await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(readFileSync(lock, 'utf8')).toBe('a tco that stopped');
     });
   });
 
