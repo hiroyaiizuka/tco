@@ -227,7 +227,9 @@ export class TalkService {
    * Whether `tco project edit --instructions` would write somewhere other than `shown`, the AI instructions the prompt
    * names: it must rewrite that file in place, or make a new AI room when the prompt names none (as the plugin's save
    * does). Edit decides with ProjectEditService.instructionsTarget (merge keys read, Markdown notes only), refuses a
-   * link to a project note and moves an old instructions note into a new room. True too when edit could not run.
+   * link to a project note and moves an old instructions note into a new room. True too when the note cannot be read
+   * or edit cannot tell where it would write. Not checked: whether edit can then add `ai_instructions` to frontmatter
+   * it cannot edit line by line (edit's `--dry-run` fails with io_error there and writes nothing).
    */
   private async writesInstructionsElsewhere(
     note: ParsedObsidianNote,
