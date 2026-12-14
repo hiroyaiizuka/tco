@@ -62,8 +62,9 @@ test('a task tco adds with --source / --source-id shows in today\'s list and run
 
 test('after Obsidian rewrites the frontmatter the marker is the same strings, and tco still finds each task', async ({ obsidian, tco }) => {
   const { page } = obsidian;
-  // IDs a YAML writer would turn into a number, a date, a boolean or null unless it keeps the quotes.
-  const ids = ['12345', '2026-12-14', 'true', 'null', '0x1F', 'evt: 1 #2'];
+  // IDs a YAML writer would turn into a number, a date, a boolean or null unless it keeps the quotes, and IDs that
+  // only YAML 1.1 reads as numbers (Obsidian writes them back without quotes).
+  const ids = ['12345', '2026-12-14', 'true', 'null', '0x1F', 'evt: 1 #2', '123_456', '1_000', '0b101'];
   const added: Marked[] = [];
   for (const [i, id] of ids.entries()) added.push(await addMarked(page, tco, `Event ${i}`, id));
 

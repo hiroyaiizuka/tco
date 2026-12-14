@@ -1,11 +1,15 @@
-import { link, open, readFile, stat, unlink, utimes } from 'node:fs/promises';
+import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
   /** Give up after waiting this long for the holder. Longer than staleMs, so a lock left behind never stops a waiter. */
   readonly waitMs: number;
-  /** A lock file older than this, whose holder is not running, was left by a process that stopped; it is removed. A holder refreshes it every staleMs / 3. */
+  /**
+   * A lock file nobody has refreshed for this long (a waiter saw it unchanged; or it is older and its holder does
+   * not run) was left by a process that stopped or froze; it is removed. A holder refreshes it every staleMs / 3.
+   */
   readonly staleMs: number;
   /** How often to look again while waiting. */
   readonly pollMs: number;
@@ -48,25 +52,53 @@ async function createExclusive(path: string, token: string): Promise<boolean> {
   }
 }
 
-/** How old the file is by its mtime, or null when it is gone. */
-async function ageOf(path: string): Promise<number | null> {
+/** What a file looked like: another file in its place, or the same file written or refreshed since, looks different. */
+interface Look {
+  readonly ino: number;
+  readonly size: number;
+  readonly mtimeMs: number;
+}
+
+/** The file at `path` now, or null when nothing is there. */
+async function lookAt(path: string): Promise<Look | null> {
   try {
-    return Date.now() - (await stat(path)).mtimeMs;
+    const { ino, size, mtimeMs } = await stat(path);
+    return { ino, size, mtimeMs };
   } catch {
     return null;
   }
 }
 
+const sameLook = (a: Look, b: Look): boolean => a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs;
+
 async function unlinkIfPresent(path: string): Promise<void> {
   await unlink(path).catch(() => undefined);
 }
 
+/** The most one step between two looks adds to how long a file stayed the same: a waiter that slept adds no more. */
+const MAX_STEP_MS = 1_000;
+
 /**
- * Whether the process whose token (`<pid> <random>`) is in the file still runs on this machine. Its lock is then
- * not stale however old the mtime looks: the wall clock jumps forward when the machine wakes from sleep, before the
- * holder's next refresh. A pid reused by another process keeps a lock that was left behind until the wait runs
- * out (conflict, nothing written); a file without a token, or with a pid of another machine's, is judged by age.
+ * How long this waiter has seen a file stay the same, timed between its own looks on the monotonic clock. A holder
+ * that runs refreshes its file every staleMs / 3, so one unchanged for staleMs has no holder that runs (it stopped
+ * or froze), whatever its token's pid names now: the pid may be reused by another process. The wall clock is not
+ * used here: it jumps forward when the machine wakes from sleep, before the holder's next refresh.
  */
+class Stillness {
+  private last: { look: Look; at: number } | null = null;
+  private stillMs = 0;
+
+  /** Note what the file looks like now; how long it has stayed so (0 when it is new, changed or gone). */
+  see(look: Look | null): number {
+    const at = performance.now();
+    const last = this.last;
+    this.stillMs = look !== null && last !== null && sameLook(look, last.look) ? this.stillMs + Math.min(at - last.at, MAX_STEP_MS) : 0;
+    this.last = look === null ? null : { look, at };
+    return this.stillMs;
+  }
+}
+
+/** Whether the process whose token (`<pid> <random>`) is in the file runs on this machine. False without a token. */
 async function holderRuns(path: string): Promise<boolean> {
   let content;
   try {
@@ -84,71 +116,55 @@ async function holderRuns(path: string): Promise<boolean> {
   }
 }
 
-/** A lock file (or `.break`) left by a process that stopped: older than staleMs, and its holder is not running. */
-async function leftBehind(path: string, age: number | null, staleMs: number): Promise<boolean> {
-  return age !== null && age > staleMs && !(await holderRuns(path));
-}
-
-/** Whether `path` is still the file `seen` described (the same inode, not written since). */
-async function isSameFile(path: string, seen: { ino: number; mtimeMs: number }): Promise<boolean> {
-  try {
-    const now = await stat(path);
-    return now.ino === seen.ino && now.mtimeMs === seen.mtimeMs;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Remove a `.break` left by a waiter that stopped while removing a stale lock. The path is never left empty for a
- * moment: a second name (a hard link) shows which file is there now, and only the same stale file is removed, so a
- * breaker another waiter has made since it was seen stays.
+ * Whether a lock file (or `.break`) that looks like `look` was left by a process that stopped: this waiter has seen
+ * it unchanged for staleMs, or it is older than staleMs and its holder does not run (a lock left an hour ago goes at
+ * once, without the wait).
  */
-async function removeStaleBreaker(breaker: string, staleMs: number): Promise<void> {
-  let seen;
-  try {
-    seen = await stat(breaker);
-  } catch {
-    return;
-  }
-  if (!(await leftBehind(breaker, Date.now() - seen.mtimeMs, staleMs))) return;
-  const aside = `${breaker}.${randomBytes(8).toString('hex')}`;
-  try {
-    await link(breaker, aside);
-  } catch (err) {
-    // A disk without hard links: look again right before removing, the most this disk allows.
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && await isSameFile(breaker, seen)) await unlinkIfPresent(breaker);
-    return;
-  }
-  try {
-    if (await isSameFile(aside, seen)) await unlinkIfPresent(breaker);
-  } finally {
-    await unlinkIfPresent(aside);
-  }
+async function leftBehind(path: string, look: Look, stillMs: number, staleMs: number): Promise<boolean> {
+  if (stillMs >= staleMs) return true;
+  return Date.now() - look.mtimeMs > staleMs && !(await holderRuns(path));
+}
+
+/** Remove the file at `path` only while it is still the one `look` described. True when nothing is there after. */
+async function removeIfSame(path: string, look: Look): Promise<boolean> {
+  const now = await lookAt(path);
+  if (now === null) return true;
+  if (!sameLook(now, look)) return false;
+  await unlinkIfPresent(path);
+  return true;
+}
+
+/** How long this waiter has seen the lock file and its `.break` stay the same, both from its first look. */
+interface Watch {
+  readonly lock: Stillness;
+  readonly breaker: Stillness;
 }
 
 /**
- * Remove the lock file when it is older than staleMs. Only a waiter holding the second lock (`<path>.break`) removes
- * one, and it looks at the age again inside: a lock file is never replaced while it is there (a new one is made only
- * where none is), and no other waiter removes it meanwhile, so the file looked at is the file removed.
+ * Remove the lock file when it was left behind. Only a waiter holding the second lock (`<path>.break`) removes one,
+ * and only the very file it judged (still the same look inside): a lock file is never replaced while it is there (a
+ * new one is made only where none is), and no other waiter removes it meanwhile. A `.break` left by a waiter that
+ * stopped mid-way is judged the same way and removed while it is the same file; it is watched from the first look
+ * together with the lock, so a lock and a breaker both left behind clear within one wait.
  * True when the lock is gone (removed here, or released meanwhile).
  */
-async function removeIfStale(path: string, token: string, timing: LockTiming): Promise<boolean> {
-  const age = await ageOf(path);
-  if (age === null) return true;
-  if (!(await leftBehind(path, age, timing.staleMs))) return false;
+async function removeIfStale(path: string, token: string, timing: LockTiming, watch: Watch): Promise<boolean> {
   const breaker = `${path}.break`;
+  const look = await lookAt(path);
+  const stillMs = watch.lock.see(look);
+  const breakerLook = await lookAt(breaker);
+  const breakerStillMs = watch.breaker.see(breakerLook);
+  if (look === null) return true;
+  if (!(await leftBehind(path, look, stillMs, timing.staleMs))) return false;
   if (!(await createExclusive(breaker, token))) {
-    // Another waiter is removing it; a breaker as old as a stale lock was left by one that stopped mid-way.
-    await removeStaleBreaker(breaker, timing.staleMs);
+    if (breakerLook !== null && await leftBehind(breaker, breakerLook, breakerStillMs, timing.staleMs)) {
+      await removeIfSame(breaker, breakerLook);
+    }
     return false;
   }
   try {
-    const again = await ageOf(path);
-    if (again === null) return true;
-    if (!(await leftBehind(path, again, timing.staleMs))) return false;
-    await unlinkIfPresent(path);
-    return true;
+    return await removeIfSame(path, look);
   } finally {
     await release(breaker, token);
   }
@@ -166,8 +182,8 @@ async function touchIfOwn(path: string, token: string): Promise<void> {
 }
 
 /**
- * Keep a held lock younger than staleMs for as long as the holder runs, so a slow holder (a large vault, a slow
- * disk) is not taken for one that stopped. Only a process that stopped, or froze, lets its lock grow stale.
+ * Refresh a held lock every staleMs / 3 for as long as the holder runs, so a slow holder (a large vault, a slow disk)
+ * is not taken for one that stopped. Only a process that stopped, or froze, leaves its lock unchanged.
  */
 function keepFresh(path: string, token: string, timing: LockTiming): () => void {
   const beat = setInterval(() => void touchIfOwn(path, token), Math.max(1, Math.floor(timing.staleMs / 3)));
@@ -192,8 +208,9 @@ async function release(path: string, token: string): Promise<void> {
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
   const deadline = Date.now() + timing.waitMs;
+  const watch: Watch = { lock: new Stillness(), breaker: new Stillness() };
   while (!(await createExclusive(path, token))) {
-    const gone = await removeIfStale(path, token, timing);
+    const gone = await removeIfStale(path, token, timing, watch);
     if (Date.now() >= deadline) {
       // A stale lock removed just as the wait ran out leaves the path free: take it rather than give up.
       if (gone && await createExclusive(path, token)) break;

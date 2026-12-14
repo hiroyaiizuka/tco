@@ -7,7 +7,7 @@ tco はネットに出ません。Google のログインも鍵も持ちません
 ## 1. 目印のしくみ
 
 - `tco add` に `--source gcal --source-id <予定の ID>` を付けると、ノートの frontmatter の最後に `external_source: gcal` と `external_id: <予定の ID>` が書かれます。
-- 同じ日に、同じ出どころと ID のタスクが既にあれば、何も書かずに成功（exit 0）し、`alreadyExists: true` とそのタスクの今の値（`taskId`・`name`・`filePath`・`date`・`scheduledTime`・`reminderTime`）を返します。渡した名前や時刻ではありません。新しく作った時は `alreadyExists: false` です。どちらも `externalSource` と `externalId` が付きます。
+- 同じ日に、同じ出どころと ID のタスクが既にあれば、何も書かずに成功（exit 0）し、`alreadyExists: true` とそのタスクの今の値（`taskId`・`name`・`filePath`・`date`・`scheduledTime`・`reminderTime`）を返します。渡した名前や時刻ではありません。新しく作った時は `alreadyExists: false` です。どちらも `externalSource` と `externalId` が付きます。`taskId` の無いノート（手で作った物など）では `taskId` が `null` です。その時は `tco edit` などで `title:<name>` を使って指します。
 - 突き合わせは日ごとです。別の日に同じ目印のタスクがあっても、`--date` の日に無ければ新しく作ります。別の日のタスクには触りません。だから、別の日へ動いた予定も取りこぼしません。
 - 「その日にある」は、TaskChute がその日の一覧に出すかで決まります（`tco move` で動かしたタスクは動かした先の日、ルーチンは出る日ごと）。その日の一覧から消したタスクも、その日にある物として数えます。
 - `name` は TaskChute に出ている名前です（`title` があればそれ、無ければファイル名）。

@@ -68,7 +68,7 @@ export function markerLockPath(taskFolderPath: string, marker: ExternalMarker): 
 
 /**
  * Run `fn` while no other tco on this machine runs it for the same marker. A holder past the wait is a conflict:
- * another tco is adding the same item right now (or one that stopped left the lock, cleared once stale).
+ * another tco is adding the same item right now (or one that stopped left the lock, removed once stale).
  */
 export async function withMarkerLock<T>(
   vault: Pick<VaultService, 'withLock'>,
@@ -84,7 +84,7 @@ export async function withMarkerLock<T>(
     if (!(err instanceof LockBusyError)) throw err;
     throw new TcoError('conflict', `Another tco is adding the same external item (--source ${marker.source} --source-id ` +
       `${marker.id}) and has held ${lockPath} for over ${Math.round(err.timing.waitMs / 1000)} seconds; nothing was written. ` +
-      'Run the command again when that tco is done. Do not remove the lock file by hand: a tco that stopped leaves it ' +
-      `behind, and it is removed by itself ${Math.round(err.timing.staleMs / 1000)} seconds after its holder stopped.`);
+      'Run the command again when that tco is done. Do not remove the lock file by hand: one a tco left when it stopped ' +
+      `is removed by the next tco, once nobody has refreshed it for ${Math.round(err.timing.staleMs / 1000)} seconds.`);
   }
 }

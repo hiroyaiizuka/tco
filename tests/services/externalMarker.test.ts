@@ -4,13 +4,14 @@ import {
 import { FrontmatterService } from '../../src/services/FrontmatterService';
 import { VaultService } from '../../src/services/VaultService';
 import type { TaskData } from '../../src/types';
+import { processFrontMatter } from '../../src/utils/obsidianFrontmatter';
 import { TcoError } from '../../src/utils/tcoError';
 
 /** IDs whose plain YAML reading is not the string: each must come back as the same string. */
 const AWKWARD_IDS = [
   'false', 'null', '12345', '0123', '1e5', '2026-12-14', '12:30', 'abc_20261214T010000Z', 'a@google.com', 'LEV-123',
   '3f2b8c1e-9a4d-4c7e-8b21-5d6f0a9e1c34', '#x', 'a: b', '~', 'yes', '-', '[x]', '{x}', '*x', '&x', '!x', '%x', '`x`',
-  '"q"', '\'q\'', 'x #y', '会議の ID', '🗓️ x', '0x1F', '.inf',
+  '"q"', '\'q\'', 'x #y', '会議の ID', '🗓️ x', '0x1F', '.inf', '123_456', '1_000', '0b101', '1:2:3',
 ];
 
 function invalid(source: string | undefined, id: string | undefined): string {
@@ -87,7 +88,18 @@ describe('the marker in the frontmatter', () => {
     expect(markerOfFrontmatter(frontmatter.noteFromText(raw).frontmatter)).toEqual({ source: 'gcal', id });
   });
 
-  it('reads hand-written values as written: a date or HH:mm stays a string, a number or boolean is no marker', () => {
+  it.each(AWKWARD_IDS)('reads %j back as the same string after Obsidian rewrites the block, dropping quotes YAML 1.2 does not need', id => {
+    const raw = noteWith(markerFrontmatterLines({ source: 'gcal', id }));
+    // What the plugin's ScheduledTimeModal does to a note.
+    const rewritten = processFrontMatter(raw, fm => {
+      fm.scheduled_time = '11:00';
+    });
+
+    expect(rewritten).toContain('scheduled_time: 11:00');
+    expect(frontmatter.externalMarkerOf(rewritten, frontmatter.parseString(rewritten).data)).toEqual({ source: 'gcal', id });
+  });
+
+  it('reads hand-written values as Obsidian does: a date or HH:mm stays a string, a number or boolean is no marker', () => {
     const marker = (line: string) => {
       const raw = noteWith(['external_source: gcal', line]);
       return frontmatter.externalMarkerOf(raw, frontmatter.parseString(raw).data);
@@ -95,10 +107,20 @@ describe('the marker in the frontmatter', () => {
     expect(marker('external_id: 2026-12-14')).toEqual({ source: 'gcal', id: '2026-12-14' });
     expect(marker('external_id: 12:30')).toEqual({ source: 'gcal', id: '12:30' });
     expect(marker('external_id: abc')).toEqual({ source: 'gcal', id: 'abc' });
+    expect(marker('external_id: 123_456')).toEqual({ source: 'gcal', id: '123_456' });
     expect(marker('external_id: 12345')).toBeNull();
+    expect(marker('external_id: 0o17')).toBeNull();
     expect(marker('external_id: false')).toBeNull();
     expect(marker('external_id:')).toBeNull();
     expect(marker('external_id: [a]')).toBeNull();
+  });
+
+  it('reads a block Obsidian cannot read as written, so tco still finds the task it lists', () => {
+    // A comment right after a quoted value: js-yaml 3 reads it, YAML 1.2 refuses it.
+    const raw = noteWith(['external_source: gcal', 'external_id: 2026-12-14', 'note: "x"#c']);
+    const { data } = frontmatter.parseString(raw);
+
+    expect(frontmatter.externalMarkerOf(raw, data)).toEqual({ source: 'gcal', id: '2026-12-14' });
   });
 
   it('is no marker with one of the two keys', () => {

@@ -2,6 +2,7 @@ import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { EXTERNAL_ID_KEY, EXTERNAL_SOURCE_KEY, markerOfFrontmatter, type ExternalMarker } from './externalMarker.js';
+import { hasObsidianFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -57,12 +58,20 @@ export class FrontmatterService {
   }
 
   /**
-   * The note's external marker, read as written (so a hand-typed `external_id: 2026-12-14` stays that string),
-   * given `data` as parseString read the same text. The one reader behind tco list, tco show and tco add's lookup.
+   * The note's external marker as Obsidian reads the frontmatter (YAML 1.2), given `data` as parseString read the
+   * same text. An unquoted `2026-12-14` or `123_456` stays that string and `12345` is a number, as the plugin sees
+   * them, so a marker keeps its meaning after the plugin rewrites the block and drops the quotes YAML 1.2 does not
+   * need. A block Obsidian cannot read is read as written. The one reader behind tco list, tco show and tco add's lookup.
    */
   externalMarkerOf(raw: string, data: Record<string, unknown>): ExternalMarker | null {
     if (!Object.hasOwn(data, EXTERNAL_SOURCE_KEY) || !Object.hasOwn(data, EXTERNAL_ID_KEY)) return null;
-    return markerOfFrontmatter(this.readAsWritten(raw).data);
+    let frontmatter: Record<string, unknown>;
+    try {
+      frontmatter = hasObsidianFrontMatter(raw) ? readFrontMatter(raw) : this.readAsWritten(raw).data;
+    } catch {
+      frontmatter = this.readAsWritten(raw).data;
+    }
+    return markerOfFrontmatter(frontmatter);
   }
 
   /**

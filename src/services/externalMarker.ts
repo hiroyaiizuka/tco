@@ -42,7 +42,7 @@ export function markerFromOptions(source: string | undefined, sourceId: string |
 }
 
 /**
- * The marker in a frontmatter read as written (asWrittenSchema): both keys hold strings.
+ * The marker in a frontmatter as Obsidian reads it: both keys hold strings.
  * Anything else (one key alone, a hand-written `external_id: 12345` that YAML reads as a number) is no marker.
  */
 export function markerOfFrontmatter(frontmatter: Record<string, unknown>): ExternalMarker | null {

@@ -135,7 +135,7 @@ describe('tco add --source / --source-id', () => {
 
   it.each([
     'false', 'null', '12345', '0123', '1e5', '2026-12-14', '12:30', 'abc_20261214T010000Z', 'a@google.com', 'LEV-123',
-    '3f2b8c1e-9a4d-4c7e-8b21-5d6f0a9e1c34', '#x', 'a: b',
+    '3f2b8c1e-9a4d-4c7e-8b21-5d6f0a9e1c34', '#x', 'a: b', '123_456', '0b101',
   ])('keeps the id %j as the same string: show reads it back, and the second add finds it', async id => {
     const created = await add('予定', '--date', MON, '--source', 'gcal', '--source-id', id);
     const shown = await cli(box, 'show', created.body.taskId as string, '--date', MON);
@@ -342,7 +342,7 @@ describe('tco add --source / --source-id', () => {
       expect(run.body.error).toContain('Another tco is adding the same external item (--source gcal --source-id abc)');
       // The holder may still be running (it keeps the lock fresh): the message must not send anyone to delete it.
       expect(run.body.error).toContain('Do not remove the lock file by hand');
-      expect(run.body.error).toContain('removed by itself 60 seconds after its holder stopped');
+      expect(run.body.error).toContain('removed by the next tco, once nobody has refreshed it for 60 seconds');
       expect(diskTree(box)).toEqual(before);
     });
 
