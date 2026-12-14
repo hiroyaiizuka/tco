@@ -54,6 +54,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 - 開始時アクション（⚡ `task_actions`、LEV-477）：`tco add` / `tco edit` は `--action-url <url>`（複数可）・`--open-in <obsidian|browser>`（複数可、既定 `obsidian` は `open_in` キー省略、`browser` のみ出力）・`--action-ai <selector>`（複数可、`tc-task-<id>` / `running` / `title:<表示名>`）をコマンドライン指定順そのままに `task_actions` へ書く（Obsidian `processFrontMatter` と 1 バイト整合）。`tco edit` は指定アクション列で冪等に置換（同値再実行は `changed: []` で非書き込み、`TCO_READONLY=1` でも exit 0）し、`--no-action` で `task_actions` 行だけを削除（他行・コメント・本文は 1 バイトも変えない）。危険 URL（`javascript:` / `data:` / `vbscript:` / スキームなし / 制御文字）・不正な `--open-in` 組合せ・`--no-action` 併用は `invalid_argument`、不在 AI タスクは `not_found`、人間タスクは `ai_task`、`edit` の自己参照は `conflict` で非書き込み。`tco show --json` は常に `actions`（`TaskAction[]`）を返す。プラグイン画面で ⚡ バッジ・モーダル表示・YAML 一致・▶ 発火・`--no-action` 消去まで検証する（plugin-e2e）。
 - サブタスク（`parent_task`、LEV-478）：`tco add "<名前>" --parent <selector>` はプラグイン v3.1.3（`GoalTreeArrange.saveTreeArrangement`）と同じ形式で `parent_task: "[[<shortestLinktext>]]"` を書き（新タスク自身も含めて同名衝突を判定・往復リンク解決検証）、`--project` と `--goal` のどちらも明示指定しない時は親の `project`（およびゴール機能オンで親自身の直接 `goal` が `source: "task"` なら `goal`）を引き継いでゴールの木に即入れ子表示されるようにする（多段ネスト可、ゴール機能オフの Vault でも動作）。`tco edit <taskId> --parent <selector>` / `--no-parent` は他行・コメント・本文・`project`・`goal`・`goal_order` を 1 バイトも変えずに `parent_task` だけを冪等に更新・削除する（既に同じ親に解けるなら `changed: []` で `TCO_READONLY=1` でも exit 0、自己参照および子孫循環は `conflict`、不在・YAML 1.1 マージキーのみの偽 `taskId` は `not_found`、Obsidian 非認識の `--- ` 末尾空白区切りは `io_error` で非書き込み、stdin 待機後は再検証）。`tco show --json` は常に `parent: { taskId, title, filePath } | null` と `subtasks: [{ taskId, title, filePath }]`（プラグイン `GoalTreeModel.nestTasks` と同じ循環除外・`goal_order` → `isToday` → 日本語ロケール名順の直下子タスク一覧）を返す。実機 `GoalTreeView` での多段入れ子・`fileToLinktext` 一致・`--no-parent` 解除まで検証する（plugin-e2e）。
 - 配る形（LEV-480）：`npm pack` の tgz（`@hiroyaiizuka/tco`）の中身は `dist/tco.js`・`README.md`・`LICENSE`・`package.json` だけ。空のフォルダを `HOME` と prefix にして `npm install -g <tgz>` すると、依存を 1 つも引かずに（ネットワーク無しで）入り、入った `tco` で `--help`・`--version`（`package.json` の版）・`init <Vault>`（`~/.tcorc` を書く）・`doctor`（その Vault を `~/.tcorc` から見つける）・`skills get tco` が動く。`tco init` の人向けの出力に、次に打つ `tco doctor` と公式ページ（https://obsidian.levers.co.jp/ja/taskchute-for-obsidian）の 2 行が足される。`--json` は `{ success, vaultPath }` のまま。README は、何ができるか → インストール → Vault の指定（`tco init`）→ `tco doctor` → 最初の操作（`tco list` と Claude Code のスキル）→ ゴール機能の前提 → コマンド早見表 → docs へのリンク、の短い入口。コマンドの使い方と出力例は `docs/commands.md`・`docs/commands-ai-goals.md`、ソースから入れる手順は `docs/development.md` にあり、README からは GitHub の絶対 URL で張る（npm のパッケージのページでも切れない）。
+- 外の予定の目印（LEV-474）：`tco add "<名前>" --source <出どころ> --source-id <ID>` は frontmatter の最後に `external_source`・`external_id` を書く（ID は渡したまま。YAML が数・日付・真偽・null に読む物は引用符で囲み、tco の 2 つの読み方とプラグインの `processFrontMatter` の書き直しの後も同じ文字列のまま）。突き合わせは日ごと：`--date` の日（`TaskLoaderService.isDueOn` で、`tco move` の先・ルーチンの出る日・その日に消したタスクも含む）に同じ目印のタスクがあれば何も書かずに exit 0 で `alreadyExists: true` とそのタスクの今の値（`taskId`・`name`・`filePath`・`date`・`scheduledTime`・`reminderTime`・`externalSource`・`externalId`）を返し、別の日の同じ目印は数えずに新しく作る（別の日のタスクには触らない）。同じ目印の 8 並列でも exit 0 で、作るのはちょうど 1 つ（目印ごとのロックファイル。1 台の機械の中だけ）。同じ日に 2 つ以上あればパス順の最初を返して `warnings` に `duplicate-external-marker`。引数だけで分かる誤り（片方だけ・`--source` の文字と長さ・`--source-id` の空・前後の空白・制御文字・1024 文字超）は Vault を読む前に `invalid_argument`。既にあれば `--goal`・`--parent`・`--action-ai`・`--recipe` の先も stdin も読まない。`--dry-run` と `TCO_READONLY=1` は、作る時だけ止め、既にある物は exit 0。`tco list --json` の各行・`tco show --json` の最上位と `instances` の各行に `externalSource`・`externalId`（無ければ `null`、既存のキーの後ろ）を足し、人向けの `show` は目印がある時だけ `source` 行を出す（`list` の表は変えない）。AI 向けの手順は `tco skills get calendar`。プラグインの画面で目印つきのタスクが出て ▶ ■ で動き、Obsidian が frontmatter を書き直した後も tco が同じタスクを見つける（plugin-e2e）。
 
 ## 今のコマンド
 
@@ -64,7 +65,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco list [date]` | その日のタスク（ルーチン込み）を時間帯と順番つきで出す（`--slot`、`--ai` / `--human`） |
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・ルーチン規則・開始時アクション `actions`・親子タスク `parent`/`subtasks`・その日の状態とコメント、AI タスクなら AI の設定と最新の実行）を出す（`--date`）。読むだけ |
 | `tco log [date]` | その日の実行記録と日次サマリーを出す。`--month <YYYY-MM>` なら各日のサマリーと月の合計。読むだけ |
-| `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`）。`--ai` で AI タスク（`--host` `--prompt` `--prompt-file` `--args` `--cwd` `--recipe`。下の「AI タスク」） |
+| `tco add <name>` | タスクノートを作る（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、外の予定の目印 `--source` `--source-id`。同じ日に同じ目印があれば作らずに返す）。`--ai` で AI タスク（`--host` `--prompt` `--prompt-file` `--args` `--cwd` `--recipe`。下の「AI タスク」） |
 | `tco edit <taskId>` | タスクの表示名・予定時刻・見積・プロジェクト・ゴール・親タスク・開始時アクション・本文を直す（`--title` `--time`/`--no-time` `--estimate`/`--no-estimate` `--project`/`--no-project` `--goal`/`--no-goal` `--parent`/`--no-parent` `--action-url` `--open-in` `--action-ai` `--no-action` `--body`/`--body-file`）。表示名は frontmatter の title。ファイル名は変わらない（改名は後回し）。AI タスクの設定も直す（`--ai`/`--no-ai` `--host` `--args` `--cwd` `--prompt`/`--prompt-file`。下の「AI タスク」） |
 | `tco move <taskId>` | 別の日・別の時間帯へ動かす（`--date` `--slot` `--from`） |
 | `tco delete <taskId>` | その日から外す。`--permanent` でノートごと消す |
@@ -98,12 +99,12 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 | `tco project talk <プロジェクト>` | プロジェクトの壁打ち・進める用の日本語 AI 依頼文を出力する（`--mode brainstorm\|advance`、既定 `brainstorm`）。ゴール機能オフや空 `AGENTS.md` にも対応。読むだけ |
 | `tco context <taskId>` | タスク 1 つが何のためにあるか（効くゴールと上の道筋・プロジェクト・AI への指示・レシピ）を 1 回で出す。`--format prompt` は、プラグインが AI タスクの最初の依頼文の頭に付けるのと同じ文面だけを出す。読むだけ |
 | `tco doctor` | 使う Vault とその出どころ、プラグインのフォルダ、deviceId と inbox、今月のログファイルを出し、おかしな所を `checks` に出す（`--skill-file <path>` または既定の `SKILL.md` で手引きの版 `skill-version` も確認）。読むだけ |
-| `tco skills list` | tco に同梱の AI 向けの手引き（`tco`・`goals`）の名前と 1 行の説明を出す。Vault を使わない。読むだけ |
+| `tco skills list` | tco に同梱の AI 向けの手引き（`tco`・`goals`・`calendar`）の名前と 1 行の説明を出す。Vault を使わない。読むだけ |
 | `tco skills get <name>` | 手引きの本文（Markdown）をそのまま出す。1 行目は版の目印 `<!-- tco-skill <名前> <版> -->`。Vault を使わない。読むだけ |
 
 全コマンドのグローバルオプション `--dry-run` は、書くコマンドを読みまで行って書く直前で止め、書く予定（`plannedWrites`）を返す。環境変数 `TCO_READONLY=1` は、書くコマンドを exit 1 で止める。読むだけのコマンドはどちらも無視する。
 
-`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate` を出し、最上位に `dayComments` を出す。
+`tco list` は各行に `state`（`idle`・`running`・`done`）と `startTime`・`stopTime`・`actualMinutes`・`durationSec`、`comments`・`executionComment`・`focusLevel`・`energyLevel`・`isDuplicate`、`externalSource`・`externalId` を出し、最上位に `dayComments` を出す。
 
 ## AI タスク
 
@@ -193,4 +194,4 @@ AI を動かすのは Obsidian の ▶、`tco ai schedule` の予約、連動先
 - Obsidian の画面を操作しない・Obsidian を起動しない。プラグインの代わりに画面を出さない。
 - ネットワーク通信（同期・クラウド・テレメトリ）。
 - Vault の外のファイルの読み書き（設定 `~/.tcorc` と、`--body-file`・`--prompt-file`・`--instructions-file` で渡されたテキストの読みを除く）。
-- プラグインの保存形式を独自に広げる（プラグインが読まない項目を足す）。
+- プラグインの保存形式を独自に広げる（プラグインが読まない項目を足す）。例外は本人が決めたタスクの frontmatter の `external_source`・`external_id`（LEV-474）だけで、プラグインは読まずにそのまま残す。

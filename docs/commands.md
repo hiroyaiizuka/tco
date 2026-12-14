@@ -271,7 +271,9 @@ Tasks for 2026-02-27 (3 tasks):
       "focusLevel": 4,
       "energyLevel": 3,
       "isDuplicate": false,
-      "isAiTask": false
+      "isAiTask": false,
+      "externalSource": null,
+      "externalId": null
     }
   ],
   "count": 3,
@@ -283,7 +285,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`・`antigravity`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`・`antigravity`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。`externalSource`・`externalId` は `tco add --source --source-id` で付けた目印（frontmatter の `external_source`・`external_id`）で、どちらも文字列で書かれている時だけ入り、無ければ `null` です（表の形式には出ません）。
 
 ---
 
@@ -353,7 +355,9 @@ Body:
   "lastAiRun": null,
   "actions": [],
   "parent": null,
-  "subtasks": []
+  "subtasks": [],
+  "externalSource": null,
+  "externalId": null
 }
 ```
 
@@ -364,6 +368,7 @@ Body:
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
 - `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
+- `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。
 - 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
@@ -468,7 +473,39 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 
 # 開始時アクション（⚡ task_actions）を付けて追加（複数可・指定順を保持）
 tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai "title:議事録AI" --json
+
+# カレンダーの予定を、目印（出どころと ID）付きで取り込む。同じ日にもう一度打っても 1 つのまま
+tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gcal --source-id 7kq2m9v4qa1b_20261214T010000Z --json
 ```
+
+**外の予定の目印（`--source` / `--source-id`）：** カレンダーなど TaskChute の外にある物から作るタスクに、どこの何から来たかを残し、同じ日に二重に作らないための目印です。AI 向けの手順は `tco skills get calendar` にあります。
+
+- 2 つは対で付けます。片方だけ、`--source` が英小文字・数字・`-` 以外（先頭は英小文字か数字、64 文字まで）、`--source-id` が空・前後に空白・制御文字・1024 文字超は、`invalid_argument` で何も読まずに exit 1。
+- frontmatter の最後に `external_source: <出どころ>` と `external_id: <ID>` を書きます。ID は渡したまま 1 文字も変えず、`12345`・`2026-12-14`・`true` のように YAML が数・日付・真偽に読む物は引用符で囲み、文字列のまま残します。
+- 突き合わせは日ごとです。`--date`（既定は今日）の日に、同じ出どころと ID のタスクがあれば何も書かずに exit 0 で、そのタスクの今の値を返します（`alreadyExists: true`。渡した名前・時刻・オプションは使いません）。「その日にある」は `tco list` と同じく TaskChute がその日に出すか（`tco move` で動かした先の日、ルーチンは出る日ごと）で決め、その日の一覧から消したタスクも数えます。
+- 別の日にある同じ目印のタスクは数えず、その日に新しく作ります。別の日のタスクには触りません（別の日へ動いた予定を取りこぼさないため）。
+- 同じ目印で同時に打っても 1 つしか作りません（タスクフォルダの `.tco-add-<ハッシュ>.lock` で 1 台の機械の中の tco を 1 つずつ通します。止まった tco が残したロックは 30 秒で外します。10 秒待っても空かなければ `conflict` で何も書かずに exit 1）。
+- 同じ日に同じ目印のタスクが 2 つ以上ある時（2 台の端末で取り込んで同期で合わさった時など）は、パスの順で最初の 1 つを返し、`warnings` に `duplicate-external-marker` を出します。どれも書き換えません。
+- 既にあると分かれば、`--goal`・`--parent`・`--action-ai`・`--recipe` の先を探さず、`--prompt-file -` の stdin も読みません。`--dry-run` と `TCO_READONLY=1` でも、既にある物は exit 0 で返ります。
+
+新しく作った時の `--json` には `alreadyExists: false`・`externalSource`・`externalId` が足されます（目印を付けない時は足されません）。既にあった時の出力：
+
+```json
+{
+  "success": true,
+  "taskId": "tc-task-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "name": "定例会議",
+  "filePath": "TaskChute/Task/定例会議.md",
+  "date": "2026-12-14",
+  "scheduledTime": "10:00",
+  "reminderTime": null,
+  "alreadyExists": true,
+  "externalSource": "gcal",
+  "externalId": "7kq2m9v4qa1b_20261214T010000Z"
+}
+```
+
+`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
 
 **サブタスクとして追加（`--parent`）：** プラグイン（v3.1.3）と同じ形式で frontmatter に `parent_task: "[[<linktext>]]"` を書きます（多段ネスト対応、ゴール機能がオフの Vault でも動作）。
 

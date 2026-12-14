@@ -37,10 +37,13 @@ src/
 │   ├─ TalkService          goal talk / project talk（壁打ち・進める用の日本語 AI 依頼文。文面組み立ては `goalTalkPrompt.ts`、案A の `tco` コマンドは `talkCommands.ts`、Obsidian YAML 1.2 読み込みは `talkVault.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
+│   ├─ externalMarker.ts    外の予定の目印（`external_source`・`external_id`）の検査・書く行・読み（書いたままの読みで両方が文字列の時だけ）・日ごとの突き合わせ
+│   ├─ markedTask.ts        add --source の「その日に同じ目印があるか」（`TaskLoaderService.isDueOn`）・重複の warning・目印ごとのロック（`utils/fileLock.ts`）
+│   ├─ aiTaskRequest.ts     add --ai の引数だけの検査と、レシピ・プロンプト（stdin）の読み（add.ts から分けた）
 │   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
-│   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
+│   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md`・`skills/calendar.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
-└─ utils/        日付・ID・出力・パスの安全確認・共通エラー基盤（tcoError・cli-error）・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）
+└─ utils/        日付・ID・出力・パスの安全確認・共通エラー基盤（tcoError・cli-error）・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）・1 台の機械の中で 1 つずつ通すロックファイル（fileLock）
 ```
 
 tco は Obsidian の API を使わない。Vault の中のファイルを Node の `fs` で直接読み書きする。プラグインが開いていても閉じていても同じに動く前提で、書くのはプラグインが読む形式だけ。
@@ -51,7 +54,7 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 
 | 物 | 置き場（既定） | 中身 | プラグイン側の参照先 |
 | --- | --- | --- | --- |
-| タスクノート | `TaskChute/Tasks/<名前>.md`（旧 Vault は `Task`） | frontmatter に `taskId`・`target_date`・`scheduled_time`・`estimatedMinutes`・`reminder_time`・`isRoutine`・`routine_*`・`project` | `src/features/core/services/TaskLoaderService.ts`、`src/types/TaskFields.ts` |
+| タスクノート | `TaskChute/Tasks/<名前>.md`（旧 Vault は `Task`） | frontmatter に `taskId`・`target_date`・`scheduled_time`・`estimatedMinutes`・`reminder_time`・`isRoutine`・`routine_*`・`project`。`external_source`・`external_id` は tco だけが書いて読む（LEV-474。プラグインは読まず、`processFrontMatter` の書き直しでも残る） | `src/features/core/services/TaskLoaderService.ts`、`src/types/TaskFields.ts` |
 | 日次状態 | `TaskChute/Logs/YYYY-MM-state.json`（旧 Vault は `Log`） | `days[日付]` に `orders`・`slotOverrides`・`deletedInstances`・`hiddenRoutines`・`duplicatedInstances`、`comments`（`{ id, at, text, instanceId?, updatedAt, deletedAt? }`。instanceId 付きが実行中コメント、無しが今日のコメント） | `src/services/DayStatePersistenceService.ts`、`src/services/dayState/` |
 | 実行中のタイマー | `TaskChute/Logs/running-task.json`（旧 Vault は `Log`） | `RunningTaskRecord` の配列。`start` が足し、`stop` が外す | `src/features/core/services/RunningTasksService.ts` |
 | 実行ログ（スナップショット） | `TaskChute/Logs/YYYY-MM-tasks.json`（旧 Vault は `Log`） | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
@@ -76,6 +79,14 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-14 外の予定の目印 `tco add --source --source-id`（LEV-474）。frontmatter の最後に `external_source`・`external_id` を書く（キーの名前は本人決定）。
+  - 突き合わせは日ごと（2026-12-14 の本人決定）。`--date` の日に `TaskLoaderService.isDueOn` が真のタスク（`tco list` と同じ判定。`tco move` の先の日、ルーチンは出る日ごと、その日の一覧から消したタスクも含む）に同じ目印があれば何も書かずにそれを返し、別の日の同じ目印は数えない。理由：カレンダーで別の日へ動いた予定を、動いた先の日の取り込みで取りこぼさないため。代わりに、元の日のタスクは残り（tco は消しも動かしもしない）、人が別の日へ動かした後に元の日を取り込み直すともう 1 つできる。手引き（`skills/calendar.md`）は、その日の予定に ID が無い目印つきのタスクを人に見せることと、取り込み直しの前の `--dry-run` で受ける。
+  - 目印は書いたままの読み（`FrontmatterService.readAsWritten`）で 2 つとも文字列の時だけ数える。gray-matter の既定の読みは `2026-12-14` を Date に、`12:30` を数に変えるので、書いた ID と比べられない。書く時は `editKeys` と同じ js-yaml の dump で、YAML が数・日付・真偽・null に読む ID を引用符で囲む。手で書いた `external_id: 12345`（数）は目印と数えない（次の取り込みで引用符つきの新しいタスクができる）。
+  - 同時の取り込みは、目印ごとのロックファイル `<タスクフォルダ>/.tco-add-<sha256(JSON.stringify([source, id])) の先頭 32 桁>.lock`（`utils/fileLock.ts`）で 1 つずつ通す。手順：ロックの外で 1 回探す（あれば何も書かずに返す。ロックも取らない）→ ゴール・親・アクション・AI のレシピと stdin を解く → ロックを取り、もう 1 回探す（あれば返す）→ 名前を決めて作る → ロックを外す。ロックは `open(path, 'wx')` で作れた 1 つだけが持ち、中身は持ち主のトークン。外す時はトークンが自分の物の時だけ消す。作れなければ 20ms ごとに待ち、10 秒で `conflict`。止まった tco が残したロックは、作られて（mtime）30 秒を過ぎたら消す。消すのは `<lock>.break` を `wx` で作れた 1 つだけで、その中で年齢をもう 1 度見る（2 つの待ち手が、片方が消して取り直したばかりの新しいロックを、もう片方が古いと見て消すのを防ぐ）。`.break` も 30 秒を過ぎたら消す。Windows で消している最中のファイルへの `open` が `EPERM`・`EACCES`・`EBUSY` になるのは「使用中」と扱う。キーに日付を入れないので、同じ目印の別の日の取り込みも 1 つずつ通る（待つだけで、2 つ目のノートはできない）。`--dry-run`・`TCO_READONLY=1`（`PlannedVaultService`）はロックを取らない（何も書かないので）。
+  - ロックが成り立つ前提と崩れる条件：同じ Vault を同じ機械の tco が書く（ロックファイルはローカルのディスクで排他になる）、機械の時計が進む、ロックの中の処理（読む・名前を決める・書く）が 30 秒よりずっと短い。崩れるのは、2 台の端末で同じ日を取り込んで Obsidian Sync などで合わさる時（ロックは届かない。合わさった後は 2 つになり、tco は `duplicate-external-marker` の warning を出してパス順の最初を返す。消すのは人）、ネットワークのディスクで `O_EXCL` が効かない時、ロックの中で 30 秒以上止まった時（もう 1 つの tco が古いと見て消し、2 つ作りうる）。
+  - プラグインの画面で消したタスクはノートごとごみ箱へ行くので目印も消え、次の取り込みでまた作られる（tco からは消したことが見えない）。その日の一覧から消しただけ（`tco delete`、日次状態の `deletedInstances`）なら、その日にある物と数えて作らない。
+  - 既にあると分かった時は、ゴール・親・アクション・レシピを解かず、`--prompt-file -` の stdin も読まない（取り込みの 2 回目以降を軽く、失敗しない物にするため）。そのために、引数だけで分かる検査（名前・日付・時刻・`--goal` の空・アクションの並び・AI のオプション）を Vault を読む前にすべて済ませるよう並べ替えた。目印を付けない add でも、2 つ以上の誤りがある時にどれを先に言うかだけが変わる（成功の出力とノートは同じ）。
 
 - 2026-12-14 `tco goal talk` / `tco project talk`（LEV-472）。TaskChute プラグイン `3.1.3`（`1ac4f7be`）の `goalSessionPrompts.ts`（`JA`・`fillPrompt`）・`goalSession.ts`・`AiTaskInitialPrompt.ts`（`buildGoalPathBlock(..., { subject: 'goal' })`）・`ja.ts`（`goals.pathPrompt.introGoal`）・`ProjectInstructionsStore.findNote` を `goalTalkPrompt.ts`・`talkVault.ts`・`TalkService.ts` に移植し、提案ファイル（JSON）書き込みに関する 2 行と末尾ブロックのみを案A（`--dry-run` 先行の `tco` コマンド案内、シェル引数は `shellQuote` でエスケープ）へ置換した。プロンプト本文の `{name}` / `{goal}` はプラグインに合わせてファイル basename、`--json` の `target.name` は `goal show` / `project show` に合わせて表示名とする。`talkVault.ts` は Obsidian YAML 1.2（`hasObsidianFrontMatter` / `readFrontMatter`）で frontmatter を読むため YAML 1.1 マージキー（`<<: *base`）や不正区切り（`--- `）由来の偽リンクを拾わず、`listVaultAndTaskFiles` でシンボリックリンク化されたフォルダも補完する。`src/cli.ts` では `goalTalkGiven` / `projectTalkGiven` を `program` の `preSubcommand` でクリアして同一 `createProgram()` インスタンス再利用時の `--mode` 残留を防ぐ。崩れる条件：プラグインが `goalSessionPrompts.ts`・`goalSession.ts`・`ja.ts` の `introGoal` 文面や `ProjectInstructionsStore.findNote` の仕様を変えた場合は fixture テストと文面を更新する。
   - PR #41 round-3 の見直し：`ProjectEditService` の「`ai_instructions` のリンク先がプロジェクトのノート（自分・ほかのプロジェクト）か」は、パスの文字列ではなく `VaultService.isSameFile`（境界検査の後、`realpathSync.native` で実体を比べる。読むだけ）で決める。プロジェクトのフォルダが Vault の中の別のフォルダへのシンボリックリンクだと、プロジェクトの一覧は設定の綴り（`LinkedProjects/…`）、Vault 全体の一覧とリンク先はディスクの綴り（`RealProjects/…`）になり、文字列では別物に見えてプロジェクトの本文を指示として置き換えていた。`project edit --instructions` はこの時も通常の同じパスの時と同じ `conflict` で断り、talk は同じ判定で例を省く。実体で比べるのは、edit の Markdown の一覧（Vault 全体の走査はシンボリックリンクのフォルダに入らない）から解決できたリンク先だけ。設定側の綴りで書いたリンク（`[[LinkedProjects/Alpha]]`）は解決できず、リンク先が無い時と同じく新しい部屋を作る計画になる（main から同じ動き。プロジェクトの本文は置き換えない。talk は依頼文が示すファイルと違うので例を省く）。別名でない時の動きと `plannedWrites` は変わらない（base と 47 組を比べて同じ）。所属・リンクが戻るか・道筋の判定は、プラグインが Obsidian のパスで照らすので、文字列のまま比べる（別名の時は安全側に省く）。

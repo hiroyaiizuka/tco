@@ -10,6 +10,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 - タスクを始める・止める（`tco start` `tco stop`）。実行中・完了は Obsidian の TaskChute の画面にも同じに出る
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
 - ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。ゴール・プロジェクトのノートを作って直し、ゴールへ進捗を記録する（`tco goal add` `tco goal edit` `tco goal log` `tco project add` `tco project edit`）
+- カレンダーなどの予定を、その日のタスクとして二重にならずに取り込む（`tco add --source --source-id`）。AI 向けの手順は `tco skills get calendar`
 - 間違えた操作を戻す。実行を未実行に（`tco reset`）、一時削除を元に（`tco restore`）
 - AI のための安全弁。使う Vault の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）、全コマンドの JSON 出力（`--json`）
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -137,7 +138,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco list [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-list---タスク一覧) | その日のタスクを時間帯と順番つきで出す |
 | [`tco show <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-show---タスク-1-つの全容) | タスク 1 つの全容（frontmatter・本文・ルーチン・開始時アクション・親子タスク・その日の状態）を出す |
 | [`tco log [date]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-log---実行ログと日次サマリー) | その日の実行記録と日次サマリーを出す（`--month` で 1 か月） |
-| [`tco add <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-add---タスク追加) | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--action-url` `--open-in` `--action-ai`。`--ai` で AI タスク） |
+| [`tco add <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-add---タスク追加) | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--action-url` `--open-in` `--action-ai`。`--ai` で AI タスク。`--source` `--source-id` で外の予定の目印を付け、同じ日には 1 つだけ作る） |
 | [`tco edit <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-edit---タスクを直す) | 表示名・予定時刻・見積・プロジェクト・ゴール・親タスク（`--parent` `--no-parent`）・開始時アクション（`--action-url` `--open-in` `--action-ai` `--no-action`）・本文・AI の設定を直す |
 | [`tco move <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-move---タスク移動) | 別の日・別の時間帯へ動かす |
 | [`tco delete <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#tco-delete---タスク削除) | その日から外す（`--permanent` でノートごと消す） |
