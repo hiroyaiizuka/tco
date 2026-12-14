@@ -1,10 +1,13 @@
-import { open, readFile, stat, unlink, utimes } from 'node:fs/promises';
+import { lstat, open, readFile, stat, unlink, utimes } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
-  /** Give up after waiting this long for the holder. Longer than staleMs, so a lock left behind never stops a waiter. */
+  /**
+   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts a second at
+   * most). Longer than staleMs, so a lock left behind never stops a waiter.
+   */
   readonly waitMs: number;
   /**
    * A lock file nobody has refreshed for this long (a waiter saw it unchanged; or it is older and its holder does
@@ -27,18 +30,33 @@ export class LockBusyError extends Error {
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
+/** Whether nothing is at `path`: no file, not even one being deleted (on Windows that refuses to be looked at). */
+async function isAbsent(path: string): Promise<boolean> {
+  try {
+    await lstat(path);
+    return false;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'ENOENT';
+  }
+}
+
 /**
  * Create `path` only if nothing is there, holding `token`. False when it is taken. On Windows a lock file
- * another process is deleting at this moment refuses to open (EPERM/EACCES): that is taken too, for a moment.
+ * another process is deleting at this moment refuses to open (EPERM/EACCES/EBUSY) and is still there: that is
+ * taken too, for a moment. With nothing there, the refusal is the folder's (no right to write in it): that is
+ * thrown, after one more try in case the file being deleted went in between.
  */
-async function createExclusive(path: string, token: string): Promise<boolean> {
+async function createExclusive(path: string, token: string, again = false): Promise<boolean> {
   let handle;
   try {
     handle = await open(path, 'wx');
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
     if (code === 'EEXIST') return false;
-    if (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) return false;
+    if (process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY')) {
+      if (!(await isAbsent(path))) return false;
+      if (!again) return createExclusive(path, token, true);
+    }
     throw err;
   }
   try {
@@ -75,25 +93,39 @@ async function unlinkIfPresent(path: string): Promise<void> {
   await unlink(path).catch(() => undefined);
 }
 
-/** The most one step between two looks adds to how long a file stayed the same: a waiter that slept adds no more. */
+/** The most one step between two looks counts: a machine that slept between them adds no more. */
 const MAX_STEP_MS = 1_000;
 
 /**
- * How long this waiter has seen a file stay the same, timed between its own looks on the monotonic clock. A holder
- * that runs refreshes its file every staleMs / 3, so one unchanged for staleMs has no holder that runs (it stopped
- * or froze), whatever its token's pid names now: the pid may be reused by another process. The wall clock is not
- * used here: it jumps forward when the machine wakes from sleep, before the holder's next refresh.
+ * The time a waiter spends awake, step by step between its looks on the monotonic clock, each step counted up to
+ * MAX_STEP_MS. Neither the wait nor how long a file stayed the same counts a sleep of the machine: the wall clock
+ * jumps forward on waking (as the monotonic clock does on some systems), before the holder, asleep too, refreshes.
+ */
+class AwakeClock {
+  private last = performance.now();
+
+  /** The time since the last step, counted up to MAX_STEP_MS. */
+  step(): number {
+    const at = performance.now();
+    const stepMs = Math.min(at - this.last, MAX_STEP_MS);
+    this.last = at;
+    return stepMs;
+  }
+}
+
+/**
+ * How long this waiter has seen a file stay the same. A holder that runs refreshes its file every staleMs / 3, so
+ * one unchanged for staleMs has no holder that runs (it stopped or froze), whatever its token's pid names now: the
+ * pid may be reused by another process.
  */
 class Stillness {
-  private last: { look: Look; at: number } | null = null;
+  private last: Look | null = null;
   private stillMs = 0;
 
-  /** Note what the file looks like now; how long it has stayed so (0 when it is new, changed or gone). */
-  see(look: Look | null): number {
-    const at = performance.now();
-    const last = this.last;
-    this.stillMs = look !== null && last !== null && sameLook(look, last.look) ? this.stillMs + Math.min(at - last.at, MAX_STEP_MS) : 0;
-    this.last = look === null ? null : { look, at };
+  /** Note what the file looks like now, `stepMs` after the last look; how long it has stayed so (0 when new, changed or gone). */
+  see(look: Look | null, stepMs: number): number {
+    this.stillMs = look !== null && this.last !== null && sameLook(look, this.last) ? this.stillMs + stepMs : 0;
+    this.last = look;
     return this.stillMs;
   }
 }
@@ -149,12 +181,12 @@ interface Watch {
  * together with the lock, so a lock and a breaker both left behind clear within one wait.
  * True when the lock is gone (removed here, or released meanwhile).
  */
-async function removeIfStale(path: string, token: string, timing: LockTiming, watch: Watch): Promise<boolean> {
+async function removeIfStale(path: string, token: string, timing: LockTiming, watch: Watch, stepMs: number): Promise<boolean> {
   const breaker = `${path}.break`;
   const look = await lookAt(path);
-  const stillMs = watch.lock.see(look);
+  const stillMs = watch.lock.see(look, stepMs);
   const breakerLook = await lookAt(breaker);
-  const breakerStillMs = watch.breaker.see(breakerLook);
+  const breakerStillMs = watch.breaker.see(breakerLook, stepMs);
   if (look === null) return true;
   if (!(await leftBehind(path, look, stillMs, timing.staleMs))) return false;
   if (!(await createExclusive(breaker, token))) {
@@ -202,16 +234,19 @@ async function release(path: string, token: string): Promise<void> {
 
 /**
  * Run `fn` while holding the lock file at `path` (an absolute path whose folder exists): one process at a time
- * per path on this machine. Waits for a holder, removes a stale lock, throws LockBusyError after waitMs.
+ * per path on this machine. Waits for a holder, removes a stale lock, throws LockBusyError after waitMs awake.
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
 export async function withFileLock<T>(path: string, fn: () => Promise<T>, timing: LockTiming = DEFAULT_LOCK_TIMING): Promise<T> {
   const token = `${process.pid} ${randomBytes(12).toString('hex')}`;
-  const deadline = Date.now() + timing.waitMs;
+  const clock = new AwakeClock();
   const watch: Watch = { lock: new Stillness(), breaker: new Stillness() };
+  let waitedMs = 0;
   while (!(await createExclusive(path, token))) {
-    const gone = await removeIfStale(path, token, timing, watch);
-    if (Date.now() >= deadline) {
+    const stepMs = clock.step();
+    waitedMs += stepMs;
+    const gone = await removeIfStale(path, token, timing, watch, stepMs);
+    if (waitedMs >= timing.waitMs) {
       // A stale lock removed just as the wait ran out leaves the path free: take it rather than give up.
       if (gone && await createExclusive(path, token)) break;
       throw new LockBusyError(path, timing);

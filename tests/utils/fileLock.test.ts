@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
@@ -201,21 +201,65 @@ describe('withFileLock', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it('counts at most a second for a waiter that slept between two looks, so a holder asleep with it is not taken', async () => {
+  it('keeps waiting through a sleep of the machine, counting at most a second of it, and runs once the holder is done', async () => {
     writeFileSync(lock, `${process.pid} ${'f'.repeat(24)}`);
     const realNow = performance.now.bind(performance);
+    const realDateNow = Date.now.bind(Date);
     let looks = 0;
-    // The machine sleeps for a minute after the waiter's first look; the holder refreshes only after it wakes.
-    const spy = jest.spyOn(performance, 'now').mockImplementation(() => realNow() + (++looks > 1 ? 60_000 : 0));
+    // The machine sleeps for five minutes right after the waiter's first look: both clocks jump, and the holder,
+    // asleep too, has not refreshed its lock yet.
+    const spies = [
+      jest.spyOn(performance, 'now').mockImplementation(() => realNow() + (++looks > 2 ? 300_000 : 0)),
+      jest.spyOn(Date, 'now').mockImplementation(() => realDateNow() + (looks > 2 ? 300_000 : 0)),
+    ];
+    const events: string[] = [];
+    const holderDone = setTimeout(() => {
+      events.push('holder out');
+      unlinkSync(lock);
+    }, 300);
 
     try {
-      await expect(withFileLock(lock, async () => 'ran', { waitMs: 300, staleMs: 5_000, pollMs: 5 }))
-        .rejects.toBeInstanceOf(LockBusyError);
+      await expect(withFileLock(lock, async () => {
+        events.push('waiter in');
+        return 'ran';
+      }, { waitMs: 2_000, staleMs: 60_000, pollMs: 5 })).resolves.toBe('ran');
     } finally {
-      spy.mockRestore();
+      clearTimeout(holderDone);
+      for (const spy of spies) spy.mockRestore();
     }
-    expect(looks).toBeGreaterThan(1);
-    expect(readFileSync(lock, 'utf8')).toBe(`${process.pid} ${'f'.repeat(24)}`);
+    expect(looks).toBeGreaterThan(2);
+    expect(events).toEqual(['holder out', 'waiter in']);
+  });
+
+  describe('on Windows', () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    const refused = () => Object.assign(new Error('EPERM: operation not permitted, open'), { code: 'EPERM' });
+
+    beforeEach(() => Object.defineProperty(process, 'platform', { value: 'win32' }));
+    afterEach(() => Object.defineProperty(process, 'platform', platform));
+
+    it('waits as for a holder while a lock file being deleted refuses to open', async () => {
+      writeFileSync(lock, 'being deleted');
+      const spy = jest.spyOn(fsp, 'open').mockRejectedValue(refused());
+
+      try {
+        await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('fails at once when the folder refuses the lock file and nothing is there (no right to write in it)', async () => {
+      const spy = jest.spyOn(fsp, 'open').mockRejectedValue(refused());
+
+      try {
+        await expect(withFileLock(lock, async () => 'ran', { waitMs: 1_000, staleMs: 60_000, pollMs: 5 }))
+          .rejects.toMatchObject({ code: 'EPERM' });
+        expect(spy).toHaveBeenCalledTimes(2);
+      } finally {
+        spy.mockRestore();
+      }
+    });
   });
 
   it('waits longer by default than a lock left behind takes to count as stale', () => {
