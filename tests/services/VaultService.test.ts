@@ -230,6 +230,56 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
     });
 
+    it('leaves no half-written file when the fallback write fails partway', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const realOpen = fsPromises.open;
+      const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('EIO'), { code: 'EIO' }));
+      const openSpy = jest.spyOn(fsPromises, 'open').mockImplementationOnce(async (path, flags) => {
+        const handle = await realOpen(path, flags);
+        jest.spyOn(handle, 'writeFile').mockImplementationOnce(async data => {
+          await handle.write(String(data).slice(0, 3));
+          throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+        });
+        return handle;
+      });
+
+      try {
+        await expect(vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}')).rejects.toThrow('ENOSPC');
+      } finally {
+        linkSpy.mockRestore();
+        openSpy.mockRestore();
+      }
+
+      expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+    });
+
+    it('never puts its file over one another writer put at the path while it wrote, where there are no hard links', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+      const realOpen = fsPromises.open;
+      const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
+      const linkSpy = jest.spyOn(fsPromises, 'link').mockRejectedValue(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }));
+      const openSpy = jest.spyOn(fsPromises, 'open').mockImplementation(async (path, ...rest) => {
+        const handle = await realOpen(path, ...rest);
+        if (path === target) {
+          // Another writer (a sync, a person) moves the new file away and saves its own at the path.
+          await fsPromises.rename(target, `${target}.moved`);
+          await writeFile(target, 'another writer', 'utf-8');
+        }
+        return handle;
+      });
+
+      try {
+        await vault.createFile('TaskChute/Log/2026-12-state.json', '{"days":{}}');
+      } finally {
+        linkSpy.mockRestore();
+        openSpy.mockRestore();
+      }
+
+      expect(await readFile(target, 'utf-8')).toBe('another writer');
+    });
+
     it('leaves a file that is already there untouched (another writer got there first)', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-12-state.json');
       await writeFile(target, '{"days":{"2026-12-01":{"comments":[1]}}}', 'utf-8');

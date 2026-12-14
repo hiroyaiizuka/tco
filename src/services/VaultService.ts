@@ -1,9 +1,9 @@
 import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
-import { constants, existsSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
-import { isBusyOnWindows, withFileLock, type LockTiming } from '../utils/fileLock.js';
+import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -42,40 +42,32 @@ function realPathOrNull(absPath: string): string | null {
   }
 }
 
-/**
- * Put the whole file `tmpPath` at `absPath` only if nothing is there, without a hard link: claim `absPath` as an
- * empty file (an exclusive create, so never one that is there), then rename the temp file over the claim. A reader
- * sees no file, an empty one or the whole file, never part of it. When the rename fails, the claim is removed
- * while it is still the empty file made here.
- */
-async function claimThenRename(tmpPath: string, absPath: string): Promise<void> {
-  const claim = await open(absPath, 'wx');
-  let claimed: Stats | null = null;
-  try {
-    claimed = await claim.stat();
-    await claim.close();
-    await renameOverClaim(tmpPath, absPath);
-  } catch (err) {
-    await claim.close().catch(() => undefined);
-    const now = await stat(absPath).catch(() => null);
-    if (now && now.size === 0 && (claimed === null || now.ino === claimed.ino)) await unlink(absPath).catch(() => undefined);
-    throw err;
-  }
+/** A folder as the disk has it: the real path, and the device and inode (0 where the file system gives none). */
+interface FolderIdentity {
+  real: string;
+  dev: bigint;
+  ino: bigint;
 }
 
-/**
- * On Windows, a file another process has open (Obsidian's indexer or a virus scanner looking at the new claim)
- * refuses to be replaced for a moment: try again for up to a second before giving up.
- */
-async function renameOverClaim(tmpPath: string, absPath: string): Promise<void> {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await rename(tmpPath, absPath);
-      return;
-    } catch (err) {
-      if (!isBusyOnWindows(err) || attempt >= 50) throw err;
-      await new Promise(resolve => setTimeout(resolve, 20));
-    }
+const sameIdentity = (a: FolderIdentity, b: FolderIdentity | null): boolean =>
+  b !== null && a.real === b.real && a.dev === b.dev && a.ino === b.ino;
+
+/** Whether `path` is outside the folder `root` (both absolute). */
+function outside(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+}
+
+/** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
+async function writeExclusive(absPath: string, content: string): Promise<void> {
+  const handle = await open(absPath, 'wx');
+  try {
+    await handle.writeFile(content, 'utf-8');
+    await handle.close();
+  } catch (err) {
+    await handle.close().catch(() => undefined);
+    await unlink(absPath).catch(() => undefined);
+    throw err;
   }
 }
 
@@ -158,10 +150,10 @@ export class VaultService {
    * Create a file that is not there yet, whole or not at all: the content goes
    * to a temp file that is then hard-linked to the target, which fails if
    * anything already sits there. Where link() fails otherwise (exFAT, network
-   * and synced folders have no hard links) the target is claimed empty and the
-   * whole temp file renamed over it (claimThenRename), still never replacing a
-   * file. Either way a reader never sees part of the content. Returns false,
-   * touching nothing, when another writer created the file first.
+   * and synced folders have no hard links) it falls back to an exclusive write
+   * of the target, still never replacing a file, and removes what it wrote if
+   * that write fails partway. Returns false, touching nothing, when another
+   * writer created the file first.
    */
   async createFile(vaultRelativePath: string, content: string): Promise<boolean> {
     const absPath = this.resolve(vaultRelativePath);
@@ -173,7 +165,7 @@ export class VaultService {
         await link(tmpPath, absPath);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
-        await claimThenRename(tmpPath, absPath);
+        await writeExclusive(absPath, content);
       }
       return true;
     } catch (err) {
@@ -188,11 +180,30 @@ export class VaultService {
    * Run `fn` holding the lock file `lockName` in the folder `vaultRelativeDir` (utils/fileLock.ts), one tco at a
    * time on this machine; the folder is made first, as createFile makes it. Only the folder goes through the
    * boundary check: the lock file comes and goes while others wait, and is never followed when it is a link.
+   * Right before each file the lock makes or removes, the folder must still be the one it was here (its real path,
+   * and its device and inode where the OS gives them) and inside the vault: a folder moved, removed or replaced by a
+   * link while this tco waited is a FolderChangedError, with nothing made or removed in its place.
    */
   async withLockIn<T>(vaultRelativeDir: string, lockName: string, fn: () => Promise<T>, timing?: LockTiming): Promise<T> {
     const absDir = this.resolve(vaultRelativeDir);
     await mkdir(absDir, { recursive: true });
-    return withFileLock(join(absDir, lockName), fn, timing);
+    const lockPath = join(absDir, lockName);
+    const pinned = await this.folderIdentity(absDir);
+    if (pinned === null) throw new FolderChangedError(absDir, false);
+    const sameFolder = async (): Promise<boolean> => sameIdentity(pinned, await this.folderIdentity(absDir));
+    return withFileLock(lockPath, fn, timing, sameFolder);
+  }
+
+  /** The folder at `absDir` as the disk has it, or null when it is not a folder inside the vault or cannot be looked at. */
+  private async folderIdentity(absDir: string): Promise<FolderIdentity | null> {
+    try {
+      const real = realpathSync(absDir);
+      if (outside(realpathSync(this.vaultPath), real)) return null;
+      const info = await stat(absDir, { bigint: true });
+      return info.isDirectory() ? { real, dev: info.dev, ino: info.ino } : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

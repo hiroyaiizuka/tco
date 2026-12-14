@@ -3,7 +3,7 @@ import type { TaskData } from '../types/index.js';
 import type { TaskLoaderService, TaskNote } from './TaskLoaderService.js';
 import type { VaultService } from './VaultService.js';
 import { sameMarker, tasksWithMarkerOnDay, type ExternalMarker } from './externalMarker.js';
-import { ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
+import { FolderChangedError, ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
 
 /** The note a marked add finds on its day instead of writing one, and any more notes with the marker on that day. */
@@ -92,27 +92,61 @@ export function duplicateMarkerWarnings(found: MarkedTaskFound): DuplicateMarker
  */
 export const ADD_LOCK_NAME = '.tco-add.lock';
 
-function busyMessage(lockPath: string, err: LockBusyError, marker: ExternalMarker): string {
+/** The vault path of a file the lock looked at in the task folder (the lock or a breaker), as the messages show it. */
+const inTaskFolder = (taskFolderPath: string, absPath: string): string => `${taskFolderPath}/${basename(absPath)}`;
+
+/**
+ * Why the add gave up waiting, as far as tco can tell: it says what it saw at the last look, and that it cannot
+ * tell more (which program, whether a tco is still writing) where it cannot.
+ */
+function busyMessage(taskFolderPath: string, err: LockBusyError, marker: ExternalMarker): string {
+  const lockPath = inTaskFolder(taskFolderPath, err.lockPath);
   const waited = `Waited ${Math.round(err.waitedMs / 1000)} seconds for ${lockPath}`;
   const after = `nothing was written for ${markerOptions(marker)}. Run the command again`;
   const holder = err.holder;
-  if (holder.kind === 'changing') return `${waited}, which another tco took or released as tco looked at it; ${after}.`;
+  if (holder.kind === 'changing') {
+    return `${waited}, which was there at one look and gone or replaced at the next (tco cannot tell by which program); ${after}.`;
+  }
   if (holder.kind === 'unopenable') {
-    return `${waited}, which Windows would not let tco open (another program has it open, or a tco was removing it); ` +
-      `${after}.`;
+    return `${waited}, which Windows would not let tco open (tco cannot tell which program has it open or is removing it); ${after}.`;
   }
   if (holder.kind === 'no-token') {
-    return `${waited}, which holds no whole token (a tco made it a moment ago, or was killed right after making it); ` +
-      `${after}. If no tco is running, remove the file by hand.`;
+    return `${waited}, which held no whole token at the last look (tco cannot tell whether a tco is still writing it or ` +
+      `was killed right after making it); ${after}. If no tco is running, remove the file by hand.`;
   }
   if (!holder.runs) {
-    const breaker = `${lockPath.slice(0, lockPath.lastIndexOf('/') + 1)}${basename(holder.breaker)}`;
-    return `${waited}: its holder (process ${holder.pid}) no longer runs, but ${breaker} was there (another tco ` +
-      `removing the lock, or one killed while it removed it); ${after}. If no tco is running, remove both files by hand.`;
+    return `${waited}: the pid in it (${holder.pid}) no longer runs, but ${inTaskFolder(taskFolderPath, holder.breaker)} ` +
+      'was there, which keeps it from being removed (tco cannot tell whether another tco is removing the lock or one ' +
+      `was killed while it removed it); ${after}. If no tco is running, remove both files by hand.`;
   }
-  return `${waited}, which process ${holder.pid} holds: it runs on this machine (another tco adding a task to this ` +
-    `folder, or a process that reuses the pid of a tco that was killed); ${after}. If no tco is running, remove the ` +
-    'file by hand.';
+  if (holder.pid === process.pid) {
+    return `${waited}, which holds a token with this tco's own pid (${holder.pid}): an earlier process that had the same ` +
+      `pid left it, and tco does not take a lock from a pid that runs; ${after}. If no other tco is running, remove the ` +
+      'file by hand.';
+  }
+  return `${waited}, which holds the token of process ${holder.pid}, and a process with that pid runs on this machine ` +
+    '(tco cannot tell whether it is a tco adding a task to this folder or another process that got the pid of a tco ' +
+    `that was killed); ${after}. If no tco is running, remove the file by hand.`;
+}
+
+/** Something at the lock path, or at a dead lock's breaker path, that tco does not make there: tco leaves it as it is. */
+function foreignMessage(taskFolderPath: string, err: ForeignLockError, marker: ExternalMarker): string {
+  const left = err.opened ? 'tco did not change or remove it' : 'tco did not open, change or remove it';
+  return `${inTaskFolder(taskFolderPath, err.path)} is ${err.what}, which tco does not make there; ${left}, and nothing ` +
+    `was written for ${markerOptions(marker)}. Check what it is and, if it is not needed, move it out of the task ` +
+    'folder; then run the command again.';
+}
+
+/** The task folder changed while the add waited for its lock (before) or held it (after its look again and write). */
+function folderChangedMessage(taskFolderPath: string, err: FolderChangedError, marker: ExternalMarker): string {
+  const changed = `The task folder ${taskFolderPath} was moved, removed or replaced by a link while this add`;
+  if (!err.held) {
+    return `${changed} waited for its lock, so tco made and removed no file there after that; nothing was written for ` +
+      `${markerOptions(marker)}. Check the task folder, then run the command again.`;
+  }
+  return `${changed} held its lock, so tco did not remove ${taskFolderPath}/${ADD_LOCK_NAME}. The add may have written ` +
+    `its task for ${markerOptions(marker)} before that: check the task folder, then run the command again (it answers ` +
+    'with the task when it is there).';
 }
 
 /** What a marked add came to: the task already on the day, or what `write` returned. */
@@ -132,21 +166,17 @@ export async function lookAgainAndWrite<W>(
 ): Promise<MarkedOutcome<W>> {
   const { marker, dateKey, now } = lookup;
   const look = () => findMarkedTask(services.taskLoaderService, marker, dateKey, now);
-  const lockPath = `${taskFolderPath}/${ADD_LOCK_NAME}`;
   try {
     return await services.vault.withLockIn(taskFolderPath, ADD_LOCK_NAME, async (): Promise<MarkedOutcome<W>> => {
       const found = await look();
       return found ? { found } : { written: await write() };
     }, timing);
   } catch (err) {
-    if (err instanceof ForeignLockError) {
-      throw new TcoError('conflict', `${lockPath} is ${err.what}, not a lock tco made; tco did not read, change or remove ` +
-        `it, and nothing was written for ${markerOptions(marker)}. If no tco is running, remove it by hand and run the ` +
-        'command again.');
-    }
+    if (err instanceof ForeignLockError) throw new TcoError('conflict', foreignMessage(taskFolderPath, err, marker));
+    if (err instanceof FolderChangedError) throw new TcoError('conflict', folderChangedMessage(taskFolderPath, err, marker));
     if (!(err instanceof LockBusyError)) throw err;
     const found = await look();
     if (found) return { found };
-    throw new TcoError('conflict', busyMessage(lockPath, err, marker));
+    throw new TcoError('conflict', busyMessage(taskFolderPath, err, marker));
   }
 }

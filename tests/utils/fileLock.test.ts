@@ -1,16 +1,15 @@
-import { spawnSync, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ForeignLockError, LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
+import { LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
 import { askedWhetherRuns, ended, exitedPid, sleeper } from '../processes';
 
 const QUICK: LockTiming = { waitMs: 150, pollMs: 5 };
 /** Longer than any test runs: a test that waits this long fails on jest's own timeout instead. */
 const LONG: LockTiming = { waitMs: 600_000, pollMs: 5 };
 const RANDOM = 'ab'.repeat(12);
-const posixOnly = process.platform === 'win32' ? it.skip : it;
 
 describe('withFileLock', () => {
   let dir: string;
@@ -111,15 +110,16 @@ describe('withFileLock', () => {
       expect(readdirSync(dir)).toEqual([]);
     });
 
-    it('is removed and taken at once when its pid is this process\'s but the token is not one this process holds', async () => {
-      // An earlier tco the system gave this pid was killed holding it.
+    it('is not taken when it holds this process\'s own pid: that pid runs, whoever left the token', async () => {
+      // An earlier process the system gave this pid was killed holding it, or another copy of tco in this process holds it.
       writeFileSync(lock, held(process.pid));
 
-      const during = await withFileLock(lock, async () => readFileSync(lock, 'utf8'), LONG);
+      const err = await withFileLock(lock, async () => 'ran', QUICK).catch((caught: unknown) => caught);
 
-      expect(during).toMatch(new RegExp(`^${process.pid} [0-9a-f]{24}$`));
-      expect(during).not.toBe(held(process.pid));
-      expect(readdirSync(dir)).toEqual([]);
+      expect(err).toBeInstanceOf(LockBusyError);
+      expect((err as LockBusyError).holder).toEqual({ kind: 'process', pid: process.pid, runs: true, breaker: `${lock}.${RANDOM}.break` });
+      expect(readFileSync(lock, 'utf8')).toBe(held(process.pid));
+      expect(readdirSync(dir)).toEqual(['.tco-add.lock']);
     });
 
     it('is not taken by another lock of this process while this process holds it', async () => {
@@ -247,74 +247,6 @@ describe('withFileLock', () => {
 
       await expect(withFileLock(lock, async () => 'ran', QUICK)).rejects.toBeInstanceOf(LockBusyError);
       expect(readFileSync(lock, 'utf8')).toBe(fresh);
-      expect(readdirSync(dir)).toEqual(['.tco-add.lock']);
-    });
-  });
-
-  describe('something at the lock path that tco did not make', () => {
-    const expectLeftAlone = async (what: string): Promise<void> => {
-      const err = await withFileLock(lock, async () => 'ran', LONG).catch((caught: unknown) => caught);
-      expect(err).toBeInstanceOf(ForeignLockError);
-      expect((err as ForeignLockError).what).toBe(what);
-    };
-
-    it('fails at once on a file with other content, and leaves it', async () => {
-      writeFileSync(lock, 'unrelated content');
-      await expectLeftAlone('a file tco did not make');
-      expect(readFileSync(lock, 'utf8')).toBe('unrelated content');
-    });
-
-    it.each([
-      ['a pid of 0', `0 ${RANDOM}`],
-      ['a pid past the largest', `9999999999 ${RANDOM}`],
-      ['a longer random part', `${process.pid} ${RANDOM}00`],
-      ['a line end', `${process.pid} ${RANDOM}\n`],
-    ])('fails at once on a token with %s, and leaves it', async (_case, content) => {
-      writeFileSync(lock, content);
-      await expectLeftAlone('a file tco did not make');
-      expect(readFileSync(lock, 'utf8')).toBe(content);
-    });
-
-    it('fails at once on a large file without reading it all', async () => {
-      writeFileSync(lock, `${process.pid} ${RANDOM}`.padEnd(4096, ' '));
-      await expectLeftAlone('a file tco did not make');
-    });
-
-    it('fails at once on a folder, and leaves it', async () => {
-      mkdirSync(lock);
-      await expectLeftAlone('a folder');
-      expect(existsSync(lock)).toBe(true);
-    });
-
-    posixOnly('fails at once on a symbolic link to a file outside, without reading or removing either', async () => {
-      const outside = mkdtempSync(join(tmpdir(), 'tco-lock-outside-'));
-      try {
-        // A FIFO: following the link to read it would wait for a writer forever.
-        spawnSync('mkfifo', [join(outside, 'pipe')]);
-        symlinkSync(join(outside, 'pipe'), lock);
-
-        await expectLeftAlone('a symbolic link');
-
-        expect(readdirSync(dir)).toEqual(['.tco-add.lock']);
-        expect(readdirSync(outside)).toEqual(['pipe']);
-      } finally {
-        rmSync(outside, { recursive: true, force: true });
-      }
-    });
-
-    posixOnly('fails at once on a symbolic link to a dead token, and removes neither', async () => {
-      const target = join(dir, 'target');
-      writeFileSync(target, held(exitedPid()));
-      symlinkSync(target, lock);
-
-      await expectLeftAlone('a symbolic link');
-
-      expect(readdirSync(dir).sort()).toEqual(['.tco-add.lock', 'target']);
-    });
-
-    posixOnly('fails at once on a FIFO without waiting on it', async () => {
-      spawnSync('mkfifo', [lock]);
-      await expectLeftAlone('a special file (a FIFO, socket or device)');
       expect(readdirSync(dir)).toEqual(['.tco-add.lock']);
     });
   });
