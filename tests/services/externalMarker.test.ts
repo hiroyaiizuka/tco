@@ -123,6 +123,15 @@ describe('the marker in the frontmatter', () => {
     expect(frontmatter.externalMarkerOf(raw, data)).toEqual({ source: 'gcal', id: '2026-12-14' });
   });
 
+  it('is no marker, without throwing, when neither Obsidian nor the as-written reading reads the block', () => {
+    // The same key twice once a date stays a string; gray-matter reads the first as a Date, so tco lists the task.
+    const raw = noteWith(['external_source: gcal', 'external_id: abc', '2026-12-14: a', '\'2026-12-14\': b']);
+    const { data } = frontmatter.parseString(raw);
+
+    expect(data.external_id).toBe('abc');
+    expect(frontmatter.externalMarkerOf(raw, data)).toBeNull();
+  });
+
   it('is no marker with one of the two keys', () => {
     const raw = noteWith(['external_source: gcal']);
     expect(frontmatter.externalMarkerOf(raw, frontmatter.parseString(raw).data)).toBeNull();

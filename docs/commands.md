@@ -368,7 +368,7 @@ Body:
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
 - `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
-- `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。
+- `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。目印はこの 2 つで読みます。`frontmatter` の `external_id` は tco のほかのキーと同じ読み（YAML 1.1）なので、プラグインが引用符を外した `1_000` などは数に見えます。
 - 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
@@ -482,7 +482,7 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
 
 - 2 つは対で付けます。片方だけ、`--source` が英小文字・数字・`-` 以外（先頭は英小文字か数字、64 文字まで）、`--source-id` が空・前後に空白・制御文字・1024 文字超は、`invalid_argument` で何も読まずに exit 1。
 - frontmatter の最後に `external_source: <出どころ>` と `external_id: <ID>` を書きます。ID は渡したまま 1 文字も変えず、`12345`・`2026-12-14`・`true` のように YAML が数・日付・真偽に読む物は引用符で囲み、文字列のまま残します。
-- 突き合わせは日ごとです。`--date`（既定は今日）の日に、同じ出どころと ID のタスクがあれば何も書かずに exit 0 で、そのタスクの今の値を返します（`alreadyExists: true`。渡した名前・時刻・オプションは使いません）。「その日にある」は `tco list` と同じく TaskChute がその日に出すか（`tco move` で動かした先の日、ルーチンは出る日ごと）で決め、その日の一覧から消したタスクも数えます。
+- 突き合わせは日ごとです。`--date`（既定は今日）の日に、同じ出どころと ID のタスクがあれば何も書かずに exit 0 で、そのタスクの今の値を返します（`alreadyExists: true`。渡した名前・時刻・オプションは使いません）。「その日にある」はタスクの予定の日（`tco list` が予定として出す判定。`tco move` で動かした先の日、ルーチンは出る日ごと）で決め、その日の一覧から消したタスクも数えます。実行の記録だけでその日に出る行（終えた後で別の日へ動かしたタスクの、終えた日の行など）は数えません。
 - 別の日にある同じ目印のタスクは数えず、その日に新しく作ります。別の日のタスクには触りません（別の日へ動いた予定を取りこぼさないため）。
 - 同じ目印で同時に打っても 1 つしか作りません（タスクフォルダの `.tco-add-<ハッシュ>.lock` で 1 台の機械の中の tco を 1 つずつ通します。止まった tco が残したロックは、30 秒より古くて持ち主がもう動いていない時はすぐ、そうでなければ待っている tco が 30 秒変わらないのを見た時に外すので、待っている tco はその後に進みます。40 秒待っても空かなければ `conflict` で何も書かずに exit 1。機械がスリープしていた間は待った時間に数えません）。
 - 同じ日に同じ目印のタスクが 2 つ以上ある時（2 台の端末で取り込んで同期で合わさった時など）は、パスの順で最初の 1 つを返し、`warnings` に `duplicate-external-marker` を出します。どれも書き換えません。

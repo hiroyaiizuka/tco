@@ -61,17 +61,24 @@ export class FrontmatterService {
    * The note's external marker as Obsidian reads the frontmatter (YAML 1.2), given `data` as parseString read the
    * same text. An unquoted `2026-12-14` or `123_456` stays that string and `12345` is a number, as the plugin sees
    * them, so a marker keeps its meaning after the plugin rewrites the block and drops the quotes YAML 1.2 does not
-   * need. A block Obsidian cannot read is read as written. The one reader behind tco list, tco show and tco add's lookup.
+   * need. A block Obsidian cannot read is read as written; one neither reads has no marker (the task is still
+   * listed). The one reader behind tco list, tco show and tco add's lookup.
    */
   externalMarkerOf(raw: string, data: Record<string, unknown>): ExternalMarker | null {
     if (!Object.hasOwn(data, EXTERNAL_SOURCE_KEY) || !Object.hasOwn(data, EXTERNAL_ID_KEY)) return null;
-    let frontmatter: Record<string, unknown>;
     try {
-      frontmatter = hasObsidianFrontMatter(raw) ? readFrontMatter(raw) : this.readAsWritten(raw).data;
+      return markerOfFrontmatter(hasObsidianFrontMatter(raw) ? readFrontMatter(raw) : this.readAsWritten(raw).data);
     } catch {
-      frontmatter = this.readAsWritten(raw).data;
+      return this.markerAsWritten(raw);
     }
-    return markerOfFrontmatter(frontmatter);
+  }
+
+  private markerAsWritten(raw: string): ExternalMarker | null {
+    try {
+      return markerOfFrontmatter(this.readAsWritten(raw).data);
+    } catch {
+      return null;
+    }
   }
 
   /**

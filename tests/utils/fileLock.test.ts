@@ -201,7 +201,7 @@ describe('withFileLock', () => {
     expect(readdirSync(dir)).toEqual([]);
   });
 
-  it('keeps waiting through a sleep of the machine, counting at most a second of it, and runs once the holder is done', async () => {
+  it('keeps waiting through a sleep of the machine, counting at most five seconds of it, and runs once the holder is done', async () => {
     writeFileSync(lock, `${process.pid} ${'f'.repeat(24)}`);
     const realNow = performance.now.bind(performance);
     const realDateNow = Date.now.bind(Date);
@@ -222,7 +222,7 @@ describe('withFileLock', () => {
       await expect(withFileLock(lock, async () => {
         events.push('waiter in');
         return 'ran';
-      }, { waitMs: 2_000, staleMs: 60_000, pollMs: 5 })).resolves.toBe('ran');
+      }, { waitMs: 8_000, staleMs: 60_000, pollMs: 5 })).resolves.toBe('ran');
     } finally {
       clearTimeout(holderDone);
       for (const spy of spies) spy.mockRestore();

@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks';
 /** How long to wait for a lock another process holds, and when a lock file counts as left behind. */
 export interface LockTiming {
   /**
-   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts a second at
+   * Give up after waiting this long for the holder, counted while awake (a sleep of the machine counts five seconds at
    * most). Longer than staleMs, so a lock left behind never stops a waiter.
    */
   readonly waitMs: number;
@@ -93,8 +93,12 @@ async function unlinkIfPresent(path: string): Promise<void> {
   await unlink(path).catch(() => undefined);
 }
 
-/** The most one step between two looks counts: a machine that slept between them adds no more. */
-const MAX_STEP_MS = 1_000;
+/**
+ * The most one step between two looks counts: a machine that slept between them adds no more. Longer than a slow
+ * disk takes for a look, and short enough that a holder asleep too refreshes (every staleMs / 3) before a waiter
+ * that woke with it counts staleMs.
+ */
+const MAX_STEP_MS = 5_000;
 
 /**
  * The time a waiter spends awake, step by step between its looks on the monotonic clock, each step counted up to
