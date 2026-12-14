@@ -41,7 +41,7 @@ const GOAL_COMMANDS = [
   'tco --vault \'/v\' project list --json',
   '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
   'tco --vault \'/v\' goal edit \'TaskChute/Goals/Goal - 講座を出す.md\' --purpose=\'<目的>\' --success-line=\'<達成ライン>\' --dry-run --json',
-  '# わかったこと・決めたことを記録する（`log`。日付は tco が今日の日付を頭に付けるので、本文には書かない）',
+  '# わかったこと・決めたことを記録する（`log`。tco が今日の日付を頭に付ける。日付は選べないので、別の日に決めたことなら本文にその日付を書く）',
   'tco --vault \'/v\' goal log \'TaskChute/Goals/Goal - 講座を出す.md\' --dry-run --json -- \'<記録の1行>\'',
   '```',
 ];
@@ -234,7 +234,7 @@ describe('goalTalkPrompt parity with TaskChute plugin v3.1.3 (1ac4f7be)', () => 
       'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：',
       '```sh',
       QUOTING,
-      '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
+      '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く。タスク名をプロジェクトのノート名と同じにしない）',
       'tco --vault \'/v\' add --project=\'[[Project - 告知と集客]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
       '```',
     ].join('\n');
@@ -283,7 +283,7 @@ describe('goalTalkPrompt parity with TaskChute plugin v3.1.3 (1ac4f7be)', () => 
       QUOTING,
       '# このプロジェクトの AI への指示を書く（`update.instructions`）',
       'tco --vault \'/v\' project edit \'TaskChute/Projects/Project - 告知と集客.md\' --instructions=\'<AIへの指示>\' --dry-run --json',
-      '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
+      '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く。タスク名をプロジェクトのノート名と同じにしない）',
       'tco --vault \'/v\' add --project=\'[[Project - 告知と集客]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
       '```',
       '※ `update.content`（プロジェクトのノートの本文）はファイルを直接書き換えず、見出しに沿った本文案をこのターミナルに出して私に確認してください。',

@@ -113,10 +113,10 @@ export class TalkService {
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles);
 
-    // `tco project list`'s linkValue: `[[note name]]` as the plugin writes it (the path only when another note has
-    // the name). Not the vault path form: the plugin's task list matches the link against project note names only.
-    const linktext = shortestLinktext(target.path, countNoteNames(vaultFiles));
-    const projectLinkValue = `[[${linktext}]]`;
+    // `tco project list`'s linkValue, taken from the same lookup: `[[note name]]` as the plugin writes it (the path
+    // only when another note has the name). Not the vault path form: the plugin's task list matches note names only.
+    const projectLinkValue = target.linkValue;
+    const linktext = projectLinkValue.slice(2, -2);
     const sampleTaskPath = taskFolder ? `${taskFolder}/task.md` : 'task.md';
     const linkUnresolvable = FORBIDDEN_WIKILINK_CHARS.test(linktext) ||
       resolveTaskProjectPath(sampleTaskPath, { project: projectLinkValue }, vaultFiles) !== target.path;

@@ -121,7 +121,7 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
     ...linked,
     '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
     `${tco} goal edit ${goalArg} --purpose=${slot('目的')} --success-line=${slot('達成ライン')} --dry-run --json`,
-    '# わかったこと・決めたことを記録する（`log`。日付は tco が今日の日付を頭に付けるので、本文には書かない）',
+    '# わかったこと・決めたことを記録する（`log`。tco が今日の日付を頭に付ける。日付は選べないので、別の日に決めたことなら本文にその日付を書く）',
     `${tco} goal log ${goalArg} --dry-run --json -- ${slot('記録の1行')}`,
   ], new Set(target.linkUnresolvable ? ['goalLink'] : []));
 }
@@ -151,8 +151,8 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
   } else {
     examples.push(
       mode === 'brainstorm'
-        ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）'
-        : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
+        ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く。タスク名をプロジェクトのノート名と同じにしない）'
+        : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く。タスク名をプロジェクトのノート名と同じにしない）',
       `${tco} add --project=${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
     );
   }
