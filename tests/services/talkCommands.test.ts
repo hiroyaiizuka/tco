@@ -21,7 +21,7 @@ const PROJECT_LINK_NOTE =
 const PROJECT_PATH_CONTROL_NOTE =
   `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、AI への指示を書くコマンドは載せていません。書き込む前にフォルダ名の変更を私に相談し、${RETAKE}`;
 const PROJECT_INSTRUCTIONS_NOTE =
-  '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
+  '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、古い形の指示ノートで新しい AI の部屋に移る、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
 const PROJECT_CONTROL_NOTE =
   `※ このプロジェクトのノートのパスに改行などの制御文字を含むため、このプロジェクトを指すコマンドは載せていません。書き込む前にノート名やフォルダ名の変更を私に相談し、${RETAKE}`;
 const VAULT_CONTROL_NOTE =

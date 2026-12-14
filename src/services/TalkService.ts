@@ -12,7 +12,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { GOAL_SETUP_WARNINGS, type GoalService, type GoalWarning } from './GoalService.js';
 import type { ProjectService, ProjectWarning } from './ProjectService.js';
-import { instructionsEditTarget } from './ProjectEditService.js';
+import type { InstructionsTarget, ProjectEditService } from './ProjectEditService.js';
 import { GOAL_LINK_KEY, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
@@ -26,7 +26,7 @@ import {
 } from './talkVault.js';
 import { FORBIDDEN_WIKILINK_CHARS, listVaultAndTaskFiles } from './taskParent.js';
 import { taskNoteName } from '../utils/taskTitle.js';
-import { TcoError } from '../utils/tcoError.js';
+import { nodeErrnoOf, TcoError } from '../utils/tcoError.js';
 import { countNoteNames, readWikilinkPath, resolveLink, shortestLinktext } from '../utils/wikilink.js';
 
 export type { TalkMode };
@@ -67,32 +67,13 @@ export function parseTalkRequest(kind: 'Goal' | 'Project', query: string, mode: 
   return { query, mode };
 }
 
-/**
- * Whether `tco project edit --instructions` would write somewhere other than `shown`, the AI instructions the prompt
- * names (null: none, so edit making a new room is the same): edit reads the note with merge keys and resolves the link
- * against Markdown notes only. True too when edit could not run on the note (unreadable, or frontmatter it cannot load).
- */
-function writesInstructionsElsewhere(
-  note: ParsedObsidianNote,
-  projectPath: string,
-  shown: string | null,
-  editVaultFiles: readonly string[],
-): boolean {
-  if (!note.readable) return true;
-  try {
-    return instructionsEditTarget(note.raw, projectPath, editVaultFiles) !== shown;
-  } catch (error) {
-    if (error instanceof TcoError) return true;
-    throw error;
-  }
-}
-
 export class TalkService {
   constructor(
     private readonly vault: VaultService,
     private readonly pathService: PathService,
     private readonly goalService: GoalService,
     private readonly projectService: ProjectService,
+    private readonly projectEditService: ProjectEditService,
   ) {}
 
   async goalTalk({ query, mode }: TalkRequest): Promise<TalkResult> {
@@ -119,7 +100,7 @@ export class TalkService {
   }
 
   async projectTalk({ query, mode }: TalkRequest): Promise<TalkResult> {
-    const { project: target, vaultFiles: editVaultFiles } = await this.projectService.findProject(query);
+    const { project: target, vaultFiles: editVaultFiles, projectPaths } = await this.projectService.findProject(query);
     const goalsFolder = this.goalService.isEnabled() ? this.goalService.getGoalsFolder() : null;
     const taskFolder = this.pathService.getTaskFolderPath();
     const { vaultFiles, taskFiles, walkedFolders } = await this.listVaultFiles(goalsFolder);
@@ -134,7 +115,7 @@ export class TalkService {
     const otherFiles = this.otherFilesOnce(walkedFolders);
     const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
     const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
-    const instructionsElsewhere = writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles);
+    const instructionsElsewhere = await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
     const { goalName, goalPathBlock } = this.resolveProjectGoal(target.path, note.frontmatter, loadedGoals, vaultFiles, warnings);
     const existingTasks = await listObsidianProjectTaskNames(this.vault, target.path, taskFiles, vaultFiles, otherFiles);
 
@@ -199,11 +180,6 @@ export class TalkService {
   }
 
   /**
-   * Matches plugin `ProjectInstructionsStore.findNote`: the vault path of the file
-   * `ai_instructions` links to, of any kind (getFirstLinkpathDest gives any TFile),
-   * even when AGENTS.md is empty.
-   */
-  /**
    * The files that are not in vaultFiles, of every other kind: the complement of listMarkdownFiles (which keeps only
    * names ending in lower-case `.md`, so `AGENTS.MD` is here). Walked from the root and the folders vaultFiles was
    * walked from, so both lists cover the same folders; listed once, and only when first asked for.
@@ -217,6 +193,11 @@ export class TalkService {
     };
   }
 
+  /**
+   * Matches plugin `ProjectInstructionsStore.findNote`: the vault path of the file
+   * `ai_instructions` links to, of any kind (getFirstLinkpathDest gives any TFile),
+   * even when AGENTS.md is empty.
+   */
   private async resolveInstructionsPath(
     projectPath: string,
     frontmatter: Record<string, unknown>,
@@ -236,6 +217,30 @@ export class TalkService {
       return null;
     }
     return target;
+  }
+
+  /**
+   * Whether `tco project edit --instructions` would write somewhere other than `shown`, the AI instructions the prompt
+   * names: it must rewrite that file in place, or make a new AI room when the prompt names none (as the plugin's save
+   * does). Edit decides with ProjectEditService.instructionsTarget (merge keys read, Markdown notes only), refuses a
+   * link to a project note and moves an old instructions note into a new room. True too when edit could not run.
+   */
+  private async writesInstructionsElsewhere(
+    note: ParsedObsidianNote,
+    projectPath: string,
+    shown: string | null,
+    vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
+  ): Promise<boolean> {
+    if (!note.readable) return true;
+    let target: InstructionsTarget;
+    try {
+      target = await this.projectEditService.instructionsTarget(note.raw, projectPath, vaultFiles, projectPaths);
+    } catch (error) {
+      if (error instanceof TcoError || nodeErrnoOf(error) !== undefined) return true;
+      throw error;
+    }
+    return shown === null ? target.kind !== 'new-room' : !(target.kind === 'in-place' && target.path === shown);
   }
 
   private resolveProjectGoal(

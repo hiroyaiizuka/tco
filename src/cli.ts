@@ -166,6 +166,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const goalService = new GoalService(vault, pathService, frontmatterService, settingsService);
   const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService, goalService);
   const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
+  const projectEditService = new ProjectEditService(vault, pathService, frontmatterService, projectService);
 
   const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
   const uriDispatchService = plan ? new PlannedUriDispatchService(plan) : new UriDispatchService();
@@ -200,9 +201,9 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     goalLogService: new GoalLogService(vault, goalService, taskMutationService),
     projectService,
     projectCreateService: new ProjectCreateService(vault, pathService, settingsService, goalService),
-    projectEditService: new ProjectEditService(vault, pathService, frontmatterService, projectService),
+    projectEditService,
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
-    talkService: new TalkService(vault, pathService, goalService, projectService),
+    talkService: new TalkService(vault, pathService, goalService, projectService, projectEditService),
     todayService: new TodayService(
       vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, aiRunLogService, goalService, projectService,
     ),

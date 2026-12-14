@@ -3,7 +3,7 @@ import { itWithPosixPermissions } from '../permissions';
 import { type TalkJsonBody, talkHarness } from './talkHarness';
 import { exampleArgs, exampleLines } from '../../e2e/talkExamples';
 
-const INSTRUCTIONS_ELSEWHERE_NOTE = '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
+const INSTRUCTIONS_ELSEWHERE_NOTE = '※ このプロジェクトの AI への指示（`ai_instructions` のリンク先）と、tco が指示を書き込むファイルが同じにならない（Markdown 以外のファイルを指している、古い形の指示ノートで新しい AI の部屋に移る、frontmatter の書き方がプラグインと違うなど）ため、AI への指示を書くコマンドは載せていません。指示を変える前に、どのファイルに書くかを私と確かめてください。';
 
 describe('tco project talk (LEV-472)', () => {
   const { sandbox, runJson, writeNote, seedHierarchy } = talkHarness();
@@ -185,8 +185,18 @@ describe('tco project talk (LEV-472)', () => {
         '---',
         '',
       ].join('\n'));
+      // project edit moves an old instructions note into a new AI room, and refuses a link to a project note.
+      await writeNote('AI/Legacy の指示.md', '---\ntaskchute_kind: project-instructions\n---\n古い指示\n');
+      await writeNote('TaskChute/Projects/Project - Legacy.md', '---\nai_instructions: "[[AI/Legacy の指示]]"\n---\n');
+      await writeNote('TaskChute/Projects/Project - Self.md', '---\nai_instructions: "[[Project - Self]]"\n---\n');
 
-      const shown: Record<string, string | null> = { Pdf: 'AI/rules.pdf', Upper: 'AI/A.MD', Merged: null };
+      const shown: Record<string, string | null> = {
+        Pdf: 'AI/rules.pdf',
+        Upper: 'AI/A.MD',
+        Merged: null,
+        Legacy: 'AI/Legacy の指示.md',
+        Self: 'TaskChute/Projects/Project - Self.md',
+      };
       for (const [name, file] of Object.entries(shown)) {
         const res = await runJson('project', 'talk', name);
         expect(res.exitCode).toBeUndefined();
