@@ -834,9 +834,6 @@ export function createProgram(): Command {
     .description('Print the AI session prompt for brainstorming or advancing a goal (reads only; writes nothing)')
     .argument('<goal>', 'Vault path, note name, or display name (without goalTitlePrefix) of the goal')
     .option('--mode <mode>', 'Session mode: brainstorm (default) or advance');
-  goal.hook('preSubcommand', () => {
-    goalTalkGiven.clear();
-  });
   goalTalk.on('option:mode', () => goalTalkGiven.add('mode'));
   goalTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
     const mode = goalTalkGiven.has('mode') ? cmdOpts.mode : undefined;
@@ -915,9 +912,6 @@ export function createProgram(): Command {
     .description('Print the AI session prompt for brainstorming or advancing a project (reads only; writes nothing)')
     .argument('<project>', 'Vault path, note name, or display name of the project')
     .option('--mode <mode>', 'Session mode: brainstorm (default) or advance');
-  project.hook('preSubcommand', () => {
-    projectTalkGiven.clear();
-  });
   projectTalk.on('option:mode', () => projectTalkGiven.add('mode'));
   projectTalk.action(async (query: string, cmdOpts: { mode?: string }) => {
     const mode = projectTalkGiven.has('mode') ? cmdOpts.mode : undefined;

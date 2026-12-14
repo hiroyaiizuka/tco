@@ -63,7 +63,7 @@ describe('tco project talk (LEV-472)', () => {
       const advance = await runJson('project', 'talk', 'Project - C#', '--mode', 'advance');
       expect(advance.exitCode).toBeUndefined();
       expect(advance.body.target?.path).toBe('TaskChute/Projects/Project - C#.md');
-      expect(advance.body.prompt).toContain('※ このプロジェクト名は [[リンク]] で参照できない文字を含むため');
+      expect(advance.body.prompt).toContain('※ このプロジェクトの [[リンク]] がこのプロジェクトに戻らない（名前にリンクで使えない文字がある、同じ名前のノートがあるなど）ため');
       expect(advance.body.prompt).not.toContain('--project');
       expect(advance.body.prompt).not.toContain('```sh');
 

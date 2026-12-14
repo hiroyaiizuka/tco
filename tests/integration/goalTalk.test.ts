@@ -115,7 +115,7 @@ describe('tco goal talk (LEV-472)', () => {
 
       const res = await runJson('goal', 'talk', 'C# 学習');
       expect(res.exitCode).toBeUndefined();
-      expect(res.body.prompt).toContain('※ このゴール名は [[リンク]] で参照できない文字を含むため');
+      expect(res.body.prompt).toContain('※ このゴールの [[リンク]] がこのゴールに戻らない（名前にリンクで使えない文字がある、同じ名前のノートがあるなど）ため');
       expect(res.body.prompt).not.toMatch(/ goal add | add --goal=| project add | project list /);
       expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal edit 'TaskChute/Goals/Goal - C# 学習.md' --purpose=`);
       expect(res.body.prompt).toContain(`tco --vault '${sandbox.vault}' goal log 'TaskChute/Goals/Goal - C# 学習.md' --dry-run --json -- '<記録の1行>'`);
