@@ -118,7 +118,7 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
       expect(await rowOf('tc-task-hand')).toMatchObject({ externalSource: null, externalId: null });
     });
 
-    it('is not stopped by a frontmatter Obsidian cannot read when no line of it starts with a marker key', async () => {
+    it('is not stopped by a frontmatter Obsidian cannot read that holds neither "external_" nor an escape', async () => {
       await box.write(`${TASKS}/手.md`, note(['note: "x"#c']));
 
       expect((await add('abc')).body).toMatchObject({ success: true, alreadyExists: false });

@@ -138,7 +138,7 @@ describe('readExternalMarker', () => {
   it.each([
     ['a comment right after a quoted value', 'note: "x"#c'],
     ['the same key twice once a date stays a string', '2026-12-14: a\n\'2026-12-14\': b'],
-  ])('cannot decide with %s, which Obsidian cannot read, when a line starts with a marker key', (_case, line) => {
+  ])('cannot decide with %s, which Obsidian cannot read, in a block with a marker key', (_case, line) => {
     for (const id of ['123_457', '0o16', 'abc']) {
       expect(readExternalMarker(noteWith(['external_source: gcal', `external_id: ${id}`, line]))).toEqual({ kind: 'undecidable' });
     }

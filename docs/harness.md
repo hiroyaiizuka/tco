@@ -39,7 +39,7 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `tests/integration/add-external-notes.test.ts` › a note it cannot read › stops the add with io_error, naming it and writing nothing… | ファイルの `0o000` が読み取りを止めない（読み込みの失敗そのものは、`readFile` が EIO を返すテストとして Windows でも回る） |
 | `tests/utils/fileLock.foreign.test.ts` › at the lock path… › a symbolic link…（2 つ）・a FIFO、at the breaker path of a dead lock… › a FIFO・a symbolic link | ファイルへのシンボリックリンクを作るのに特権が要る。FIFO が無い（中身・大きさ・フォルダ・ハードリンクのテストは Windows でも回る） |
 | `tests/integration/add-external-lock.test.ts` › something at the lock path… › is left alone… when it is a link to outside the vault・when it is a FIFO・when a FIFO is at the breaker path of a dead lock | 同上 |
-| `tests/integration/add-external-lock.test.ts` › a task folder another program replaces while the add waits › by a link to a folder outside the vault… | フォルダへのリンクを作るのに特権が要る（同じパスに別のフォルダを置き直すテストは Windows でも回る） |
+| `tests/integration/add-external-folder.test.ts` › a task folder another program replaces while the add waits › by a link to a folder outside the vault… | フォルダへのリンクを作るのに特権が要る（同じパスに別のフォルダを置き直すテストは Windows でも回る） |
 | `tests/services/VaultService.test.ts` › writeFile › keeps the mode of the file it replaces | `0o600` のモードが残らない（置き換えて一時ファイルを残さない半分は、別のテストとして Windows でも回る） |
 
 ## CLI E2E

@@ -1,5 +1,5 @@
 import { spawnSync, type ChildProcess } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
@@ -259,52 +259,6 @@ describe('tco add --source / --source-id: the task folder\'s lock', () => {
       `(${process.pid}): an earlier process that had the same pid left it, and tco does not take a lock from a pid that ` +
       `runs; nothing was written for ${MARKER_OPTIONS}. Run the command again. If no other tco is running, remove the file by hand.`);
     expect(diskTree(box)).toEqual(before);
-  });
-
-  describe('a task folder another program replaces while the add waits', () => {
-    const waitingAdd = async (): Promise<Promise<Awaited<ReturnType<typeof addMarked>>>> => {
-      const holder = holdLock();
-      const seen = askedWhetherRuns(holder.pid as number);
-      const run = addMarked('会議', LONG);
-      await seen;
-      // The add saw the live holder and waits; the folder is replaced before it looks again.
-      renameSync(box.path(TASKS), box.path(`${TASKS}.moved`));
-      return run;
-    };
-    const expectStopped = (run: Awaited<ReturnType<typeof addMarked>>): void => {
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({ success: false, code: 'conflict' });
-      expect(run.body.error).toBe(`The task folder ${TASKS} was moved, removed or replaced by a link while this add waited ` +
-        `for its lock, so tco made and removed no file there after that; nothing was written for ${MARKER_OPTIONS}. ` +
-        'Check the task folder, then run the command again.');
-    };
-
-    posixOnly('by a link to a folder outside the vault: nothing there is removed or made', async () => {
-      const outside = mkdtempSync(join(tmpdir(), 'tco-outside-'));
-      const deadLock = `${exitedPid()} ${'cd'.repeat(12)}`;
-      writeFileSync(join(outside, '.tco-add.lock'), deadLock);
-      try {
-        const run = await waitingAdd();
-        symlinkSync(outside, box.path(TASKS));
-
-        expectStopped(await run);
-        expect(readdirSync(outside)).toEqual(['.tco-add.lock']);
-        expect(readFileSync(join(outside, '.tco-add.lock'), 'utf8')).toBe(deadLock);
-      } finally {
-        rmSync(outside, { recursive: true, force: true });
-      }
-    });
-
-    it('by another folder at the same path: its dead lock is not removed, and no note is made', async () => {
-      const deadLock = `${exitedPid()} ${'cd'.repeat(12)}`;
-      const run = await waitingAdd();
-      mkdirSync(box.path(TASKS));
-      writeFileSync(box.path(LOCK), deadLock);
-
-      expectStopped(await run);
-      expect(readdirSync(box.path(TASKS))).toEqual(['.tco-add.lock']);
-      expect(readFileSync(box.path(LOCK), 'utf8')).toBe(deadLock);
-    });
   });
 
   it('leaves the files of the earlier lock names alone: it looks at no other path', async () => {

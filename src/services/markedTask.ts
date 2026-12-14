@@ -54,7 +54,7 @@ const readApart = (note: TaskNote, marker: ExternalMarker): boolean =>
 
 /**
  * The notes that keep the lookup from telling whether the marker is there: one tco could not read, and one whose
- * marker it cannot read (Obsidian cannot read its frontmatter and a line of it starts with a marker key) or that
+ * marker it cannot read (Obsidian cannot read its frontmatter, which holds `external_` or an escape in double quotes) or that
  * holds this very marker while tco's task reader reads its frontmatter apart from Obsidian (not at all, or other keys).
  */
 function refuseUnsureNotes(notes: readonly TaskNote[], marker: ExternalMarker, dateKey: string): void {
@@ -162,20 +162,25 @@ function foreignMessage(taskFolderPath: string, err: ForeignLockError, marker: E
     'folder; then run the command again.';
 }
 
-/** The task folder changed while the add waited for its lock (before) or held it (after its look again and write). */
-function folderChangedMessage(taskFolderPath: string, err: FolderChangedError, marker: ExternalMarker): string {
+/** What a marked add came to: the task already on the day, or what `write` returned. */
+export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly written: W };
+
+/**
+ * The task folder changed while the add waited for its lock (no outcome yet) or held it: then the lock is released
+ * only after the look again and the write, so what the add came to is known and said.
+ */
+function folderChangedMessage(taskFolderPath: string, marker: ExternalMarker, outcome?: MarkedOutcome<unknown>): string {
   const changed = `The task folder ${taskFolderPath} was moved, removed or replaced by a link while this add`;
-  if (!err.held) {
+  if (!outcome) {
     return `${changed} waited for its lock, so tco made and removed no file there after that; nothing was written for ` +
       `${markerOptions(marker)}. Check the task folder, then run the command again.`;
   }
-  return `${changed} held its lock, so tco did not remove ${taskFolderPath}/${ADD_LOCK_NAME}. The add may have written ` +
-    `its task for ${markerOptions(marker)} before that: check the task folder, then run the command again (it answers ` +
-    'with the task when it is there).';
+  const came = 'found' in outcome
+    ? `found ${markerOptions(marker)} already on ${outcome.found.date} in ${outcome.found.task.filePath} and wrote nothing for it`
+    : `wrote its task for ${markerOptions(marker)}`;
+  return `${changed} held its lock, after the add ${came}, so tco did not remove ${taskFolderPath}/${ADD_LOCK_NAME}. ` +
+    'Check the task folder, then run the command again (it answers with the task when it is there).';
 }
-
-/** What a marked add came to: the task already on the day, or what `write` returned. */
-export type MarkedOutcome<W> = { readonly found: MarkedTaskFound } | { readonly written: W };
 
 /**
  * Look the marker up again and, when it is not on the day, `write`, while no other marked add into
@@ -191,14 +196,16 @@ export async function lookAgainAndWrite<W>(
 ): Promise<MarkedOutcome<W>> {
   const { marker, dateKey, now } = lookup;
   const look = () => findMarkedTask(services.taskLoaderService, marker, dateKey, now);
+  const underLock: { outcome?: MarkedOutcome<W> } = {};
   try {
     return await services.vault.withLockIn(taskFolderPath, ADD_LOCK_NAME, async (): Promise<MarkedOutcome<W>> => {
       const found = await look();
-      return found ? { found } : { written: await write() };
+      underLock.outcome = found ? { found } : { written: await write() };
+      return underLock.outcome;
     }, timing);
   } catch (err) {
     if (err instanceof ForeignLockError) throw new TcoError('conflict', foreignMessage(taskFolderPath, err, marker));
-    if (err instanceof FolderChangedError) throw new TcoError('conflict', folderChangedMessage(taskFolderPath, err, marker));
+    if (err instanceof FolderChangedError) throw new TcoError('conflict', folderChangedMessage(taskFolderPath, marker, underLock.outcome));
     if (!(err instanceof LockBusyError)) throw err;
     const found = await look();
     if (found) return { found };
