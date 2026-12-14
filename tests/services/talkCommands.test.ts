@@ -168,7 +168,8 @@ describe('Plan A tco commands (talkCommands)', () => {
       const lines = [
         ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: 'Goals/G.md', linkUnresolvable: false }),
         ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
-      ].filter(line => line.startsWith('tco '));
+      ].filter(line => line.startsWith('tco --vault '));
+      expect(lines).toHaveLength(8);
       for (const line of lines) {
         const slots = line.match(slot)?.length ?? 0;
         const filled = line.replace(slot, value.replace(/'/g, '\'\\\'\''));
@@ -185,7 +186,8 @@ describe('Plan A tco commands (talkCommands)', () => {
       const lines = [
         ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: '-Vision/G.md', linkUnresolvable: false }),
         ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false }, 'brainstorm'),
-      ].filter(line => line.startsWith('tco '));
+      ].filter(line => line.startsWith('tco --vault '));
+      expect(lines).toHaveLength(8);
       for (const line of lines) {
         expect({ line, spaced: line.match(/ --(?:parent|purpose|success-line|goal|instructions|project) /g) }).toEqual({ line, spaced: null });
       }
