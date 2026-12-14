@@ -10,8 +10,11 @@
  */
 
 const COMMAND_HEADING = 'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：';
-/** First line of the sh block: the AI fills `'<…>'` in place, so `$`, `` ` `` and `"` in what it writes stay as text. */
-const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）';
+/**
+ * First line of the sh block: the AI fills `'<…>'` in place, so `$`, `` ` `` and `"` in what it writes stay as
+ * text; names and lines come after `--`, so one that starts with `-` is not read as an option.
+ */
+const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）。-- より後ろは名前や文として読まれる（- で始まってもよい）';
 const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
 
 const NOTES = {
@@ -100,11 +103,11 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
     ? []
     : [
         '# 子ゴールを足す（`goals`）',
-        `${tco} goal add ${slot('子ゴール名')} --parent ${goal} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json`,
+        `${tco} goal add --parent ${goal} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json -- ${slot('子ゴール名')}`,
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        `${tco} add ${slot('タスク名')} --goal ${goal} --date YYYY-MM-DD --dry-run --json`,
+        `${tco} add --goal ${goal} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        `${tco} project add ${slot('プロジェクト名')} --goal ${goal} --dry-run --json`,
+        `${tco} project add --goal ${goal} --dry-run --json -- ${slot('プロジェクト名')}`,
         `${tco} project list --json`,
       ];
   return commandBlock([
@@ -112,7 +115,7 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
     '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
     `${tco} goal edit ${goalArg} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --dry-run --json`,
     '# わかったこと・決めたことを記録する（`log`）',
-    `${tco} goal log ${goalArg} ${slot('記録の1行')} --dry-run --json`,
+    `${tco} goal log ${goalArg} --dry-run --json -- ${slot('記録の1行')}`,
   ], new Set(target.linkUnresolvable ? ['goalLink'] : []));
 }
 
@@ -143,7 +146,7 @@ export function projectCommandLines(target: ProjectCommandTarget, mode: 'brainst
       mode === 'brainstorm'
         ? '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）'
         : '# タスクをこのプロジェクトにつないで足す（`date` が null／未定なら `--date` を省く）',
-      `${tco} add ${slot('タスク名')} --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json`,
+      `${tco} add --project ${shellQuote(target.projectLinkValue)} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
     );
   }
   return commandBlock(examples, notes);

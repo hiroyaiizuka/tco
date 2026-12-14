@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { type TestInfo, test as base, expect } from '@playwright/test';
-import { type RunResult, assertBuilt, runTco } from '../e2e/tco';
+import { type RunResult, assertBuilt, runTco, runTcoAsWritten } from '../e2e/tco';
 import { type ObsidianLanguage, type ObsidianSession, type VaultSeed, launchObsidian } from './obsidian/launch';
 
 export { expect };
@@ -12,6 +12,8 @@ export interface Tco {
   /** tco's own home folder (its ~/.tcorc and deviceId live here). */
   home: string;
   run(...args: string[]): RunResult;
+  /** Run `args` exactly as given (they carry their own --vault, and may end in `-- <operand>`). */
+  runAsWritten(...args: string[]): RunResult;
   /** Run with --json; fails the test unless tco exits 0. */
   json<T = Record<string, unknown>>(...args: string[]): T;
 }
@@ -125,6 +127,7 @@ export const test = base.extend<Fixtures>({
     const tco: Tco = {
       home: tcoHome,
       run: (...args) => runTco(target, args),
+      runAsWritten: (...args) => runTcoAsWritten(target, args),
       json: <T>(...args: string[]) => {
         const result = runTco(target, [...args, '--json']);
         expect(result.status, `tco ${args.join(' ')}\n${result.stdout}${result.stderr}`).toBe(0);

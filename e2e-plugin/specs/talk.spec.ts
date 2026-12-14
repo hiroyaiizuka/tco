@@ -130,7 +130,10 @@ test('tco goal talk / project talk prompts and Plan A commands integrate end-to-
     const args = exampleArgs(line, values);
     expect(args.slice(0, 2)).toEqual(['--vault', vault]);
     expect(args).toContain('--dry-run');
-    return tco.json<T>(...(live ? args.filter(arg => arg !== '--dry-run') : args));
+    expect(args).toContain('--json');
+    const result = tco.runAsWritten(...(live ? args.filter(arg => arg !== '--dry-run') : args));
+    expect(result.status, `${line}\n${result.stdout}${result.stderr}`).toBe(0);
+    return JSON.parse(result.stdout) as T;
   };
   const goalAddLine = exampleLine(goalBrainstorm.prompt, vault, 'goal add');
   const instructionsLine = exampleLine(projectBrainstorm.prompt, vault, 'project edit');

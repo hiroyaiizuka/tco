@@ -10,7 +10,7 @@ import {
 // Plan A (tco only): the `tco` commands in `goal talk` / `project talk`, and what is left out when a value cannot be used.
 
 const HEADING = 'tco での書き方（先に `--dry-run` で見せて、私が OK したら `--dry-run` を外して実行）：';
-const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）';
+const QUOTING = '# \'<…>\' は外側の \' を残して中身だけ書き換える（中の \' は \'\\\'\' と書く。$ や ` をシェルに展開させないため）。-- より後ろは名前や文として読まれる（- で始まってもよい）';
 const RETAKE = '名前を変えたら、この依頼文を出した tco のコマンドを新しい名前で打ち直して取り直してください。';
 const GOAL_LINK_NOTE =
   `※ このゴール名は [[リンク]] で参照できない文字を含むため、子ゴール・タスク・プロジェクトをこのゴールにつなぐコマンドは載せていません。つなぐ前にノート名の変更を私に相談し、${RETAKE}`;
@@ -46,16 +46,16 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# 子ゴールを足す（`goals`）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal add \'<子ゴール名>\' --parent \'-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --due YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal add --parent \'-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --due YYYY-MM-DD --dry-run --json -- \'<子ゴール名>\'',
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v a/b\'\\\'\'c\' add \'<タスク名>\' --goal \'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' add --goal \'-Goals/-G.md\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '# プロジェクトを作ってこのゴールにつなぐ（同じ名前でも番号を足して新しく作られるので、打ち直す前に次の行の `project list` で確かめる）',
-        'tco --vault \'/v a/b\'\\\'\'c\' project add \'<プロジェクト名>\' --goal \'-Goals/-G.md\' --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' project add --goal \'-Goals/-G.md\' --dry-run --json -- \'<プロジェクト名>\'',
         'tco --vault \'/v a/b\'\\\'\'c\' project list --json',
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
         'tco --vault \'/v a/b\'\\\'\'c\' goal edit \'./-Goals/-G.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
-        'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' \'<記録の1行>\' --dry-run --json',
+        'tco --vault \'/v a/b\'\\\'\'c\' goal log \'./-Goals/-G.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
       ]);
     });
@@ -68,7 +68,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
         'tco --vault \'/v\' goal edit \'Goals/Goal - C#.md\' --purpose \'<目的>\' --success-line \'<達成ライン>\' --dry-run --json',
         '# わかったこと・決めたことを記録する（`log`）',
-        'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' \'<記録の1行>\' --dry-run --json',
+        'tco --vault \'/v\' goal log \'Goals/Goal - C#.md\' --dry-run --json -- \'<記録の1行>\'',
         '```',
         GOAL_LINK_NOTE,
       ]);
@@ -101,7 +101,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '# このプロジェクトの AI への指示を書く（`update.instructions`）',
         'tco --vault \'/v\' project edit \'./-Projects/-P.md\' --instructions \'<AIへの指示>\' --dry-run --json',
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add \'<タスク名>\' --project \'[[-P]]\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v\' add --project \'[[-P]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '```',
         CONTENT_NOTE,
       ]);
@@ -133,7 +133,7 @@ describe('Plan A tco commands (talkCommands)', () => {
         '```sh',
         QUOTING,
         '# タスクをこのプロジェクトにつないで足す（`tasks`。`date` が null／未定なら `--date` を省く）',
-        'tco --vault \'/v\' add \'<タスク名>\' --project \'[[X]]\' --date YYYY-MM-DD --dry-run --json',
+        'tco --vault \'/v\' add --project \'[[X]]\' --date YYYY-MM-DD --dry-run --json -- \'<タスク名>\'',
         '```',
         CONTENT_NOTE,
         PROJECT_PATH_CONTROL_NOTE,

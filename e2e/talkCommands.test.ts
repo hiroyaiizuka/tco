@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative } from 'node:path';
-import { CLI, Sandbox, TCO_TZ } from './tco';
-import { exampleArgs, exampleLines, shellWords } from './talkExamples';
+import { Sandbox, runTcoAsWritten } from './tco';
+import { EXAMPLE_VALUES, exampleArgs, exampleLines, shellWords } from './talkExamples';
 
 // LEV-472 Plan A: the `tco` commands `goal talk` / `project talk` print are taken out of
 // the prompt and run as written (placeholders filled in) against the built CLI, with
@@ -34,19 +34,7 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
 
   /** dist/tco.js with HOME in the sandbox and TCO_VAULT_PATH at `defaultVault`; no --vault added. */
   function tco(defaultVault: string, args: string[]): { status: number | null; stdout: string; stderr: string } {
-    const result = spawnSync(process.execPath, [CLI, ...args], {
-      cwd: sandbox.home,
-      encoding: 'utf8',
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: sandbox.home,
-        USERPROFILE: sandbox.home,
-        TCO_VAULT_PATH: defaultVault,
-        TCO_DISABLE_LIVE_URI: '1',
-        TZ: TCO_TZ,
-      },
-    });
-    return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+    return runTcoAsWritten({ vault: defaultVault, home: sandbox.home }, args);
   }
 
   function write(vault: string, relPath: string, content: string): void {
@@ -93,7 +81,7 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     });
   }
 
-  function runExamples(vaultA: string, vaultB: string, lines: readonly string[]): void {
+  function runExamples(vaultA: string, vaultB: string, lines: readonly string[], values: Readonly<Record<string, string>> = {}): void {
     expect(lines.length).toBeGreaterThanOrEqual(8);
     for (const line of new Set(lines)) {
       const words = shellWords(line);
@@ -104,7 +92,7 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
         expect(sh.stdout.split('\0').slice(0, -1)).toEqual(words);
       }
       expect(words.slice(0, 3)).toEqual(['tco', '--vault', vaultA]);
-      const args = exampleArgs(line);
+      const args = exampleArgs(line, values);
       const res = tco(vaultB, args);
       expect({ line, status: res.status, stderr: res.stderr }).toEqual({ line, status: 0, stderr: '' });
       const body = JSON.parse(res.stdout) as PlannedJson;
@@ -144,5 +132,17 @@ describe('tco goal talk / project talk: the Plan A commands run as written (LEV-
     expect(all.join('\n')).toContain('goal edit \'./-Goals/-G.md\'');
     expect(all.join('\n')).toContain('project edit \'./-Projects/-P.md\'');
     runExamples(vaultA, vaultB, all.flatMap(exampleLines));
+  });
+
+  it('names and lines the AI fills in that start with - (they come after --)', () => {
+    const { vaultA, vaultB } = seedVaults('vault-a', { goals: 'TaskChute/Goals', projects: 'TaskChute/Projects' }, {
+      goal: 'Goal - 講座を出す',
+      project: 'Project - 告知と集客',
+    });
+    const dashed = Object.fromEntries(Object.entries(EXAMPLE_VALUES)
+      .filter(([slot]) => slot.startsWith('<'))
+      .map(([slot, value]) => [slot, `- ${value}`]));
+    const all = prompts(vaultA, vaultB, '講座を出す', '告知と集客');
+    runExamples(vaultA, vaultB, all.flatMap(exampleLines), dashed);
   });
 });
