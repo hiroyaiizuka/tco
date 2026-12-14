@@ -102,7 +102,7 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
   const linked = target.linkUnresolvable
     ? []
     : [
-        '# 子ゴールを足す（`goals`）',
+        '# 子ゴールを足す（`goals`。目的や `due` が未定ならそのオプションを省く）',
         `${tco} goal add --parent ${goal} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --due YYYY-MM-DD --dry-run --json -- ${slot('子ゴール名')}`,
         '# タスクを足す（`tasks`。`date` が null／未定なら `--date` を省く）',
         `${tco} add --goal ${goal} --date YYYY-MM-DD --dry-run --json -- ${slot('タスク名')}`,
@@ -112,7 +112,7 @@ export function goalCommandLines(target: GoalCommandTarget): string[] {
       ];
   return commandBlock([
     ...linked,
-    '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`）',
+    '# 目的や達成ラインを直す（`update.purpose` / `update.successLine`。変えない方のオプションは省く）',
     `${tco} goal edit ${goalArg} --purpose ${slot('目的')} --success-line ${slot('達成ライン')} --dry-run --json`,
     '# わかったこと・決めたことを記録する（`log`）',
     `${tco} goal log ${goalArg} --dry-run --json -- ${slot('記録の1行')}`,
