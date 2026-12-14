@@ -331,6 +331,23 @@ describe('tco add --source / --source-id', () => {
       expect(hiddenInTaskFolder(box)).toEqual([]);
     });
 
+    it('checks --goal again under the lock, and says the goal changed while this add waited', async () => {
+      await box.writeJson('.obsidian/plugins/taskchute-plus/data.json', { locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' });
+      await box.write('TaskChute/Goals/Goal - Ship.md', '---\nstatus: in-progress\n---\n## 目的\n');
+      const real = VaultService.prototype.withLock;
+      jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
+        // While this add waited for the marker's lock, another tco removed the goal.
+        unlinkSync(box.path('TaskChute/Goals/Goal - Ship.md'));
+        return real.call(this, path, fn, timing);
+      });
+
+      const run = await add('会議', '--date', MON, '--goal', 'Ship', ...GCAL);
+
+      expect(run.exitCode).toBe(1);
+      expect(run.body.error).toContain('The goal TaskChute/Goals/Goal - Ship.md changed while this add waited');
+      expect(markedNotes(box, 'gcal', 'abc')).toEqual([]);
+    });
+
     it('writes nothing when another tco took its lock over while it was paused, and says to run again', async () => {
       const real = VaultService.prototype.withLock;
       jest.spyOn(VaultService.prototype, 'withLock').mockImplementation(async function (this: VaultService, path, fn, timing) {
