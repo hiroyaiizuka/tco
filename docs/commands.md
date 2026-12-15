@@ -59,7 +59,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 
 ### タスクの指し方とエラーコード
 
-`<taskId>`（または `tco ai logs --task`）を受け取る全 18 コマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink`）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
+`<taskId>`（または `tco ai logs --task`）を受け取る全 19 コマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report`）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
 
 - **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。
 - **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。まず対象日（`--date` / `--from`、無ければ今日）のボード行から探し（同日に複製された同一 `taskId` の複数行は 1 タスクに重複排除）、0 件のときだけタスクフォルダ内の全タスクノートから探します（一時削除済みタスクの `restore` や別日タスクの `edit` も解決）。異なる `taskId` が 2 件以上一致すると `code: "ambiguous"`（`candidates` 付き）、0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。
@@ -376,7 +376,7 @@ Body:
 - `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
-- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
+- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error, runId, outcome, summary, artifacts }`。後ろの 4 つは [`tco ai report`](commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) の報告で、読み方は `tco ai logs` と同じ）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
 - `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。目印はこの 2 つで読みます。`frontmatter` の `external_id` は tco のほかのキーと同じ読み（YAML 1.1）なので、プラグインが引用符を外した `1_000` などは数に見えます。
 - 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。

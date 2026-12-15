@@ -118,8 +118,8 @@ export function registerAiCommands(
   // tco ai report [taskId] [--run <runId>] --outcome <outcome> --summary <text> [--artifact <path|URL>]...
   const aiReport = ai
     .command('report')
-    .description('Report once how the work of an AI run ended, for tco show and tco ai logs to read. An AI task the plugin ' +
-      'starts takes its task and run from TCO_TASK_ID and TCO_RUN_ID. The same report again changes nothing; another one is refused')
+    .description('Report once how the work of an AI run ended, for tco show and tco ai logs to read. ' +
+      'The same report again changes nothing; another one is refused')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (default: TCO_TASK_ID)')
     .option('--run <runId>', 'The run that reports: ai-run-<...> (default: TCO_RUN_ID, when the task is the one in TCO_TASK_ID)')
     .requiredOption('--outcome <outcome>', 'succeeded (the work asked for is done, whatever problems it found) or failed (it could not be done)')

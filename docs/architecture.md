@@ -28,6 +28,7 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える。ゴールは `taskGoal.ts`）
 │   ├─ AiScheduleService    ai schedule（AI タスクの scheduled_time と target_date を行単位で書く。起動はしない）
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
+│   ├─ AiReportService      ai report（AI の実行 1 回に 1 つの報告を書く。show・ai logs が足す項目もここで引く）。報告の形は `aiRunReport.ts`、新しい実行があるかは `aiRunHistory.ts`（実行ログを読むだけ）
 │   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`・`goalSections.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
 │   ├─ GoalCreateService    goal add（ゴールノートをプラグインの `GoalRepository.create` と同じ名前・` 2` 始まりの採番・`processFrontMatter`・テンプレートで作り、途中失敗時はロールバックする）
 │   ├─ GoalEditService      goal edit（ゴールノートの `parent_goal`・`status`・`due`・`order` を行単位で書き換え、循環親を拒否し、目的・達成ラインの節置換と `GoalRepository.move` 準拠の兄弟並び替えを行う）
@@ -61,6 +62,7 @@ tco は Obsidian の API を使わない。Vault の中のファイルを Node �
 | 実行ログ（スナップショット） | `TaskChute/Logs/YYYY-MM-tasks.json`（旧 Vault は `Log`） | `taskExecutions[日付]` に実行。プラグインだけが書く（revision 付き）。tco は読むだけ | `src/features/log/services/ExecutionLogService.ts`、`src/types/ExecutionLog.ts` |
 | 実行ログ（差分） | `TaskChute/Logs/inbox/<deviceId>/YYYY-MM.jsonl`（旧 Vault は `Log`） | 1 行 1 件の delta。tco の `stop` は自分の deviceId の inbox に追記だけする。プラグインが畳んでスナップショットに入れる | `src/features/log/services/ExecutionLogDeltaWriter.ts`、`LogReconciler.ts` |
 | AI の実行ログ | `TaskChute/AI/Logs/YYYY-MM/YYYYMMDD-HHmmss-<名前>.md` | 実行 1 回に 1 ノート。frontmatter に `task_path`・`task_name`・`host`・`status`・`mode`（terminal の時だけ）・`started_at`・`ended_at`・`exit_code`・`cost_usd`・`num_turns`・`error`。プラグインだけが書く。tco は読むだけ（show の `lastAiRun`、doctor の `ai-logs`） | `src/features/ai-task/services/AiTaskLogWriter.ts`、`src/services/PathService.ts` の `getAiLogsPath` |
+| AI の実行の報告 | `TaskChute/AI/Logs/<runId>.report.json` | 実行 1 回に 1 つ。`{ schemaVersion: 1, runId, taskId, outcome, summary, artifacts?, reportedAt }`。`tco ai report` だけが書き、プラグインは読まない。実行ログとは、ログの frontmatter の `run_id`（3.1.4 はまだ書かない）と `taskId` で結ぶ | `src/services/aiRunReport.ts`（tco） |
 | ゴールノート | `goalsFolder`（設定が無ければなし）配下（サブフォルダ含む） | frontmatter に `parent_goal`・`status`・`due`・`order`。プロジェクト・タスク側は `goal`（タスクは未設定または無効ならプロジェクトの `goal` を受け継ぐ） | `src/features/goal/GoalConfig.ts`、`GoalRepository.ts`、`EffectiveGoal.ts`、`GoalTreeData.ts`、`GoalTreeModel.ts` |
 | プロジェクトノート | `projectsFolder`（無ければ `TaskChute/Projects`、旧 Vault は `Project`）配下（サブフォルダ含む）。`taskchute_kind: project-instructions` は古い形の指示ノートで一覧から外す | frontmatter に `status`（文字列、無ければ todo）・`goal`・`goal_order`・`ai_instructions`（AI への指示のノートへのリンク。今の形は `TaskChute/AI/Projects/<名前>/AGENTS.md`）。タスク側は `project: "[[<ノート名>]]"`（古い `project_path` が残っていればそちらが先） | `src/features/project/projectName.ts`、`projectLink.ts`、`instructions/ProjectInstructionsConfig.ts`、`ProjectInstructionsStore.ts`、`ProjectInstructionsProvider.ts` |
 | 設定 | `.obsidian/plugins/taskchute-plus/data.json` | フォルダの場所・時間帯の区切り・リマインダーの既定 | `src/settings/` |
@@ -81,6 +83,12 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-16 `tco ai report`（LEV-482）は、AI の実行 1 回につき報告を 1 つ、プラグインの実行ログと同じフォルダの `<runId>.report.json` に書く（名前・オプション・`--json` の項目・ファイルのキーは本人の決定）。
+    - 実行ログに書き足さない理由：ログはプラグインの物で、実行が終わった時に丸ごと書かれる。報告は実行中に打つので、書く相手のログがまだ無い。プラグインのログの掃除と `tco ai logs` は `.md` だけを見るので、`.report.json` と `.` で始まるロックはどちらにも拾われない。古い報告の掃除はまだ無い。
+    - 最初の報告が残る：`AiReportService.report` は「先にある報告・実行ログ」で判定し、初めての報告だけロック `.tco-ai-report.lock`（`withLockIn`。1 つのフォルダに 1 つ）の中でもう一度同じ判定をしてから、`writeFileIfUnchanged(…, null)` で書く（一時ファイル → rename）。`createFile` は、ハードリンクを作れない場所では本体の名前で直接書くので、途中で落ちると半端な報告が残る。だから使わない。ロックが効かない相手（同期・ほかの機械）が rename の直前に同じ名前のファイルを置いた時だけは、防げない。
+    - 新旧は、実行ログ（`aiRunHistory.ts`）の `run_id` と `started_at` だけで決める。ID の中の時刻や順番は使わない（ID の形はプラグインが変えられる）。読めないログ・日時の無いログ・持ち主の分からないログ（`task_path` のノートが今は無い）は「新しい実行は無い」と読まず、`warning` を付けて受ける。断ると、正しい報告が失われるため。
+    - 成り立つ前提：プラグインがログに `run_id` を書く（LEV-536・LEV-537）。書くまでは、どの報告も「この `run_id` のログが無い」の `warning` 付きで受け、古い実行からの報告を断れない。書くようになっても、動いている実行はログに無いので、見分けるには実行台帳を読む（LEV-482 の残り。形が決まってから）。
+    - 崩れる条件：プラグインが、止めた実行を同じ `run_id` で続ける時（`followUp`）、続きが終わるまでログは `stopped` のままなので、その間の報告は `stale_run` になる。プラグインがログの置き場を変える・掃除を `.md` 以外に広げると、報告が見つからない・消える。
 - 2026-12-15 `tco today` の `yesterdayUnfinished` に、前日に作った `target_date` の無いタスクも入れる（LEV-527。2026-12-15 の本人決定）。前は `TodayService` が `target_date` を自分で前日と比べていたので、`tco list <前日>` に出ているタスクが抜けた。今は一覧と同じ `TaskLoaderService.isDueOn` と `isTakenOffOn` で決める（今日のために読んだノートを使うので、ノートは読み直さない）。
   - 前日の行を `loadDay` から取る形はやめた。一覧は完了ログを、パスかファイル名（表示名と比べる）が合う最初のノートに付けるので（`buildDoneInstances`。プラグインの `loadTasksForContext` と同じ選び方。LEV-517 と同じ原因で、この変更では直さない）、表示名が同じノートが 2 つあると、終えていない方が終えた物と見えて持ち越しから消える（`/code-review` の指摘。再現した）。持ち越しは、完了ログで見る。
   - 完了ログと今日の行が、どのノートの物かは `services/notesOfRecords.ts` が 1 件ごとに 1 つに決める。記録のパスにあるノート。ただし、記録の `taskId` を持つノートが別の場所にだけある時（改名の後に、元のパスへ新しいノートを作った時も）は、その最初のノート。前の「パスか `taskId` が合えば当たり」は、1 件が何枚ものノートに当たり、`taskId` が同じ写しのノートが、元のノートを終えると持ち越しから消えた。新しい決め方が選ぶノートは、必ず前の決め方でも当たりなので、1 件の記録で終えた物と見えるノートが前より増えることは無い。名前や表示名では探さない（別のタスクに当たる）。成り立つ前提：プラグインは `taskId` の無いノートにだけ `taskId` を付け（`TaskIdManager`）、画面を開いた状態の改名では完了ログのパスも書き換える（`renameTaskPath`）ので、ふつうのデータはパスで決まる。崩れる条件：`taskId` が同じ写し（手で写した物。tco の `add`・`duplicate` と、プラグインの作成・複製は作らない。プラグインで完全に消したタスクを復元すると、消した時の `taskId` でノートを作り直すので、同じ `taskId` のノートが別の場所に残っていれば重なりうる。コードを読んだ推測で、動かして確かめてはいない）がある時に、終えた元のノートを消すか、画面を開かずに改名すると、どちらの記録か見分けられず、最初のノートに決める。実行中のタイマーは前のまま「パスか `taskId`」で見る（`runningTasks` がパスを先に見てノートを選ぶので、同じノートが両方に出ないように）。LEV-517 で一覧からも使えるように独立させた（一覧の `buildDoneInstances` はこの変更では変えない）。

@@ -1,8 +1,8 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ・終わりの報告（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
-`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
+`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
 
@@ -324,7 +324,11 @@ tco ai logs --task tc-task-abc12345 --limit 5
       "costUsd": 0.12,
       "numTurns": 3,
       "error": null,
-      "recipePath": null
+      "recipePath": null,
+      "runId": "ai-run-1796169600000-1",
+      "outcome": "succeeded",
+      "summary": "受信箱の 12 件を 3 つに分けた",
+      "artifacts": ["Notes/Inbox 2026-12-02.md"]
     }
   ],
   "count": 1,
@@ -333,6 +337,84 @@ tco ai logs --task tc-task-abc12345 --limit 5
 ```
 
 `--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
+
+`runId` はログの `run_id`（無ければ `null`）です。`outcome`・`summary`・`artifacts` は、その実行の AI が [`tco ai report`](#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) で残した報告です。報告が無ければ `null`・`null`・`[]` で、`status` や `exitCode` から作ることはしません。報告のファイルはあるのに読めない・中の `taskId` がログのタスクと同じだと確かめられない時も同じ値にし、stderr に警告を 1 行出します（exit 0）。人向けの表では、報告のある実行の下に `reported succeeded: <要約>` の行が出ます。
+
+---
+
+## `tco ai report` - AI の実行の終わりを 1 回だけ報告する
+
+作業した AI が、仕事の結果（`succeeded` / `failed`）と 1〜3 行の要約を、1 回の実行につき 1 つだけ残します。残した報告は [`tco show`](commands.md#tco-show---タスク-1-つの全容) の `lastAiRun` と [`tco ai logs`](#tco-ai-logs---ai-の実行ログを一覧する) に出ます。実行ログの `status` と `exitCode` は「AI のプロセスがどう終わったか」、報告の `outcome` は「頼まれた仕事が終わったか」です。
+
+```bash
+# どの実行の報告かを、環境変数 TCO_TASK_ID・TCO_RUN_ID から読む
+tco ai report --outcome succeeded --summary "受信箱の 12 件を 3 つに分けた" --json
+
+# 手で渡す。できた物のパスや URL は --artifact で（何回でも）
+tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded \
+  --summary "受信箱の 12 件を 3 つに分けた" --artifact "Notes/Inbox 2026-12-02.md" --json
+```
+
+- **`outcome` の決め方**：頼まれた仕事が終わったなら、途中で問題を見つけていても `succeeded` にして、問題は要約に書きます。`failed` は、やり遂げられなかった時だけです。`failed` の報告も、書けたら `success: true`・exit 0 です。
+- **鍵や個人情報を要約に書かない**でください。報告は Vault の中の普通のファイルで、同期やバックアップにそのまま乗ります。
+- 引数が環境変数より優先です。空・空白だけの環境変数は、無いのと同じに扱います。タスクか実行がどちらにも無ければ、推測せずに `invalid_argument` です。引数でタスクを指した時に `TCO_RUN_ID` を使うのは、そのタスクが `TCO_TASK_ID` と同じ時だけで、ほかのタスクには `--run` が要ります。
+- 報告で受ける `runId` は、`ai-run-` で始まり、続きが小文字の英数字・`-`・`_` だけ、全体で 128 字までの物です。
+- 要約は前後の空白を除き、改行を LF にそろえて残します。空と、2,000 字を超える物は、切らずに `invalid_argument` です。`--artifact` は 1 件 2,000 字・50 件まで。文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。
+- 書く先は、実行ログと同じフォルダの `<runId>.report.json` です。新しく書く時は、書き終えた一時ファイルの名前を変えて置くので、書きかけが報告として読まれることはありません。
+- **2 回目の報告**：`outcome`・要約・`artifacts` が同じなら、何も書かずに成功します（`changed: false`、`reportedAt` は最初の時刻。`TCO_READONLY=1` でも同じ）。違えば `report_conflict` で、最初の報告が残ります。実行が止められた後や、新しい実行が始まった後に打ち直しても同じです。
+- `--dry-run` の `reportedAt` は試した時の時刻で、`plannedWrites` の `op` は `write` です。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-report",
+  "taskId": "tc-task-abc12345",
+  "runId": "ai-run-1796169600000-1",
+  "outcome": "succeeded",
+  "summary": "受信箱の 12 件を 3 つに分けた",
+  "artifacts": ["Notes/Inbox 2026-12-02.md"],
+  "changed": true,
+  "reportPath": "TaskChute/AI/Logs/ai-run-1796169600000-1.report.json",
+  "reportedAt": "2026-12-02T00:05:21.480Z"
+}
+```
+
+### 断られる時
+
+どれも exit 1 で、`reason` のある 3 つは何も書いていません。
+
+| `code` | `reason` | 意味 | 付く項目 |
+| --- | --- | --- | --- |
+| `conflict` | `stale_run` | この実行は止められた・中断した、または同じタスクのもっと新しい実行のログがある | `currentRunId`（一番新しい実行の ID。分からなければ `null`） |
+| `conflict` | `report_conflict` | この実行は、違う内容でもう報告している | `existing`（先にある報告の `taskId`・`runId`・`outcome`・`summary`・`artifacts`・`reportedAt`） |
+| `conflict` | `run_task_mismatch` | この `runId` は、別のタスクの実行 | |
+| `conflict` | （無し） | 報告のロック `.tco-ai-report.lock` を取れなかった、またはフォルダが途中で変わった。書いたかどうかと次の手は `error` に出る。同じ内容の打ち直しは安全 | |
+| `invalid_argument` | | ID の形が合わない・要る ID が無い・要約や `--artifact` が受けられない | |
+| `not_found` / `ambiguous` / `ai_task` | | タスクが無い・同じ名前が複数・AI タスクでない | `ambiguous` に `candidates` |
+| `io_error` | | 先にある報告のファイルが読めない（上書きしない。`error` にパスが出る）、または書けない | |
+
+```json
+{
+  "success": false,
+  "error": "ai-run-1796166000000-0 is not the current run of Inbox digest: a newer run of the task is logged in TaskChute/AI/Logs/2026-12/20261202-100000-Inbox-digest.md. Nothing was written.",
+  "code": "conflict",
+  "reason": "stale_run",
+  "currentRunId": "ai-run-1796173200000-2"
+}
+```
+
+### 新しい実行かどうか決められない時（`warning`）
+
+新旧は、実行ログの `run_id` と `started_at` だけで比べます（ID の文字の順では決めません）。この `run_id` のログが無い、読めないログがある、時刻で決められない時は、報告を受けたうえで、理由を `warning` に 1 行で付けます。
+
+```json
+"warning": "tco took this report without being able to tell whether ai-run-1796169600000-1 is the newest run of Inbox digest: no AI run log has run_id ai-run-1796169600000-1."
+```
+
+- TaskChute プラグインはまだ実行ログに `run_id` を書かず、AI に `TCO_TASK_ID`・`TCO_RUN_ID` も渡しません（確かめた版は 3.1.4）。**プラグインがログに `run_id` を書くまでは、古い実行からの報告も `warning` 付きで受けます。** ID を渡されていない AI は、`taskId` と `--run` を手で渡します。
+- 実行ログは実行が終わった時に書かれるので、いま動いている実行は、`run_id` が書かれるようになった後もログだけでは見えません。動いている実行まで見て断るには、プラグインの実行台帳を読む必要があり、今の tco は読みません。
 
 ---
 

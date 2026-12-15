@@ -174,6 +174,33 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。
 
+### AI の実行の終わりを報告する（`tco ai report`）
+
+AI タスクとして動いている AI は、仕事を終える時に、結果を 1 回だけ残します。本人が `tco show` や `tco ai logs` で読みます。
+
+```sh
+tco ai report --outcome succeeded --summary "受信箱の 12 件を 3 つに分けた" --json
+tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダーを読む権限が無く、1 件も移せなかった" --json
+```
+
+- どの実行の報告かは、環境変数 `TCO_TASK_ID` と `TCO_RUN_ID` から読みます。無ければ `invalid_argument` です。`<taskId>` と `--run <runId>` を知っていれば渡し、知らなければ報告せずに、結果を本人に直接伝えます。ID を推測して渡しません。
+- 問題を見つけたが、頼まれた仕事は終わった時は `succeeded` にして、問題は要約に書きます。`failed` は、やり遂げられなかった時だけです。
+- 鍵や個人情報を要約に書きません。報告は Vault の中の普通のファイルに残ります。
+- 要約は 1〜3 行にします。作った物のパスや URL は `--artifact` に 1 つずつ渡します（何回でも）。
+- 報告は取り消せず、直せません。最後に 1 回だけ打ちます。返事を受け取れなかった時は、同じ内容でもう一度打てます（書き終わっていれば `changed: false` で成功します）。
+- 成功の答えの `warning` は、これが一番新しい実行かを tco が確かめられなかった、という知らせです。報告は残っているので、打ち直しません。
+
+失敗の `code` が `conflict` の時は、`reason` で分けます。`reason` のある 3 つは何も書いていません。
+
+| `reason` | 意味 | AI の次の手 |
+| --- | --- | --- |
+| `stale_run` | この実行は止められたか、もっと新しい実行がある（`currentRunId` に分かればその ID） | 報告をやめる。`currentRunId` を `--run` に渡して、ほかの実行の報告を書かない |
+| `report_conflict` | 違う内容でもう報告している（`existing` に先の報告） | 先の報告が残る。違う所を本人に伝える |
+| `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
+| （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
+
+残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。
+
 ### タスクを足すとき
 
 ```sh
@@ -212,6 +239,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco ai close [taskId]` | 終了した AI タスクのタブを閉じる（`--run <runId>` `--scope`） | ○ |
 | `tco ai schedule <taskId>` | AI タスクを今日の時刻に予約する（`--at <HH:mm>`） | ○ |
 | `tco ai logs` | AI の実行ログ（`--task` `--date` `--month` `--limit`） | |
+| `tco ai report [taskId]` | 作業した AI が、実行の結果と要約を 1 回だけ残す（`--run` `--outcome` `--summary` `--artifact`） | ○ |
 | `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to` `--match`） | ○ |
 | `tco ai unlink <aiTaskId>` | その連動を外す | ○ |
 | `tco goal list` | ゴールの一覧 | |
