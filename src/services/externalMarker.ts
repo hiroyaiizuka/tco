@@ -1,4 +1,5 @@
 import type { ExternalMarker, TaskData } from '../types/index.js';
+import { hasTaggedOpening } from '../utils/grayMatter.js';
 import { editKeys } from '../utils/noteText.js';
 import { frontMatterYaml, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -90,7 +91,7 @@ const isMarkerKey = (key: string): boolean => key === EXTERNAL_SOURCE_KEY || key
 
 const mayHoldKey = (text: string): boolean => text.includes('external_') || KEY_ESCAPE.test(text);
 
-/** A first line that opens a frontmatter for tco's task reader (gray-matter): `---`, not `----`, and anything after it. */
+/** A first line that opens a frontmatter, or was meant to: `---`, not `----`, and anything after it (`---yaml`, which neither reader takes). */
 const OPENS_FRONTMATTER = /^---(?!-)/u;
 
 /**
@@ -101,13 +102,13 @@ const OPENS_FRONTMATTER = /^---(?!-)/u;
  * reader (gray-matter) read from the same text, or null when it could not read the frontmatter. With a marker key
  * among them where Obsidian reads neither (a delimiter line `--- ` with a space after it is one for gray-matter,
  * none for Obsidian), the note is undecidable. Their values never make a marker. When neither reader reads a
- * frontmatter the note opens (its closing line cut to `--`, or gone), where it ends is unknown, so a key anywhere
- * in the note may be in it.
+ * frontmatter the note opens (its closing line cut to `--`, or gone, or its first line `---yaml`), where it ends is
+ * unknown, so a key anywhere in the note may be in it.
  */
 export function readExternalMarker(raw: string, taskKeys: readonly string[] | null = []): MarkerReading {
   const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
   const yaml = frontMatterYaml(text);
-  if (taskKeys === null && yaml === null) return OPENS_FRONTMATTER.test(text) && mayHoldKey(text) ? UNDECIDABLE : NO_MARKER;
+  if (yaml === null && (taskKeys === null || hasTaggedOpening(text))) return OPENS_FRONTMATTER.test(text) && mayHoldKey(text) ? UNDECIDABLE : NO_MARKER;
   const noKeyForObsidian = taskKeys?.some(isMarkerKey) ? UNDECIDABLE : NO_MARKER;
   // A key can be spelled with an escape ("external\x5fsource"): only a block with neither `external_` nor a
   // backslash cannot hold one, and only that one goes unread.

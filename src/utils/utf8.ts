@@ -15,7 +15,8 @@ export function isUtf8(bytes: Uint8Array): boolean {
 /**
  * Where tco's task reader (gray-matter) ends the frontmatter in `text` (after a BOM): 0 when the text opens none
  * (gray-matter opens one at `---` that is not `----`), after the first `\n---` past the opening, or null when there is
- * none and the frontmatter runs to the end.
+ * none and the frontmatter runs to the end. A first line such as `---yaml`, which opens none for it, counts as one that
+ * does: readExternalMarker looks for a marker's keys there.
  */
 function grayMatterEnd(text: string): number | null {
   if (!text.startsWith('---') || text.charAt(3) === '-') return 0;

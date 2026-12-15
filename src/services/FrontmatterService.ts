@@ -1,6 +1,6 @@
-import matter from 'gray-matter';
 import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
+import { readGrayMatter } from '../utils/grayMatter.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -27,7 +27,7 @@ export class FrontmatterService {
     data: Record<string, unknown>;
     content: string;
   } {
-    const result = matter(raw);
+    const result = readGrayMatter(raw);
     const data = normalizeSexagesimal(cloneData(result.data));
     // The plugin reads `title: 10:30` or `title: 2026-02-26` as the string written; keep that string.
     if (typeof data.title === 'number' || data.title instanceof Date) {
@@ -38,12 +38,9 @@ export class FrontmatterService {
   }
 
   private readAsWritten(raw: string): { data: Record<string, unknown>; content: string } {
-    const result = matter(raw, {
-      engines: { yaml: text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object },
-    });
-    const loaded: unknown = result.data;
+    const { data: loaded, content } = readGrayMatter(raw, text => yaml.safeLoad(text, { schema: asWrittenSchema() }) as object);
     const data = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? { ...loaded as Record<string, unknown> } : {};
-    return { data, content: result.content };
+    return { data, content };
   }
 
   /**
