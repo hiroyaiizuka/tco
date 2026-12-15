@@ -1,4 +1,4 @@
-import { readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
 import { RUNNING, after, otherTimer, taskOfKind, timers, type PastTask } from './pastDayStart';
@@ -93,6 +93,94 @@ describe('taking a timer away while others write the timers (LEV-521)', () => {
 
     expect((await lstat(box.path(RUNNING))).isFile()).toBe(true);
     expect(timers(box)).toEqual([expect.objectContaining({ taskId: task.taskId })]);
+  });
+});
+
+/** Another writer changes the timer itself: between tco's read of the list and its removal, or as tco writes what it leaves. */
+describe('taking a timer away that another writer changes meanwhile (LEV-521)', () => {
+  const box = new ExecutionSandbox();
+  let task: PastTask;
+  let own: Record<string, unknown>;
+
+  beforeEach(async () => {
+    await box.setUp();
+    task = await taskOfKind(box, 'a task with target_date');
+    await box.start(task.taskId, at(task.madeDay, '10:00:00'));
+    [own] = timers(box);
+  });
+  afterEach(() => box.tearDown());
+
+  const RENAMED = { taskTitle: 'renamed', taskPath: 'TaskChute/Task/renamed.md' };
+  const ANOTHER = { taskId: 'tc-task-another', taskTitle: 'another', taskPath: 'TaskChute/Task/another.md' };
+  const FORMS = (['stop', 'reset'] as const).flatMap(name => [
+    { name, when: 'after the list is read', step: 'readFile' } as const,
+    { name, when: 'at the save', step: 'writeFile' } as const,
+  ]);
+
+  const run = (name: 'stop' | 'reset'): Promise<CommandRun> => name === 'stop'
+    ? box.stop(task.taskId, at(task.madeDay, '10:30:00'), undefined, { comment: 'the summary is left' })
+    : box.reset(task.taskId, at(task.madeDay, '10:30:00'));
+  const save = (text: string): void => writeFileSync(box.path(RUNNING), text, 'utf-8');
+  const saved = (): string => readFileSync(box.path(RUNNING), 'utf-8');
+  const textOf = (records: unknown[]): string => `${JSON.stringify(records)}\n`;
+
+  it.each(FORMS.flatMap(form => [
+    { ...form, what: 'the note is renamed', changed: RENAMED },
+    { ...form, what: 'the timer is moved to another day', changed: { date: '2020-01-01' } },
+  ]))('tco $name says it took no timer away when $what $when', async ({ name, step, changed }) => {
+    const text = textOf([otherTimer(task.madeDay), { ...own, ...changed }]);
+    const writer = after(step, RUNNING, () => save(text));
+
+    const failed = await run(name);
+
+    expect(writer.ran).toBe(true);
+    expect(failed).toEqual({
+      exitCode: 1,
+      body: {
+        success: false,
+        error: `${RUNNING} kept changing, so tco took no timer out of it: the timer may still be running.` +
+          (name === 'stop' ? ' The run is in the execution log already, with any comment.' : ''),
+        code: 'conflict',
+      },
+    });
+    expect(saved()).toBe(text);
+    const { body } = await box.log(task.madeDay, at(task.madeDay, '10:31:00'));
+    expect(body.executions).toEqual(name === 'stop'
+      ? [expect.objectContaining({ taskId: task.taskId, stopTime: '10:30:00', executionComment: 'the summary is left' })]
+      : []);
+  });
+
+  it.each(FORMS.flatMap(form => [
+    { ...form, what: 'another stop took the timer away', left: [] },
+    { ...form, what: 'the task was started again', left: [{ startTime: '2020-01-01T01:00:00.000Z' }] },
+  ]))('tco $name goes through, leaving the file alone, when $what $when', async ({ name, step, left }) => {
+    const text = textOf([otherTimer(task.madeDay), ...left.map(changed => ({ ...own, ...changed }))]);
+    const writer = after(step, RUNNING, () => save(text));
+
+    expect((await run(name)).body).toMatchObject({ success: true });
+
+    expect(writer.ran).toBe(true);
+    expect(saved()).toBe(text);
+  });
+
+  it.each(FORMS.flatMap(form => [
+    { ids: 'an empty instanceId', instanceId: '' },
+    { ids: 'null for an instanceId', instanceId: null },
+    { ids: 'no instanceId', instanceId: undefined },
+    { ids: 'a number for an instanceId', instanceId: 5 },
+  ].flatMap(id => [
+    { ...form, ...id, what: 'its own timer was taken away', left: [] },
+    { ...form, ...id, what: 'its own note was renamed', left: [RENAMED] },
+  ])))('tco $name goes through beside a timer of the same moment, with $ids, when $what $when', async ({ name, step, instanceId, left }) => {
+    const another = { ...own, ...ANOTHER, instanceId };
+    save(textOf([another, { ...own, instanceId }]));
+    const text = textOf([another, ...left.map(changed => ({ ...own, ...changed, instanceId }))]);
+    const writer = after(step, RUNNING, () => save(text));
+
+    expect((await run(name)).body).toMatchObject({ success: true });
+
+    expect(writer.ran).toBe(true);
+    expect(saved()).toBe(text);
   });
 });
 
