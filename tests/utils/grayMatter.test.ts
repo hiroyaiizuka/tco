@@ -28,6 +28,8 @@ const TAGGED: Array<[string, string]> = [
   ['---toString', block('---toString')],
   ['---__proto__', block('---__proto__')],
   ['--- -', block('--- -')],
+  ['--- and a full-width space', '---\u3000\ntitle: a\n---\n本文\n'],
+  ['--- and a no-break space', '---\u00a0\ntitle: a\n---\n本文\n'],
 ];
 
 describe('a note whose first line has a tag after ---', () => {

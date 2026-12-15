@@ -7,8 +7,11 @@ for (const name of Object.keys(engines)) {
   if (name !== 'yaml') delete engines[name];
 }
 
-/** A first line with anything but white space after its `---` (`---yaml`, `--- x`), not `----`. */
-const TAGGED_OPENING = /^\uFEFF?---(?!-)[^\S\n]*\S/;
+/**
+ * A first line with anything but spaces and tabs (noteText.ts's OPEN_RE) after its `---`: `---yaml`, `--- x` or a
+ * full-width space, not `----`. ASCII only, so utf8.ts can test bytes read as latin1.
+ */
+const TAGGED_OPENING = /^\uFEFF?---(?!-)[ \t\r]*[^ \t\r\n]/;
 
 /** Whether the note's first line is `---` with a tag after it, which opens no frontmatter for Obsidian nor for tco. */
 export function hasTaggedOpening(raw: string): boolean {
