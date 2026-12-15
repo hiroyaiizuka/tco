@@ -3,6 +3,7 @@ import {
   isScheduledFor,
   minUnreadableMatchDepth,
   nestTaskHierarchy,
+  readTaskRelations,
   resolveParentTaskPathWithUnreadable,
   resolveProjectPathWithUnreadable,
   type TaskHierarchyNodeInput,
@@ -312,6 +313,42 @@ describe('taskHierarchy', () => {
       expect(nodes.get('TaskChute/Task/LoopA.md')!.subtasks).toEqual([]);
       expect(nodes.get('TaskChute/Task/LoopB.md')!.subtasks).toEqual([]);
       expect(effectiveParent.get('TaskChute/Task/Orphan.md')).toBeNull();
+    });
+  });
+
+  describe('readTaskRelations: the day an undated subtask was made, as Obsidian\'s file.stat.ctime gives it', () => {
+    const TASKS = 'TaskChute/Task';
+    const dayStart = new Date(2026, 2, 6).getTime();
+    const births: Record<string, number | Error> = {
+      あ: 0,
+      い: dayStart - 0.6,
+      う: Object.assign(new Error('EIO'), { code: 'EIO' }),
+      え: dayStart - 0.5,
+    };
+    const notes: Record<string, string> = {
+      [`${TASKS}/Parent.md`]: '---\ntags: [task]\n---\n',
+      ...Object.fromEntries(Object.keys(births).map(name => [`${TASKS}/${name}.md`, '---\ntags: [task]\nparent_task: "[[Parent]]"\n---\n'])),
+    };
+    const vault = {
+      readFile: async (path: string) => notes[path],
+      listMarkdownFiles: async () => Object.keys(notes),
+      listMarkdownFilesPartial: async (dir: string) => ({ files: dir === '' ? Object.keys(notes) : [], unreadableDirs: [] }),
+      birthtimeMs: async (path: string) => {
+        const birth = births[path.slice(TASKS.length + 1, -'.md'.length)] ?? dayStart;
+        if (birth instanceof Error) throw birth;
+        return birth;
+      },
+    };
+
+    it('puts a subtask made today (Math.round of its birth time) first, and one with birth time 0 or none after', async () => {
+      const { subtasks } = await readTaskRelations({
+        vault,
+        pathService: { getTaskFolderPath: () => TASKS },
+        targetFilePath: `${TASKS}/Parent.md`,
+        dateKey: '2026-03-06',
+      });
+
+      expect(subtasks.map(t => t.title)).toEqual(['え', 'あ', 'い', 'う']);
     });
   });
 });

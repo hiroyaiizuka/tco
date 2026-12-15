@@ -169,6 +169,12 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
       });
     });
 
+    it('takes a marked note removed after its read as not there, as one removed before the read', async () => {
+      await put('meeting', ['taskId: meeting', ...marked], Object.assign(new Error('ENOENT: no such file or directory, stat'), { code: 'ENOENT' }));
+
+      expect(await findMarkedTask(await loader(), MARKER, MAR_5, new Date(local(2026, 3, 5)))).toBeNull();
+    });
+
     it('does not stop for a birth time it does not need: another marker, or a note with target_date', async () => {
       await put('other', ['taskId: other', 'tags: [task]', 'external_source: gcal', 'external_id: g-2'], new Error('EIO'));
       await put('dated', ['taskId: dated', 'target_date: "2026-03-05"', ...marked], new Error('EIO'));

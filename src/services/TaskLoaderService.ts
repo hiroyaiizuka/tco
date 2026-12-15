@@ -153,7 +153,8 @@ export class TaskLoaderService {
   /**
    * The birth time of a note the plugin lists on the day its file was made (shouldShowNonRoutineTask): a task to the
    * plugin (isTaskFile) that is not a routine and has no target_date, nor a createdMillis, which tco reads first. A
-   * failed stat gives nothing, as the plugin then lists the note on no day; a strict lookup keeps the error.
+   * failed stat gives nothing, as the plugin then lists the note on no day; a strict lookup keeps the error, unless the
+   * note was removed after its read (as one removed before it, it is on no day).
    */
   private async readFileCreated(task: TaskData, raw: string, strict: boolean): Promise<FileCreated | undefined> {
     const data = task.frontmatter;
@@ -161,7 +162,7 @@ export class TaskLoaderService {
     try {
       return { birthtimeMs: await this.vault.birthtimeMs(task.filePath) };
     } catch (err) {
-      if (!strict) return undefined;
+      if (!strict || (err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
       const what = `tco could not read when ${task.filePath} was made (${(err as Error).message}); with no target_date, ` +
         'that is the day the plugin lists it on';
       return { error: new UnreadableError(what, 'Check that the note is there and readable, and run the command again.') };

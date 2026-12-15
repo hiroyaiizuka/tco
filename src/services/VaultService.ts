@@ -493,18 +493,6 @@ export class VaultService {
     return (await stat(this.resolve(vaultRelativePath))).birthtimeMs;
   }
 
-  /** File creation timestamp (`birthtimeMs`, falling back to `mtimeMs`) matching Obsidian's `file.stat.ctime ?? mtime`. */
-  async getFileCreatedMillis(vaultRelativePath: string): Promise<number | undefined> {
-    try {
-      const info = await stat(this.resolve(vaultRelativePath));
-      if (Number.isFinite(info.birthtimeMs) && info.birthtimeMs > 0) return info.birthtimeMs;
-      if (Number.isFinite(info.mtimeMs) && info.mtimeMs > 0) return info.mtimeMs;
-      return undefined;
-    } catch {
-      return undefined;
-    }
-  }
-
   /** The names of the folders directly inside a directory; none when it does not exist. */
   async listFolders(vaultRelativeDir: string): Promise<string[]> {
     const absDir = this.resolve(vaultRelativeDir);

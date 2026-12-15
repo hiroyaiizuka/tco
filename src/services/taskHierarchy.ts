@@ -166,7 +166,7 @@ function toTaskRef(node: TaskHierarchyNode): TaskRef {
 }
 
 export interface ReadTaskRelationsOptions {
-  vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles' | 'listMarkdownFilesPartial' | 'getFileCreatedMillis'>;
+  vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles' | 'listMarkdownFilesPartial' | 'birthtimeMs'>;
   pathService: Pick<PathService, 'getTaskFolderPath'> & Partial<Pick<PathService, 'getProjectFolderPath'>>;
   goalService?: Pick<GoalService, 'isEnabled' | 'getGoalsFolder'>;
   targetFilePath: string;
@@ -238,7 +238,8 @@ export async function readTaskRelations(
     }
     if (!isCandidate) continue;
 
-    const createdMillis = await vault.getFileCreatedMillis(filePath);
+    // Obsidian's file.stat.ctime is Math.round(birthtimeMs); a file tco cannot stat has no creation day.
+    const createdMillis = await vault.birthtimeMs(filePath).then(ms => Math.round(ms), () => undefined);
     inputs.push({
       filePath,
       taskId,
