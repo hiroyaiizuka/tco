@@ -42,7 +42,10 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `tests/integration/add-external-folder.test.ts` › a task folder another program replaces while the add waits › by a link to a folder outside the vault… | フォルダへのリンクを作るのに特権が要る（同じパスに別のフォルダを置き直すテストは Windows でも回る） |
 | `tests/integration/add-external-place.test.ts` › the plugin settings that place the task folder › stops the add when the settings file cannot be read…・when tco cannot tell whether the settings file is there | ファイルとフォルダの `0o000` が読み取りを止めない（JSON として読めない設定のテストは Windows でも回る） |
 | `tests/integration/add-external-place.test.ts` › a link in the task folder… › stops the add when a link to a note…・for a link to a folder too・passes over a link that leads to no note…・passes over a hidden link… | リンクを作るのに特権が要る |
+| `tests/services/vaultBirthTime.test.ts` › stays with the old note when tco may not write to its folder（2 つ） | フォルダの `0o555` が書き込みを止めない（ディスクが一杯の時と `rename` の失敗の後に元のノートが残るテストは、Windows でも回る） |
 | `tests/services/VaultService.test.ts` › writeFile › keeps the mode of the file it replaces | `0o600` のモードが残らない（置き換えて一時ファイルを残さない半分は、別のテストとして Windows でも回る） |
+
+macOS だけで回すテスト（`tests/birthTime.ts` の `itOnMac`。Linux と Windows では飛ばす）：`tests/services/vaultBirthTime.test.ts` と `e2e/birth-time.test.ts` の、作成時刻を引き継ぐことを見る物（LEV-520）。ほかの OS では tco が作成時刻を引き継がない。
 
 ## CLI E2E
 
