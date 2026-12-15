@@ -138,6 +138,17 @@ describe('the report of a run in tco show and tco ai logs', () => {
     for (const warning of (await read()).warnings) expect(warning).toContain('is of tc-task-[31mred (');
   });
 
+  it('warns of a task id from a note without its control characters', async () => {
+    await box.write(TASK_PATH, note('"tc-task-\\e[31mred"'));
+    await box.write(REPORT, reportOf());
+    const error = jest.mocked(console.error);
+    error.mockClear();
+
+    await box.aiLogs(NOW);
+
+    expect(error.mock.calls).toEqual([[expect.stringContaining('log is of tc-task-[31mred (')]]);
+  });
+
   it('is cut in the table of tco ai logs without splitting an emoji', async () => {
     await box.write(REPORT, reportOf({ summary: `${'a'.repeat(96)}😀${'b'.repeat(20)}` }));
 

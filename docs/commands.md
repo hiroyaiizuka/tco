@@ -59,7 +59,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 
 ### タスクの指し方とエラーコード
 
-`<taskId>`（または `tco ai logs --task`）を受け取る全 19 コマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report`）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
+`<taskId>`（または `tco ai logs --task`）を受け取るコマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report` など）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
 
 - **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。
 - **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。まず対象日（`--date` / `--from`、無ければ今日）のボード行から探し（同日に複製された同一 `taskId` の複数行は 1 タスクに重複排除）、0 件のときだけタスクフォルダ内の全タスクノートから探します（一時削除済みタスクの `restore` や別日タスクの `edit` も解決）。異なる `taskId` が 2 件以上一致すると `code: "ambiguous"`（`candidates` 付き）、0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。

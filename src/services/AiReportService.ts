@@ -97,7 +97,7 @@ export class AiReportService {
       }
       if (!report) return none;
       if (report.runId !== runId || report.taskId !== taskId) {
-        leftOut.push(`${path} is of ${printable(`${report.taskId} (${report.runId})`)}, and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`);
+        leftOut.push(printable(`${path} is of ${report.taskId} (${report.runId}), and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`));
         return none;
       }
       return { runId, outcome: report.outcome, summary: report.summary, artifacts: report.artifacts };
