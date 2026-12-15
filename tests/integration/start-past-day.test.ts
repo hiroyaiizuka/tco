@@ -89,6 +89,7 @@ describe('tco start from a past day', () => {
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(fileAt(box, task.notePath)).toEqual(note);
       expect(await bothDays(box, task)).toEqual(days);
+      expect(box.exists(`${LOG}/${task.today.slice(0, 7)}-state.json`)).toBe(false);
       expect(hiddenInTaskFolder(box)).toEqual([]);
     });
 
@@ -113,6 +114,8 @@ describe('tco start from a past day', () => {
       });
       expect(timers(box)).toEqual([otherTimer(task.today), recordOf(task, kind === 'a routine')]);
       expect(fileAt(box, task.notePath)).toEqual(note);
+      // The month's state file is what makes an open Obsidian read the timers again.
+      expect(box.exists(`${LOG}/${task.today.slice(0, 7)}-state.json`)).toBe(true);
       // What the message says to look at and to run.
       expect(await rowsOn(task.today, task)).toEqual(['running']);
       await box.reset(task.taskId, at(task.today, '10:05:00'), { date: task.today });
@@ -185,6 +188,21 @@ describe('tco start from a past day', () => {
     expect(timers(box)).toEqual([]);
     expect(fileAt(box, task.notePath)).toEqual(note);
     await chmod(box.path(task.notePath), 0o644);
+  });
+
+  it('still says that the timer may be left when the month\'s state file cannot be written either', async () => {
+    const task = await clearedTask(box);
+    const state = `${LOG}/${task.today.slice(0, 7)}-state.json`;
+    await box.writeJson(state, { days: {}, metadata: { version: '1.0', lastUpdated: at(task.today, '09:00:00').toISOString() } });
+    failing('rename', task.notePath);
+    failing('writeFile', RUNNING, 2);
+    const stateWrite = failing('writeFile', state);
+
+    const run = await startPast(task);
+
+    expect(stateWrite.ran).toBe(true);
+    expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+    expect(run.body.error).toContain(`A timer of ${task.taskId} may still be running in ${RUNNING}`);
   });
 
   it('keeps the day of a task without target_date where Node gives the change time as the birth time, when the timer cannot be saved', async () => {

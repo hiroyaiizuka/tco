@@ -149,6 +149,17 @@ describe('tco start from a past day while others write (LEV-516)', () => {
       expect(timers(box)).toHaveLength(2);
     });
 
+    it('records the slot the task is planned in by now, not the one it was found in', async () => {
+      const task = await datedTask();
+      edit(task, text => withLine(text, 'scheduled_time: \'09:00\''));
+      after('readFile', task.notePath, () => edit(task, text => text.replace('09:00', '14:00')));
+
+      const run = await startPast(task);
+
+      expect(run.body).toMatchObject({ success: true, slotKey: '8:00-12:00' });
+      expect(timers(box)[1]).toMatchObject({ taskId: task.taskId, slotKey: '8:00-12:00', originalSlotKey: '12:00-16:00' });
+    });
+
     it('leaves a note whose target_date is cleared as it is, on the day it was made, when the timer cannot be saved', async () => {
       const task = await datedTask();
       let edited: Record<string, string> | undefined;

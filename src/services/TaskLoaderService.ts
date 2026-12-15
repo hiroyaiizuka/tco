@@ -267,7 +267,8 @@ export class TaskLoaderService {
     });
   }
 
-  private resolveSlotKey(taskData: TaskData, dayState: DayState): string {
+  /** The time slot the task is planned in that day, not where its timer runs. */
+  resolveSlotKey(taskData: TaskData, dayState: DayState): string {
     const taskId = taskData.taskId;
 
     // 1. Check slot overrides in DayState
