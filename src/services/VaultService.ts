@@ -1,5 +1,5 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
-import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open, utimes } from 'node:fs/promises';
+import { constants, existsSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor, permissionDenied } from '../utils/writable.js';
@@ -28,6 +28,26 @@ function casConflict(vaultRelativePath: string): TcoError {
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
 function tempPathFor(absPath: string): string {
   return join(dirname(absPath), `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
+}
+
+/**
+ * Give the temp file the birth time of the note it will replace. APFS and HFS+ move a file's birth time back with an
+ * mtime set before it; Node has no way to do this on Linux or Windows. A disk that refuses it still gets the write.
+ */
+async function carryBirthTime(tmpPath: string, { birthtimeMs }: Stats): Promise<void> {
+  if (process.platform !== 'darwin') return;
+  const written = await stat(tmpPath).catch(() => undefined);
+  if (!written || birthtimeMs <= 0 || birthtimeMs > written.mtimeMs) return;
+  // Node 18 and 22 drop what is below a microsecond, and a whole one can fall just short of itself: pass its middle.
+  const setMtime = (millis: number): Promise<void> =>
+    utimes(tmpPath, written.atimeMs / 1000, (Math.floor(millis * 1000) + 0.5) / 1e6);
+  try {
+    await setMtime(birthtimeMs);
+  } catch {
+    if ((await stat(tmpPath)).mtimeMs >= written.mtimeMs) return;
+  }
+  // A failure here fails the write: with the old mtime, Obsidian and writeFileIfUnchanged could miss the change.
+  await setMtime(written.mtimeMs);
 }
 
 /**
@@ -239,15 +259,18 @@ export class VaultService {
     // Behave as the in-place write did: write through a symlink, keep the file's mode,
     // and fail on a read-only file (EACCES; EPERM on Windows) where rename alone would replace it.
     const targetPath = existsSync(absPath) ? realpathSync(absPath) : absPath;
-    let existingMode: number | undefined;
+    let existing: Stats | undefined;
     if (existsSync(targetPath)) {
       await access(targetPath, constants.W_OK);
-      existingMode = (await stat(targetPath)).mode & 0o7777;
+      existing = await stat(targetPath);
     }
     const tmpPath = tempPathFor(targetPath);
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
-      if (existingMode !== undefined) await chmod(tmpPath, existingMode);
+      if (existing) {
+        await chmod(tmpPath, existing.mode & 0o7777);
+        await carryBirthTime(tmpPath, existing);
+      }
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
@@ -276,8 +299,8 @@ export class VaultService {
       throw err;
     }
 
-    /** The mode of the file that is there, as expected; undefined when none is, as expected. */
-    const assertMatches = async (): Promise<number | undefined> => {
+    /** The stat of the file that is there, as expected; undefined when none is, as expected. */
+    const assertMatches = async (): Promise<Stats | undefined> => {
       if (expected === null) {
         if (existsSync(absPath)) throw casConflict(vaultRelativePath);
         return undefined;
@@ -294,16 +317,19 @@ export class VaultService {
       if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
         throw casConflict(vaultRelativePath);
       }
-      return currentStat.mode & 0o7777;
+      return currentStat;
     };
 
-    const existingMode = await assertMatches();
-    if (existingMode !== undefined) await access(targetPath, constants.W_OK);
+    const existing = await assertMatches();
+    if (existing) await access(targetPath, constants.W_OK);
 
     const tmpPath = tempPathFor(targetPath);
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
-      if (existingMode !== undefined) await chmod(tmpPath, existingMode);
+      if (existing) {
+        await chmod(tmpPath, existing.mode & 0o7777);
+        await carryBirthTime(tmpPath, existing);
+      }
       await assertMatches();
       await rename(tmpPath, targetPath);
     } catch (err) {
