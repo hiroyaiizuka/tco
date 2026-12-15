@@ -190,6 +190,19 @@ describe('tco ai report（ビルド済み CLI）', () => {
     expect(inLogs()).toEqual([]);
   });
 
+  it.each([
+    ['--summary', '2 件は返事が要る'],
+    ['--outcome', 'failed'],
+    ['--run', 'ai-run-1772067600000-2'],
+  ])('%s を 2 回渡すと、前の値を捨てずに断り、報告を残さない', (option, second) => {
+    const refused = report(taskId, RUN, ...DONE, option, second);
+
+    expect([refused.status, refused.body]).toEqual([1, expect.objectContaining({
+      success: false, code: 'invalid_argument', error: expect.stringContaining(`${option} `),
+    })]);
+    expect(inLogs()).toEqual([]);
+  });
+
   it('要る物が無い時と --dry-run は何も書かない', () => {
     const missing = sandbox.json('ai', 'report', taskId, '--run', RUN, '--summary', 'x');
     expect([missing.status, missing.body.code]).toEqual([1, 'invalid_argument']);
