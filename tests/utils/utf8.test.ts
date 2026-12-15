@@ -21,6 +21,7 @@ describe('frontmatterIsUtf8', () => {
     ['in the opening ---, in place of its last dash', '--\xff\nexternal_id: abc\n---\n', false],
     ['in the frontmatter', '---\nexternal_id: \xffbc\n---\n', false],
     ['after a closing line Obsidian does not take (--- with a space after it)', '---\nexternal_id: abc\n--- \nメモ \xff\n', false],
+    ['after the closing line of a note that starts with ---x', '---x\na: 1\n---\nb: \xff\n', false],
     ['after a closing line only Obsidian takes later on (---x for gray-matter)', '---\na: 1\n---x\nb: \xff\n---\n', false],
     ['anywhere in a frontmatter with no closing line', '---\nexternal_id: abc\nメモ \xff\n', false],
   ])('a byte that is not UTF-8 %s', (_case, text, utf8) => {

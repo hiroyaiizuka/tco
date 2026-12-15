@@ -1,3 +1,4 @@
+import { hasTaggedOpening } from './grayMatter.js';
 import { frontMatterBodyStart } from './obsidianFrontmatter.js';
 
 const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
@@ -15,10 +16,12 @@ export function isUtf8(bytes: Uint8Array): boolean {
 /**
  * Where tco's task reader (gray-matter) ends the frontmatter in `text` (after a BOM): 0 when the text opens none
  * (gray-matter opens one at `---` that is not `----`), after the first `\n---` past the opening, or null when there is
- * none and the frontmatter runs to the end.
+ * none and the frontmatter runs to the end. Also null for a first line such as `---yaml`: it opens none, but
+ * readExternalMarker looks for a marker's keys in the whole note.
  */
 function grayMatterEnd(text: string): number | null {
   if (!text.startsWith('---') || text.charAt(3) === '-') return 0;
+  if (hasTaggedOpening(text)) return null;
   const close = text.indexOf('\n---', 3);
   return close === -1 ? null : close + '\n---'.length;
 }
