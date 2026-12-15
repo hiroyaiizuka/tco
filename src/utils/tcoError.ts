@@ -61,7 +61,7 @@ export function runInExitBoundary<T>(fn: () => Promise<T>): Promise<T> {
   return exitBoundary.run(true, fn);
 }
 
-/** Exit immediately, or unwind cleanly through writeGuard when running inside a write-guard boundary. */
+/** Inside a boundary, which all of runCli is, unwind by a CliExit no caller may swallow; elsewhere exit at once. */
 export function exitCli(exitCode: number, options?: { errorReported?: boolean }): void {
   if (exitBoundary.getStore() === true) {
     throw new CliExit(exitCode, options);
@@ -69,10 +69,9 @@ export function exitCli(exitCode: number, options?: { errorReported?: boolean })
   process.exit(exitCode);
 }
 
-/** Exit once what was printed is out: process.exit drops what a slow reader of a pipe has not taken yet. */
+/** Exit once the reader of a pipe took what was printed, which process.exit would drop, or closed its end (an error here). */
 export async function exitAfterOutput(exitCode: number): Promise<void> {
   for (const stream of [process.stdout, process.stderr]) {
-    // A reader that closed its end is an error here, and no reason to wait on.
     if (stream.writableLength > 0) await new Promise(done => stream.once('error', done).write('', done));
   }
   process.exit(exitCode);
