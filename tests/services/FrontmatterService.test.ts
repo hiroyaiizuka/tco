@@ -212,13 +212,13 @@ describe('FrontmatterService writes', () => {
   it('hands back an undo that restores the note byte for byte, and refuses to touch a note changed since', async () => {
     const { fms, vault, read } = setUp(PLUGIN_NOTE);
 
-    const undo = await fms.updateFrontmatter(PATH, { target_date: '2026-03-01' });
-    await undo();
+    const change = await fms.updateFrontmatter(PATH, { target_date: '2026-03-01' });
+    await change.undo();
     expect(read()).toBe(PLUGIN_NOTE);
 
     const again = await fms.updateFrontmatter(PATH, { target_date: '2026-03-01' });
     await vault.writeFile(PATH, 'changed by someone else');
-    await expect(again()).rejects.toThrow('the note changed');
+    await expect(again.undo()).rejects.toThrow('the note changed');
     expect(read()).toBe('changed by someone else');
   });
 

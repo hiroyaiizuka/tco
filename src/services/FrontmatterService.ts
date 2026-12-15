@@ -5,6 +5,14 @@ import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
 
+/** A change updateFrontmatter made, which may still be taken back. */
+export interface FrontmatterChange {
+  /** Put the note back as it was; throws conflict, leaving the note as it is, when it changed after tco wrote it. */
+  undo(): Promise<void>;
+  /** The change stands: let go of what undo needed. */
+  settle(): Promise<void>;
+}
+
 /**
  * FrontmatterService - Parse and serialize YAML frontmatter.
  * Handles the gray-matter sexagesimal issue where HH:mm values
@@ -63,22 +71,41 @@ export class FrontmatterService {
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
    *
-   * Returns an undo that puts the note back byte for byte. It throws, leaving
-   * the note alone, when the note changed after this write.
+   * Returns the change, whose undo puts the note back byte for byte. With
+   * `keepFile`, the note's file is kept (VaultService.keepFile, before
+   * anything is written) and the undo puts back that file itself, its birth
+   * time with its bytes; settle lets it go once the change stands.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
-  ): Promise<() => Promise<void>> {
+    { keepFile = false }: { keepFile?: boolean } = {},
+  ): Promise<FrontmatterChange> {
     const raw = await this.vault.readFile(vaultRelativePath);
     const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next === raw) return async () => {};
-    await this.vault.writeFile(vaultRelativePath, next);
-    return async () => {
-      if (await this.vault.readFile(vaultRelativePath) !== next) {
-        throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
-      }
-      await this.vault.writeFile(vaultRelativePath, raw);
+    if (next === raw) return { undo: async () => {}, settle: async () => {} };
+    const kept = keepFile ? await this.vault.keepFile(vaultRelativePath) : null;
+    try {
+      await this.vault.writeFile(vaultRelativePath, next);
+    } catch (err) {
+      await kept?.release();
+      throw err;
+    }
+    return {
+      undo: async () => {
+        try {
+          if (await this.vault.readFile(vaultRelativePath) !== next) {
+            throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
+          }
+          if (kept) await kept.putBack();
+          else await this.vault.writeFile(vaultRelativePath, raw);
+        } finally {
+          await kept?.release();
+        }
+      },
+      settle: async () => {
+        await kept?.release();
+      },
     };
   }
 

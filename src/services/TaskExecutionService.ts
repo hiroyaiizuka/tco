@@ -2,7 +2,8 @@ import type { ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLo
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
-import type { FrontmatterService } from './FrontmatterService.js';
+import type { FrontmatterChange, FrontmatterService } from './FrontmatterService.js';
+import { FileNotKeptError } from './VaultService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
@@ -168,18 +169,19 @@ export class TaskExecutionService {
     };
     if (crossDay) {
       // As the plugin does: the task moves to today, then its timer starts there.
-      const undoMove = await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
+      const move = await this.moveToToday(target, taskId, todayKey);
       try {
         await this.runningTaskService.add(record);
       } catch (err) {
         const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
         try {
-          await undoMove();
+          await move.undo();
         } catch (undoError) {
           throw new TcoError('io_error', `${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
         }
         throw err;
       }
+      await move.settle();
     } else {
       await this.runningTaskService.add(record);
     }
@@ -339,6 +341,23 @@ export class TaskExecutionService {
       .catch(() => [] as string[])));
     const duplicates = new Set(perDate.flat());
     return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
+  }
+
+  /**
+   * Write today's target_date into the note of a task started from a past day. A task without one is on the day its
+   * file was made (fileCreated), which a rewrite (a new file renamed over the note) would make today even if the
+   * timer then failed: its file is kept to put back, and where the file system cannot keep it, nothing is written.
+   */
+  private async moveToToday(target: TaskInstance, taskId: string, todayKey: string): Promise<FrontmatterChange> {
+    const path = target.task.filePath;
+    try {
+      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, { keepFile: target.task.fileCreated !== undefined });
+    } catch (err) {
+      if (!(err instanceof FileNotKeptError)) throw err;
+      throw new TcoError('io_error', `${path} has no target_date, so it is on ${target.date}, the day its file was made; tco could not ` +
+        `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Move the task to today ` +
+        `first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);
+    }
   }
 
   /** A task moved from a past day must not already have run or be running on today's board. */

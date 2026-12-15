@@ -16,6 +16,21 @@ export interface VaultFileSnapshot {
   sha256: string;
 }
 
+/** A file tco keeps under a second name while it rewrites the file (VaultService.keepFile). */
+export interface KeptFile {
+  /** Put the kept file back at its path, in place of what is there now; the second name goes with it. */
+  putBack(): Promise<void>;
+  /** Drop the second name, leaving what is at the path as it is. Does nothing after putBack. */
+  release(): Promise<void>;
+}
+
+/** The file system would not give a file a second name (no hard links there); nothing was made. */
+export class FileNotKeptError extends Error {
+  constructor(err: unknown) {
+    super(err instanceof Error ? err.message : String(err));
+  }
+}
+
 /** SHA-256 hex digest of UTF-8 text. */
 export function sha256Hex(content: string): string {
   return createHash('sha256').update(content, 'utf-8').digest('hex');
@@ -253,6 +268,34 @@ export class VaultService {
       await unlink(tmpPath).catch(() => undefined);
       throw err;
     }
+  }
+
+  /**
+   * Keep the file at the path under a second name beside it (a hard link with a hidden name, which is no note) while
+   * tco rewrites it, so the rewrite can be taken back with the file itself and not a new file of the same text: its
+   * bytes, its mode and its birth time, the day the plugin lists a task without target_date on (writeFile renames a
+   * new file over the old one). Throws FileNotKeptError, making nothing, where the file system has no hard links.
+   */
+  async keepFile(vaultRelativePath: string): Promise<KeptFile> {
+    const targetPath = realpathSync(this.resolve(vaultRelativePath));
+    const keptPath = tempPathFor(targetPath);
+    try {
+      await link(targetPath, keptPath);
+    } catch (err) {
+      throw new FileNotKeptError(err);
+    }
+    let kept = true;
+    return {
+      putBack: async () => {
+        await rename(keptPath, targetPath);
+        kept = false;
+      },
+      release: async () => {
+        if (!kept) return;
+        kept = false;
+        await unlink(keptPath).catch(() => undefined);
+      },
+    };
   }
 
   /**
