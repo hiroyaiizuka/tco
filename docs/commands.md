@@ -828,9 +828,9 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
 - 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
 - エラーが `running-task.json kept changing` の `conflict` なら（途中でノートの名前やタイマーの日付が変わった時も出ます）、タイマーを外せておらず、まだ動いているかもしれません。実行の記録とコメントは、もう保存されています。すぐに打ち直しません。この後で `tco reset` を打つと、保存した記録とコメントも実行ログから外れることがあります（その記録の日の `reset` の時）。
   - ほかの書き手（別の tco・Obsidian・同期）が終わってから、次の 3 つを見ます。
-    - `tco today --json`：`runningTasks` に、全部の日のタイマーが出ます。対象の `taskId`・`instanceId`・`startTime`（UTC）の物があれば、まだ動いています。`runningTasks` が空でも、書いている途中の空のファイルを読んだだけのことがあります。
+    - `tco today --json`：`runningTasks` に、全部の日のタイマーが出ます。対象の `taskId`・`instanceId`・`startTime`（UTC。現地時刻に直して見ます）の物があれば、まだ動いています。`runningTasks` が空でも、書いている途中の空のファイルを読んだだけのことがあります。
     - `tco list <日付>`：タイマーが残っていれば、その `date` の日を見ます（途中で変わっていることがあります）。その日に非表示・削除済みの行などは出ないので、ここに無くても、止まったとは言えません。
-    - `tco log <日付>`：`tco stop` の記録は、タイマーの日付ではなく、開始した日時の日に入ります。
+    - `tco log <日付>`：`tco stop` の記録は、タイマーの日付ではなく、開始した日（現地時刻）に入ります。
 - `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
