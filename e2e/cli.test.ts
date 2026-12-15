@@ -618,7 +618,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     });
     expect(shown.body.lastAiRun).toEqual({
       logPath, status: 'succeeded', mode: 'terminal', startedAt: `${today}T00:00:00.000Z`, endedAt: `${today}T00:01:00.000Z`,
-      exitCode: 0, costUsd: null, numTurns: null, error: null,
+      exitCode: 0, costUsd: null, numTurns: null, error: null, runId: null, outcome: null, summary: null, artifacts: [],
     });
     expect(sandbox.run('show', taskId).stdout).toContain('  host       cursor\n');
 

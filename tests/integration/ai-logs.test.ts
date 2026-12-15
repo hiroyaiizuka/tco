@@ -123,6 +123,10 @@ describe('tco ai logs (reads only)', () => {
       numTurns: 3,
       error: 'boom',
       recipePath: 'TaskChute/Recipes/digest.md',
+      runId: null,
+      outcome: null,
+      summary: null,
+      artifacts: [],
     });
     expect(body.runs.map(row => [row.taskId, row.mode, row.durationSec])).toEqual([
       [AI, 'headless', 60], [OTHER, 'headless', null], [null, 'headless', 600], [AI, 'terminal', 330],

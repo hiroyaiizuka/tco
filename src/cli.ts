@@ -24,6 +24,7 @@ import type { TaskActionToken } from './services/taskActionInput.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
+import { AiReportService } from './services/AiReportService.js';
 import { PlannedUriDispatchService, UriDispatchService } from './services/UriDispatchService.js';
 import { AiControlService } from './services/AiControlService.js';
 import { GoalService } from './services/GoalService.js';
@@ -76,7 +77,7 @@ import { skillsGetCommand } from './commands/skillsGet.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
-import { classifyError, CliExit, TcoError } from './utils/tcoError.js';
+import { classifyError, CliExit, exitAfterOutput, runInExitBoundary, TcoError } from './utils/tcoError.js';
 
 export interface ServiceContainer {
   configService: ConfigService;
@@ -99,6 +100,7 @@ export interface ServiceContainer {
   aiRunLogService: AiRunLogService;
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
+  aiReportService: AiReportService;
   uriDispatchService: UriDispatchService;
   aiControlService: AiControlService;
   goalService: GoalService;
@@ -188,6 +190,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService,
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
+    aiReportService: new AiReportService(vault, pathService, frontmatterService, taskMutationService),
     uriDispatchService,
     aiControlService,
     goalService,
@@ -880,10 +883,10 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
   applyExitOverrideRecursively(program);
 
   try {
-    await program.parseAsync(argv);
+    await runInExitBoundary(() => program.parseAsync(argv));
   } catch (err: unknown) {
     if (err instanceof CliExit) {
-      process.exit(err.exitCode);
+      await exitAfterOutput(err.exitCode);
       return;
     }
 
@@ -897,7 +900,7 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
         const commanderOutput = formatCliFatalError(new TcoError('invalid_argument', message), true);
         console.log(commanderOutput);
       }
-      process.exit(err.exitCode > 0 ? err.exitCode : 1);
+      await exitAfterOutput(err.exitCode > 0 ? err.exitCode : 1);
       return;
     }
 
@@ -908,7 +911,7 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
     } else {
       console.error(output);
     }
-    process.exit(info.exitCode);
+    await exitAfterOutput(info.exitCode);
   }
 }
 

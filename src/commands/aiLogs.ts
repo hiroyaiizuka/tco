@@ -1,11 +1,12 @@
 import type { ServiceContainer } from '../cli.js';
 import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { padRow, plural } from '../utils/table.js';
+import { padRow, plural, printable, truncate } from '../utils/table.js';
 import { isValidMonthKey } from '../utils/security.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
@@ -20,7 +21,7 @@ export interface AiLogsOptions {
 
 const DEFAULT_LIMIT = 50;
 
-export interface AiRunRow {
+export interface AiRunRow extends AiRunReportFields {
   logPath: string;
   taskPath: string | null;
   taskName: string | null;
@@ -84,8 +85,14 @@ export async function aiLogsCommand(
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
     // With --task every run listed is that note's, so its taskId is the one given.
-    const taskIds = taskId === undefined ? await services.aiRunLogService.taskIdsOf(listed) : listed.map(() => taskId);
-    const shown = listed.map((entry, i) => runRow(entry, taskIds[i]));
+    // Which report is whose is told by the log alone: a name two notes have is no one's, also under --task. There, not
+    // to know costs the reports, not the list; and so does another task, whose note took the path since it was found.
+    const told = services.aiRunLogService.taskIdsOf(listed);
+    const owners = await (taskId === undefined ? told : told.then(ids => ids.map(id => (id === taskId ? id : null)), () => listed.map(() => null)));
+    const taskIds = taskId === undefined ? owners : listed.map(() => taskId);
+    const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
+    if (warning !== undefined) console.error(warning);
+    const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
 
     if (options.json) {
       console.log(formatOutput({
@@ -108,7 +115,7 @@ function parseLimit(value: string | undefined): number {
 }
 
 /** A run as `--json` lists it; `taskId` is that of the note it is of (AiRunLogService.taskIdsOf), when there is one. */
-function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
+function runRow(entry: AiRunLogEntry, taskId: string | null, report: AiRunReportFields): AiRunRow {
   const { run } = entry;
   return {
     logPath: run.logPath,
@@ -126,7 +133,15 @@ function runRow(entry: AiRunLogEntry, taskId: string | null): AiRunRow {
     numTurns: run.numTurns,
     error: run.error,
     recipePath: entry.recipePath,
+    ...report,
   };
+}
+
+const REPORT_LINE_LENGTH = 100;
+
+/** What the run reported, on one line under its row; a run without a report has none. */
+function reportLines({ outcome, summary }: AiRunRow): string[] {
+  return outcome === null ? [] : [`  reported ${outcome}: ${truncate(printable((summary ?? '').replace(/\s+/g, ' ')), REPORT_LINE_LENGTH)}`];
 }
 
 /**
@@ -151,7 +166,7 @@ function formatTable(where: string, rows: AiRunRow[], total: AiRunTotal): string
     '',
     padRow(header, widths),
     padRow(header.map(title => '-'.repeat(title.length)), widths),
-    ...cells.map(cell => padRow(cell, widths)),
+    ...cells.flatMap((cell, i) => [padRow(cell, widths), ...reportLines(rows[i])]),
     '',
     `Total: ${plural(total.runs, 'run')} (${describeStatuses(total)}), ` +
     `${total.durationSec === null ? '-' : `${Math.round(total.durationSec / 60)}m`}, ${dollars(total.costUsd)}`,

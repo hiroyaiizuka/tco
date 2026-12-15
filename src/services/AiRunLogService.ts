@@ -21,6 +21,8 @@ export interface AiRunSummary {
 /** A run read for `tco ai logs`: its summary, and what its log says of the task, host and recipe. */
 export interface AiRunLogEntry {
   run: AiRunSummary;
+  /** The log's `run_id`, which ties a report to the run (aiRunReport.ts); null in the logs of a plugin that writes none. */
+  runId: string | null;
   /** started_at as epoch milliseconds. */
   at: number;
   taskPath: string | null;
@@ -80,8 +82,39 @@ function finite(value: unknown): number | null {
   return isFiniteNumber(value) ? value : null;
 }
 
+/** `started_at` as written and as epoch milliseconds, or null when it is not a date. */
+function startOf({ started_at: value }: Record<string, unknown>): { startedAt: string; at: number } | null {
+  const startedAt = text(value);
+  const at = startedAt === null ? NaN : Date.parse(startedAt);
+  return startedAt === null || Number.isNaN(at) ? null : { startedAt, at };
+}
+
+export type AiRunOwner = Pick<AiRunLogEntry, 'runId' | 'taskPath' | 'taskName' | 'taskless'>;
+
+/** Which run a log is, and whose. */
+export function ownerOf({ run_id: runId, task_path: taskPath, task_name: taskName }: Record<string, unknown>): AiRunOwner {
+  return { runId: text(runId), taskPath: text(taskPath), taskName: text(taskName), taskless: taskPath === '' };
+}
+
+/** The task notes by what a log names them with, in NFC: the path, or the name, which is null when two notes have it. */
+export interface TaskNoteIndex {
+  byPath: Map<string, string>;
+  byName: Map<string, string | null>;
+}
+
+export async function indexTaskNotes(vault: Pick<VaultService, 'listMarkdownFiles'>, taskFolderPath: string): Promise<TaskNoteIndex> {
+  const byPath = new Map<string, string>();
+  const byName = new Map<string, string | null>();
+  for (const filePath of await vault.listMarkdownFiles(taskFolderPath)) {
+    byPath.set(filePath.normalize('NFC'), filePath);
+    const name = taskNoteName(filePath).normalize('NFC');
+    byName.set(name, byName.has(name) ? null : filePath);
+  }
+  return { byPath, byName };
+}
+
 /** The YYYY-MM names of the AI run log folders, newest first. */
-async function monthFolders(vault: VaultService, logsPath: string): Promise<string[]> {
+export async function monthFolders(vault: Pick<VaultService, 'listFolders'>, logsPath: string): Promise<string[]> {
   return (await vault.listFolders(logsPath)).filter(name => MONTH_FOLDER.test(name)).sort().reverse();
 }
 
@@ -120,12 +153,17 @@ export class AiRunLogService {
    * has no `started_at` date is skipped.
    */
   async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
+    return (await this.latestEntry(task))?.run ?? null;
+  }
+
+  /** latestRun, with what its log says of the run besides its summary. */
+  async latestEntry(task: { filePath: string; name: string }): Promise<AiRunLogEntry | null> {
     for (const month of await monthFolders(this.vault, this.logsPath)) {
       const { runs } = await this.monthRuns(month, task.name);
       const latest = runs
         .filter(entry => isRunOfNote(entry, task))
         .reduce<AiRunLogEntry | null>((newest, entry) => (newest && newestFirst(newest, entry) <= 0 ? newest : entry), null);
-      if (latest) return latest.run;
+      if (latest) return latest;
     }
     return null;
   }
@@ -148,13 +186,11 @@ export class AiRunLogService {
         skipped.push(logPath);
         continue;
       }
-      const { task_path: taskPath, task_name: name, host, recipe_path: recipePath } = found.frontmatter;
+      const { host, recipe_path: recipePath } = found.frontmatter;
       runs.push({
         run: found.run,
         at: found.at,
-        taskPath: text(taskPath),
-        taskName: text(name),
-        taskless: taskPath === '',
+        ...ownerOf(found.frontmatter),
         host: text(host),
         recipePath: text(recipePath),
       });
@@ -170,13 +206,7 @@ export class AiRunLogService {
    */
   async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
     if (entries.length === 0) return [];
-    const byPath = new Map<string, string>();
-    const byName = new Map<string, string | null>();
-    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      byPath.set(filePath.normalize('NFC'), filePath);
-      const name = taskNoteName(filePath).normalize('NFC');
-      byName.set(name, byName.has(name) ? null : filePath);
-    }
+    const { byPath, byName } = await indexTaskNotes(this.vault, this.pathService.getTaskFolderPath());
     const taskIds = new Map<string, Promise<string | null>>();
     const taskIdAt = (filePath: string): Promise<string | null> => {
       const known = taskIds.get(filePath);
@@ -203,21 +233,20 @@ export class AiRunLogService {
     } catch {
       return null;
     }
-    const startedAt = text(frontmatter.started_at);
-    const at = startedAt === null ? NaN : Date.parse(startedAt);
-    if (startedAt === null || Number.isNaN(at)) return null;
+    const start = startOf(frontmatter);
+    if (!start) return null;
     const run: AiRunSummary = {
       logPath,
       status: text(frontmatter.status),
       mode: text(frontmatter.mode) ?? 'headless',
-      startedAt,
+      startedAt: start.startedAt,
       endedAt: text(frontmatter.ended_at),
       exitCode: finite(frontmatter.exit_code),
       costUsd: finite(frontmatter.cost_usd),
       numTurns: finite(frontmatter.num_turns),
       error: text(frontmatter.error),
     };
-    return { run, at, frontmatter };
+    return { run, at: start.at, frontmatter };
   }
 }
 

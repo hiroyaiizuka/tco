@@ -10,8 +10,10 @@ import { instanceComments, normalizeDayComments } from '../utils/dayComments.js'
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
+import { printable } from '../utils/table.js';
 import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
 import type { AiRunSummary } from '../services/AiRunLogService.js';
+import type { AiRunReportFields } from '../services/AiReportService.js';
 import { formatTaskActionsSummary, readObsidianTaskActions, type TaskAction } from '../utils/taskActions.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 
@@ -51,7 +53,7 @@ export async function showCommand(
       targetFilePath: task.filePath,
       dateKey,
     });
-    const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
+    const lastAiRun = ai ? await latestRunOrWarn(services, task, resolvedTaskId) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -94,10 +96,23 @@ export async function showCommand(
   }
 }
 
-/** The note's last AI run; a log folder tco cannot read is a warning on stderr, not a failed show. */
-async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task']): Promise<AiRunSummary | null> {
+/** A run of `lastAiRun`: what its log says, and what it reported (`tco ai report`). */
+type ReportedRun = AiRunSummary & AiRunReportFields;
+
+/**
+ * The note's last AI run; a log folder tco cannot read is a warning on stderr, not a failed show, and so is a report
+ * that cannot be tied to the run.
+ */
+async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task'], taskId: string): Promise<ReportedRun | null> {
   try {
-    return await services.aiRunLogService.latestRun(task);
+    const entry = await services.aiRunLogService.latestEntry(task);
+    if (!entry) return null;
+    // The log's own word for whose run it is, as `tco ai logs` takes it: a name two notes have is no one's. Not to
+    // know costs the report, not the run; and so does another task, whose note took this one's path since it was read.
+    const [owner] = await services.aiRunLogService.taskIdsOf([entry]).catch(() => [null]);
+    const { fields: [report], warning } = await services.aiReportService.fieldsOf([{ runId: entry.runId, taskId: owner === taskId ? owner : null }]);
+    if (warning !== undefined) console.error(warning);
+    return { ...entry.run, ...report };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     console.error(`Warning: cannot read the AI run logs in ${services.aiRunLogService.logsPath}, so lastAiRun is null: ${msg}`);
@@ -114,7 +129,7 @@ interface Detail {
   instances: TaskInstance[];
   comments: DayComment[];
   ai: AiTaskView | null;
-  lastAiRun: AiRunSummary | null;
+  lastAiRun: ReportedRun | null;
   actions: TaskAction[];
   parent: TaskRef | null;
   subtasks: TaskRef[];
@@ -163,7 +178,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
 }
 
 /** An AI task's lines: what the plugin would run, where, what it is linked to, its last run and the prompt's first lines. */
-function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: string, value: string | undefined) => string): string[] {
+function formatAi(ai: AiTaskView, run: ReportedRun | null, field: (label: string, value: string | undefined) => string): string[] {
   const linked = ai.linked
     ? `"${ai.linked.taskTitle}" (${ai.linked.matchType}${ai.linked.enabled ? '' : ', disabled'})`
     : undefined;
@@ -176,6 +191,7 @@ function formatAi(ai: AiTaskView, run: AiRunSummary | null, field: (label: strin
     field('cwd', ai.cwd ?? undefined),
     field('linked', linked),
     field('last run', lastRun),
+    ...(run?.outcome ? [field('reported', `${run.outcome}: ${printable(run.summary ?? '').replace(/\n/g, `\n${' '.repeat(13)}`)}`)] : []),
     '  prompt:',
   ];
   const prompt = ai.prompt?.split('\n') ?? [];

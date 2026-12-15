@@ -1,7 +1,8 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcessByStdio } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import type { Readable } from 'node:stream';
 
 const ROOT = resolve(__dirname, '..');
 export const CLI = join(ROOT, 'dist', 'tco.js');
@@ -66,17 +67,24 @@ function spawnTco(target: TcoTarget, args: string[], input?: string, extraEnv: R
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** A tco that starts now, its output on pipes the caller reads. `cli` is another build of tco to run instead. */
+export function startTco(
+  target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}, cli = CLI,
+): ChildProcessByStdio<null, Readable, Readable> {
+  return spawn(process.execPath, [cli, ...args, '--vault', target.vault], {
+    cwd: target.home,
+    env: tcoEnv(target, extraEnv),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
 /**
  * runTco without waiting: the run starts now and the promise settles when it exits, so several runs can be
- * under way at once (spawnSync would run them one after another). `cli` is another build of tco to run instead.
+ * under way at once (spawnSync would run them one after another). `cli` is as in startTco.
  */
 export function runTcoAsync(target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}, cli = CLI): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [cli, ...args, '--vault', target.vault], {
-      cwd: target.home,
-      env: tcoEnv(target, extraEnv),
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const child = startTco(target, args, extraEnv, cli);
     const stdout: string[] = [];
     const stderr: string[] = [];
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));

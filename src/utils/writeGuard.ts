@@ -2,7 +2,7 @@ import { WritePlan, type PlannedWrite } from './writePlan.js';
 import { format } from 'node:util';
 import { formatOutput } from './output.js';
 import { isObject } from './object.js';
-import { CliExit, runInExitBoundary, type ErrorCode } from './tcoError.js';
+import { CliExit, exitAfterOutput, runInExitBoundary, type ErrorCode } from './tcoError.js';
 
 /**
  * live writes; dry-run records and reports; readonly records and refuses with
@@ -105,7 +105,7 @@ export async function runWriting(
 
   if (exited?.errorReported) {
     for (const line of held) print(line);
-    process.exit(exited.exitCode);
+    await exitAfterOutput(exited.exitCode);
     return;
   }
 
@@ -118,7 +118,7 @@ export async function runWriting(
     } else {
       console.error([`Error: ${error}`, ...formatPlannedWrites(plan.writes)].join('\n'));
     }
-    process.exit(1);
+    await exitAfterOutput(1);
     return;
   }
 
@@ -140,6 +140,6 @@ export async function runWriting(
   }
 
   if (exited !== null) {
-    process.exit(exited.exitCode);
+    await exitAfterOutput(exited.exitCode);
   }
 }
