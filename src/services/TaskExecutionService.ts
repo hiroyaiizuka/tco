@@ -250,7 +250,7 @@ export class TaskExecutionService {
       warnings = synced.warnings;
     }
 
-    await this.runningTaskService.removeRecords([record], 'The run is in the execution log already, with any comment. ');
+    await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
     await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
 
     return {

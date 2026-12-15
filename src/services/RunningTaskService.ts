@@ -1,7 +1,6 @@
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
-import { formatTimeHMS } from '../utils/date.js';
 import { TcoError } from '../utils/tcoError.js';
 import { withTimersLock } from './timersLock.js';
 
@@ -13,18 +12,6 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
     typeof record.taskTitle === 'string' &&
     typeof record.taskPath === 'string' &&
     typeof record.startTime === 'string';
-}
-
-/**
- * Whether two reads of the file show one timer. Its instanceId and its start name it: Obsidian may change the path and
- * title (the note is renamed) or the date (the timer is moved to another day) in between. An instanceId that is missing,
- * empty or no text names none, as in the plugin: then it is the one of the same date and path. Never another task's.
- */
-function isSameTimer(a: RunningTaskRecord, b: RunningTaskRecord): boolean {
-  if (a.startTime !== b.startTime || a.instanceId !== b.instanceId) return false;
-  if (a.taskId && b.taskId && a.taskId !== b.taskId) return false;
-  const named = typeof a.instanceId === 'string' && a.instanceId !== '';
-  return named || (a.date === b.date && a.taskPath === b.taskPath);
 }
 
 /**
@@ -119,17 +106,15 @@ export class RunningTaskService {
   }
 
   /**
-   * Remove exactly these records, read before and shown as one row of the list; returns how many went. `saved` is what
-   * the command wrote before this, for the error. Another start or stop may come before the command is run again, which
-   * would then undo that one: so the error names the start of the timer it was about, as the list shows it.
+   * Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went.
+   * `saved`: what the command wrote before this, for the error.
    */
   async removeRecords(records: RunningTaskRecord[], saved = ''): Promise<number> {
-    const shown = records.at(-1);
-    if (!shown) return 0;
-    return this.update(TRIES, `${this.dataPath} kept changing, so tco took no timer out of it. ${saved}Only if "tco list ${shown.date} --json" ` +
-      `still shows the task running with startTime ${formatTimeHMS(new Date(shown.startTime))}, run the same command again.`, async read => {
+    return this.update(TRIES, `${this.dataPath} kept changing, so tco took no timer out of it: the timer may still be running.${saved}`, async read => {
       const entries = read ? this.parseEntries(read.content) : [];
-      const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record => isSameTimer(entry, record))));
+      const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record =>
+        entry.date === record.date && entry.startTime === record.startTime &&
+        entry.taskPath === record.taskPath && entry.instanceId === record.instanceId)));
       const removed = entries.length - kept.length;
       return removed > 0 ? { entries: kept, result: removed } : { result: 0 };
     });
