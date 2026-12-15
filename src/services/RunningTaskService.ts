@@ -2,6 +2,7 @@ import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { TcoError } from '../utils/tcoError.js';
+import { withTimersLock } from './timersLock.js';
 
 /** Same shape check as the plugin's RunningTasksService.isRunningTaskRecord. */
 export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord {
@@ -14,13 +15,19 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
 }
 
 /**
- * How often `add` reads the file and tries to write over it. Of the starts that read the same file one gets to write,
- * so each failed try is another writer's success, and none of 10 tasks started at once runs out of tries.
+ * How often `add` and `remove` read the file and try to write over it. Of the writers that read the same file one gets
+ * to write, so each failed try is another writer's success, and none of 10 at once runs out of tries.
  */
-const ADD_TRIES = 10;
+const TRIES = 10;
 
 /** How often takeBack reads the file again when another writer changed it in between. */
 const TAKE_BACK_TRIES = 3;
+
+/** What a read of the file comes to: `entries` to write over it, if any, and the `result` once they are written. */
+interface Change<T> {
+  entries?: unknown[];
+  result: T;
+}
 
 /** Picks, from the records in the file, the timer that runs already for the row being started. */
 export type FindRunning = (records: RunningTaskRecord[]) => Promise<RunningTaskRecord | undefined>;
@@ -35,9 +42,9 @@ export type TakenBack = 'taken-back' | 'gone' | { other: RunningTaskRecord };
  * `<log>/running-task.json`: the array of timers that are running now. The
  * plugin restores them on every reload (RunningTasksService.restoreForDate).
  *
- * Every write re-reads the file right before writing and keeps every entry it
- * does not touch as it was, including entries tco does not understand. `add`
- * and `takeBack` also write only over the file as they read it; `remove` does not.
+ * Every write goes through `update`: it reads the file, keeps every entry it
+ * does not touch as it was, including entries tco does not understand, and
+ * writes only over the file as read.
  */
 export class RunningTaskService {
   constructor(
@@ -70,15 +77,12 @@ export class RunningTaskService {
    * the first time too, `findRunning` looks for it, and the one it finds is returned with nothing written.
    */
   async add(record: RunningTaskRecord, findRunning: FindRunning): Promise<RunningTaskRecord | undefined> {
-    for (let tries = 0; tries < ADD_TRIES; tries += 1) {
-      const read = await this.readSnapshot();
+    return this.update(TRIES, `${this.dataPath} kept changing while tco was starting ${record.taskId}, so nothing was written: ` +
+      'no timer was started, and the note is as it was. Start the task again.', async read => {
       const entries = read ? this.parseEntries(read.content) : [];
       const running = await findRunning(entries.filter(isRunningTaskRecord));
-      if (running) return running;
-      if (await this.writeOver(read, [...entries, record])) return undefined;
-    }
-    throw new TcoError('conflict', `${this.dataPath} kept changing while tco was starting ${record.taskId}, so nothing was written: ` +
-      'no timer was started, and the note is as it was. Start the task again.');
+      return running ? { result: running } : { entries: [...entries, record], result: undefined };
+    });
   }
 
   /**
@@ -87,33 +91,28 @@ export class RunningTaskService {
    * Throws when it cannot tell whether the entry is there.
    */
   async takeBack(added: RunningTaskRecord, findRunning: FindRunning): Promise<TakenBack> {
-    for (let tries = 0; tries < TAKE_BACK_TRIES; tries += 1) {
-      const read = await this.readSnapshot();
-      if (!read) return 'gone';
+    return this.update<TakenBack>(TAKE_BACK_TRIES, `${this.dataPath} kept changing while tco was updating it`, async read => {
+      if (!read) return { result: 'gone' };
       // tco and the plugin leave at least `[]`: an empty file is one that another program is writing right now.
       if (read.content.trim().length === 0) throw new TcoError('io_error', `${this.dataPath} is empty`);
       const entries = this.parseEntries(read.content);
       const own = entries.findIndex(entry => isRunningTaskRecord(entry) &&
         entry.date === added.date && entry.startTime === added.startTime &&
         entry.instanceId === added.instanceId && entry.taskId === added.taskId);
-      if (own < 0) {
-        const other = await findRunning(entries.filter(isRunningTaskRecord));
-        return other ? { other } : 'gone';
-      }
-      if (await this.writeOver(read, entries.filter((_entry, index) => index !== own))) return 'taken-back';
-    }
-    throw new TcoError('conflict', `${this.dataPath} kept changing while tco was updating it`);
+      if (own >= 0) return { entries: entries.filter((_entry, index) => index !== own), result: 'taken-back' };
+      const other = await findRunning(entries.filter(isRunningTaskRecord));
+      return { result: other ? { other } : 'gone' };
+    });
   }
 
   /** Remove the entries `match` selects; returns how many went. */
   async remove(match: (record: RunningTaskRecord) => boolean): Promise<number> {
-    const entries = await this.readEntries();
-    const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && match(entry)));
-    const removed = entries.length - kept.length;
-    if (removed > 0) {
-      await this.vault.writeFile(this.dataPath, JSON.stringify(kept, null, 2));
-    }
-    return removed;
+    return this.update(TRIES, `${this.dataPath} kept changing, so tco did not take the timer out of it. Run the same command again.`, async read => {
+      const entries = read ? this.parseEntries(read.content) : [];
+      const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && match(entry)));
+      const removed = entries.length - kept.length;
+      return removed > 0 ? { entries: kept, result: removed } : { result: 0 };
+    });
   }
 
   /** Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went. */
@@ -123,6 +122,21 @@ export class RunningTaskService {
       candidate.startTime === record.startTime &&
       candidate.taskPath === record.taskPath &&
       candidate.instanceId === record.instanceId));
+  }
+
+  /**
+   * The one way tco writes the file, one tco at a time on this machine (timersLock.ts): read it, let `change` say what
+   * to write over it, and read it again when it is not as read any more. A `conflict` with `gaveUp` after `tries`.
+   */
+  private async update<T>(tries: number, gaveUp: string, change: (read: VaultFileSnapshot | null) => Promise<Change<T>>): Promise<T> {
+    return withTimersLock(this.vault, this.pathService.getLogDataPath(), async () => {
+      for (let left = tries; left > 0; left -= 1) {
+        const read = await this.readSnapshot();
+        const { entries, result } = await change(read);
+        if (!entries || await this.writeOver(read, entries)) return result;
+      }
+      throw new TcoError('conflict', gaveUp);
+    });
   }
 
   /** The file as it is now, or null when it is not there. Any other failure throws: timers tco cannot read are not none. */

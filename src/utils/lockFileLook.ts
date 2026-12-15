@@ -33,12 +33,12 @@ export function isBusyOnWindows(err: unknown): boolean {
   return process.platform === 'win32' && (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY');
 }
 
-/** What is at the lock path. */
+/** What is at the lock path. `mark` tells a lock from any other that was, or comes to be, at the same path. */
 export type Seen =
   | { readonly kind: 'none' } |
   { readonly kind: 'busy' } |
-  { readonly kind: 'no-token' } |
-  { readonly kind: 'token'; readonly token: string; readonly pid: number; readonly random: string };
+  { readonly kind: 'no-token'; readonly mark: string } |
+  { readonly kind: 'token'; readonly mark: string; readonly pid: number; readonly random: string };
 
 export type Token = Extract<Seen, { kind: 'token' }>;
 
@@ -86,9 +86,12 @@ export async function see(path: string): Promise<Seen> {
     throw err;
   }
   let content: string;
+  let file: string;
   try {
     // Replaced since the lstat: judge what is open now.
-    const opened = foreignKind(await handle.stat());
+    const now = await handle.stat({ bigint: true });
+    file = `${now.ino}-${now.mtimeNs}`;
+    const opened = foreignKind(now);
     if (opened !== null) throw new ForeignLockError(path, opened, true);
     const buffer = Buffer.alloc(MAX_TOKEN_BYTES + 1);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
@@ -97,9 +100,9 @@ export async function see(path: string): Promise<Seen> {
   } finally {
     await handle.close().catch(() => undefined);
   }
-  if (TOKEN_START_RE.test(content)) return { kind: 'no-token' };
+  if (TOKEN_START_RE.test(content)) return { kind: 'no-token', mark: file };
   const match = content.match(TOKEN_RE);
   const pid = Number(match?.[1]);
   if (!match || pid > MAX_PID) throw new ForeignLockError(path, 'a file whose content is not a tco token', true);
-  return { kind: 'token', token: content, pid, random: match[2] };
+  return { kind: 'token', mark: content, pid, random: match[2] };
 }

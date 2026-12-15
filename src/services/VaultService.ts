@@ -1,4 +1,4 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, lstat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
 import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
@@ -74,6 +74,12 @@ export interface ListOptions {
    * may), instead of passing over them.
    */
   strict?: boolean;
+}
+
+/** Whether a symlink that leads to nothing is at `absPath`: no file to read, yet the name is taken. */
+async function isLinkToNothing(absPath: string): Promise<boolean> {
+  const info = await lstat(absPath).catch(() => null);
+  return info?.isSymbolicLink() === true && !existsSync(absPath);
 }
 
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
@@ -259,7 +265,8 @@ export class VaultService {
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
    * modified or deleted since the snapshot was taken. `null` expects no file:
-   * it is created (createFile), and one there by now is the same conflict.
+   * it is created (createFile), and one there by now is the same conflict;
+   * a link to nothing is replaced by the file, as writeFile does.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
@@ -267,8 +274,9 @@ export class VaultService {
     expected: VaultFileSnapshot | null,
   ): Promise<void> {
     if (expected === null) {
-      if (!(await this.createFile(vaultRelativePath, content))) throw casConflict(vaultRelativePath);
-      return;
+      if (await this.createFile(vaultRelativePath, content)) return;
+      if (!(await isLinkToNothing(this.resolve(vaultRelativePath)))) throw casConflict(vaultRelativePath);
+      return this.writeFile(vaultRelativePath, content);
     }
     const absPath = this.resolve(vaultRelativePath);
     let targetPath: string;
