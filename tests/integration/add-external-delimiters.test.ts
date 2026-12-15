@@ -89,6 +89,21 @@ describe('tco add --source / --source-id: a frontmatter whose delimiters the two
     expect((await add()).body).toMatchObject({ success: true, alreadyExists: false, filePath: `${TASKS}/予定.md` });
   });
 
+  it.each([
+    ['a key written as an example in the body', 'external_source: gcal'],
+    ['a line of the body that ends with a backslash', '1 行目\\\n2 行目'],
+  ])('does not stop the add for a first line ---yaml and %s', async (_case, body) => {
+    await box.write(`${TASKS}/メモ.md`, `---yaml\ntitle: メモ\n---\n\n${body}\n`);
+
+    expect((await add()).body).toMatchObject({ success: true, alreadyExists: false, filePath: `${TASKS}/予定.md` });
+  });
+
+  it('stops the add for a first line ---yaml, the marker\'s keys and no closing ---', async () => {
+    await box.write(`${TASKS}/予定.md`, ['---yaml', ...keyLines, '', '# 予定', ''].join('\n'));
+
+    expect((await add()).body).toMatchObject({ success: false, code: 'io_error', error: stopped });
+  });
+
   it('does not stop the add for a hand-written number both readers see as external_id: that is no marker', async () => {
     await box.write(`${TASKS}/数.md`, ['---', `target_date: ${MON}`, 'taskId: tc-task-number', 'external_source: gcal',
       'external_id: 12345', '---', ''].join('\n'));
