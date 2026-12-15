@@ -23,7 +23,7 @@ export interface PastTask {
 /**
  * The day the note was made is the day before the one its file was really made on: Obsidian and tco read it from
  * the file's birth time, which no test can set on every OS, so stat gives it for the note's own file (its inode).
- * A new file at the note's path (a rewrite through rename) has a birth time of now, and so a day of today.
+ * A new file at the note's path (a rewrite through rename) has its own: the one tco carried over on macOS, else now.
  */
 async function madeTheDayBefore(box: ExecutionSandbox, notePath: string): Promise<string> {
   const realDay = formatDate(new Date(Math.round(statSync(box.path(notePath)).birthtimeMs)));
