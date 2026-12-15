@@ -90,7 +90,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 成り立つ前提：更新時刻を作成時刻より前にすると作成時刻も前に動く、という APFS と HFS+ の性質。性質が変われば、下のテストが macOS で落ちる。
   - 残る制約：exFAT と FAT にはこの性質が無いので、macOS でも書き直した日に移る。Linux と Windows は前のまま移る（Node の標準の機能だけで、作成時刻と安全さの両方を保つ方法が見つからなかった。[LEV-534](https://linear.app/leversco/issue/LEV-534)）。作成時刻が未来のノートは保てない。すでに移ったノートは戻らない。`cp`・`rsync -a`・`git switch` など、tco の外で作成時刻が変わる形も残る。
   - この変更で直していない物：`writeFile` を使う `tco edit` などは、読んだ後のほかの人の変更を確かめずに上書きする（[LEV-535](https://linear.app/leversco/issue/LEV-535)）。
-  - 未確認：Obsidian とプラグインの画面での表示、iCloud などの同期の中、電源が落ちた時。
+  - 未確認：Obsidian とプラグインの画面での表示、iCloud などの同期の中、ネットワークのドライブ、電源が落ちた時。
   - 確かめるテスト：`tests/services/vaultBirthTime.test.ts`（2 つの書き込みの、成功・`….5` ms ちょうどの更新時刻と作成時刻・1 回目と 2 回目の失敗・0 と未来・ディスクが一杯・`rename` の失敗・書けないフォルダ・続けて書いた時の `conflict`。Linux と Windows では時刻に触らないこと）、`e2e/birth-time.test.ts`（CLI で、チケットの手順・日を保つコマンドと移すコマンド・書いている途中の `SIGKILL`）。
 - 2026-12-15 `tco today` の `yesterdayUnfinished` に、前日に作った `target_date` の無いタスクも入れる（LEV-527。2026-12-15 の本人決定）。前は `TodayService` が `target_date` を自分で前日と比べていたので、`tco list <前日>` に出ているタスクが抜けた。今は一覧と同じ `TaskLoaderService.isDueOn` と `isTakenOffOn` で決める（今日のために読んだノートを使うので、ノートは読み直さない）。
   - 前日の行を `loadDay` から取る形はやめた。一覧は完了ログを、パスかファイル名（表示名と比べる）が合う最初のノートに付けるので（`buildDoneInstances`。プラグインの `loadTasksForContext` と同じ選び方。LEV-517 と同じ原因で、この変更では直さない）、表示名が同じノートが 2 つあると、終えていない方が終えた物と見えて持ち越しから消える（`/code-review` の指摘。再現した）。持ち越しは、完了ログで見る。
