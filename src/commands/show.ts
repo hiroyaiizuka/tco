@@ -107,8 +107,9 @@ async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['t
   try {
     const entry = await services.aiRunLogService.latestEntry(task);
     if (!entry) return null;
-    // The log's own word for whose run it is, as `tco ai logs` takes it: a name two notes have is no one's.
-    const [taskId] = await services.aiRunLogService.taskIdsOf([entry]);
+    // The log's own word for whose run it is, as `tco ai logs` takes it: a name two notes have is no one's. Not to
+    // know costs the report, not the run.
+    const [taskId] = await services.aiRunLogService.taskIdsOf([entry]).catch(() => [null]);
     const { fields: [report], warning } = await services.aiReportService.fieldsOf([{ runId: entry.runId, taskId }]);
     if (warning !== undefined) console.error(warning);
     return { ...entry.run, ...report };

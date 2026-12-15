@@ -2,6 +2,8 @@ import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { aiLogsCommand } from '../../src/commands/aiLogs';
 import { doctorCommand } from '../../src/commands/doctor';
+import { AiRunLogService } from '../../src/services/AiRunLogService';
+import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -145,6 +147,21 @@ describe('the report of a run in tco show and tco ai logs', () => {
     expect([twins.show, ...twins.logs, ...twins.one.map(pick)]).toEqual(Array(3).fill({ runId: RUN, ...NONE }));
     expect(twins.one).toEqual([{ ...alone.one[0], ...NONE }]);
     expect(twins.warnings).toEqual(Array(2).fill(expect.stringContaining('a task tco cannot tell')));
+  });
+
+  it('alone is left out of tco show, not the run, when the task notes cannot be listed once the log was read', async () => {
+    await box.write(REPORT, reportOf());
+    const real = AiRunLogService.prototype.latestEntry;
+    jest.spyOn(AiRunLogService.prototype, 'latestEntry').mockImplementationOnce(async function (this: AiRunLogService, task) {
+      const entry = await real.call(this, task);
+      jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+      return entry;
+    });
+    const error = jest.mocked(console.error);
+    error.mockClear();
+
+    expect((await box.show(TASK, NOW, DAY)).body.lastAiRun).toMatchObject({ status: 'succeeded', runId: RUN, ...NONE });
+    expect(error.mock.calls).toEqual([[expect.stringContaining('a task tco cannot tell')]]);
   });
 
   it('is warned of once when two logs have the same run_id', async () => {
