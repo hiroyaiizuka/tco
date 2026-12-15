@@ -1,6 +1,7 @@
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
+import { formatTimeHMS } from '../utils/date.js';
 import { TcoError } from '../utils/tcoError.js';
 import { withTimersLock } from './timersLock.js';
 
@@ -15,7 +16,19 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
 }
 
 /**
- * How often `add` and `remove` read the file and try to write over it. Of the writers that read the same file one gets
+ * Whether two reads of the file show one timer. Its instanceId and its start name it: Obsidian may change the path and
+ * title (the note is renamed) or the date (the timer is moved to another day) in between. An instanceId that is missing,
+ * empty or no text names none, as in the plugin: then it is the one of the same date and path. Never another task's.
+ */
+function isSameTimer(a: RunningTaskRecord, b: RunningTaskRecord): boolean {
+  if (a.startTime !== b.startTime || a.instanceId !== b.instanceId) return false;
+  if (a.taskId && b.taskId && a.taskId !== b.taskId) return false;
+  const named = typeof a.instanceId === 'string' && a.instanceId !== '';
+  return named || (a.date === b.date && a.taskPath === b.taskPath);
+}
+
+/**
+ * How often `add` and `removeRecords` read the file and try to write over it. Of the writers that read the same file one gets
  * to write, so each failed try is another writer's success, and none of 10 at once runs out of tries.
  */
 const TRIES = 10;
@@ -105,26 +118,21 @@ export class RunningTaskService {
     });
   }
 
-  /** Remove the entries `match` selects; returns how many went. */
-  async remove(match: (record: RunningTaskRecord) => boolean): Promise<number> {
-    return this.update(TRIES, `${this.dataPath} kept changing, so tco did not take the timer out of it. Run the same command again.`, async read => {
+  /**
+   * Remove exactly these records, read before and shown as one row of the list; returns how many went. `saved` is what
+   * the command wrote before this, for the error. Another start or stop may come before the command is run again, which
+   * would then undo that one: so the error names the start of the timer it was about, as the list shows it.
+   */
+  async removeRecords(records: RunningTaskRecord[], saved = ''): Promise<number> {
+    const shown = records.at(-1);
+    if (!shown) return 0;
+    return this.update(TRIES, `${this.dataPath} kept changing, so tco took no timer out of it. ${saved}Only if "tco list ${shown.date} --json" ` +
+      `still shows the task running with startTime ${formatTimeHMS(new Date(shown.startTime))}, run the same command again.`, async read => {
       const entries = read ? this.parseEntries(read.content) : [];
-      const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && match(entry)));
+      const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record => isSameTimer(entry, record))));
       const removed = entries.length - kept.length;
       return removed > 0 ? { entries: kept, result: removed } : { result: 0 };
     });
-  }
-
-  /**
-   * Remove exactly these records, read before; returns how many went. The instance and its start name a timer: Obsidian
-   * may change the path and title (the note is renamed) or the date (the timer is moved to another day) meanwhile. An
-   * old record with no instanceId is the one of the same date and path.
-   */
-  async removeRecords(records: RunningTaskRecord[]): Promise<number> {
-    return this.remove(candidate => records.some(record =>
-      candidate.startTime === record.startTime &&
-      candidate.instanceId === record.instanceId &&
-      (record.instanceId !== undefined || (candidate.date === record.date && candidate.taskPath === record.taskPath))));
   }
 
   /**
