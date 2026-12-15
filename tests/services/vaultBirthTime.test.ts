@@ -88,6 +88,23 @@ describe('the birth time of a note VaultService rewrites', () => {
       expect(names()).toEqual([NAME]);
     });
 
+    itOnMac('is given up where no time can be set and the disk itself moves the mtime a little later', async () => {
+      setBirthTime(path, Date.now() - 2 * DAY_MS);
+      const from = diskTime();
+      const real = fsp.utimes;
+      jest.spyOn(fsp, 'utimes').mockImplementation(async file => {
+        const later = (Date.now() + 5) / 1000;
+        await real(file, later, later);
+        throw refused();
+      });
+
+      await write(vault, 'new');
+
+      expect(readFileSync(path, 'utf8')).toBe('new');
+      expect(statSync(path).mtimeMs).toBeGreaterThanOrEqual(from);
+      expect(names()).toEqual([NAME]);
+    });
+
     /** The `nth` stat of the temp file fails. */
     const failTempStat = (nth: number): void => {
       const real = fsp.stat;

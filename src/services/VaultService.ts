@@ -42,7 +42,7 @@ async function carryBirthTime(tmpPath: string, { birthtimeMs }: Stats): Promise<
   try {
     await setMtime(birthtimeMs);
   } catch {
-    if ((await stat(tmpPath)).mtimeMs === written.mtimeMs) return;
+    if ((await stat(tmpPath)).mtimeMs >= written.mtimeMs) return;
   }
   // A failure here fails the write: with the old mtime, Obsidian and writeFileIfUnchanged could miss the change.
   await setMtime(written.mtimeMs);
