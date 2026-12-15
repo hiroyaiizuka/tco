@@ -12,6 +12,8 @@ jest.setTimeout(30_000);
 const LOCK = '.tco-timers.lock';
 const RANDOM = 'ab'.repeat(12);
 const BREAKER = `${LOCK}.${RANDOM}.break`;
+/** A command that takes less did not wait for a lock to be 2 seconds old. */
+const NOT_WAITED = 1_900;
 /** A pid that runs on this machine whatever tco it was: what a token of another machine, or of a reused pid, looks like. */
 const RUNS = `${process.pid} ${RANDOM}`;
 
@@ -56,9 +58,9 @@ describe('the lock of the timers', () => {
 
     const [first, ...next] = await took('start', 'reset', 'start', 'stop');
 
-    expect(first).toBeGreaterThan(1_900);
+    expect(first).toBeGreaterThan(NOT_WAITED);
     expect(first).toBeLessThan(4_900);
-    expect(Math.max(...next)).toBeLessThan(1_500);
+    expect(Math.max(...next)).toBeLessThan(NOT_WAITED);
     expect(timers(box)).toEqual([]);
     expect(hidden()).toEqual([]);
   });
@@ -69,7 +71,7 @@ describe('the lock of the timers', () => {
 
     const [first] = await took(name);
 
-    expect(first).toBeGreaterThan(1_900);
+    expect(first).toBeGreaterThan(NOT_WAITED);
     expect(first).toBeLessThan(4_900);
     expect(timers(box)).toEqual([]);
     expect(hidden()).toEqual([]);
@@ -78,7 +80,7 @@ describe('the lock of the timers', () => {
   it('the lock of a killed tco is removed at once', async () => {
     leave(LOCK, `${exitedPid()} ${RANDOM}`);
 
-    expect(Math.max(...await took('start', 'reset', 'start', 'stop'))).toBeLessThan(1_500);
+    expect(Math.max(...await took('start', 'reset', 'start', 'stop'))).toBeLessThan(NOT_WAITED);
     expect(hidden()).toEqual([]);
   });
 
@@ -89,7 +91,7 @@ describe('the lock of the timers', () => {
   ])('%s in the place of the lock stays, and stops or delays no command', async (_what, put) => {
     put(box.path(`${LOG}/${LOCK}`));
 
-    expect(Math.max(...await took('start', 'reset', 'start', 'stop'))).toBeLessThan(1_500);
+    expect(Math.max(...await took('start', 'reset', 'start', 'stop'))).toBeLessThan(NOT_WAITED);
     expect(timers(box)).toEqual([]);
     expect(hidden()).toEqual([LOCK]);
   });
@@ -133,7 +135,7 @@ describe('the lock of the timers', () => {
 
     const { body } = await cli(box, 'start', another, '--dry-run');
 
-    expect(performance.now() - since).toBeLessThan(1_500);
+    expect(performance.now() - since).toBeLessThan(NOT_WAITED);
     expect(body).toMatchObject({ success: true, dryRun: true });
     expect(readFileSync(box.path(`${LOG}/${LOCK}`), 'utf8')).toBe(RUNS);
     expect(hidden()).toEqual([LOCK]);

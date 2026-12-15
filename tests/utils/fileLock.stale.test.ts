@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LockBusyError, withFileLock, type LockTiming } from '../../src/utils/fileLock';
@@ -22,16 +23,19 @@ describe('withFileLock with a staleMs', () => {
 
   it('never takes a lock that another process holds at each look, however long it waits', async () => {
     let looks = 0;
-    const hold = (): void => writeFileSync(lock, `${process.pid} ${String(looks += 1).padStart(24, '0')}`);
-    hold();
-    jest.spyOn(process, 'kill').mockImplementation(() => {
-      hold();
-      return true;
+    let removals = 0;
+    const open = fsp.open;
+    jest.spyOn(fsp, 'open').mockImplementation(async (path, flags, mode) => {
+      if (path === lock && flags === 'wx') writeFileSync(lock, `${process.pid} ${String(looks += 1).padStart(24, '0')}`);
+      if (String(path).endsWith('.break')) removals += 1;
+      return open(path, flags, mode);
     });
 
     const err = await withFileLock(lock, async () => 'ran', { waitMs: 500, pollMs: 5, staleMs: 100 }).catch((caught: unknown) => caught);
 
     expect(err).toBeInstanceOf(LockBusyError);
+    expect(looks).toBeGreaterThan(2);
+    expect(removals).toBe(0);
     expect(readdirSync(dir)).toEqual(['.tco-timers.lock']);
   });
 

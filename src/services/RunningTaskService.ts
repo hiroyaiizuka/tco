@@ -115,13 +115,16 @@ export class RunningTaskService {
     });
   }
 
-  /** Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went. */
+  /**
+   * Remove exactly these records, read before; returns how many went. The instance and its start name a timer: Obsidian
+   * may change the path and title (the note is renamed) or the date (the timer is moved to another day) meanwhile. An
+   * old record with no instanceId is the one of the same date and path.
+   */
   async removeRecords(records: RunningTaskRecord[]): Promise<number> {
     return this.remove(candidate => records.some(record =>
-      candidate.date === record.date &&
       candidate.startTime === record.startTime &&
-      candidate.taskPath === record.taskPath &&
-      candidate.instanceId === record.instanceId));
+      candidate.instanceId === record.instanceId &&
+      (record.instanceId !== undefined || (candidate.date === record.date && candidate.taskPath === record.taskPath))));
   }
 
   /**

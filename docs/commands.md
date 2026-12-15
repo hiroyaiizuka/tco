@@ -935,7 +935,7 @@ tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-0
 - 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。
 - その日に削除・非表示にされたタスクは戻さず exit 1（先に `tco restore`）。
 - その日は未実行で、ほかの日（日付をまたいだ実行中）に走っているときは exit 1 でその日付を案内します（`--date` で指定）。
-- `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて記録を外せなかった時は `conflict` です（`tco stop` も同じ）。同じコマンドをもう一度打つと外れます。
+- `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて記録を外せなかった時は `conflict` です（`tco stop` も同じ）。同じコマンドをもう一度打つと外れます（`tco stop --comment` なら、プロジェクトノートのログに同じコメントが 2 つ並ぶことがあります）。
 - 過去の日から `tco start` して今日へ動いたタスクは、reset しても今日に残ります（プラグインと同じ）。元の日へは `tco move` で戻します。
 
 **JSON出力例：**

@@ -45,6 +45,24 @@ describe('taking a timer away while others write the timers (LEV-521)', () => {
     expect(timers(box)).toEqual([]);
   });
 
+  it.each(commands)('tco %s takes the timer away when Obsidian renames its note meanwhile, or moves it to another day', async (_name, run) => {
+    const [own] = timers(box);
+    after('writeFile', RUNNING, () => {
+      save([{ ...own, taskPath: 'TaskChute/Task/改名.md', taskTitle: '改名', date: task.today }]);
+    });
+
+    expect((await run('10:30:00')).body).toMatchObject({ success: true });
+    expect(timers(box)).toEqual([]);
+  });
+
+  it.each(commands)('tco %s leaves a timer that was started again meanwhile', async (_name, run) => {
+    const again = { ...timers(box)[0], startTime: at(task.madeDay, '10:29:00').toISOString() };
+    after('writeFile', RUNNING, () => save([again]));
+
+    expect((await run('10:30:00')).body).toMatchObject({ success: true });
+    expect(timers(box)).toEqual([again]);
+  });
+
   it.each(commands)('tco %s gives up after 10 changes, keeping every timer, and goes through when run again', async (_name, run) => {
     changing(10);
 
