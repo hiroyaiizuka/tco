@@ -36,8 +36,8 @@ function tempPathFor(absPath: string): string {
  */
 async function carryBirthTime(tmpPath: string, { birthtimeMs }: Stats): Promise<void> {
   if (process.platform !== 'darwin') return;
-  const written = await stat(tmpPath);
-  if (birthtimeMs <= 0 || birthtimeMs > written.mtimeMs) return;
+  const written = await stat(tmpPath).catch(() => undefined);
+  if (!written || birthtimeMs <= 0 || birthtimeMs > written.mtimeMs) return;
   const setMtime = (millis: number): Promise<void> => utimes(tmpPath, written.atimeMs / 1000, millis / 1000);
   try {
     await setMtime(birthtimeMs);

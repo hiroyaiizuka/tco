@@ -88,6 +88,39 @@ describe('the birth time of a note VaultService rewrites', () => {
       expect(names()).toEqual([NAME]);
     });
 
+    /** The `nth` stat of the temp file fails. */
+    const failTempStat = (nth: number): void => {
+      const real = fsp.stat;
+      let seen = 0;
+      jest.spyOn(fsp, 'stat').mockImplementation((async (file: PathLike, options?: StatOptions) => {
+        if (String(file).includes('.tmp-') && (seen += 1) === nth) throw Object.assign(new Error('EIO'), { code: 'EIO' });
+        return real(file, options);
+      }) as typeof fsp.stat);
+    };
+
+    itOnMac('is given up, and the note still written, when tco cannot stat its temp file', async () => {
+      setBirthTime(path, Date.now() - 2 * DAY_MS);
+      failTempStat(1);
+
+      await writtenNow(() => write(vault, 'new'));
+
+      expect(readFileSync(path, 'utf8')).toBe('new');
+      expect(names()).toEqual([NAME]);
+    });
+
+    itOnMac('fails the write, with the old note as it was, when tco cannot tell whether a failed time took effect', async () => {
+      setBirthTime(path, Date.now() - 2 * DAY_MS);
+      const before = fileTimes(path);
+      jest.spyOn(fsp, 'utimes').mockRejectedValueOnce(refused());
+      failTempStat(2);
+
+      await expect(write(vault, 'new')).rejects.toMatchObject({ code: 'EIO' });
+
+      expect(readFileSync(path, 'utf8')).toBe('old');
+      expect(fileTimes(path)).toEqual(before);
+      expect(names()).toEqual([NAME]);
+    });
+
     itOnMac('never leaves the note with an old mtime when setting it fails after it took effect', async () => {
       setBirthTime(path, Date.now() - 2 * DAY_MS);
       const real = fsp.utimes;
