@@ -240,6 +240,17 @@ describe('tco ai report', () => {
         .toEqual({ success: false, code: 'conflict', reason: 'run_task_mismatch', error: expect.stringContaining(logPath) });
     });
 
+    it('names what the file holds without its control characters', async () => {
+      await report();
+      const text = readFileSync(box.path(REPORT), 'utf-8');
+      await box.write(REPORT, text.replace(TASK, 'tc-task-\\u001b[31mred'));
+      expect((await report()).body.error).toContain('is the report of tc-task-[31mred (');
+      await box.write(REPORT, '\u001b[31mred');
+      const { error } = (await report()).body;
+      expect(error).toContain('[31mred');
+      expect(error).not.toContain('\u001b');
+    });
+
     it('is refused when the file says another run', async () => {
       await report();
       await box.write(REPORT, readFileSync(box.path(REPORT), 'utf-8').replace(RUN, 'ai-run-copy'));
@@ -255,6 +266,7 @@ describe('tco ai report', () => {
       ['another schemaVersion', JSON.stringify({ ...whole, schemaVersion: 2 })],
       ...['schemaVersion', 'runId', 'taskId', 'outcome', 'summary', 'reportedAt'].map(key =>
         [`no ${key}`, JSON.stringify({ ...whole, [key]: undefined })] as [string, string]),
+      ['a reportedAt of another form', JSON.stringify({ ...whole, reportedAt: '2026-02-26 (\u001b[31m)' })],
       ['an outcome it does not know', JSON.stringify({ ...whole, outcome: 'partial' })],
       ['artifacts that are no strings', JSON.stringify({ ...whole, artifacts: [1] })],
       ['bytes that are not UTF-8', Buffer.from(JSON.stringify({ ...whole, summary: 's\xff' }), 'latin1')],
@@ -317,6 +329,19 @@ describe('tco ai report', () => {
 
       expect((await nothingWritten(() => report())).body).toMatchObject({ code: 'conflict', reason: 'run_task_mismatch' });
       expect((await nothingWritten(() => report({ run: 'ai-run-shell' }))).body).toMatchObject({ code: 'conflict', reason: 'run_task_mismatch' });
+    });
+
+    it('knows another task\'s note by its name in NFC where the disk keeps it in NFD', async () => {
+      const nfc = 'TaskChute/Task/ガイド.md';
+      await box.write(nfc.normalize('NFD'), note('tc-task-guide'));
+      await log('guide', { run: RUN, path: nfc, start: '01:00:00' });
+      const real = VaultService.prototype.readFile;
+      // As on Linux; a Mac's disk opens either name.
+      jest.spyOn(VaultService.prototype, 'readFile').mockImplementation(function (this: VaultService, path) {
+        return path === nfc ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' })) : real.call(this, path);
+      });
+
+      expect((await nothingWritten(() => report())).body).toMatchObject({ code: 'conflict', reason: 'run_task_mismatch' });
     });
 
     it('takes it with a warning when the task has logs but none with the run\'s id', async () => {

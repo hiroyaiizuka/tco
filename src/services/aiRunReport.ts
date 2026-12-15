@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import { isObject } from '../utils/object.js';
+import { printable } from '../utils/table.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isUtf8 } from '../utils/utf8.js';
 
@@ -39,6 +40,8 @@ const MAX_RUN_ID_LENGTH = 128;
 export function isReportRunId(runId: string): boolean {
   return runId.length <= MAX_RUN_ID_LENGTH && REPORT_RUN_ID_RE.test(runId);
 }
+
+const REPORTED_AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 
 const lengthOf = (value: string): number => Array.from(value).length;
 
@@ -99,7 +102,7 @@ function parseReport(value: unknown): AiRunReport | string {
   if (!isOutcome(outcome)) return `it has no outcome of ${AI_REPORT_OUTCOMES.join(' or ')}`;
   if (typeof summary !== 'string') return 'it has no summary';
   if (!Array.isArray(artifacts) || !artifacts.every(artifact => typeof artifact === 'string')) return 'its artifacts are not a list of strings';
-  if (typeof reportedAt !== 'string' || Number.isNaN(Date.parse(reportedAt))) return 'it has no reportedAt time';
+  if (typeof reportedAt !== 'string' || !REPORTED_AT_RE.test(reportedAt)) return 'it has no reportedAt time';
   return { taskId, runId, outcome, summary, artifacts, reportedAt };
 }
 
@@ -117,5 +120,5 @@ export async function readAiReport(vault: Pick<VaultService, 'readFileBytes'>, p
     report = err instanceof Error ? err.message : String(err);
   }
   if (typeof report !== 'string') return report;
-  throw new TcoError('io_error', `tco cannot read the AI run report ${path} (${report}), and left it as it is.`);
+  throw new TcoError('io_error', `tco cannot read the AI run report ${path} (${printable(report)}), and left it as it is.`);
 }

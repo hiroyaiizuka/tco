@@ -1,5 +1,6 @@
 import type { VaultService } from './VaultService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import type { PathService } from './PathService.js';
 import { isRunOfNote, monthFolders, ownerOf, startOf, type AiRunOwner } from './AiRunLogService.js';
 
 /**
@@ -42,6 +43,7 @@ function listed(paths: readonly string[]): string {
 interface HistoryServices {
   vault: Pick<VaultService, 'readFile' | 'listFolders' | 'listMarkdownFiles'>;
   frontmatterService: Pick<FrontmatterService, 'noteFromText' | 'parseFrontmatter'>;
+  pathService: Pick<PathService, 'getAiLogsPath' | 'getTaskFolderPath'>;
 }
 
 /**
@@ -83,19 +85,26 @@ async function readLoggedRuns(
  * Whose run a log is: `task`'s, another's, or untold (its `task_path` names no note tco can read: the note was
  * moved, renamed or deleted since).
  */
-async function ownerAmong({ frontmatterService }: HistoryServices, run: LoggedRun, task: RunTask): Promise<'this' | 'other' | 'untold'> {
+async function ownerAmong({ vault, frontmatterService, pathService }: HistoryServices, run: LoggedRun, task: RunTask): Promise<'this' | 'other' | 'untold'> {
   if (run.taskless) return 'other';
   if (isRunOfNote(run, task)) return 'this';
   if (run.taskPath === null) return 'untold';
-  return frontmatterService.parseFrontmatter(run.taskPath).then(({ data }) => (data.taskId === task.taskId ? 'this' : 'other'), () => 'untold');
+  const { taskPath } = run;
+  const read = (path: string): Promise<'this' | 'other'> =>
+    frontmatterService.parseFrontmatter(path).then(({ data }) => (data.taskId === task.taskId ? 'this' : 'other'));
+  return read(taskPath).catch(async () => {
+    // The plugin names a note in NFC, whatever the disk holds.
+    const onDisk = (await vault.listMarkdownFiles(pathService.getTaskFolderPath())).find(path => path.normalize('NFC') === taskPath.normalize('NFC'));
+    return onDisk === undefined ? 'untold' : await read(onDisk);
+  }).catch(() => 'untold' as const);
 }
 
 /**
  * Where the run `runId`, said to be of `task`, stands. Runs are ordered by `started_at` only, never by their ids: the
  * form of an id is the plugin's to change. Reads the logs; writes nothing.
  */
-export async function standingOf(services: HistoryServices, logsPath: string, task: RunTask, runId: string): Promise<RunStanding> {
-  const { runs, unreadable } = await readLoggedRuns(services, logsPath);
+export async function standingOf(services: HistoryServices, task: RunTask, runId: string): Promise<RunStanding> {
+  const { runs, unreadable } = await readLoggedRuns(services, services.pathService.getAiLogsPath());
   const own = runs.filter(run => run.runId === runId);
   const owners = await Promise.all(own.map(run => ownerAmong(services, run, task)));
   const elsewhere = owners.indexOf('other');

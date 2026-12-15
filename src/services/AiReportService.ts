@@ -7,6 +7,7 @@ import {
   aiReportPath, aiReportText, isReportRunId, isSameContent, readAiReport,
   type AiReportContent, type AiReportOutcome, type AiRunReport,
 } from './aiRunReport.js';
+import { printable } from '../utils/table.js';
 import { FolderChangedError, ForeignLockError, LockBusyError, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -96,7 +97,7 @@ export class AiReportService {
       }
       if (!report) return none;
       if (report.runId !== runId || report.taskId !== taskId) {
-        leftOut.push(`${path} is of ${report.taskId} (${report.runId}), and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`);
+        leftOut.push(`${path} is of ${printable(`${report.taskId} (${report.runId})`)}, and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`);
         return none;
       }
       return { runId, outcome: report.outcome, summary: report.summary, artifacts: report.artifacts };
@@ -111,9 +112,10 @@ export class AiReportService {
     const reportPath = aiReportPath(logsPath, runId);
     const before = await readAiReport(this.vault, reportPath);
     if (before && (before.taskId !== task.taskId || before.runId !== runId)) {
-      throw otherTask(runId, task, `${reportPath} is the report of ${before.taskId} (${before.runId})`);
+      throw otherTask(runId, task, `${reportPath} is the report of ${printable(`${before.taskId} (${before.runId})`)}`);
     }
-    const standing = await standingOf({ vault: this.vault, frontmatterService: this.frontmatterService }, logsPath, task, runId);
+    const { vault, pathService, frontmatterService } = this;
+    const standing = await standingOf({ vault, pathService, frontmatterService }, task, runId);
     if (standing.kind === 'other-task') throw otherTask(runId, task, `its log ${standing.logPath} is not of that task`);
     if (before) {
       if (isSameContent(before, content)) return { kind: 'settled', result: { report: before, changed: false, reportPath } };

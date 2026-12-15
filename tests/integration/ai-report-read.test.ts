@@ -127,12 +127,15 @@ describe('the report of a run in tco show and tco ai logs', () => {
   });
 
   it('never sends a control sequence in the summary to the terminal', async () => {
-    await box.write(REPORT, reportOf({ summary: '赤い\u001b[31m字\u0007\n2 行目' }));
+    await box.write(REPORT, reportOf({ summary: '赤い\u001b[31m字\u0007\n2\t行目' }));
 
     expect(await box.showText(TASK, NOW, DAY)).toContain('\n  reported   failed: 赤い[31m字\n             2 行目\n');
     const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
     expect(stdout).toContain('\n  reported failed: 赤い[31m字 2 行目\n');
-    expect((await read()).show.summary).toBe('赤い\u001b[31m字\u0007\n2 行目');
+    expect((await read()).show.summary).toBe('赤い\u001b[31m字\u0007\n2\t行目');
+
+    await box.write(REPORT, reportOf({ taskId: 'tc-task-\u001b[31mred' }));
+    for (const warning of (await read()).warnings) expect(warning).toContain('is of tc-task-[31mred (');
   });
 
   it('is cut in the table of tco ai logs without splitting an emoji', async () => {
