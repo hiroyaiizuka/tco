@@ -818,7 +818,7 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
 ```
 
 - 実行中でなければ exit 1（`not running`）。別の日に動いているなら、その日付をエラーに出します。
-- エラーが `running-task.json kept changing` の `conflict` なら、タイマーを外せておらず、まだ動いているかもしれません。実行の記録とコメントは、もう保存されています。すぐに打ち直しません。ほかの書き手（別の tco・Obsidian・同期）が終わってから、その日の `tco list <日付>` と `tco log <日付>` の両方を見ます。
+- エラーが `running-task.json kept changing` の `conflict` なら（途中でノートの名前やタイマーの日付が変わった時も出ます）、タイマーを外せておらず、まだ動いているかもしれません。実行の記録とコメントは、もう保存されています。すぐに打ち直しません。ほかの書き手（別の tco・Obsidian・同期）が終わってから、その日の `tco list <日付>` と `tco log <日付>` の両方を見ます。タイマーの日付が変わっていれば、変わった後の日付の `tco list` に出ます。
 - `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
@@ -936,7 +936,7 @@ tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-0
 - 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。
 - その日に削除・非表示にされたタスクは戻さず exit 1（先に `tco restore`）。
 - その日は未実行で、ほかの日（日付をまたいだ実行中）に走っているときは exit 1 でその日付を案内します（`--date` で指定）。
-- エラーが `running-task.json kept changing` の `conflict` なら、タイマーを外せておらず、まだ動いているかもしれません。すぐに打ち直しません（`reset` は完了の記録も消します）。ほかの書き手（別の tco・Obsidian・同期）が終わってから、その日の `tco list <日付>` と `tco log <日付>` の両方を見ます。
+- エラーが `running-task.json kept changing` の `conflict` なら（途中でノートの名前やタイマーの日付が変わった時も出ます）、タイマーを外せておらず、まだ動いているかもしれません。終えた実行もあった時は、その実行はもう実行ログから外れています。すぐに打ち直しません（`reset` は完了の記録も消します）。ほかの書き手（別の tco・Obsidian・同期）が終わってから、その日の `tco list <日付>` と `tco log <日付>` の両方を見ます。タイマーの日付が変わっていれば、変わった後の日付の `tco list` に出ます。
 - 過去の日から `tco start` して今日へ動いたタスクは、reset しても今日に残ります（プラグインと同じ）。元の日へは `tco move` で戻します。
 
 **JSON出力例：**
