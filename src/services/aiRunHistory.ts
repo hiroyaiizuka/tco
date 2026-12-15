@@ -42,7 +42,7 @@ function listed(paths: readonly string[]): string {
 
 interface HistoryServices {
   vault: Pick<VaultService, 'readFile' | 'listFolders' | 'listMarkdownFiles'>;
-  frontmatterService: Pick<FrontmatterService, 'noteFromText' | 'parseFrontmatter'>;
+  frontmatterService: Pick<FrontmatterService, 'noteFromText'>;
   pathService: Pick<PathService, 'getAiLogsPath' | 'getTaskFolderPath'>;
 }
 
@@ -81,22 +81,39 @@ async function readLoggedRuns(
   return { runs, unreadable };
 }
 
+type Owner = 'this' | 'other' | 'untold';
+
 /**
- * Whose run a log is: `task`'s, another's, or untold (its `task_path` names no note tco can read: the note was
- * moved, renamed or deleted since).
+ * Tells whose run a log is: `task`'s, another's, or untold (its `task_path` names no note with a taskId tco can read:
+ * the note was moved, renamed or deleted since, say). Looks at each path once.
  */
-async function ownerAmong({ vault, frontmatterService, pathService }: HistoryServices, run: LoggedRun, task: RunTask): Promise<'this' | 'other' | 'untold'> {
-  if (run.taskless) return 'other';
-  if (isRunOfNote(run, task)) return 'this';
-  if (run.taskPath === null) return 'untold';
-  const { taskPath } = run;
-  const read = (path: string): Promise<'this' | 'other'> =>
-    frontmatterService.parseFrontmatter(path).then(({ data }) => (data.taskId === task.taskId ? 'this' : 'other'));
-  return read(taskPath).catch(async () => {
+function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): (run: LoggedRun) => Promise<Owner> {
+  const read = async (path: string): Promise<Owner> => {
+    const { taskId } = frontmatterService.noteFromText(await vault.readFile(path)).frontmatter;
+    if (typeof taskId !== 'string') return 'untold';
+    return taskId === task.taskId ? 'this' : 'other';
+  };
+  let listing: Promise<Map<string, string>> | undefined;
+  const onDisk = async (path: string): Promise<string | undefined> => {
+    listing ??= vault.listMarkdownFiles(pathService.getTaskFolderPath())
+      .then(paths => new Map(paths.map(each => [each.normalize('NFC'), each])));
+    return (await listing).get(path.normalize('NFC'));
+  };
+  const ownerAt = (taskPath: string): Promise<Owner> => read(taskPath).catch(async () => {
     // The plugin names a note in NFC, whatever the disk holds.
-    const onDisk = (await vault.listMarkdownFiles(pathService.getTaskFolderPath())).find(path => path.normalize('NFC') === taskPath.normalize('NFC'));
-    return onDisk === undefined ? 'untold' : await read(onDisk);
-  }).catch(() => 'untold' as const);
+    const path = await onDisk(taskPath);
+    return path === undefined ? 'untold' : read(path);
+  }).catch(() => 'untold');
+
+  const known = new Map<string, Promise<Owner>>();
+  return async run => {
+    if (run.taskless) return 'other';
+    if (isRunOfNote(run, task)) return 'this';
+    if (run.taskPath === null) return 'untold';
+    const owner = known.get(run.taskPath) ?? ownerAt(run.taskPath);
+    known.set(run.taskPath, owner);
+    return owner;
+  };
 }
 
 /**
@@ -105,8 +122,9 @@ async function ownerAmong({ vault, frontmatterService, pathService }: HistorySer
  */
 export async function standingOf(services: HistoryServices, task: RunTask, runId: string): Promise<RunStanding> {
   const { runs, unreadable } = await readLoggedRuns(services, services.pathService.getAiLogsPath());
+  const ownerOfRun = ownersAmong(services, task);
   const logged = runs.filter(run => run.runId === runId);
-  const owners = await Promise.all(logged.map(run => ownerAmong(services, run, task)));
+  const owners = await Promise.all(logged.map(ownerOfRun));
   const elsewhere = owners.indexOf('other');
   if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: logged[elsewhere].logPath };
   const own = logged.filter((_, i) => owners[i] !== 'other');
@@ -117,18 +135,17 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   const notOlder = ownStart === null
     ? []
     : others.filter(run => run.at !== null && run.at >= ownStart).sort((a, b) => (b.at as number) - (a.at as number));
-  const doubts: string[] = [];
+  const tied: string[] = [];
+  const unknown: string[] = [];
   let newer: LoggedRun | undefined;
   for (const run of notOlder) {
-    const owner = await ownerAmong(services, run, task);
+    const owner = await ownerOfRun(run);
     if (owner === 'other') continue;
     if (owner === 'this' && run.at !== ownStart) {
       newer = run;
       break;
     }
-    doubts.push(owner === 'this'
-      ? `${run.logPath} started at the same time`
-      : `${run.logPath} did not start before it, and tco cannot tell whose run that is`);
+    (owner === 'this' ? tied : unknown).push(run.logPath);
   }
 
   const over = own.filter(run => OVER.has(run.status));
@@ -137,14 +154,17 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   }
   if (newer) return { kind: 'stale', because: `a newer run of the task is logged in ${newer.logPath}`, currentRunId: newer.runId };
 
-  if (own.length === 0) doubts.unshift(`no AI run log has run_id ${runId}`);
-  else if (ownStart === null) doubts.unshift(`its log ${own[0].logPath} has no started_at date`);
-  else if (!owners.includes('this')) doubts.unshift(`its log ${own[0].logPath} names no task note tco can read`);
+  const doubts: string[] = [];
+  if (own.length === 0) doubts.push(`no AI run log has run_id ${runId}`);
+  else if (ownStart === null) doubts.push(`its log ${own.find(run => run.at === null)?.logPath} has no started_at date`);
+  else if (!owners.includes('this')) doubts.push(`its log ${own[0].logPath} names no task note tco can read`);
+  if (tied.length > 0) doubts.push(`${listed(tied)} started at the same time`);
+  if (unknown.length > 0) doubts.push(`${listed(unknown)} did not start before it, and tco cannot tell whose run that is`);
   // A copy a sync left, say, of the log as it was before the run was resumed.
   if (over.length > 0) doubts.push(`its logs disagree on whether it was stopped: ${listed(over.map(run => run.logPath))}`);
   const undated: string[] = [];
   for (const run of others) {
-    if (run.at === null && (await ownerAmong(services, run, task)) !== 'other') undated.push(run.logPath);
+    if (run.at === null && (await ownerOfRun(run)) !== 'other') undated.push(run.logPath);
   }
   if (unreadable.length > 0) doubts.push(`tco could not read ${listed(unreadable)}`);
   if (undated.length > 0) doubts.push(`no started_at date is in ${listed(undated)}`);

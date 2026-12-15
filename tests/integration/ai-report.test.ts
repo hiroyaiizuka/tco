@@ -323,6 +323,25 @@ describe('tco ai report', () => {
       expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
+    it.each([['broken', '---\ntaskId: [x\n---\n'], ['empty', '']])('takes it with a warning when the note its log names is %s', async (_name, content) => {
+      await log('own', { run: RUN, path: 'TaskChute/Task/left.md', start: '01:00:00' });
+      await box.write('TaskChute/Task/left.md', content);
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md names no task note tco can read.`);
+    });
+
+    it('names the log of the run that has no date, and at most three of the logs in doubt', async () => {
+      await log('own a', { run: RUN, start: '01:00:00' });
+      await log('own b', { run: RUN });
+      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own b.md has no started_at date.`);
+
+      await fsp.unlink(box.path(REPORT));
+      await fsp.unlink(box.path(`${MONTH}/own b.md`));
+      for (const n of [1, 2, 3, 4, 5]) await log(`gone ${n}`, { path: 'TaskChute/Task/gone.md', start: `0${9 - n}:00:00` });
+      expect((await report()).body.warning).toBe(`${UNTOLD}${[1, 2, 3].map(n => `${MONTH}/gone ${n}.md`).join(', ')} and 2 more ` +
+        'did not start before it, and tco cannot tell whose run that is.');
+    });
+
     it('takes it with a warning when two logs of the run disagree on whether it was stopped', async () => {
       await log('own', { run: RUN, start: '01:00:00' });
       await log('own (conflicted copy)', { run: RUN, status: 'stopped', start: '01:00:00' });
