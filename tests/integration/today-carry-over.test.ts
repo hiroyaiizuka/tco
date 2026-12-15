@@ -1,4 +1,5 @@
 import { chmodSync, statSync } from 'node:fs';
+import { addCommand } from '../../src/commands/add';
 import { todayCommand } from '../../src/commands/today';
 import type { TodayOverview } from '../../src/services/TodayService';
 import { formatDate } from '../../src/utils/date';
@@ -242,6 +243,24 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       expect(await carriedNames()).toEqual([]);
     });
 
+    it.each<[run: string, runId: string | undefined, noteId: string | undefined, name: string, today: string[], carried: string[]]>([
+      ['of the note', 'tc-task-one', 'tc-task-one', 'memo', ['memo done'], []],
+      ['of the note, renamed since', 'tc-task-one', 'tc-task-one', 'renamed', ['memo done'], []],
+      ['without a taskId', undefined, 'tc-task-one', 'memo', ['memo done'], []],
+      ['at the path of a note without a taskId', 'tc-task-one', undefined, 'memo', ['memo done'], []],
+      // Two synced devices can give one note two taskIds, too: then this is the done one, on today's list as well.
+      ['of another taskId at the path of the note', 'tc-task-one', 'tc-task-two', 'memo', ['memo done'], ['memo']],
+    ])('goes by the taskId for a run of today %s', async (_run, runId, noteId, name, onToday, carried) => {
+      for (const day of [DATED, UNDATED]) {
+        await putNote(name, [...(noteId ? [`taskId: ${noteId}`] : []), day]);
+        await putRun(TODAY, 'memo', runId);
+
+        expect(await namesOn(YESTERDAY)).toEqual([`${name} idle`]);
+        expect(await namesOn(TODAY)).toEqual(onToday);
+        expect(await carriedNames()).toEqual(carried);
+      }
+    });
+
     it('leaves out a renamed note whose duplicate on today\'s list still has the old path', async () => {
       await putNote('renamed', ['taskId: tc-task-one', DATED]);
       await box.writeJson(`${LOG}/2026-12-state.json`, {
@@ -260,6 +279,26 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       expect(await namesOn(TODAY)).toEqual(['old-name idle']);
       expect(await carriedNames()).toEqual([]);
     });
+  });
+
+  it('carries over a new task at the path of one done today and deleted for good, each step by tco itself', async () => {
+    const add = async (date: string): Promise<string> => {
+      const { stdout } = await box.text(services => addCommand(services, 'memo', { json: true, date }, async () => '', NOW));
+      return (JSON.parse(stdout) as { taskId: string }).taskId;
+    };
+    const memosOn = async (date: string): Promise<unknown[]> =>
+      (await box.list(date)).filter(row => row.name === 'memo').map(row => [row.taskId, row.state]);
+
+    const done = await add(TODAY);
+    await box.start(done, NOW);
+    await box.stop(done, at(TODAY, '10:30'));
+    expect(await memosOn(TODAY)).toEqual([[done, 'done']]);
+    await box.delete(done, TODAY, true);
+    const open = await add(YESTERDAY);
+
+    expect(await memosOn(TODAY)).toEqual([]);
+    expect(await memosOn(YESTERDAY)).toEqual([[open, 'idle']]);
+    expect((await carriedOver(at(TODAY, '11:00'))).map(task => [task.taskId, task.filePath])).toEqual([[open, notePath('memo')]]);
   });
 
   it('leaves out a note whose frontmatter does not parse and gives the rest', async () => {
