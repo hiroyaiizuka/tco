@@ -53,7 +53,7 @@ export async function showCommand(
       targetFilePath: task.filePath,
       dateKey,
     });
-    const lastAiRun = ai ? await latestRunOrWarn(services, task, resolvedTaskId) : null;
+    const lastAiRun = ai ? await latestRunOrWarn(services, task) : null;
     const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
     const routine = RoutineService.parseFrontmatter(task.frontmatter);
 
@@ -103,10 +103,12 @@ type ReportedRun = AiRunSummary & AiRunReportFields;
  * The note's last AI run; a log folder tco cannot read is a warning on stderr, not a failed show, and so is a report
  * that cannot be tied to the run.
  */
-async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task'], taskId: string): Promise<ReportedRun | null> {
+async function latestRunOrWarn(services: ServiceContainer, task: TaskInstance['task']): Promise<ReportedRun | null> {
   try {
     const entry = await services.aiRunLogService.latestEntry(task);
     if (!entry) return null;
+    // The log's own word for whose run it is, as `tco ai logs` takes it: a name two notes have is no one's.
+    const [taskId] = await services.aiRunLogService.taskIdsOf([entry]);
     const { fields: [report], warning } = await services.aiReportService.fieldsOf([{ runId: entry.runId, taskId }]);
     if (warning !== undefined) console.error(warning);
     return { ...entry.run, ...report };

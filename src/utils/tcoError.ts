@@ -69,6 +69,15 @@ export function exitCli(exitCode: number, options?: { errorReported?: boolean })
   process.exit(exitCode);
 }
 
+/** Exit once what was printed is out: process.exit drops what a slow reader of a pipe has not taken yet. */
+export async function exitAfterOutput(exitCode: number): Promise<void> {
+  for (const stream of [process.stdout, process.stderr]) {
+    // A reader that closed its end is an error here, and no reason to wait on.
+    if (stream.writableLength > 0) await new Promise(done => stream.once('error', done).write('', done));
+  }
+  process.exit(exitCode);
+}
+
 export interface ClassifiedError {
   message: string;
   code: ErrorCode;

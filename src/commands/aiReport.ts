@@ -1,10 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import { checkReportContent, isReportRunId } from '../services/aiRunReport.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
-import { isAiTask } from '../utils/aiTask.js';
 import { formatOutput } from '../utils/output.js';
 import { isValidTaskId } from '../utils/security.js';
-import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { failCommand, TcoError, UsageError } from '../utils/tcoError.js';
 
 export interface AiReportCommandOptions {
@@ -70,15 +68,7 @@ export async function aiReportCommand(
 
     const taskId = await taskIdOf(services, task, env, now);
     const runId = runIdOf(options.run, taskId, env);
-    const found = await services.taskMutationService.findTaskByTaskId(taskId);
-    if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    const name = taskNoteName(found.filePath);
-    const title = displayTitle({ frontmatter: found.frontmatter, name });
-    if (!isAiTask(found.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);
-
-    const { report, changed, reportPath, warning } = await services.aiReportService.report(
-      { task: { taskId, filePath: found.filePath, name }, runId, ...content }, now,
-    );
+    const { title, report, changed, reportPath, warning } = await services.aiReportService.report({ taskId, runId, ...content }, now);
 
     if (options.json) {
       console.log(formatOutput({

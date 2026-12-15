@@ -83,7 +83,7 @@ function finite(value: unknown): number | null {
 }
 
 /** `started_at` as written and as epoch milliseconds, or null when it is not a date. */
-export function startOf({ started_at: value }: Record<string, unknown>): { startedAt: string; at: number } | null {
+function startOf({ started_at: value }: Record<string, unknown>): { startedAt: string; at: number } | null {
   const startedAt = text(value);
   const at = startedAt === null ? NaN : Date.parse(startedAt);
   return startedAt === null || Number.isNaN(at) ? null : { startedAt, at };
@@ -94,6 +94,23 @@ export type AiRunOwner = Pick<AiRunLogEntry, 'runId' | 'taskPath' | 'taskName' |
 /** Which run a log is, and whose. */
 export function ownerOf({ run_id: runId, task_path: taskPath, task_name: taskName }: Record<string, unknown>): AiRunOwner {
   return { runId: text(runId), taskPath: text(taskPath), taskName: text(taskName), taskless: taskPath === '' };
+}
+
+/** The task notes by what a log names them with, in NFC: the path, or the name, which is null when two notes have it. */
+export interface TaskNoteIndex {
+  byPath: Map<string, string>;
+  byName: Map<string, string | null>;
+}
+
+export async function indexTaskNotes(vault: Pick<VaultService, 'listMarkdownFiles'>, taskFolderPath: string): Promise<TaskNoteIndex> {
+  const byPath = new Map<string, string>();
+  const byName = new Map<string, string | null>();
+  for (const filePath of await vault.listMarkdownFiles(taskFolderPath)) {
+    byPath.set(filePath.normalize('NFC'), filePath);
+    const name = taskNoteName(filePath).normalize('NFC');
+    byName.set(name, byName.has(name) ? null : filePath);
+  }
+  return { byPath, byName };
 }
 
 /** The YYYY-MM names of the AI run log folders, newest first. */
@@ -189,13 +206,7 @@ export class AiRunLogService {
    */
   async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
     if (entries.length === 0) return [];
-    const byPath = new Map<string, string>();
-    const byName = new Map<string, string | null>();
-    for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      byPath.set(filePath.normalize('NFC'), filePath);
-      const name = taskNoteName(filePath).normalize('NFC');
-      byName.set(name, byName.has(name) ? null : filePath);
-    }
+    const { byPath, byName } = await indexTaskNotes(this.vault, this.pathService.getTaskFolderPath());
     const taskIds = new Map<string, Promise<string | null>>();
     const taskIdAt = (filePath: string): Promise<string | null> => {
       const known = taskIds.get(filePath);

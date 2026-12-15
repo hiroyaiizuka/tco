@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
+import { utcTimeOf } from '../utils/date.js';
 import { isObject } from '../utils/object.js';
 import { printable } from '../utils/table.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -41,11 +42,21 @@ export function isReportRunId(runId: string): boolean {
   return runId.length <= MAX_RUN_ID_LENGTH && REPORT_RUN_ID_RE.test(runId);
 }
 
-const REPORTED_AT_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
-
 const lengthOf = (value: string): number => Array.from(value).length;
 
 const isOutcome = (value: unknown): value is AiReportOutcome => (AI_REPORT_OUTCOMES as readonly unknown[]).includes(value);
+
+/** What keeps a report from holding this text, in the words of the options it comes from; null when nothing does. */
+function contentFault({ summary, artifacts }: Omit<AiReportContent, 'outcome'>): string | null {
+  if (summary.trim() === '') return '--summary must not be empty.';
+  if (lengthOf(summary) > MAX_TEXT_LENGTH) return `--summary is too long (${lengthOf(summary)} characters). Maximum is ${MAX_TEXT_LENGTH}.`;
+  if (artifacts.length > MAX_ARTIFACTS) return `Too many --artifact (${artifacts.length}). Maximum is ${MAX_ARTIFACTS}.`;
+  for (const artifact of artifacts) {
+    if (artifact.trim() === '') return '--artifact must not be empty.';
+    if (lengthOf(artifact) > MAX_TEXT_LENGTH) return `An --artifact is too long (${lengthOf(artifact)} characters). Maximum is ${MAX_TEXT_LENGTH}.`;
+  }
+  return null;
+}
 
 /** The options of `tco ai report` as the report keeps them; anything it would have to cut or guess is refused. */
 export function checkReportContent(given: { outcome: string; summary: string; artifacts: string[] }): AiReportContent {
@@ -54,19 +65,8 @@ export function checkReportContent(given: { outcome: string; summary: string; ar
     throw new TcoError('invalid_argument', `Invalid --outcome: "${outcome}". Use ${AI_REPORT_OUTCOMES.join(' or ')}.`);
   }
   const summary = given.summary.replace(/\r\n?/g, '\n').trim();
-  if (summary === '') throw new TcoError('invalid_argument', '--summary must not be empty.');
-  if (lengthOf(summary) > MAX_TEXT_LENGTH) {
-    throw new TcoError('invalid_argument', `--summary is too long (${lengthOf(summary)} characters). Maximum is ${MAX_TEXT_LENGTH}.`);
-  }
-  if (artifacts.length > MAX_ARTIFACTS) {
-    throw new TcoError('invalid_argument', `Too many --artifact (${artifacts.length}). Maximum is ${MAX_ARTIFACTS}.`);
-  }
-  for (const artifact of artifacts) {
-    if (artifact.trim() === '') throw new TcoError('invalid_argument', '--artifact must not be empty.');
-    if (lengthOf(artifact) > MAX_TEXT_LENGTH) {
-      throw new TcoError('invalid_argument', `An --artifact is too long (${lengthOf(artifact)} characters). Maximum is ${MAX_TEXT_LENGTH}.`);
-    }
-  }
+  const fault = contentFault({ summary, artifacts });
+  if (fault !== null) throw new TcoError('invalid_argument', fault);
   return { outcome, summary, artifacts };
 }
 
@@ -102,7 +102,9 @@ function parseReport(value: unknown): AiRunReport | string {
   if (!isOutcome(outcome)) return `it has no outcome of ${AI_REPORT_OUTCOMES.join(' or ')}`;
   if (typeof summary !== 'string') return 'it has no summary';
   if (!Array.isArray(artifacts) || !artifacts.every(artifact => typeof artifact === 'string')) return 'its artifacts are not a list of strings';
-  if (typeof reportedAt !== 'string' || !REPORTED_AT_RE.test(reportedAt)) return 'it has no reportedAt time';
+  if (typeof reportedAt !== 'string' || utcTimeOf(reportedAt) === null) return 'it has no reportedAt time';
+  const fault = contentFault({ summary, artifacts });
+  if (fault !== null) return `tco ai report writes none like it: ${fault}`;
   return { taskId, runId, outcome, summary, artifacts, reportedAt };
 }
 

@@ -40,13 +40,16 @@ describe('tco ai report', () => {
   const report = (options: Partial<Parameters<ExecutionSandbox['aiReport']>[2]> = {}, now = NOW): Promise<CommandRun> =>
     box.aiReport(TASK, now, { run: RUN, ...DONE, ...options });
 
-  /** A run log as the plugin writes it, with the `run_id` it is to write (none when null). */
-  async function log(file: string, fields: { run?: string | null; path?: string; status?: string; start?: string }): Promise<string> {
-    const { run = null, path = TASK_PATH, status = 'succeeded', start } = fields;
+  /**
+   * A run log as the plugin writes it, with the `run_id` it is to write (none when null). `start` is a time of the day,
+   * or a whole `started_at` to write as it is. Without a `path` the log has a `task_name` only.
+   */
+  async function log(file: string, fields: { run?: string | null; path?: string | null; name?: string; status?: string; start?: string }): Promise<string> {
+    const { run = null, path = TASK_PATH, name = basename(path ?? '', '.md'), status = 'succeeded', start } = fields;
     const logPath = `${MONTH}/${file}.md`;
-    await box.write(logPath, ['---', `task_path: ${JSON.stringify(path)}`, `task_name: ${JSON.stringify(basename(path, '.md'))}`,
+    await box.write(logPath, ['---', ...(path === null ? [] : [`task_path: ${JSON.stringify(path)}`]), `task_name: ${JSON.stringify(name)}`,
       'host: claude', `status: ${status}`, ...(run === null ? [] : [`run_id: ${JSON.stringify(run)}`]),
-      ...(start === undefined ? [] : [`started_at: "2026-02-26T${start}.000Z"`]), '---', '', '## Transcript', ''].join('\n'));
+      ...(start === undefined ? [] : [`started_at: "${/^\d\d:/.test(start) ? `2026-02-26T${start}.000Z` : start}"`]), '---', '', '## Transcript', ''].join('\n'));
     return logPath;
   }
 
@@ -280,6 +283,12 @@ describe('tco ai report', () => {
       ['a reportedAt of another form', JSON.stringify({ ...whole, reportedAt: '2026-02-26 (\u001b[31m)' })],
       ['an outcome it does not know', JSON.stringify({ ...whole, outcome: 'partial' })],
       ['artifacts that are no strings', JSON.stringify({ ...whole, artifacts: [1] })],
+      ['a reportedAt that is no day', JSON.stringify({ ...whole, reportedAt: '2026-02-30T01:00:00.000Z' })],
+      ['an empty summary', JSON.stringify({ ...whole, summary: ' \n' })],
+      ['a summary of 2001 characters', JSON.stringify({ ...whole, summary: '😀'.repeat(2001) })],
+      ['51 artifacts', JSON.stringify({ ...whole, artifacts: Array.from({ length: 51 }, () => 'a') })],
+      ['an empty artifact', JSON.stringify({ ...whole, artifacts: ['a', ''] })],
+      ['an artifact of 2001 characters', JSON.stringify({ ...whole, artifacts: ['x'.repeat(2001)] })],
       ['bytes that are not UTF-8', Buffer.from(JSON.stringify({ ...whole, summary: 's\xff' }), 'latin1')],
     ])('never writes over a report it cannot read: %s', async (_name, content) => {
       mkdirSync(box.path(LOGS), { recursive: true });
@@ -325,6 +334,79 @@ describe('tco ai report', () => {
       expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
     });
 
+    it.each<[string, () => Promise<unknown>]>([
+      ['another run of the task that started at the same time', () => log('tie', { run: 'ai-run-tie', start: '03:00:00' })],
+      ['a run with no time', () => log('undated', { run: 'ai-run-undated' })],
+      ['a run whose logs give it two times, one of them later', async () => {
+        await log('two a', { run: 'ai-run-two', start: '02:00:00' });
+        await log('two b', { run: 'ai-run-two', start: '04:00:00' });
+      }],
+      ['a later run of a note that is gone', () => log('gone', { run: 'ai-run-gone', path: 'TaskChute/Task/gone.md', start: '04:00:00' })],
+      ['a log it cannot read', () => box.write(`${MONTH}/broken.md`, '---\nstatus: [running\n---\n')],
+    ])('refuses it, naming no current run, when that may be %s', async (_name, add) => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('newer', { run: NEWER, start: '03:00:00' });
+      await add();
+
+      expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
+    });
+
+    it('names the current run past what cannot be newer: an older run of a note that is gone, another task\'s, a copy of its own log', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('newer', { run: NEWER, start: '03:00:00' });
+      await log('newer (copy)', { run: NEWER, start: '03:00:00' });
+      await log('gone', { run: 'ai-run-gone', path: 'TaskChute/Task/gone.md', start: '02:00:00' });
+      await log('other', { run: 'ai-run-of-other', path: OTHER_PATH });
+
+      expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+    });
+
+    // Each is a date to `tco ai logs`; the plugin writes none of them.
+    it.each(['2027-02-30T01:00:00.000Z', '2026-12-16', '2026-02-26T03:00:00Z', '2026-02-26T12:00:00.000+09:00'])(
+      'takes started_at %s for no time, of another run and of its own', async start => {
+        await log('own', { run: RUN, start: '01:00:00' });
+        await log('newer', { run: NEWER, start });
+        expect((await report()).body.warning).toBe(`${UNTOLD}no valid started_at time is in ${MONTH}/newer.md.`);
+
+        await fsp.unlink(box.path(REPORT));
+        await log('own', { run: RUN, start });
+        await log('newer', { run: NEWER, start: '01:00:00' });
+        expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md has no valid started_at time.`);
+      });
+
+    it('refuses a run whose logs give it two times only when a run is newer than both', async () => {
+      await log('own a', { run: RUN, start: '01:00:00' });
+      await log('own b', { run: RUN, start: '03:00:00' });
+      await log('between', { run: NEWER, start: '02:00:00' });
+      expect((await report()).body.warning).toContain(`${UNTOLD}its logs disagree on when it started: ${MONTH}/own a.md, ${MONTH}/own b.md`);
+
+      await fsp.unlink(box.path(REPORT));
+      await log('after', { run: 'ai-run-after', start: '04:00:00' });
+      expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: 'ai-run-after' });
+    });
+
+    it('is not refused for a run whose own logs do not agree that it is newer', async () => {
+      await log('own', { run: RUN, start: '02:00:00' });
+      await log('two a', { run: NEWER, start: '01:00:00' });
+      await log('two b', { run: NEWER, start: '03:00:00' });
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}${MONTH}/two a.md, ${MONTH}/two b.md disagree on when their run started.`);
+    });
+
+    it('cannot tell whose a log is that has only a name two notes have', async () => {
+      await log('own', { run: RUN, path: null, name: 'digest', start: '01:00:00' });
+      expect((await report()).body).not.toHaveProperty('warning');
+
+      await fsp.unlink(box.path(REPORT));
+      await box.write('TaskChute/Task/sub/digest.md', note('tc-task-twin'));
+      expect((await report()).body.warning).toBe(`${UNTOLD}tco cannot tell from its log ${MONTH}/own.md whose run it is.`);
+
+      await fsp.unlink(box.path(REPORT));
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('newer', { run: NEWER, path: null, name: 'digest', start: '02:00:00' });
+      expect((await report()).body.warning).toBe(`${UNTOLD}${MONTH}/newer.md did not start before it, and tco cannot tell whose run that is.`);
+    });
+
     it.each(['stopped', 'interrupted'])('refuses a run that was %s, naming the newer one when there is one', async status => {
       await log('own', { run: RUN, status, start: '02:00:00' });
       await log('older', { run: 'ai-run-older', start: '01:00:00' });
@@ -338,7 +420,7 @@ describe('tco ai report', () => {
       await log('own', { run: RUN, path: 'TaskChute/Task/left.md', start: '01:00:00' });
       await box.write('TaskChute/Task/left.md', content);
 
-      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md names no task note tco can read.`);
+      expect((await report()).body.warning).toBe(`${UNTOLD}tco cannot tell from its log ${MONTH}/own.md whose run it is.`);
     });
 
     it('takes it with a warning when another task\'s log has the same run_id', async () => {
@@ -351,7 +433,7 @@ describe('tco ai report', () => {
     it('names the log of the run that has no date, and at most three of the logs in doubt', async () => {
       await log('own a', { run: RUN, start: '01:00:00' });
       await log('own b', { run: RUN });
-      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own b.md has no started_at date.`);
+      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own b.md has no valid started_at time.`);
 
       await fsp.unlink(box.path(REPORT));
       await fsp.unlink(box.path(`${MONTH}/own b.md`));
@@ -408,7 +490,7 @@ describe('tco ai report', () => {
 
       await log('newer', { run: NEWER, start: '02:00:00' });
       await fsp.unlink(box.path(REPORT));
-      expect((await nothingWritten(() => report())).body).toMatchObject({ reason: 'stale_run', currentRunId: NEWER });
+      expect((await nothingWritten(() => report())).body).toMatchObject({ reason: 'stale_run', currentRunId: null });
     });
 
     (process.platform === 'win32' ? it.skip : it)('nor a month that is a link, which it does not follow', async () => {
@@ -422,7 +504,7 @@ describe('tco ai report', () => {
     it('takes it with a warning when the times do not settle it', async () => {
       await log('own', { run: RUN });
       await log('newer', { run: NEWER, start: '02:00:00' });
-      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md has no started_at date.`);
+      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md has no valid started_at time.`);
 
       await fsp.unlink(box.path(REPORT));
       await log('own', { run: RUN, start: '02:00:00' });
@@ -430,7 +512,7 @@ describe('tco ai report', () => {
 
       await fsp.unlink(box.path(REPORT));
       await log('newer', { run: NEWER });
-      expect((await report()).body.warning).toBe(`${UNTOLD}no started_at date is in ${MONTH}/newer.md.`);
+      expect((await report()).body.warning).toBe(`${UNTOLD}no valid started_at time is in ${MONTH}/newer.md.`);
     });
 
     it('has no doubt over an undated log that is another task\'s or a shell session\'s', async () => {
@@ -450,7 +532,7 @@ describe('tco ai report', () => {
       await fsp.unlink(box.path(REPORT));
       await fsp.unlink(box.path(`${MONTH}/moved.md`));
       await log('own', { run: RUN, path: 'TaskChute/Task/old.md', start: '01:00:00' });
-      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md names no task note tco can read.`);
+      expect((await report()).body.warning).toBe(`${UNTOLD}tco cannot tell from its log ${MONTH}/own.md whose run it is.`);
     });
   });
 
@@ -516,7 +598,7 @@ describe('tco ai report', () => {
     const locked = async (): Promise<unknown> => {
       const services = await box.services();
       return services.aiReportService.report(
-        { task: { taskId: TASK, filePath: TASK_PATH, name: 'digest' }, runId: RUN, outcome: 'succeeded', summary: '3 件を要約した', artifacts: [] }, NOW, QUICK,
+        { taskId: TASK, runId: RUN, outcome: 'succeeded', summary: '3 件を要約した', artifacts: [] }, NOW, QUICK,
       ).then(({ changed }) => ({ changed }), (err: { code?: string; message: string }) => ({ code: err.code, message: err.message }));
     };
 
@@ -548,15 +630,46 @@ describe('tco ai report', () => {
       }
     });
 
-    it('is followed by another look at the logs: a run that began during the wait makes this one stale', async () => {
-      await log('own', { run: RUN, start: '01:00:00' });
+    /** `change` is made once this tco looked the task up and before it has the lock. */
+    function whileItWaits(change: () => Promise<void>): void {
       const real = VaultService.prototype.withLockIn;
       jest.spyOn(VaultService.prototype, 'withLockIn').mockImplementationOnce(async function (this: VaultService, ...args) {
-        await log('newer', { run: NEWER, start: '02:00:00' });
+        await change();
         return real.apply(this, args);
+      });
+    }
+
+    it('is followed by another look at the logs: a run that began during the wait makes this one stale', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      whileItWaits(async () => {
+        await log('newer', { run: NEWER, start: '02:00:00' });
       });
 
       expect((await report()).body).toMatchObject({ reason: 'stale_run', currentRunId: NEWER });
+      expect(box.exists(REPORT)).toBe(false);
+    });
+
+    it('is followed by another look at the note: its old path may be another task\'s by now', async () => {
+      whileItWaits(async () => {
+        await fsp.rename(box.path(TASK_PATH), box.path('TaskChute/Task/moved.md'));
+        await box.write(TASK_PATH, note('tc-task-new'));
+        await log('own', { run: RUN, start: '01:00:00' });
+      });
+
+      expect((await report()).body).toEqual({
+        success: false, code: 'conflict', reason: 'run_task_mismatch',
+        error: `${RUN} is not a run of moved (${TASK}): its log ${MONTH}/own.md is not of that task. Nothing was written.`,
+      });
+      expect(box.exists(REPORT)).toBe(false);
+    });
+
+    it.each([
+      ['is gone', () => fsp.unlink(box.path(TASK_PATH)), 'not_found'],
+      ['is no AI task any more', () => box.write(TASK_PATH, note(TASK, false)), 'ai_task'],
+    ])('is followed by no report when the note %s by then', async (_name, change, code) => {
+      whileItWaits(change);
+
+      expect(await report()).toMatchObject({ exitCode: 1, body: { success: false, code } });
       expect(box.exists(REPORT)).toBe(false);
     });
 

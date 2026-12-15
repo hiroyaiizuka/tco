@@ -85,8 +85,10 @@ export async function aiLogsCommand(
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
     // With --task every run listed is that note's, so its taskId is the one given.
-    const taskIds = taskId === undefined ? await services.aiRunLogService.taskIdsOf(listed) : listed.map(() => taskId);
-    const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: taskIds[i] })));
+    const owners = await services.aiRunLogService.taskIdsOf(listed);
+    const taskIds = taskId === undefined ? owners : listed.map(() => taskId);
+    // Which report is whose is told by the log alone: a name two notes have is no one's, also under --task.
+    const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
     if (warning !== undefined) console.error(warning);
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
 

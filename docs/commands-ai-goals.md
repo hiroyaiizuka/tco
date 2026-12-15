@@ -338,7 +338,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 
 `--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
 
-`runId` はログの `run_id`（無ければ `null`）です。`outcome`・`summary`・`artifacts` は、その実行の AI が [`tco ai report`](#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) で残した報告です。報告が無ければ `null`・`null`・`[]` で、`status` や `exitCode` から作ることはしません。報告のファイルはあるのに読めない・中の `taskId` がログのタスクと同じだと確かめられない時も同じ値にし、stderr に警告を 1 行出します（exit 0）。人向けの表では、報告のある実行の下に `reported succeeded: <要約>` の行が出ます。
+`runId` はログの `run_id`（無ければ `null`）です。`outcome`・`summary`・`artifacts` は、その実行の AI が [`tco ai report`](#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) で残した報告です。報告が無ければ `null`・`null`・`[]` で、`status` や `exitCode` から作ることはしません。報告のファイルはあるのに読めない・中の `taskId` がログのタスクと同じだと確かめられない時も同じ値にし、stderr に警告を 1 行出します（exit 0）。`task_path` の無いログは、同じ名前のノートが複数あると、`--task` や `tco show` でタスクを指しても確かめられません。人向けの表では、報告のある実行の下に `reported succeeded: <要約>` の行が出ます。
 
 ---
 
@@ -350,18 +350,19 @@ tco ai logs --task tc-task-abc12345 --limit 5
 # どの実行の報告かを、環境変数 TCO_TASK_ID・TCO_RUN_ID から読む
 tco ai report --outcome succeeded --summary "受信箱の 12 件を 3 つに分けた" --json
 
-# 手で渡す。できた物のパスや URL は --artifact で（何回でも）
+# 手で渡す。できた物のパスや URL は --artifact に 1 つずつ（1 件 2,000 字・50 件まで）
 tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded \
   --summary "受信箱の 12 件を 3 つに分けた" --artifact "Notes/Inbox 2026-12-02.md" --json
 ```
 
 - **`outcome` の決め方**：頼まれた仕事が終わったなら、途中で問題を見つけていても `succeeded` にして、問題は要約に書きます。`failed` は、やり遂げられなかった時だけです。`failed` の報告も、書けたら `success: true`・exit 0 です。
 - **鍵や個人情報を要約に書かない**でください。報告は Vault の中の普通のファイルで、同期やバックアップにそのまま乗ります。
-- 引数が環境変数より優先です。空・空白だけの環境変数は、無いのと同じに扱います。タスクか実行がどちらにも無ければ、推測せずに `invalid_argument` です。引数でタスクを指した時に `TCO_RUN_ID` を使うのは、そのタスクが `TCO_TASK_ID` と同じ時だけで、ほかのタスクには `--run` が要ります。`TCO_RUN_ID` だけがあって `TCO_TASK_ID` が無い時は、`<taskId>` と `--run` の両方を渡します。`taskId` の無いノートの実行は報告できません（`title:<表示名>` で指しても `not_found`）。
+- 引数が環境変数より優先です。空・空白だけの環境変数は、無いのと同じに扱います。タスクか実行がどちらにも無ければ、推測せずに `invalid_argument` です。引数でタスクを指した時に `TCO_RUN_ID` を使うのは、そのタスクが `TCO_TASK_ID` と同じ時だけで、ほかのタスクには `--run` が要ります。`TCO_RUN_ID` だけがあって `TCO_TASK_ID` が無い時は、`<taskId>` と `--run` の両方を渡します。自分の実行でない物を手で指して報告する時は、環境変数があっても、`<taskId>` と `--run` の両方を書いてください（`--run` だけだと `TCO_TASK_ID` のタスクの実行として扱います）。`taskId` の無いノートの実行は報告できません（`title:<表示名>` で指しても `not_found`）。
 - 報告で受ける `runId` は、`ai-run-` で始まり、続きが小文字の英数字・`-`・`_` だけ、全体で 128 字までの物です。
-- 要約は前後の空白を除き、改行を LF にそろえて残します。空と、2,000 字を超える物は、切らずに `invalid_argument` です。`--artifact` は 1 件 2,000 字・50 件まで。文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。
+- 要約は前後の空白を除き、改行を LF にそろえて残します。要約は 2,000 字まで、`--artifact` は 1 件 2,000 字で 50 件までです。空の物と上限を超えた物は、切らずに `invalid_argument` で断ります。`--artifact` は文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。
 - 書く先は、実行ログと同じフォルダの `<runId>.report.json` です。新しく書く時は、書き終えた一時ファイルの名前を変えて置くので、書きかけが報告として読まれることはありません。
 - **2 回目の報告**：`outcome`・要約・`artifacts` が同じなら、何も書かずに成功します（`changed: false`、`reportedAt` は最初の時刻。`TCO_READONLY=1` でも同じ）。違えば `report_conflict` で、最初の報告が残ります。実行が止められた後や、新しい実行が始まった後に打ち直しても同じです。
+- **最初の報告を守れる範囲**は、同じ Vault のフォルダで動く tco どうしです。同時に打っても、残るのは先の 1 つです。同期などが、tco が書く瞬間に同じ実行の報告を同じ名前で置いた時だけは、後の方が残ることがあります。
 - `--dry-run` の `reportedAt` は試した時の時刻で、`plannedWrites` の `op` は `write` です。
 
 **JSON出力例：**
@@ -387,13 +388,13 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 
 | `code` | `reason` | 意味 | 付く項目 |
 | --- | --- | --- | --- |
-| `conflict` | `stale_run` | この実行は止められた・中断した、または同じタスクのもっと新しい実行のログがある | `currentRunId`（一番新しい実行の ID。分からなければ `null`） |
+| `conflict` | `stale_run` | この実行は止められた・中断した、または同じタスクのもっと新しい実行のログがある | `currentRunId`（一番新しいと言い切れる実行の ID。同じ時刻の実行・日時や持ち主の分からないログ・読めないログがあって決まらない時や、もっと新しい実行が無い時は `null`） |
 | `conflict` | `report_conflict` | この実行は、違う内容でもう報告している | `existing`（先にある報告の `taskId`・`runId`・`outcome`・`summary`・`artifacts`・`reportedAt`） |
-| `conflict` | `run_task_mismatch` | この `runId` は、別のタスクの実行 | |
+| `conflict` | `run_task_mismatch` | この `runId` は、別のタスクの実行（ロックを待つ間にノートが入れ替わった時も、書く前に見直す） | |
 | `conflict` | （無し） | 報告のロック `.tco-ai-report.lock` を取れなかった、またはフォルダが途中で変わった。書いたかどうかと次の手は `error` に出る。同じ内容の打ち直しは安全 | |
 | `invalid_argument` | | ID の形が合わない・要る ID が無い・要約や `--artifact` が受けられない | |
 | `not_found` / `ambiguous` / `ai_task` | | タスクが無い・同じ名前が複数・AI タスクでない | `ambiguous` に `candidates` |
-| `io_error` | | 先にある報告のファイルが読めない（上書きしない。`error` にパスが出る）、または書けない | |
+| `io_error` | | 先にある報告のファイルが読めない・中の時刻や要約が `tco ai report` の書く形でない（直しも上書きもしない。`error` にパスが出る）、または書けない | |
 
 ```json
 {
@@ -407,7 +408,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 
 ### 新しい実行かどうか決められない時（`warning`）
 
-新旧は、実行ログの `run_id` と `started_at` だけで比べます（ID の文字の順では決めません）。この `run_id` のログが無い、読めないログがある、時刻で決められない時は、報告を受けたうえで、理由を `warning` に 1 行で付けます。
+新旧は、実行ログの `run_id` と `started_at` だけで比べます（ID の文字の順では決めません）。この `run_id` のログが無い、読めないログがある、どのタスクのログか分からない（前のノートが無い、`task_path` が無くて同じ名前のノートが複数ある）、時刻で決められない時は、報告を受けたうえで、理由を `warning` に 1 行で付けます。使う時刻は、プラグインが書く形（`2026-12-02T00:00:00.000Z`）の実在する日時だけで、ほかの形は日時が無いのと同じに扱います。同じ `run_id` のログで開始時刻が食い違う時は、そのどれよりも新しい実行がある時だけ `stale_run` です。
 
 ```json
 "warning": "tco took this report without being able to tell whether ai-run-1796169600000-1 is the newest run of Inbox digest: no AI run log has run_id ai-run-1796169600000-1."

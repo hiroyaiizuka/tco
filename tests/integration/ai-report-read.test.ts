@@ -33,8 +33,8 @@ describe('the report of a run in tco show and tco ai logs', () => {
   });
   afterEach(() => box.tearDown());
 
-  async function log(file: string, { run, path = TASK_PATH, start = '00:00:00' }: { run?: string; path?: string; start?: string }): Promise<void> {
-    await box.write(`${MONTH}/20260226-${file}-${basename(path)}`, ['---', `task_path: ${JSON.stringify(path)}`, `task_name: ${JSON.stringify(basename(path, '.md'))}`,
+  async function log(file: string, { run, path = TASK_PATH, pathless = false, start = '00:00:00' }: { run?: string; path?: string; pathless?: boolean; start?: string }): Promise<void> {
+    await box.write(`${MONTH}/20260226-${file}-${basename(path)}`, ['---', ...(pathless ? [] : [`task_path: ${JSON.stringify(path)}`]), `task_name: ${JSON.stringify(basename(path, '.md'))}`,
       'host: claude', 'status: succeeded', ...(run === undefined ? [] : [`run_id: ${JSON.stringify(run)}`]),
       `started_at: "${DAY}T${start}.000Z"`, 'exit_code: 0', '---', '', '## Transcript', ''].join('\n'));
   }
@@ -100,6 +100,9 @@ describe('the report of a run in tco show and tco ai logs', () => {
     ['another run', reportOf({ runId: 'ai-run-copy' })],
     ['nothing tco can read', '{"schemaVersion":\n1'],
     ['a later schemaVersion', reportOf({ schemaVersion: 2 })],
+    ['a time that is no day', reportOf({ reportedAt: '2026-02-30T01:00:00.000Z' })],
+    ['an empty summary', reportOf({ summary: '' })],
+    ['more artifacts than tco takes', reportOf({ artifacts: Array.from({ length: 51 }, () => 'a') })],
   ])('is left out with one warning line when the file is of %s', async (_name, content) => {
     await box.write(REPORT, content);
 
@@ -127,6 +130,21 @@ describe('the report of a run in tco show and tco ai logs', () => {
 
     expect(rows.map(pick)).toEqual([{ runId: 'ai-run-2', ...NONE }, { runId: RUN, ...NONE }]);
     expect(error.mock.calls).toEqual([[expect.stringMatching(/^Warning: left out of their runs 2 AI run report\(s\): .*a task tco cannot tell/)]]);
+  });
+
+  it('is tied to a log with only a name by the one note of that name, and by none of two, also for a task given', async () => {
+    await log('090000', { run: RUN, pathless: true });
+    await box.write(REPORT, reportOf());
+    const all = async () => ({ ...await read(), one: ((await box.aiLogs(NOW, { task: TASK })).body.runs as Fields[]) });
+    const joined = { runId: RUN, outcome: 'failed', summary: '権限が無い\n2 行目', artifacts: ['a.md', 'https://example.com'] };
+    const alone = await all();
+    expect([alone.show, ...alone.logs, ...alone.one.map(pick)]).toEqual([joined, joined, joined]);
+
+    await box.write('TaskChute/Task/sub/digest.md', note('tc-task-twin'));
+    const twins = await all();
+    expect([twins.show, ...twins.logs, ...twins.one.map(pick)]).toEqual(Array(3).fill({ runId: RUN, ...NONE }));
+    expect(twins.one).toEqual([{ ...alone.one[0], ...NONE }]);
+    expect(twins.warnings).toEqual(Array(2).fill(expect.stringContaining('a task tco cannot tell')));
   });
 
   it('is warned of once when two logs have the same run_id', async () => {

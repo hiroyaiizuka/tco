@@ -43,6 +43,15 @@ export function frontmatterDate(value: unknown): string | undefined {
   return undefined;
 }
 
+/**
+ * Epoch milliseconds of a time as Date#toISOString writes it, which is how the plugin's run logs and tco's reports
+ * give one; null for any other form, and for a day that is not there (Date.parse reads February 30 as March 2).
+ */
+export function utcTimeOf(value: unknown): number | null {
+  const at = typeof value === 'string' ? Date.parse(value) : NaN;
+  return !Number.isNaN(at) && new Date(at).toISOString() === value ? at : null;
+}
+
 /** Get YYYY-MM month key from a date string */
 export function getMonthKey(dateStr: string): string {
   return dateStr.slice(0, 7);

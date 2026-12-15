@@ -65,6 +65,45 @@ describe('tco ai report（ビルド済み CLI）', () => {
       'status: succeeded', `run_id: ${JSON.stringify(runId)}`, `started_at: "${startedAt}"`, 'exit_code: 0', '---', '', '## Transcript', ''].join('\n'));
   }
 
+  /**
+   * Reports `content` for RUN while another tco, which reports for `aheadRun`, has the lock and is about to write.
+   * `meanwhile` runs once the second one waits for the lock; after it the first goes on.
+   */
+  async function reportDuring(aheadRun: string, content: string[], meanwhile: () => void): Promise<{ ahead: RunResult; waited: RunResult }> {
+    const gates = join(sandbox.root, 'gates');
+    mkdirSync(gates);
+    const preload = join(sandbox.root, 'preload.cjs');
+    writeFileSync(preload, PRELOAD);
+    const start = (role: string, hold: string, runId: string, ...what: string[]) => {
+      const exit = runTcoAsync(sandbox, ['ai', 'report', taskId, '--run', runId, ...what, '--json'],
+        { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, GATES: gates, ROLE: role, HOLD: hold });
+      let over: RunResult | undefined;
+      void exit.then(result => {
+        over = result;
+      });
+      const says = async (word: string): Promise<void> => {
+        while (!existsSync(join(gates, `${role}.${word}`))) {
+          if (over) throw new Error(`${role} ended before "${word}": ${over.stdout}${over.stderr}`);
+          await new Promise(resolve => setTimeout(resolve, 5));
+        }
+      };
+      return { exit, says };
+    };
+
+    const ahead = start('ahead', '1', aheadRun, '--outcome', 'succeeded', '--summary', 'A');
+    let behind: ReturnType<typeof start> | undefined;
+    try {
+      await ahead.says('held');
+      behind = start('behind', '0', RUN, ...content);
+      await behind.says('waits');
+      meanwhile();
+    } finally {
+      writeFileSync(join(gates, 'ahead.go'), '');
+      await Promise.all([ahead.exit, behind?.exit]);
+    }
+    return { ahead: await ahead.exit, waited: await behind.exit };
+  }
+
   it('taskId と --run を渡して1回だけ書き、打ち直し・違う報告・別のタスク・形の合わない ID に決まった答えを返す', () => {
     const first = report(taskId, RUN, ...DONE);
     expect(first).toEqual({
@@ -155,43 +194,29 @@ describe('tco ai report（ビルド済み CLI）', () => {
     ['違う内容なら、待った側は report_conflict になる', ['--outcome', 'failed', '--summary', 'B'], 1,
       { success: false, code: 'conflict', reason: 'report_conflict', existing: { outcome: 'succeeded', summary: 'A' } }],
   ])('2つの tco が同時に報告しても残るのは1つ：%s', async (_name, content, status, body) => {
-    const gates = join(sandbox.root, 'gates');
-    mkdirSync(gates);
-    const preload = join(sandbox.root, 'preload.cjs');
-    writeFileSync(preload, PRELOAD);
-    const start = (role: string, hold: string, ...what: string[]) => {
-      const exit = runTcoAsync(sandbox, ['ai', 'report', taskId, '--run', RUN, ...what, '--json'],
-        { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, GATES: gates, ROLE: role, HOLD: hold });
-      let over: RunResult | undefined;
-      void exit.then(result => {
-        over = result;
-      });
-      const says = async (word: string): Promise<void> => {
-        while (!existsSync(join(gates, `${role}.${word}`))) {
-          if (over) throw new Error(`${role} ended before "${word}": ${over.stdout}${over.stderr}`);
-          await new Promise(resolve => setTimeout(resolve, 5));
-        }
-      };
-      return { exit, says };
-    };
+    const { ahead, waited } = await reportDuring(RUN, content, () => expect(existsSync(reportFile())).toBe(false));
 
-    const ahead = start('ahead', '1', '--outcome', 'succeeded', '--summary', 'A');
-    let behind: ReturnType<typeof start> | undefined;
-    try {
-      await ahead.says('held');
-      behind = start('behind', '0', ...content);
-      await behind.says('waits');
-      expect(existsSync(reportFile())).toBe(false);
-    } finally {
-      writeFileSync(join(gates, 'ahead.go'), '');
-      await Promise.all([ahead.exit, behind?.exit]);
-    }
-
-    expect(parsed(await ahead.exit)).toMatchObject({ success: true, changed: true, summary: 'A' });
-    const waited = await behind.exit;
+    expect(parsed(ahead)).toMatchObject({ success: true, changed: true, summary: 'A' });
     expect(waited.status).toBe(status);
     expect(parsed(waited)).toMatchObject(body);
     expect(JSON.parse(readFileSync(reportFile(), 'utf8'))).toMatchObject({ outcome: 'succeeded', summary: 'A' });
     expect(inLogs()).toEqual([`${RUN}.report.json`]);
+  });
+
+  it('待つ間にノートが入れ替わり、ログのパスが別のタスクの物になったら、run_task_mismatch で断って何も書かない', async () => {
+    const aheadRun = 'ai-run-ahead';
+    const note = sandbox.path(...filePath.split('/'));
+
+    const { ahead, waited } = await reportDuring(aheadRun, DONE, () => {
+      const text = readFileSync(note, 'utf8');
+      writeFileSync(note.replace(/\.md$/, ' moved.md'), text);
+      writeFileSync(note, text.replace(taskId, 'tc-task-e2e-new'));
+      writeLog('20260226-100000', RUN, '2026-02-26T01:00:00.000Z');
+    });
+
+    expect(parsed(ahead)).toMatchObject({ success: true, runId: aheadRun });
+    expect(waited.status).toBe(1);
+    expect(parsed(waited)).toEqual({ success: false, code: 'conflict', reason: 'run_task_mismatch', error: expect.any(String) });
+    expect(inLogs()).toEqual(['2026-02', `${aheadRun}.report.json`]);
   });
 });
