@@ -258,23 +258,30 @@ export class VaultService {
   /**
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
-   * modified or deleted since the snapshot was taken.
+   * modified or deleted since the snapshot was taken. `null` expects no file (a
+   * link to nothing is none, as in writeFile): one there by now is the same conflict.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
-    expected: VaultFileSnapshot,
+    expected: VaultFileSnapshot | null,
   ): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
-    let targetPath: string;
+    let targetPath = absPath;
     try {
-      targetPath = realpathSync(absPath);
+      if (expected === null) await this.ensureDir(absPath);
+      else targetPath = realpathSync(absPath);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
       throw err;
     }
 
-    const assertMatches = async (): Promise<number> => {
+    /** The mode of the file that is there, as expected; undefined when none is, as expected. */
+    const assertMatches = async (): Promise<number | undefined> => {
+      if (expected === null) {
+        if (existsSync(absPath)) throw casConflict(vaultRelativePath);
+        return undefined;
+      }
       let currentStat;
       let currentContent: string;
       try {
@@ -291,12 +298,12 @@ export class VaultService {
     };
 
     const existingMode = await assertMatches();
-    await access(targetPath, constants.W_OK);
+    if (existingMode !== undefined) await access(targetPath, constants.W_OK);
 
     const tmpPath = tempPathFor(targetPath);
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
-      await chmod(tmpPath, existingMode);
+      if (existingMode !== undefined) await chmod(tmpPath, existingMode);
       await assertMatches();
       await rename(tmpPath, targetPath);
     } catch (err) {

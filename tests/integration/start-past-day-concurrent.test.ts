@@ -333,7 +333,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
       expect(timers(box).filter(timer => timer.taskId === task.taskId)).toHaveLength(1);
     });
 
-    it('leaves a timer of the same task that was started again meanwhile, and says it may be running', async () => {
+    it('leaves a timer of the same task that was started again meanwhile, and says it is not the one it added', async () => {
       const task = await datedTask();
       const again = { taskId: task.taskId, instanceId: `${task.taskId}::${task.today}`, startTime: at(task.today, '10:00:07').toISOString() };
       failing('writeFile', task.notePath);
@@ -344,8 +344,8 @@ describe('tco start from a past day while others write (LEV-516)', () => {
       const run = await startPast(task);
 
       expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
-      expect(String(run.body.error)).toContain('EIO: i/o error, writeFile (tco could not take back the timer it had started: ' +
-        `it is not in ${RUNNING} any more as tco wrote it. A timer of ${task.taskId} may still be running`);
+      expect(String(run.body.error)).toContain(`EIO: i/o error, writeFile (the timer it had started is no longer in ${RUNNING}, ` +
+        `but a timer of ${task.taskId} that this start did not add is there.`);
       expect(timers(box)).toEqual([otherTimer(task.today), expect.objectContaining(again)]);
     });
   });

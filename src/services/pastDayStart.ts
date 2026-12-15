@@ -1,10 +1,10 @@
 import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import type { DayStateService } from './DayStateService.js';
-import type { RunningTaskService } from './RunningTaskService.js';
+import type { FindRunning, RunningTaskService, TakenBack } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 import { isMissing } from '../utils/unreadable.js';
 
 /** A past day's task as its note and the day's state are right before the start writes: what the timer is recorded from. */
@@ -66,34 +66,45 @@ export class PastDayStart {
     return { read, text };
   }
 
-  /** Write the move planned for the timer's note, from the past day `from`; when it cannot be written, take the timer back. */
-  async move({ read, text }: PlannedMove, timer: RunningTaskRecord, from: string, now: Date): Promise<void> {
+  /**
+   * Write the move planned for the timer's note, from the past day `from`; when it cannot be written, take the timer
+   * back. `findRunning` is what `add` looked for a running timer with.
+   */
+  async move({ read, text }: PlannedMove, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<void> {
     if (text === read.content) return;
     try {
       await this.vault.writeFileIfUnchanged(timer.taskPath, text, read);
     } catch (err) {
-      const changed = err instanceof TcoError && err.code === 'conflict';
-      const cause = changed ? `${timer.taskPath} changed while tco was starting ${timer.taskId}, so tco left it as it is` : reasonOf(err);
-      const stays = await this.whyTimerStays(timer);
-      if (stays !== null) {
-        // So that an open Obsidian shows the timer, and nobody starts a second one there. The error below says the rest.
-        await this.dayStateService.touchMonth(timer.date.slice(0, 7), now).catch(() => undefined);
-        throw new TcoError('io_error', `${cause} (tco could not take back the timer it had started: ${stays}. A timer of ${timer.taskId} ` +
-          `may still be running in ${this.runningTaskService.dataPath}, and tco did not move ${timer.taskPath}. See "tco list ${timer.date}"; ` +
-          `"tco reset ${timer.taskId} --date ${timer.date}" takes the timer away.)`);
-      }
-      if (!changed) throw err;
-      throw new TcoError('conflict', `${cause} and took back the timer it had started. Look at "tco list ${from}" and start the task again.`);
+      throw await this.takeTimerBack(err, timer, from, now, findRunning);
     }
   }
 
-  /** Take the timer back; null when it is gone, else why tco cannot say that it is. */
-  private async whyTimerStays(timer: RunningTaskRecord): Promise<string | null> {
+  /** Take the timer back after `err` kept its note from being written: the error to give, with what is known of the timer. */
+  private async takeTimerBack(err: unknown, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<unknown> {
+    const { taskId, taskPath, date } = timer;
+    const { dataPath } = this.runningTaskService;
+    const changed = err instanceof TcoError && err.code === 'conflict';
+    const cause = changed ? `${taskPath} changed while tco was starting ${taskId}, so tco left it as it is` : reasonOf(err);
+    // So that an open Obsidian shows the timer left, and nobody starts a second one there.
+    const showTimerLeft = (day: string): Promise<unknown> => this.dayStateService.touchMonth(day.slice(0, 7), now).catch(() => undefined);
+
+    let outcome: TakenBack;
     try {
-      return await this.runningTaskService.takeBack(timer) ? null : `it is not in ${this.runningTaskService.dataPath} any more as tco wrote it`;
-    } catch (err) {
-      return reasonOf(err);
+      outcome = await this.runningTaskService.takeBack(timer, findRunning);
+    } catch (takeBackErr) {
+      await showTimerLeft(date);
+      return new TcoError('io_error', `${cause} (tco could not take back the timer it had started: ${reasonOf(takeBackErr)}. A timer of ${taskId} ` +
+        `may still be running in ${dataPath}, and tco did not move ${taskPath}. See "tco list ${date}". The timer may be another start's: ` +
+        `run "tco reset ${taskId} --date ${date}", which takes it away, only once you have checked that nobody needs it.)`);
     }
+    if (typeof outcome === 'object') {
+      await showTimerLeft(outcome.other.date);
+      return new TcoError(classifyError(err).code, `${cause} (the timer it had started is no longer in ${dataPath}, but a timer of ${taskId} ` +
+        `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${outcome.other.date}".)`);
+    }
+    if (!changed) return err;
+    const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';
+    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and start the task again.`);
   }
 }
 

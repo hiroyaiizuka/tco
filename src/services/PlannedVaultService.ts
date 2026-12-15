@@ -144,12 +144,14 @@ export class PlannedVaultService extends VaultService {
   override async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
-    expected: VaultFileSnapshot,
+    expected: VaultFileSnapshot | null,
   ): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     const conflict = (): TcoError =>
       new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it; retry the command.`);
-    if (this.overlay.has(absPath)) {
+    if (expected === null) {
+      if (this.fileExists(vaultRelativePath)) throw conflict();
+    } else if (this.overlay.has(absPath)) {
       const current = this.overlay.get(absPath);
       if (current === null || current === undefined || sha256Hex(current) !== expected.sha256) {
         throw conflict();

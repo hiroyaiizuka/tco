@@ -8,15 +8,21 @@ export { ForeignLockError } from './lockFileLook.js';
 
 /**
  * A lock file that one process on this machine holds at a time. The holder writes its token (`<pid> <random>`)
- * into a file it made with an exclusive create. A lock is never taken from a process that runs, however long it
- * holds it, this process included: a waiter removes one only when its holder's pid no longer runs here. Anything
- * at the path that is not a small regular file of one link holding a token is not changed or removed.
+ * into a file it made with an exclusive create. Without `staleMs`, a lock is never taken from a process that runs,
+ * however long it holds it, this process included: a waiter removes one only when its holder's pid no longer runs
+ * here. Anything at the path that is not a small regular file of one link holding a token is not changed or removed.
  */
 
 /** How long to wait while the lock is held, and how often to look again meanwhile. */
 export interface LockTiming {
   readonly waitMs: number;
   readonly pollMs: number;
+  /**
+   * Also remove a lock this waiter saw unchanged for that long, whatever its token says: one with no whole token, one
+   * whose pid runs (it may be another machine's, brought by a sync), one another waiter was killed at removing. Only
+   * for an `fn` that stays safe when two run at once, as a holder may just be that slow. Unset: never.
+   */
+  readonly staleMs?: number;
 }
 
 export const DEFAULT_LOCK_TIMING: LockTiming = { waitMs: 30_000, pollMs: 20 };
@@ -105,6 +111,9 @@ async function createExclusive(path: string, content: string, again = false): Pr
   let made;
   try {
     made = await handle.stat({ bigint: true });
+    // Read again before it is removed: under a umask that takes that right away, no tco could remove it. Where the
+    // right cannot be had, the file stays behind.
+    if ((made.mode & 0o400n) === 0n) await handle.chmod(Number(made.mode & 0o777n) | 0o400).catch(() => undefined);
     await handle.writeFile(content, 'utf-8');
     await handle.close();
     return true;
@@ -119,11 +128,11 @@ async function createExclusive(path: string, content: string, again = false): Pr
 }
 
 /**
- * Remove the file at `path` only while it holds `token`, read again right before each try: true once removed,
- * false when it no longer holds the token (or stayed busy on Windows). Something there that tco did not make:
- * ForeignLockError, and it stays.
+ * Remove the file at `path` only while it is the one with this `mark` (a lock's token is its mark), looked at again
+ * right before each try: true once removed, false when it is another by now (or stayed busy on Windows). Something
+ * there that tco did not make: ForeignLockError, and it stays.
  */
-async function removeHolding(path: string, token: string, pollMs: number, sameFolder: SameFolder, held: boolean): Promise<boolean> {
+async function removeMarked(path: string, mark: string, pollMs: number, sameFolder: SameFolder, held: boolean): Promise<boolean> {
   for (let tries = 1; ; tries += 1) {
     await ensureSameFolder(sameFolder, path, held);
     const now = await see(path);
@@ -132,7 +141,7 @@ async function removeHolding(path: string, token: string, pollMs: number, sameFo
       await sleep(pollMs);
       continue;
     }
-    if (now.kind !== 'token' || now.token !== token) return false;
+    if (now.kind === 'none' || now.mark !== mark) return false;
     try {
       await unlink(path);
       return true;
@@ -144,7 +153,10 @@ async function removeHolding(path: string, token: string, pollMs: number, sameFo
   }
 }
 
-const breakerOf = (path: string, dead: Token): string => `${path}.${dead.random}.break`;
+/** A lock file a waiter can look at. */
+type Left = Extract<Seen, { mark: string }>;
+
+const breakerOf = (path: string, left: Left): string => `${path}.${left.kind === 'token' ? left.random : left.mark}.break`;
 
 function holderOf(path: string, seen: Seen, alive: boolean): LockHolder {
   if (seen.kind === 'token') return { kind: 'process', pid: seen.pid, runs: alive, breaker: breakerOf(path, seen) };
@@ -153,28 +165,54 @@ function holderOf(path: string, seen: Seen, alive: boolean): LockHolder {
 }
 
 /**
- * Remove the lock `dead`, whose pid no longer runs. Only the waiter that makes `<path>.<random>.break` removes
- * it, and only while the lock still holds that token: the random part names that one lock, so no waiter removes
- * a lock made after it, and no other waiter removes it meanwhile. False when another waiter is at it (its breaker
- * is there); a breaker path holding something tco does not make is a ForeignLockError.
+ * Remove the lock `left`, whose pid no longer runs or which is stale. Only the waiter that makes
+ * `<path>.<random>.break` removes it, and only while the lock is still that one: the random part (the mark of a lock
+ * with no token) names that one lock, so no waiter removes a lock made after it, and no other waiter removes it
+ * meanwhile. False when another waiter is at it (its breaker is there); a breaker path holding something tco does
+ * not make is a ForeignLockError.
  */
-async function removeDead(path: string, dead: Token, token: string, pollMs: number, sameFolder: SameFolder): Promise<boolean> {
-  const breaker = breakerOf(path, dead);
+async function removeLeft(path: string, left: Left, token: string, pollMs: number, sameFolder: SameFolder): Promise<boolean> {
+  const breaker = breakerOf(path, left);
   await ensureSameFolder(sameFolder, path, false);
   if (!(await createExclusive(breaker, token))) return (await see(breaker)).kind === 'none';
   try {
-    await removeHolding(path, dead.token, pollMs, sameFolder, false);
+    await removeMarked(path, left.mark, pollMs, sameFolder, false);
     return true;
   } finally {
     // Gone, replaced or busy: not this run's breaker to remove. A moved folder stops the next try to take the lock.
-    await removeHolding(breaker, token, pollMs, sameFolder, false).catch(() => undefined);
+    await removeMarked(breaker, token, pollMs, sameFolder, false).catch(() => undefined);
   }
+}
+
+/** The lock and its breaker as a waiter last saw them, and since when they have been these two. */
+interface Watched {
+  marks: string;
+  since: number;
+}
+
+/**
+ * Remove a lock that stayed the same for `staleMs` while this waiter looked, with the breaker that stayed beside it
+ * if there is one (its maker was killed, or Windows keeps it). False before that, or when another waiter is at it.
+ * Only this process's own clock is asked: a file time may be another machine's.
+ */
+async function removeStale(
+  path: string, left: Left, watched: Watched, token: string, timing: LockTiming, sameFolder: SameFolder,
+): Promise<boolean> {
+  if (timing.staleMs === undefined) return false;
+  const breaker = await see(breakerOf(path, left));
+  const breakerMark = 'mark' in breaker ? breaker.mark : undefined;
+  const marks = `${left.mark} ${breakerMark}`;
+  const now = performance.now();
+  if (watched.marks !== marks) Object.assign(watched, { marks, since: now });
+  if (now - watched.since < timing.staleMs) return false;
+  if (breakerMark !== undefined) await removeMarked(breakerOf(path, left), breakerMark, timing.pollMs, sameFolder, false);
+  return removeLeft(path, left, token, timing.pollMs, sameFolder);
 }
 
 /** Remove the lock file only while it holds this run's token; a moved folder is a FolderChangedError. */
 async function release(path: string, token: string, pollMs: number, sameFolder: SameFolder): Promise<void> {
   try {
-    await removeHolding(path, token, pollMs, sameFolder, true);
+    await removeMarked(path, token, pollMs, sameFolder, true);
   } catch (err) {
     if (err instanceof FolderChangedError) throw err;
     // Replaced or busy: not this run's lock to remove. One left with this pid is removed once this process exits.
@@ -186,10 +224,11 @@ const SAME_FOLDER: SameFolder = async () => true;
 /**
  * Run `fn` while holding the lock file at `path` (an absolute path in a folder that exists). While another process
  * holds it, look again every pollMs; after waitMs, LockBusyError. A lock whose holder no longer runs on this
- * machine is removed and taken. Anything at the path that tco does not make there: ForeignLockError at once. Before
- * each try to make or remove a file, `sameFolder` is asked; when the folder changed, FolderChangedError. Not asked
- * again within a try: the one more open on Windows after a busy refusal with nothing there, and the removal of a
- * lock just made that could not be written (only while the path is still the file made, by dev and ino).
+ * machine is removed and taken, and so is a stale one when `timing` has a `staleMs`. Anything at the path that tco
+ * does not make there: ForeignLockError at once. Before each try to make or remove a file, `sameFolder` is asked;
+ * when the folder changed, FolderChangedError. Not asked again within a try: the one more open on Windows after a
+ * busy refusal with nothing there, and the removal of a lock just made that could not be written (only while the
+ * path is still the file made, by dev and ino).
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
 export async function withFileLock<T>(
@@ -214,6 +253,7 @@ export async function withFileLock<T>(
 async function take(path: string, token: string, timing: LockTiming, sameFolder: SameFolder): Promise<void> {
   const started = performance.now();
   let holder: LockHolder = { kind: 'changing' };
+  const watched: Watched = { marks: '', since: started };
   // Past waitMs, one more try when the lock was just released or removed: the path is free, take it.
   for (let lastTry = false; ;) {
     await ensureSameFolder(sameFolder, path, false);
@@ -222,8 +262,10 @@ async function take(path: string, token: string, timing: LockTiming, sameFolder:
     if (lastTry) throw new LockBusyError(path, holder, waitedMs);
     const seen = await see(path);
     const alive = seen.kind !== 'token' || runs(seen.pid);
-    const lookAgainNow = seen.kind === 'none' || (!alive && await removeDead(path, seen as Token, token, timing.pollMs, sameFolder));
-    // The path was free, or this waiter removed the dead lock: if the next try fails, another took it meanwhile.
+    const lookAgainNow = seen.kind === 'none' ||
+      (!alive && await removeLeft(path, seen as Token, token, timing.pollMs, sameFolder)) ||
+      ('mark' in seen && await removeStale(path, seen, watched, token, timing, sameFolder));
+    // The path was free, or this waiter removed the dead or stale lock: if the next try fails, another took it meanwhile.
     holder = lookAgainNow ? { kind: 'changing' } : holderOf(path, seen, alive);
     if (waitedMs >= timing.waitMs) {
       if (!lookAgainNow) throw new LockBusyError(path, holder, waitedMs);

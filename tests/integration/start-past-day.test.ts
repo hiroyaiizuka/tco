@@ -64,14 +64,15 @@ describe('tco start from a past day', () => {
       await box.writeJson(RUNNING, [otherTimer(task.today)]);
       const days = await bothDays(box, task);
       const note = fileAt(box, task.notePath);
-      const tree = diskTree(box);
+      // The lock of the timers comes and goes in their folder, which moves that folder's own time and nothing else.
+      const tree = diskTree(box).set(`vault/${LOG}/`, 'any time');
       failing('writeFile', RUNNING);
 
       const run = await startPast(task);
 
       expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
       expect(fileAt(box, task.notePath)).toEqual(note);
-      expect(diskTree(box)).toEqual(tree);
+      expect(diskTree(box).set(`vault/${LOG}/`, 'any time')).toEqual(tree);
       expect(await bothDays(box, task)).toEqual(days);
     });
 
@@ -107,8 +108,9 @@ describe('tco start from a past day', () => {
         body: {
           success: false,
           error: `EIO: i/o error, rename (tco could not take back the timer it had started: EIO: i/o error, writeFile. A timer of ${task.taskId} ` +
-            `may still be running in ${RUNNING}, and tco did not move ${task.notePath}. See "tco list ${task.today}"; ` +
-            `"tco reset ${task.taskId} --date ${task.today}" takes the timer away.)`,
+            `may still be running in ${RUNNING}, and tco did not move ${task.notePath}. See "tco list ${task.today}". ` +
+            `The timer may be another start's: run "tco reset ${task.taskId} --date ${task.today}", which takes it away, ` +
+            'only once you have checked that nobody needs it.)',
           code: 'io_error',
         },
       });
