@@ -364,6 +364,14 @@ describe('tco ai report', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}no started_at date is in ${MONTH}/newer.md.`);
     });
 
+    it('has no doubt over an undated log that is another task\'s or a shell session\'s', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('other', { path: OTHER_PATH });
+      await log('shell', { path: '' });
+
+      expect((await report()).body).not.toHaveProperty('warning');
+    });
+
     it('takes it with a warning when a log names a note that is gone, which may be this task under its old name', async () => {
       await log('own', { run: RUN, start: '01:00:00' });
       await log('moved', { run: NEWER, path: 'TaskChute/Task/old.md', start: '02:00:00' });

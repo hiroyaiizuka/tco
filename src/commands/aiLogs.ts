@@ -6,7 +6,7 @@ import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { formatOutput } from '../utils/output.js';
-import { padRow, plural, truncate } from '../utils/table.js';
+import { padRow, plural, printable, truncate } from '../utils/table.js';
 import { isValidMonthKey } from '../utils/security.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
@@ -137,7 +137,7 @@ const REPORT_LINE_LENGTH = 100;
 
 /** What the run reported, on one line under its row; a run without a report has none. */
 function reportLines({ outcome, summary }: AiRunRow): string[] {
-  return outcome === null ? [] : [`  reported ${outcome}: ${truncate((summary ?? '').replace(/\s+/g, ' '), REPORT_LINE_LENGTH)}`];
+  return outcome === null ? [] : [`  reported ${outcome}: ${truncate(printable((summary ?? '').replace(/\s+/g, ' ')), REPORT_LINE_LENGTH)}`];
 }
 
 /**

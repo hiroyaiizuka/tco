@@ -10,6 +10,7 @@ import { instanceComments, normalizeDayComments } from '../utils/dayComments.js'
 import { formatOutput, formatState, taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { isAiTask } from '../utils/aiTask.js';
+import { printable } from '../utils/table.js';
 import { readAiTaskView, type AiTaskView } from '../utils/aiTaskRead.js';
 import type { AiRunSummary } from '../services/AiRunLogService.js';
 import type { AiRunReportFields } from '../services/AiReportService.js';
@@ -187,7 +188,7 @@ function formatAi(ai: AiTaskView, run: ReportedRun | null, field: (label: string
     field('cwd', ai.cwd ?? undefined),
     field('linked', linked),
     field('last run', lastRun),
-    ...(run?.outcome ? [field('reported', `${run.outcome}: ${(run.summary ?? '').replace(/\n/g, `\n${' '.repeat(13)}`)}`)] : []),
+    ...(run?.outcome ? [field('reported', `${run.outcome}: ${printable(run.summary ?? '').replace(/\n/g, `\n${' '.repeat(13)}`)}`)] : []),
     '  prompt:',
   ];
   const prompt = ai.prompt?.split('\n') ?? [];

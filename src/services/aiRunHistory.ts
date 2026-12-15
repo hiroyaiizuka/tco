@@ -128,7 +128,10 @@ export async function standingOf(services: HistoryServices, logsPath: string, ta
   if (own.length === 0) doubts.unshift(`no AI run log has run_id ${runId}`);
   else if (ownStart === null) doubts.unshift(`its log ${own[0].logPath} has no started_at date`);
   else if (!owners.includes('this')) doubts.unshift(`its log ${own[0].logPath} names no task note tco can read`);
-  const undated = others.filter(run => run.at === null).map(run => run.logPath);
+  const undated: string[] = [];
+  for (const run of others) {
+    if (run.at === null && (await ownerAmong(services, run, task)) !== 'other') undated.push(run.logPath);
+  }
   if (unreadable.length > 0) doubts.push(`tco could not read ${listed(unreadable)}`);
   if (undated.length > 0) doubts.push(`no started_at date is in ${listed(undated)}`);
   return doubts.length > 0 ? { kind: 'untold', because: doubts.join('; ') } : { kind: 'newest' };
