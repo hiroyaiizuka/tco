@@ -13,7 +13,8 @@ import { TcoError } from '../utils/tcoError.js';
 
 /**
  * In the AI log folder, for every report written there: one name, so a tco killed while it held the lock leaves one
- * file that the next report removes. Hidden from Obsidian, the plugin and `tco ai logs` by its dot.
+ * file, which the next report removes once it can tell that its holder no longer runs. Its dot hides it from Obsidian,
+ * the plugin and `tco ai logs`.
  */
 export const REPORT_LOCK_NAME = '.tco-ai-report.lock';
 

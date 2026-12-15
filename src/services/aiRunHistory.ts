@@ -105,10 +105,11 @@ async function ownerAmong({ vault, frontmatterService, pathService }: HistorySer
  */
 export async function standingOf(services: HistoryServices, task: RunTask, runId: string): Promise<RunStanding> {
   const { runs, unreadable } = await readLoggedRuns(services, services.pathService.getAiLogsPath());
-  const own = runs.filter(run => run.runId === runId);
-  const owners = await Promise.all(own.map(run => ownerAmong(services, run, task)));
+  const logged = runs.filter(run => run.runId === runId);
+  const owners = await Promise.all(logged.map(run => ownerAmong(services, run, task)));
   const elsewhere = owners.indexOf('other');
-  if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: own[elsewhere].logPath };
+  if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: logged[elsewhere].logPath };
+  const own = logged.filter((_, i) => owners[i] !== 'other');
 
   const ownStart = own.length > 0 && own.every(run => run.at !== null) ? Math.max(...own.map(run => run.at as number)) : null;
   const others = runs.filter(run => run.runId !== runId);
@@ -130,13 +131,17 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
       : `${run.logPath} did not start before it, and tco cannot tell whose run that is`);
   }
 
-  const over = own.find(run => OVER.has(run.status));
-  if (over) return { kind: 'stale', because: `its log ${over.logPath} says ${String(over.status)}`, currentRunId: newer?.runId ?? null };
+  const over = own.filter(run => OVER.has(run.status));
+  if (over.length > 0 && over.length === own.length) {
+    return { kind: 'stale', because: `its log ${over[0].logPath} says ${String(over[0].status)}`, currentRunId: newer?.runId ?? null };
+  }
   if (newer) return { kind: 'stale', because: `a newer run of the task is logged in ${newer.logPath}`, currentRunId: newer.runId };
 
   if (own.length === 0) doubts.unshift(`no AI run log has run_id ${runId}`);
   else if (ownStart === null) doubts.unshift(`its log ${own[0].logPath} has no started_at date`);
   else if (!owners.includes('this')) doubts.unshift(`its log ${own[0].logPath} names no task note tco can read`);
+  // A copy a sync left, say, of the log as it was before the run was resumed.
+  if (over.length > 0) doubts.push(`its logs disagree on whether it was stopped: ${listed(over.map(run => run.logPath))}`);
   const undated: string[] = [];
   for (const run of others) {
     if (run.at === null && (await ownerAmong(services, run, task)) !== 'other') undated.push(run.logPath);

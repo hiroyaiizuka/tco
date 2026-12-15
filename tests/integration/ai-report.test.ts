@@ -323,6 +323,13 @@ describe('tco ai report', () => {
       expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
+    it('takes it with a warning when two logs of the run disagree on whether it was stopped', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('own (conflicted copy)', { run: RUN, status: 'stopped', start: '01:00:00' });
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}its logs disagree on whether it was stopped: ${MONTH}/own (conflicted copy).md.`);
+    });
+
     it('refuses a run that is another task\'s, or a shell session\'s, by its log', async () => {
       await log('other', { run: RUN, path: OTHER_PATH, start: '01:00:00' });
       await log('shell', { run: 'ai-run-shell', path: '', start: '01:00:00' });

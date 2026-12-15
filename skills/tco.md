@@ -199,7 +199,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
-残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
+残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
 ### タスクを足すとき
 
