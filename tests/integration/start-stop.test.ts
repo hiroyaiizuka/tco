@@ -215,7 +215,15 @@ describe('tco start / stop', () => {
         return { taskId: String(first.body.taskId), notePath, madeDay, today };
       };
       const noteAt = (notePath: string) => ({ text: readFileSync(box.path(notePath), 'utf-8'), birthtimeMs: statSync(box.path(notePath)).birthtimeMs });
-      const failing = (name: 'link' | 'writeFile', when: (path: string) => boolean, before: () => void = () => undefined): void => {
+      /** cleared(), with a createdMillis on the day before the made one: tco reads it first, the plugin never does. */
+      const withCreatedMillis = async (): Promise<Awaited<ReturnType<typeof cleared>> & { tcoDay: string }> => {
+        const task = await cleared();
+        const tcoDay = dayBefore(task.madeDay);
+        const line = `createdMillis: ${at(tcoDay, '09:00:00').getTime()}`;
+        await box.write(task.notePath, (await box.readText(task.notePath)).replace(/^---\n/u, `---\n${line}\n`));
+        return { ...task, tcoDay };
+      };
+      const failing = (name: 'link' | 'writeFile' | 'rename', when: (path: string) => boolean, before: () => void = () => undefined): void => {
         const real = fsp[name] as (...args: unknown[]) => Promise<void>;
         jest.spyOn(fsp, name).mockImplementation((async (path: PathLike, ...rest: unknown[]) => {
           if (!when(String(path))) return real(path, ...rest);
@@ -251,9 +259,7 @@ describe('tco start / stop', () => {
       });
 
       itUnlessRoot('keeps the day the plugin reads from the file when tco reads createdMillis first, and the timer cannot be written', async () => {
-        const { taskId, notePath, madeDay, today } = await cleared();
-        const tcoDay = dayBefore(madeDay);
-        await box.write(notePath, (await box.readText(notePath)).replace(/^---\n/u, `---\ncreatedMillis: ${at(tcoDay, '09:00:00').getTime()}\n`));
+        const { taskId, notePath, tcoDay, today } = await withCreatedMillis();
         expect(await markedOn(tcoDay)).toEqual([taskId]);
         const note = noteAt(notePath);
         await box.writeJson(RUNNING, []);
@@ -297,6 +303,35 @@ describe('tco start / stop', () => {
         expect(noteAt(notePath)).toEqual(note);
         expect(await box.readJson(RUNNING)).toEqual([]);
         expect(hiddenInTaskFolder(box)).toEqual([]);
+      });
+
+      it('starts a task tco lists by createdMillis where there are no hard links, as before the note was kept', async () => {
+        const { taskId, notePath, tcoDay, today } = await withCreatedMillis();
+        failing('link', () => true);
+
+        const run = await box.start(taskId, at(today, '10:00:00'), tcoDay);
+
+        expect(run.body).toMatchObject({ success: true, date: today });
+        expect(await box.readText(notePath)).toContain(`target_date: '${today}'`);
+        expect(hiddenInTaskFolder(box)).toEqual([]);
+      });
+
+      it('keeps the note\'s own file under its second name, and names it, when it cannot be put back', async () => {
+        const { taskId, notePath, madeDay, today } = await cleared();
+        const note = noteAt(notePath);
+        failing('writeFile', path => path.includes('running-task.json'));
+        let renames = 0;
+        failing('rename', path => path.includes(`.${notePath.split('/').pop()}.tmp-`) && ++renames === 2);
+
+        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
+
+        expect(run.exitCode).toBe(1);
+        const [hidden, ...others] = hiddenInTaskFolder(box);
+        expect(others).toEqual([]);
+        const keptPath = [...notePath.split('/').slice(0, -1), hidden].join('/');
+        expect(noteAt(keptPath)).toEqual(note);
+        expect(String(run.body.error)).toContain(`target_date of ${notePath} stays ${today}: `);
+        expect(String(run.body.error)).toContain(`the note as it was before is kept in ${hidden}, beside it`);
       });
 
       it('leaves the note as it is when it changed after tco wrote it, and its second name goes', async () => {
