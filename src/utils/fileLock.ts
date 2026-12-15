@@ -90,7 +90,8 @@ async function ensureSameFolder(sameFolder: SameFolder, path: string, held: bool
  * Make `path` with `content` only if nothing is there. False when something is. On Windows a file being deleted
  * refuses to open (EPERM, EACCES, EBUSY) while it is still there: that is taken too, for a moment. With nothing
  * there the refusal is the folder's (no right to write in it): that is thrown, after one more try. When the
- * content cannot be written, the file is removed only while the path still names the file made here.
+ * content cannot be written, the file is removed once the path is seen to still name the file made here; as in
+ * `removeMarked`, one that takes its place right then is removed instead.
  */
 async function createExclusive(path: string, content: string, again = false): Promise<boolean> {
   let handle;
@@ -130,7 +131,8 @@ async function createExclusive(path: string, content: string, again = false): Pr
 /**
  * Remove the file at `path` only while it is the one with this `mark` (a lock's token is its mark), looked at again
  * right before each try: true once removed, false when it is another by now (or stayed busy on Windows). Something
- * there that tco did not make: ForeignLockError, and it stays.
+ * there that tco did not make: ForeignLockError, and it stays. The look and the removal are two steps: where another
+ * tco may take the lock of one that runs (`staleMs`), a lock that takes this one's place in between is removed instead.
  */
 async function removeMarked(path: string, mark: string, pollMs: number, sameFolder: SameFolder, held: boolean): Promise<boolean> {
   for (let tries = 1; ; tries += 1) {
@@ -166,10 +168,11 @@ function holderOf(path: string, seen: Seen, alive: boolean): LockHolder {
 
 /**
  * Remove the lock `left`, whose pid no longer runs or which is stale. Only the waiter that makes
- * `<path>.<random>.break` removes it, and only while the lock is still that one: the random part (the mark of a lock
- * with no token) names that one lock, so no waiter removes a lock made after it, and no other waiter removes it
- * meanwhile. False when another waiter is at it (its breaker is there); a breaker path holding something tco does
- * not make is a ForeignLockError.
+ * `<path>.<random>.break` removes it, once it sees that the lock is still that one: the random part (the mark of a
+ * lock with no token) names that one lock, so other waiters leave it alone while the breaker is there. That does not
+ * keep a lock made after it safe: the holder of a stale one may still run and let go, and another tco take the lock,
+ * between the look and the removal (`removeMarked`). False when another waiter is at it (its breaker is there); a
+ * breaker path holding something tco does not make is a ForeignLockError.
  */
 async function removeLeft(path: string, left: Left, token: string, pollMs: number, sameFolder: SameFolder): Promise<boolean> {
   const breaker = breakerOf(path, left);
@@ -209,7 +212,7 @@ async function removeStale(
   return removeLeft(path, left, token, timing.pollMs, sameFolder);
 }
 
-/** Remove the lock file only while it holds this run's token; a moved folder is a FolderChangedError. */
+/** Remove the lock file once it is seen to hold this run's token (`removeMarked`); a moved folder is a FolderChangedError. */
 async function release(path: string, token: string, pollMs: number, sameFolder: SameFolder): Promise<void> {
   try {
     await removeMarked(path, token, pollMs, sameFolder, true);
@@ -227,8 +230,8 @@ const SAME_FOLDER: SameFolder = async () => true;
  * machine is removed and taken, and so is a stale one when `timing` has a `staleMs`. Anything at the path that tco
  * does not make there: ForeignLockError at once. Before each try to make or remove a file, `sameFolder` is asked;
  * when the folder changed, FolderChangedError. Not asked again within a try: the one more open on Windows after a
- * busy refusal with nothing there, and the removal of a lock just made that could not be written (only while the
- * path is still the file made, by dev and ino).
+ * busy refusal with nothing there, and the removal of a lock just made that could not be written (once the path is
+ * seen to still be the file made, by dev and ino).
  * The lock file is removed when `fn` settles, whether it returns or throws.
  */
 export async function withFileLock<T>(

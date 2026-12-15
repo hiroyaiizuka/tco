@@ -18,7 +18,7 @@ Mappy の memory-manager を縮めた物を、TCO 向けにしたもの。
 ```sh
 pip install basic-memory            # または uv tool install basic-memory
 bm project add tco-memory "$(pwd)/memory"
-bm tool write-note --project tco-memory --title 'Correction Lessons' --folder corrections <<'NOTE'
+bm tool write --project tco-memory --title 'Correction Lessons' --directory corrections <<'NOTE'
 ---
 permalink: corrections/lessons
 type: correction
@@ -32,7 +32,7 @@ type: correction
 ## Relations
 - relates_to [[Correction Inbox]]
 NOTE
-bm tool write-note --project tco-memory --title 'Correction Inbox' --folder corrections <<'NOTE'
+bm tool write --project tco-memory --title 'Correction Inbox' --directory corrections <<'NOTE'
 ---
 permalink: corrections/inbox
 type: correction
@@ -47,18 +47,18 @@ type: correction
 NOTE
 ```
 
-`## Relations` の下に 1 行入れておく。空のままだと末尾の改行が落ちて、下の `find_replace` の目印（改行＋`## Relations`＋改行）が当たらない（2026-10-14 に Basic Memory 0.23.2 で確かめた）。
+この手順のコマンドは、2026-12-15 に Basic Memory 1.1.0 で確かめた（0.23.2 とは、コマンドとオプションの名前が違う。`bm --version` が古ければ上げる）。1.1.0 では、`## Relations` の下が空でも、下の `find_replace` の目印（改行＋`## Relations`＋改行）は当たる。
 
 ## セッション開始時
 
 ```sh
-bm tool read-note corrections/lessons --project tco-memory
-bm tool search-notes '{検索語}' --project tco-memory
+bm tool read corrections/lessons --project tco-memory
+bm tool search '{検索語}' --project tco-memory
 ```
 
 ## カテゴリ
 
-| 何をした | `type` | `--folder` |
+| 何をした | `type` | `--directory` |
 | --- | --- | --- |
 | 実装・機能追加・リリース | `event` | `events` |
 | バグの調査と修正 | `bugfix` | `bugfixes` |
@@ -70,8 +70,8 @@ bm tool search-notes '{検索語}' --project tco-memory
 ## 新しいノート
 
 ```sh
-bm tool write-note --project tco-memory \
-  --title '{YYYY-MM-DD タイトル}' --folder '{カテゴリ}' --tags '{タグ}' <<'NOTE'
+bm tool write --project tco-memory \
+  --title '{YYYY-MM-DD タイトル}' --directory '{カテゴリ}' --tags '{タグ}' <<'NOTE'
 ---
 permalink: {カテゴリ}/{英語スラッグ}
 type: {カテゴリの単数形}
@@ -88,14 +88,14 @@ ticket: {LEV-123}
 NOTE
 ```
 
-- **`permalink` と `type` は必ず書く。** 省くと permalink にプロジェクト名が前置され、日本語タイトルはスラッグが崩れて `read-note` も `[[link]]` も当たらなくなる。`type` は `note` に落ちて型で探せなくなる。
+- **`permalink` と `type` は必ず書く。** 省くと permalink にプロジェクト名が前置され、日本語タイトルはスラッグが崩れる（「日本語の題名」が `日本語-no-題名` になる）。`type` は `note` に落ちて、`search --note-types {type}` で探せなくなる。
 - 引数と本文はシングルクォート／`<<'NOTE'` で渡す。二重引用符だとバッククォートや `$` がシェルに展開されて黙って消える。
-- 同じタイトルで `write-note` を 2 回打つと `NOTE_ALREADY_EXISTS`（終了コード 1、`file_path: null`）で何も書かれない。**既存のノートの書き換えは `edit-note` だけを使う。**
+- 同じ保存先（`--directory`）に同じタイトルで `write` を 2 回打つと `ALREADY_EXISTS`（終了コード 1）で何も書かれない。**既存のノートの書き換えは `edit` だけを使う**（エラーが勧める `--overwrite` は、ノートを丸ごと置き換える）。
 
 ## 既存のノートに足す
 
 ```sh
-bm tool edit-note {permalink} --project tco-memory --operation append --content '{本文}'
+bm tool edit {permalink} --project tco-memory --command append --content '{本文}'
 ```
 
 末尾が `## Relations` のノートに `append` すると Relations の後ろに落ちる。その場合は次の `find_replace` を使う。
@@ -103,8 +103,8 @@ bm tool edit-note {permalink} --project tco-memory --operation append --content 
 ## ミスをしたら（corrections/inbox に 1 件足す）
 
 ```sh
-bm tool edit-note corrections/inbox --project tco-memory \
-  --operation find_replace --find-text '
+bm tool edit corrections/inbox --project tco-memory \
+  --command find_replace --find-text '
 ## Relations
 ' --content '
 ### {YYYY-MM-DD 見出し}

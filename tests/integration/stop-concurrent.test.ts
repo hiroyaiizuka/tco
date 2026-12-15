@@ -1,7 +1,7 @@
 import { readFileSync, readlinkSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
-import { RUNNING, after, otherTimer, taskOfKind, timers, type PastTask } from './pastDayStart';
+import { RUNNING, after, dayBefore, otherTimer, taskOfKind, timers, type PastTask } from './pastDayStart';
 import { itWithPosixPermissions } from '../permissions';
 
 /** Another writer reaches running-task.json after tco stop or tco reset has read it and before tco replaces it. */
@@ -148,6 +148,24 @@ describe('taking a timer away that another writer changes meanwhile (LEV-521)', 
     expect(body.executions).toEqual(name === 'stop'
       ? [expect.objectContaining({ taskId: task.taskId, stopTime: '10:30:00', executionComment: 'the summary is left' })]
       : []);
+  });
+
+  it.each([
+    { how: 'goes through', changed: {}, answer: { exitCode: undefined, body: { success: true } } },
+    { how: 'answers conflict because the note is renamed at the save', changed: RENAMED, answer: { exitCode: 1, body: { code: 'conflict' } } },
+  ])('tco stop logs the run on the day it started, not on the timer\'s date, when it $how (LEV-528)', async ({ changed, answer }) => {
+    const timerDate = dayBefore(task.madeDay);
+    save(textOf([{ ...own, date: timerDate }]));
+    const writer = after('writeFile', RUNNING, () => save(textOf([{ ...own, date: timerDate, ...changed }])));
+
+    expect(await box.stop(task.taskId, at(task.madeDay, '10:30:00'), timerDate, { comment: 'the summary is left' })).toMatchObject(answer);
+
+    expect(writer.ran).toBe(true);
+    const logged = async (date: string): Promise<unknown> => (await box.log(date, at(task.madeDay, '10:31:00'))).body.executions;
+    expect(await logged(task.madeDay)).toEqual([
+      expect.objectContaining({ taskId: task.taskId, startTime: '10:00:00', stopTime: '10:30:00', executionComment: 'the summary is left' }),
+    ]);
+    expect(await logged(timerDate)).toEqual([]);
   });
 
   it.each(FORMS.flatMap(form => [
