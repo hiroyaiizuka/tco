@@ -7,8 +7,8 @@ type Row = Record<string, unknown>;
 
 /**
  * The frontmatter's `---` lines as tco's task reader (gray-matter) and Obsidian find them: a line Obsidian does not
- * take for a delimiter (a space after `---`, `---yaml`, no closing line) may be one for gray-matter, which then
- * reads the marker's keys that Obsidian, and so tco's marker reading, does not.
+ * take for a delimiter (a space after `---`, no closing line) may be one for gray-matter, which then reads the
+ * marker's keys that Obsidian, and so tco's marker reading, does not. A first line such as `---yaml` is one for neither.
  */
 describe('tco add --source / --source-id: a frontmatter whose delimiters the two readers find apart', () => {
   const box = new ExecutionSandbox();
@@ -90,18 +90,22 @@ describe('tco add --source / --source-id: a frontmatter whose delimiters the two
   });
 
   it.each([
-    ['a key written as an example in the body', 'external_source: gcal'],
-    ['a line of the body that ends with a backslash', '1 行目\\\n2 行目'],
-  ])('does not stop the add for a first line ---yaml and %s', async (_case, body) => {
-    await box.write(`${TASKS}/メモ.md`, `---yaml\ntitle: メモ\n---\n\n${body}\n`);
-
-    expect((await add()).body).toMatchObject({ success: true, alreadyExists: false, filePath: `${TASKS}/予定.md` });
-  });
-
-  it('stops the add for a first line ---yaml, the marker\'s keys and no closing ---', async () => {
-    await box.write(`${TASKS}/予定.md`, ['---yaml', ...keyLines, '', '# 予定', ''].join('\n'));
+    ['the keys in what was meant as the frontmatter', ['---x', ...keyLines, '---']],
+    ['the keys after a line ---other: 1', ['---x', `target_date: ${MON}`, '---other: 1', ...keyLines.slice(1), '---']],
+    ['the keys after a first --- line', ['---x', '---', ...keyLines, '---']],
+    ['no closing ---', ['---x', ...keyLines]],
+  ])('stops the add for a first line ---x, which opens no frontmatter, with %s', async (_case, lines) => {
+    await box.write(`${TASKS}/予定.md`, [...lines, '', '# 予定', ''].join('\n'));
+    const before = diskTree(box);
 
     expect((await add()).body).toMatchObject({ success: false, code: 'io_error', error: stopped });
+    expect(diskTree(box)).toEqual(before);
+  });
+
+  it('does not stop the add for a first line ---x in a note without the keys', async () => {
+    await box.write(`${TASKS}/メモ.md`, ['---x', 'title: メモ', '---', '', '本文', ''].join('\n'));
+
+    expect((await add()).body).toMatchObject({ success: true, alreadyExists: false, filePath: `${TASKS}/予定.md` });
   });
 
   it('does not stop the add for a hand-written number both readers see as external_id: that is no marker', async () => {
