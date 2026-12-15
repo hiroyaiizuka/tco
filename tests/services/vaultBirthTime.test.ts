@@ -3,7 +3,7 @@ import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
-import { birthMs, DAY_MS, fileTimes, itOnMac, setBirthTime } from '../birthTime';
+import { birthMs, DAY_MS, fileTimes, itOnMac, setBirthTime, setExactMtime } from '../birthTime';
 import { itWithPosixPermissions } from '../permissions';
 
 const FOLDER = 'TaskChute/Task';
@@ -85,7 +85,7 @@ describe('the birth time of a note VaultService rewrites', () => {
       let left: number | undefined;
       jest.spyOn(fsp, 'chmod').mockImplementationOnce(async (file, mode) => {
         await real(file, mode);
-        utimesSync(file, 1797352663.3105004, 1797352663.3105004);
+        setExactMtime(String(file), 1797352663310.5);
         left = statSync(file).mtimeMs;
       });
 
@@ -97,7 +97,7 @@ describe('the birth time of a note VaultService rewrites', () => {
     });
 
     itOnMac('keeps its rounded millisecond through one rewrite after another, from half a millisecond', async () => {
-      utimesSync(path, 1797179863.3105004, 1797179863.3105004);
+      setExactMtime(path, 1797179863310.5);
       expect(statSync(path).birthtimeMs).toBe(1797179863310.5);
 
       const made: number[] = [];

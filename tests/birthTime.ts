@@ -19,6 +19,18 @@ export function setBirthTime(path: string, millis: number): void {
   if (birthMs(path) !== millis) throw new Error(`${path} was made at ${birthMs(path)}, not ${millis}`);
 }
 
+/**
+ * Set the mtime to exactly `millis`, and with it a later birth time. No one number of seconds does it on every Node:
+ * 18 and 22 drop what is below a microsecond, later ones keep it. Tries from above, as a birth time only goes back.
+ */
+export function setExactMtime(path: string, millis: number): void {
+  for (const seconds of [(millis + 0.0004) / 1000, millis / 1000]) {
+    utimesSync(path, seconds, seconds);
+    if (statSync(path).mtimeMs === millis) return;
+  }
+  throw new Error(`${path} was written at ${statSync(path).mtimeMs}, not ${millis}`);
+}
+
 /** The file itself, to the nanosecond: the same while nothing wrote, replaced or touched it. */
 export function fileTimes(path: string): Record<'ino' | 'birthtimeNs' | 'mtimeNs', string> {
   const { ino, birthtimeNs, mtimeNs } = statSync(path, { bigint: true });
