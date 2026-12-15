@@ -195,7 +195,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 | `reason` | 意味 | AI の次の手 |
 | --- | --- | --- |
 | `stale_run` | この実行は止められたか、もっと新しい実行がある（`currentRunId` に分かればその ID） | 報告をやめる。`currentRunId` を `--run` に渡して、ほかの実行の報告を書かない |
-| `report_conflict` | 違う内容でもう報告している（`existing` に先の報告） | 先の報告が残る。違う所を本人に伝える |
+| `report_conflict` | 違う内容でもう報告している（`existing` に先の報告。終わった実行を後から続けた時も、前の報告が残る） | 先の報告が残る。違う所を本人に伝える |
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
