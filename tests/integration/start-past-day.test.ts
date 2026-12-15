@@ -1,0 +1,175 @@
+import { chmod } from 'node:fs/promises';
+import { itUnlessRoot } from '../permissions';
+import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
+import { cli, diskTree, hiddenInTaskFolder } from './externalHarness';
+import {
+  KINDS, RUNNING, birthTimeIsChangeTime, bothDays, clearedTask, failing, fileAt, otherTimer, taskOfKind, timers, type PastTask,
+} from './pastDayStart';
+
+/** tco start from a past day saves the timer, and only then moves the note to today (LEV-516). */
+describe('tco start from a past day', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(() => box.setUp());
+  afterEach(() => box.tearDown());
+
+  const startPast = (task: PastTask): Promise<CommandRun> => box.start(task.taskId, at(task.today, '10:00:00'), task.madeDay);
+  const rowsOn = async (date: string, { taskId }: PastTask): Promise<unknown[]> =>
+    (await box.list(date)).filter(row => row.taskId === taskId).map(row => row.state);
+  const recordOf = ({ taskId, notePath, today }: PastTask, isRoutine: boolean): Record<string, unknown> => ({
+    date: today,
+    taskTitle: '会議',
+    taskPath: notePath,
+    startTime: at(today, '10:00:00').toISOString(),
+    slotKey: '8:00-12:00',
+    originalSlotKey: 'none',
+    instanceId: `${taskId}::${today}`,
+    isRoutine,
+    taskId,
+  });
+
+  describe.each(KINDS)('%s', kind => {
+    it('moves to today with one timer', async () => {
+      const task = await taskOfKind(box, kind);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const withoutDate = (text: string): string => text.replace(/^target_date: .*\n/mu, '');
+      const before = await box.readText(task.notePath);
+
+      const run = await startPast(task);
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toEqual({
+        success: true,
+        action: 'start',
+        taskId: task.taskId,
+        title: '会議',
+        instanceId: `${task.taskId}::${task.today}`,
+        date: task.today,
+        startTime: '10:00:00',
+        slotKey: '8:00-12:00',
+        alreadyRunning: false,
+      });
+      expect(timers(box)).toEqual([otherTimer(task.today), recordOf(task, kind === 'a routine')]);
+      const text = await box.readText(task.notePath);
+      expect(text).toContain(`target_date: '${task.today}'\n`);
+      expect(withoutDate(text)).toBe(withoutDate(before));
+      expect(await rowsOn(task.madeDay, task)).toEqual([]);
+      expect(await rowsOn(task.today, task)).toEqual(['running']);
+      expect(hiddenInTaskFolder(box)).toEqual([]);
+    });
+
+    it('leaves the whole vault as it was, the note\'s own file too, when the timer cannot be saved', async () => {
+      const task = await taskOfKind(box, kind);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const days = await bothDays(box, task);
+      const note = fileAt(box, task.notePath);
+      const tree = diskTree(box);
+      failing('writeFile', RUNNING);
+
+      const run = await startPast(task);
+
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
+      expect(fileAt(box, task.notePath)).toEqual(note);
+      expect(diskTree(box)).toEqual(tree);
+      expect(await bothDays(box, task)).toEqual(days);
+    });
+
+    it('takes back the timer it had saved, and no other, when the note cannot be written', async () => {
+      const task = await taskOfKind(box, kind);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const days = await bothDays(box, task);
+      const note = fileAt(box, task.notePath);
+      const noteWrite = failing('writeFile', task.notePath);
+
+      const run = await startPast(task);
+
+      expect(noteWrite.ran).toBe(true);
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
+      expect(timers(box)).toEqual([otherTimer(task.today)]);
+      expect(fileAt(box, task.notePath)).toEqual(note);
+      expect(await bothDays(box, task)).toEqual(days);
+      expect(hiddenInTaskFolder(box)).toEqual([]);
+    });
+
+    it('says the cause, the timer that may be left, the task and its note when that timer cannot be taken back', async () => {
+      const task = await taskOfKind(box, kind);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const note = fileAt(box, task.notePath);
+      failing('rename', task.notePath);
+      failing('writeFile', RUNNING, 2);
+
+      const run = await startPast(task);
+
+      expect(run).toEqual({
+        exitCode: 1,
+        body: {
+          success: false,
+          error: `EIO: i/o error, rename (tco could not take back the timer it had started: EIO: i/o error, writeFile. A timer of ${task.taskId} ` +
+            `may still be running in ${RUNNING}, and tco did not move ${task.notePath}. See "tco list ${task.today}"; ` +
+            `"tco reset ${task.taskId} --date ${task.today}" takes the timer away.)`,
+          code: 'io_error',
+        },
+      });
+      expect(timers(box)).toEqual([otherTimer(task.today), recordOf(task, kind === 'a routine')]);
+      expect(fileAt(box, task.notePath)).toEqual(note);
+      // What the message says to look at and to run.
+      expect(await rowsOn(task.today, task)).toEqual(['running']);
+      await box.reset(task.taskId, at(task.today, '10:05:00'), { date: task.today });
+      expect(timers(box)).toEqual([otherTimer(task.today)]);
+    });
+
+    it('plans the timer, the note and the day\'s state under --dry-run, and writes nothing then or under TCO_READONLY', async () => {
+      const task = await taskOfKind(box, kind);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const tree = diskTree(box);
+
+      const planned = await cli(box, 'start', task.taskId, '--date', task.madeDay, '--dry-run');
+      process.env.TCO_READONLY = '1';
+      const refused = await cli(box, 'start', task.taskId, '--date', task.madeDay).finally(() => delete process.env.TCO_READONLY);
+
+      expect(planned.body).toMatchObject({ success: true, dryRun: true, taskId: task.taskId, date: task.today });
+      expect((planned.body.plannedWrites as Array<{ op: string; path: string }>).map(({ op, path }) => [op, path])).toEqual([
+        ['write', box.path(RUNNING)],
+        ['write', box.path(task.notePath)],
+        ['create', box.path(`${LOG}/${task.today.slice(0, 7)}-state.json`)],
+      ]);
+      expect(refused).toMatchObject({ exitCode: 1, body: { success: false, code: 'readonly' } });
+      expect(diskTree(box)).toEqual(tree);
+    });
+  });
+
+  itUnlessRoot('takes the timer back when the note is read-only', async () => {
+    const task = await clearedTask(box);
+    await chmod(box.path(task.notePath), 0o444);
+    const note = fileAt(box, task.notePath);
+
+    const run = await startPast(task);
+
+    expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+    expect(timers(box)).toEqual([]);
+    expect(fileAt(box, task.notePath)).toEqual(note);
+    await chmod(box.path(task.notePath), 0o644);
+  });
+
+  it('keeps the day of a task without target_date where Node gives the change time as the birth time, when the timer cannot be saved', async () => {
+    const task = await taskOfKind(box, 'a task without target_date');
+    const days = await bothDays(box, task);
+    birthTimeIsChangeTime(box, task.notePath);
+    failing('writeFile', RUNNING);
+
+    const run = await startPast(task);
+
+    expect(run.exitCode).toBe(1);
+    expect(await bothDays(box, task)).toEqual(days);
+  });
+
+  it('gives the note no second name, so a task without target_date starts where there are no hard links', async () => {
+    const task = await clearedTask(box);
+    const link = failing('link', task.notePath);
+
+    const run = await startPast(task);
+
+    expect(run.body).toMatchObject({ success: true, date: task.today });
+    expect(link.ran).toBe(false);
+  });
+});

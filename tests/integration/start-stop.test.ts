@@ -1,8 +1,5 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { chmod, unlink } from 'node:fs/promises';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
-import { cli, hiddenInTaskFolder } from './externalHarness';
-import { MARKER, addFrontmatterLine, clearedTask, dayBefore, failing, noteAt, type UndatedTask } from './pastDayStart';
 import { itUnlessRoot } from '../permissions';
 
 const DAILY = 'tc-task-daily-001';
@@ -154,7 +151,7 @@ describe('tco start / stop', () => {
       expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
     });
 
-    itUnlessRoot('puts an unquoted YAML target_date back as the same date', async () => {
+    itUnlessRoot('leaves an unquoted YAML target_date as the same date when the timer cannot be written', async () => {
       await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('target_date: "2026-02-26"', 'target_date: 2026-02-26'));
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);
@@ -166,7 +163,7 @@ describe('tco start / stop', () => {
       expect(await box.readText(DAILY_PATH)).toMatch(/target_date: '?2026-02-26'?\n/);
     });
 
-    itUnlessRoot('puts target_date back when the timer cannot be written', async () => {
+    itUnlessRoot('leaves target_date as it was when the timer cannot be written', async () => {
       const before = await box.readText(DAILY_PATH);
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);
@@ -178,175 +175,6 @@ describe('tco start / stop', () => {
       expect(await box.readText(DAILY_PATH)).toContain('2026-02-26');
       expect(await box.readText(DAILY_PATH)).not.toContain('2026-02-27');
       expect(before).toContain('2026-02-26');
-    });
-
-    describe('a task without target_date, on the day its note was made (LEV-516)', () => {
-      afterEach(() => jest.restoreAllMocks());
-
-      const markedOn = async (date: string): Promise<string[]> =>
-        (await box.list(date)).filter(task => task.externalId === 'g-start').map(task => String(task.taskId));
-      /** clearedTask(), with a createdMillis on the day before the made one: tco reads it first, the plugin never does. */
-      const withCreatedMillis = async (): Promise<UndatedTask & { tcoDay: string }> => {
-        const task = await clearedTask(box);
-        const tcoDay = dayBefore(task.madeDay);
-        await addFrontmatterLine(box, task.notePath, `createdMillis: ${at(tcoDay, '09:00:00').getTime()}`);
-        return { ...task, tcoDay };
-      };
-
-      itUnlessRoot('stays on that day, with the next day\'s task, when the timer cannot be written', async () => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-        const first = { body: { taskId } };
-        const next = await cli(box, 'add', '会議', ...MARKER, '--date', today);
-        expect(await markedOn(madeDay)).toEqual([first.body.taskId]);
-        expect(await markedOn(today)).toEqual([next.body.taskId]);
-        const note = { text: readFileSync(box.path(notePath), 'utf-8'), birthtimeMs: statSync(box.path(notePath)).birthtimeMs };
-        await box.writeJson(RUNNING, []);
-        await chmod(box.path(RUNNING), 0o444);
-
-        const run = await box.start(String(first.body.taskId), at(today, '10:00:00'), madeDay);
-
-        await chmod(box.path(RUNNING), 0o644);
-        expect(run.exitCode).toBe(1);
-        expect(readFileSync(box.path(notePath), 'utf-8')).toBe(note.text);
-        expect(statSync(box.path(notePath)).birthtimeMs).toBe(note.birthtimeMs);
-        expect(await markedOn(madeDay)).toEqual([first.body.taskId]);
-        expect(await markedOn(today)).toEqual([next.body.taskId]);
-        expect((await cli(box, 'add', '会議', ...MARKER, '--date', madeDay, '--dry-run')).body)
-          .toMatchObject({ alreadyExists: true, taskId: first.body.taskId });
-        expect((await cli(box, 'add', '会議', ...MARKER, '--date', today, '--dry-run')).body)
-          .toMatchObject({ alreadyExists: true, taskId: next.body.taskId });
-        expect(await box.readJson(RUNNING)).toEqual([]);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      itUnlessRoot('keeps the day the plugin reads from the file when tco reads createdMillis first, and the timer cannot be written', async () => {
-        const { taskId, notePath, tcoDay, today } = await withCreatedMillis();
-        expect(await markedOn(tcoDay)).toEqual([taskId]);
-        const note = noteAt(box, notePath);
-        await box.writeJson(RUNNING, []);
-        await chmod(box.path(RUNNING), 0o444);
-
-        const run = await box.start(taskId, at(today, '10:00:00'), tcoDay);
-
-        await chmod(box.path(RUNNING), 0o644);
-        expect(run.exitCode).toBe(1);
-        expect(noteAt(box, notePath)).toEqual(note);
-        expect(await markedOn(tcoDay)).toEqual([taskId]);
-        expect(await box.readJson(RUNNING)).toEqual([]);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('moves it to today when the start goes through, leaving no second name of the note behind', async () => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-
-        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
-
-        expect(run.body).toMatchObject({ success: true, date: today });
-        expect(await box.readText(notePath)).toContain(`target_date: '${today}'`);
-        expect(await markedOn(today)).toEqual([taskId]);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('writes nothing where the file system cannot keep the note (no hard links), and says how to start it', async () => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-        await box.writeJson(RUNNING, []);
-        const note = noteAt(box, notePath);
-        failing('link', () => true);
-
-        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
-
-        expect(run.exitCode).toBe(1);
-        expect(run.body).toMatchObject({ success: false, code: 'io_error' });
-        expect(run.body.error).toBe(`${notePath} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
-          'keep that file (EPERM: operation not permitted, link) to put it back should the start fail, so nothing was written. ' +
-          `Where the file system has no hard links, move the task to today first (tco move ${taskId} --from ${madeDay} --date ${today}), ` +
-          'then start it.');
-        expect(noteAt(box, notePath)).toEqual(note);
-        expect(await box.readJson(RUNNING)).toEqual([]);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('starts a task tco lists by createdMillis where there are no hard links, as before the note was kept', async () => {
-        const { taskId, notePath, tcoDay, today } = await withCreatedMillis();
-        failing('link', () => true);
-
-        const run = await box.start(taskId, at(today, '10:00:00'), tcoDay);
-
-        expect(run.body).toMatchObject({ success: true, date: today });
-        expect(await box.readText(notePath)).toContain(`target_date: '${today}'`);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it.each(['rename', 'readFile'] as const)('keeps the note\'s own file under its second name, and names it, when %s fails as it is put back', async name => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-        const note = noteAt(box, notePath);
-        let undoing = false;
-        failing('writeFile', path => path.includes('running-task.json'), () => {
-          undoing = true;
-        });
-        failing(name, path => undoing && path.includes(String(notePath.split('/').pop())));
-
-        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
-
-        expect(run.exitCode).toBe(1);
-        const [hidden, ...others] = hiddenInTaskFolder(box);
-        expect(others).toEqual([]);
-        const keptPath = [...notePath.split('/').slice(0, -1), hidden].join('/');
-        expect(noteAt(box, keptPath)).toEqual(note);
-        expect(run.body.code).toBe('io_error');
-        expect(String(run.body.error)).toContain(`(tco could not put ${notePath} back by itself: EPERM: operation not permitted, ${name}; ` +
-          `the note as it was before is kept in ${hidden}, beside it. Check the note as it is now.)`);
-      });
-
-      it('leaves the note as it is when it changed after tco wrote it, and its second name goes', async () => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-        const changed = '---\ntags: [task]\n---\n\nwritten in Obsidian meanwhile\n';
-        failing('writeFile', path => path.includes('running-task.json'), () => writeFileSync(box.path(notePath), changed, 'utf-8'));
-
-        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
-
-        expect(run.exitCode).toBe(1);
-        expect(run.body.code).toBe('io_error');
-        expect(String(run.body.error)).toContain(`(tco could not put ${notePath} back by itself: the note changed after tco wrote it, so tco left it as it is. ` +
-          'Check the note as it is now.)');
-        expect(readFileSync(box.path(notePath), 'utf-8')).toBe(changed);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('leaves the note and no second name of it when the move itself cannot be written', async () => {
-        const { taskId, notePath, madeDay, today } = await clearedTask(box);
-        await box.writeJson(RUNNING, []);
-        const note = noteAt(box, notePath);
-        failing('writeFile', path => path.includes(`.${notePath.split('/').pop()}.tmp-`));
-
-        const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
-
-        expect(run.exitCode).toBe(1);
-        expect(noteAt(box, notePath)).toEqual(note);
-        expect(await box.readJson(RUNNING)).toEqual([]);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('plans the move under --dry-run, keeping nothing on disk', async () => {
-        const { taskId, madeDay } = await clearedTask(box);
-        const before = await box.files();
-
-        const run = await cli(box, 'start', taskId, '--date', madeDay, '--dry-run');
-
-        expect(run.body).toMatchObject({ success: true, dryRun: true });
-        expect(await box.files()).toEqual(before);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
-
-      it('moves a task with target_date as before, with no second name: it starts where the file system has no hard links', async () => {
-        failing('link', () => true);
-
-        const run = await box.start(DAILY, at('2026-02-27', '10:00:00'), DAY);
-
-        expect(run.body).toMatchObject({ success: true, date: '2026-02-27' });
-        expect(await box.readText(DAILY_PATH)).toMatch(/target_date: ['"]2026-02-27['"]\n/);
-        expect(hiddenInTaskFolder(box)).toEqual([]);
-      });
     });
 
     it('refuses a task that is not listed on that day', async () => {
