@@ -346,16 +346,19 @@ export class TaskExecutionService {
   /**
    * Write today's target_date into the note of a task started from a past day. The plugin lists a task without one
    * (not a routine) on the day its file was made, even where tco reads a createdMillis first; a rewrite (a new file
-   * renamed over the note) would make that day today even if the timer then failed. So its file is kept to put back,
-   * and where the file system cannot keep it, nothing is written.
+   * renamed over the note) would make that day today even if the timer then failed. So its file is kept to put back.
+   * Where the file system cannot keep it, nothing is written if tco reads that day too (fileCreated); a task tco lists
+   * by createdMillis keeps its day in tco, and starts as it did before notes were kept, its text alone put back.
    */
   private async moveToToday(target: TaskInstance, taskId: string, todayKey: string): Promise<FrontmatterChange> {
     const path = target.task.filePath;
     const keepFile = target.task.isRoutine !== true && !target.task.frontmatter.target_date;
+    const updates = { target_date: todayKey };
     try {
-      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, { keepFile });
+      return await this.frontmatterService.updateFrontmatter(path, updates, { keepFile });
     } catch (err) {
       if (!(err instanceof FileNotKeptError)) throw err;
+      if (!target.task.fileCreated) return await this.frontmatterService.updateFrontmatter(path, updates);
       throw new TcoError('io_error', `${path} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
         `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Where the file system ` +
         `has no hard links, move the task to today first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);
