@@ -223,7 +223,7 @@ describe('tco start / stop', () => {
         await box.write(task.notePath, (await box.readText(task.notePath)).replace(/^---\n/u, `---\n${line}\n`));
         return { ...task, tcoDay };
       };
-      const failing = (name: 'link' | 'writeFile' | 'rename', when: (path: string) => boolean, before: () => void = () => undefined): void => {
+      const failing = (name: 'link' | 'readFile' | 'writeFile' | 'rename', when: (path: string) => boolean, before: () => void = () => undefined): void => {
         const real = fsp[name] as (...args: unknown[]) => Promise<void>;
         jest.spyOn(fsp, name).mockImplementation((async (path: PathLike, ...rest: unknown[]) => {
           if (!when(String(path))) return real(path, ...rest);
@@ -316,12 +316,14 @@ describe('tco start / stop', () => {
         expect(hiddenInTaskFolder(box)).toEqual([]);
       });
 
-      it('keeps the note\'s own file under its second name, and names it, when it cannot be put back', async () => {
+      it.each(['rename', 'readFile'] as const)('keeps the note\'s own file under its second name, and names it, when %s fails as it is put back', async name => {
         const { taskId, notePath, madeDay, today } = await cleared();
         const note = noteAt(notePath);
-        failing('writeFile', path => path.includes('running-task.json'));
-        let renames = 0;
-        failing('rename', path => path.includes(`.${notePath.split('/').pop()}.tmp-`) && ++renames === 2);
+        let undoing = false;
+        failing('writeFile', path => path.includes('running-task.json'), () => {
+          undoing = true;
+        });
+        failing(name, path => undoing && path.includes(String(notePath.split('/').pop())));
 
         const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
 
