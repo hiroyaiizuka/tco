@@ -38,7 +38,9 @@ async function carryBirthTime(tmpPath: string, { birthtimeMs }: Stats): Promise<
   if (process.platform !== 'darwin') return;
   const written = await stat(tmpPath).catch(() => undefined);
   if (!written || birthtimeMs <= 0 || birthtimeMs > written.mtimeMs) return;
-  const setMtime = (millis: number): Promise<void> => utimes(tmpPath, written.atimeMs / 1000, millis / 1000);
+  // Node 18 and 22 drop what is below a microsecond, and a whole one can fall just short of itself: pass its middle.
+  const setMtime = (millis: number): Promise<void> =>
+    utimes(tmpPath, written.atimeMs / 1000, (Math.floor(millis * 1000) + 0.5) / 1e6);
   try {
     await setMtime(birthtimeMs);
   } catch {
