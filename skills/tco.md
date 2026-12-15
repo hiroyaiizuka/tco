@@ -142,7 +142,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 どの場合も、次の 3 つを守ります。
 
-- このファイルを消しません。`error` に `Fix or remove the file` とあっても同じです。ほかの書き手の書きかけを読んだだけのことがあるので、少し待って `tco today --json` を打ちます（ファイルを読めない間は exit 1 です）。待っても読めなければ、消さずに本人に聞きます。
+- このファイルを消しません。`error` に `Fix or remove the file` とあっても同じです。ほかの書き手の書きかけを読んだだけのことがあるので、少し待って `tco today --json` を打ちます。exit 1 を返す間は、読めていないものとして扱います。待っても exit 1 のままなら、消さずに本人に聞きます。
 - 計測が動いているかは、`tco today --json` の `runningTasks` で見ます。全部の日のタイマーが出ます（`date` はタイマーの日付、`startTime` は計測を始めた日時の UTC で、現地時刻に直して見ます）。対象の `taskId`・`instanceId`・`startTime` の物があれば、まだ動いています。`tco list` には、実行中と出ないことがあります（ファイルを読めない間や、その日に非表示の行など）。
 - `runningTasks` に無くても、書いている途中の空のファイルを読んだだけのことがあります。ほかの書き手（別の tco・Obsidian・同期）が終わったと分かるまで、動いていないとは決めません。
 
@@ -154,7 +154,6 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 - 同じタスクのタイマーが残っているか、残っているかもしれません。残っていても、すぐに `tco reset` を打ちません。別の開始（別の tco など）の、正しいタイマーのことがあります。
 - 要らない計測だと確かめられた時（ほかに始めた物が無い、相手の開始が途中で止まった、など）だけ、`tco reset <taskId> --date <エラーに出た日付> --json` で取り消します。確かめられない時は `reset` せず、本人に聞きます。
-- ほかの書き手が終わった後、そのタスクが `runningTasks` に無く、`tco list <エラーに出た日付> --json` で `done` でもなければ、始め直します（タスクが過去の日のままなら `tco start <taskId> --date <その日> --json`）。
 
 **C. `tco stop`・`tco reset` の時**（`error` の文は問いません）
 
@@ -170,7 +169,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 **D. A〜C のどれでもない時**
 
-- `error` に `Fix or remove the file` か `must contain a JSON array` とあれば、読めるようになってから打ち直します。書くコマンドは、元の対象の `taskId`（複製で、コマンドに `--instance` があればそれも）で指します。`running` と `title:` は、打つたびに対象を探し直します。
+- このファイルを読めなくて失敗した時（`error` に `Fix or remove the file` か `must contain a JSON array`）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
 - ほかの文（ファイルの権限など）なら、文に次の手があればそれに従い、無ければ `error` をそのまま本人に見せます。
 
 設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。
