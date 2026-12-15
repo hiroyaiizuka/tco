@@ -5,7 +5,7 @@ import { setFrontmatterKeys } from '../../src/utils/noteText';
 const BOM = String.fromCharCode(0xfeff);
 const block = (first: string, eol = '\n'): string => [first, '{ title: z }', '---', '本文', ''].join(eol);
 
-/** Notes whose first line is `---` with a tag after it. `z` is a global that only these tests define. */
+/** Notes whose first line is `---` with a tag after it. */
 const TAGGED: Array<[string, string]> = [
   ['---js', block('---js')],
   ['--- js', block('--- js')],

@@ -12,7 +12,7 @@ const SETTINGS = {
   projectsFolder: 'TaskChute/Projects',
 };
 
-/** 1 行目の `---` の後ろに印が付いたノート。印の言語で読むと、値が `ta-g` になり、stderr にも `ta-g` が出る。 */
+/** 1 行目の `---` の後ろに印が付いたノート。 */
 const tagged = (key: string, first = '---js'): string =>
   `${first}\n{ ${key}: [console.error('ta-g'), 'ta', 'g'].slice(1).join('-') }\n---\n本文\n`;
 
