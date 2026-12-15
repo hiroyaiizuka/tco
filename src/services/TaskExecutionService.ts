@@ -4,7 +4,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
-import type { RunningTaskService } from './RunningTaskService.js';
+import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -104,12 +104,12 @@ export class TaskExecutionService {
     // Any date: a timer started before midnight is still running, and a second one would double-count.
     // A duplicate's timer is its own row's and does not count.
     const records = await this.withoutDuplicates(await this.runningTaskService.listAll());
-    const byTaskId = records.find(record => record.taskId === taskId);
+    const byTaskId = ownTimer(records, taskId);
     if (byTaskId) return await this.alreadyRunning(taskId, byTaskId);
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
     // An Obsidian timer whose record carries no taskId is found by its note.
-    const byPath = records.find(record => !record.taskId && record.taskPath === target.task.filePath);
+    const byPath = ownTimer(records, taskId, target.task);
     if (byPath) return await this.alreadyRunning(taskId, byPath, target.task);
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
@@ -172,8 +172,10 @@ export class TaskExecutionService {
       isRoutine: task.isRoutine === true,
       taskId,
     };
-    await this.runningTaskService.add(record);
-    if (move) await this.pastDayStart.move(move, record, target.date, now);
+    const findRunning = this.timerOfRow(taskId, instanceId, todayKey, task);
+    const running = await this.runningTaskService.add(record, findRunning);
+    if (running) return await this.alreadyRunning(taskId, running, running.taskId ? undefined : task);
+    if (move) await this.pastDayStart.move(move, record, target.date, now, findRunning);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {
@@ -321,6 +323,19 @@ export class TaskExecutionService {
     };
   }
 
+  /**
+   * Finds the timer that a row of `dateKey` runs already among the timers as they are by then, as startTimer does for
+   * the task's own row (`task` is its note) and startDuplicate for a duplicate's.
+   */
+  private timerOfRow(taskId: string, instanceId: string, dateKey: string, task: TaskData): FindRunning {
+    if (instanceId !== generateInstanceId(taskId, dateKey)) return async records => records.find(record => record.instanceId === instanceId);
+    return async records => {
+      // From the disk, not as cached: a timer saved since may be of a duplicate made since.
+      this.dayStateService.clearCache();
+      return ownTimer(await this.withoutDuplicates(records), taskId, task);
+    };
+  }
+
   /** The timers of the tasks' own rows: a record whose instanceId is a duplicate of its day is left out. */
   private async withoutDuplicates(records: RunningTaskRecord[]): Promise<RunningTaskRecord[]> {
     const dates = [...new Set(records.filter(record => record.instanceId).map(record => record.date))];
@@ -419,6 +434,15 @@ export class TaskExecutionService {
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);
   }
+}
+
+/**
+ * The timer of the task, on any date, among those that are no duplicate's; given its note, also one whose record
+ * carries no taskId (Obsidian's) and names that note.
+ */
+function ownTimer(records: RunningTaskRecord[], taskId: string, task?: TaskData): RunningTaskRecord | undefined {
+  return records.find(record => record.taskId === taskId) ??
+    (task && records.find(record => !record.taskId && record.taskPath === task.filePath));
 }
 
 /**

@@ -107,8 +107,9 @@ describe('tco start from a past day', () => {
         body: {
           success: false,
           error: `EIO: i/o error, rename (tco could not take back the timer it had started: EIO: i/o error, writeFile. A timer of ${task.taskId} ` +
-            `may still be running in ${RUNNING}, and tco did not move ${task.notePath}. See "tco list ${task.today}"; ` +
-            `"tco reset ${task.taskId} --date ${task.today}" takes the timer away.)`,
+            `may still be running in ${RUNNING}, and tco did not move ${task.notePath}. See "tco list ${task.today}". ` +
+            `The timer may be another start's: run "tco reset ${task.taskId} --date ${task.today}", which takes it away, ` +
+            'only once you have checked that nobody needs it.)',
           code: 'io_error',
         },
       });

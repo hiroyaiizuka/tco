@@ -11,18 +11,25 @@ const dayOf = (millis: number): string =>
  */
 const PRELOAD = `
 const fsp = require('node:fs/promises');
-const { stat, rename } = fsp;
+const { stat, rename, link } = fsp;
 fsp.stat = async (path, options) => {
   const info = await stat(path, options);
   const own = String((await stat(path, { bigint: true })).ino) === process.env.NOTE_INO;
   if (own && !(options && options.bigint)) info.birthtimeMs = Number(process.env.NOTE_MADE);
   return info;
 };
-fsp.rename = async (from, to) => {
-  await rename(from, to);
+const killedAfterSaving = async to => {
   if (process.env.KILLED !== '1' || !String(to).endsWith('running-task.json')) return;
   process.kill(process.pid, 'SIGKILL');
   await new Promise(() => {});
+};
+fsp.rename = async (from, to) => {
+  await rename(from, to);
+  await killedAfterSaving(to);
+};
+fsp.link = async (from, to) => {
+  await link(from, to);
+  await killedAfterSaving(to);
 };
 `;
 

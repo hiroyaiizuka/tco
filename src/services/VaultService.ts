@@ -258,13 +258,18 @@ export class VaultService {
   /**
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
-   * modified or deleted since the snapshot was taken.
+   * modified or deleted since the snapshot was taken. `null` expects no file:
+   * it is created (createFile), and one there by now is the same conflict.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
-    expected: VaultFileSnapshot,
+    expected: VaultFileSnapshot | null,
   ): Promise<void> {
+    if (expected === null) {
+      if (!(await this.createFile(vaultRelativePath, content))) throw casConflict(vaultRelativePath);
+      return;
+    }
     const absPath = this.resolve(vaultRelativePath);
     let targetPath: string;
     try {
