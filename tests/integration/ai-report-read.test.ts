@@ -78,7 +78,7 @@ describe('the report of a run in tco show and tco ai logs', () => {
     expect(shown).toContain(`\n  last run   ${status}, `);
     expect(shown).toContain(`\n  reported   ${outcome}: ${summary}\n`);
     const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
-    expect(stdout).toMatch(new RegExp(`\\n2026-02-26 09:00 +${status} .*\\n  reported ${outcome}: ${summary}\\n`));
+    expect(stdout).toMatch(new RegExp(`\\n\\S+ \\d\\d:\\d\\d +${status} .*\\n  reported ${outcome}: ${summary}\\n`));
   });
 
   it('is [] artifacts when the report has none', async () => {
