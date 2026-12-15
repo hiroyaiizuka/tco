@@ -58,13 +58,13 @@ describe('tco skills（LEV-469。Vault を使わない）', () => {
     expect(readdirSync(home)).toEqual([]);
   });
 
-  it('skills list --json lists tco and goals with a description each', () => {
+  it('skills list --json lists tco, goals and calendar with a description each', () => {
     const result = run(CLI, ['skills', 'list', '--json']);
 
     expect(result.status).toBe(0);
     const body = JSON.parse(result.stdout) as { success: boolean; skills: { name: string; description: string }[] };
     expect(body.success).toBe(true);
-    expect(body.skills.map(skill => skill.name)).toEqual(['tco', 'goals']);
+    expect(body.skills.map(skill => skill.name)).toEqual(['tco', 'goals', 'calendar']);
     for (const skill of body.skills) expect(skill.description).not.toBe('');
   });
 
@@ -91,7 +91,7 @@ describe('tco skills（LEV-469。Vault を使わない）', () => {
 
     const json = run(CLI, ['skills', 'get', 'nope', '--json']);
     expect(json.status).toBe(1);
-    expect(JSON.parse(json.stdout)).toEqual({ success: false, error: 'unknown skill: nope', code: 'not_found', skills: ['tco', 'goals'] });
+    expect(JSON.parse(json.stdout)).toEqual({ success: false, error: 'unknown skill: nope', code: 'not_found', skills: ['tco', 'goals', 'calendar'] });
   });
 
   it('ignores --dry-run and TCO_READONLY=1: it only reads', () => {

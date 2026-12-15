@@ -46,17 +46,17 @@ export async function chooseTaskGoal(goals: GoalService, query: string | null): 
 }
 
 /**
- * The same goal chosen again from the vault as it is now. Reading stdin can take
- * a while, and the link's spelling depends on the other notes in the vault.
+ * The same goal chosen again from the vault as it is now. Reading stdin (or waiting for another tco) can take
+ * a while, and the link's spelling depends on the other notes in the vault. `during` names the wait in the error.
  */
-export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalChoice): Promise<TaskGoalChoice> {
+export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalChoice, during = 'stdin was read'): Promise<TaskGoalChoice> {
   if (!choice.goal) return choice;
   try {
     return await chooseTaskGoal(goals, choice.goal.path);
   } catch (err) {
     if (!(err instanceof GoalLookupError)) throw err;
     throw new GoalLookupError(
-      `The goal ${choice.goal.path} changed while stdin was read (${err.message}); nothing was written.`,
+      `The goal ${choice.goal.path} changed while ${during} (${err.message}); nothing was written.`,
       err.candidates,
       err.code,
     );

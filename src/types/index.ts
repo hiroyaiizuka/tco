@@ -70,7 +70,15 @@ export interface TaskData {
   routineEnabled?: boolean;
   reminderTime?: string; // HH:mm
   createdMillis?: number;
+  /** The external item the note was added for (`external_source` + `external_id`), when it has one. */
+  externalMarker?: ExternalMarker;
   [key: string]: unknown;
+}
+
+/** Where a task came from outside TaskChute: a source such as `gcal` and that source's id for the item. */
+export interface ExternalMarker {
+  readonly source: string;
+  readonly id: string;
 }
 
 // ============================================================================

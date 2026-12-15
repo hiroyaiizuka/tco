@@ -1,5 +1,5 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { sha256Hex, VaultService, type VaultFileSnapshot } from './VaultService.js';
+import { sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
@@ -28,10 +28,10 @@ export class PlannedVaultService extends VaultService {
   }
 
   /** As on disk, with the folders and notes planned so far: a planned note's folders exist and are filled. */
-  override getFolderState(vaultRelativeDir: string): FolderState {
-    const onDisk = super.getFolderState(vaultRelativeDir);
+  override getFolderState(vaultRelativeDir: string, options: { strict?: boolean } = {}): FolderState {
+    const onDisk = super.getFolderState(vaultRelativeDir, options);
     if (onDisk.filled) return onDisk;
-    const absDir = this.resolve(vaultRelativeDir);
+    const absDir = this.resolveFolder(vaultRelativeDir, options.strict ?? false);
     const planned = [...this.overlay].filter(([, content]) => content !== null).map(([absPath]) => absPath);
     const inside = [...planned, ...this.plannedFolders]
       .map(absPath => relative(absDir, absPath))
@@ -51,6 +51,11 @@ export class PlannedVaultService extends VaultService {
     return content;
   }
 
+  override async readFileBytes(vaultRelativePath: string): Promise<Buffer> {
+    const absPath = this.resolve(vaultRelativePath);
+    return this.overlay.has(absPath) ? Buffer.from(await this.readFile(vaultRelativePath), 'utf-8') : super.readFileBytes(vaultRelativePath);
+  }
+
   override async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
     const content = await this.readFile(vaultRelativePath);
     const info = await this.stat(vaultRelativePath);
@@ -63,7 +68,7 @@ export class PlannedVaultService extends VaultService {
     return super.fileExists(vaultRelativePath);
   }
 
-  override async listMarkdownFiles(vaultRelativeDir: string, options: { recursive?: boolean } = {}): Promise<string[]> {
+  override async listMarkdownFiles(vaultRelativeDir: string, options: ListOptions = {}): Promise<string[]> {
     const listed = await super.listMarkdownFiles(vaultRelativeDir, options);
     if (this.overlay.size === 0) return listed;
     // Listed paths keep the folder as given ("./Notes/..."); compare by absolute path and list planned notes the same way.
@@ -115,6 +120,11 @@ export class PlannedVaultService extends VaultService {
   protected override isTrashNameTaken(name: string): boolean {
     const content = this.overlay.get(join(this.resolve('.trash'), name));
     return content === undefined ? super.isTrashNameTaken(name) : content !== null;
+  }
+
+  /** No lock file: a planned run writes nothing, so there is nothing to keep another tco away from. */
+  override async withLockIn<T>(_vaultRelativeDir: string, _lockName: string, fn: () => Promise<T>): Promise<T> {
+    return fn();
   }
 
   override async createFile(vaultRelativePath: string, content: string): Promise<boolean> {

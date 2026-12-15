@@ -1,28 +1,31 @@
 import type { ServiceContainer } from '../cli.js';
+import { markerFields, printFound } from './addFound.js';
+import { aiTaskSpecOf, PROMPT_FILE, readAiTaskRequest, type AiTaskOptions } from './addAi.js';
+import { checkMarkedTaskName, markerFromOptions, markerFrontmatterLines } from '../services/externalMarker.js';
+import { goalsFolderOf, type GoalWarning } from '../services/GoalService.js';
+import { findMarkedTask, lookAgainAndWrite, type MarkedOutcome } from '../services/markedTask.js';
+import { parseTaskSelector } from '../services/taskSelector.js';
 import {
   collectTaskActionTokens, parseTaskActionTokens, resolvePendingTaskActions, revalidateResolvedTaskActions,
   type TaskActionToken,
 } from '../services/taskActionInput.js';
-import { goalsFolderOf } from '../services/GoalService.js';
 import { chooseTaskGoal, chooseTaskGoalAgain, goalRef, newTaskGoal, type TaskGoalChoice } from '../services/taskGoal.js';
 import {
   chooseParentTask, inheritedParentProject, parentTaskRef, parentTaskValue, revalidateParentTaskChoice,
   type ParentTaskChosen,
 } from '../services/taskParent.js';
 import { aiTaskNotice, isAiTask } from '../utils/aiTask.js';
-import {
-  aiTaskBody, checkedAiTaskFrontmatter, checkPrompt, parseAiTaskHost, storedPrompt, tokenizeArgString, type AiTaskSpec,
-} from '../utils/aiTaskNote.js';
+import { aiTaskBody, checkedAiTaskFrontmatter, storedPrompt } from '../utils/aiTaskNote.js';
 import { resolveDate, isValidTime } from '../utils/date.js';
+import type { LockTiming } from '../utils/fileLock.js';
 import { generateTaskId } from '../utils/id.js';
 import { formatOutput } from '../utils/output.js';
-import { resolveRecipeReference } from '../utils/recipeReference.js';
 import { checkQuery, isSafeString, MAX_TASK_NAME_LENGTH, MAX_ESTIMATE_MINUTES, MAX_REMIND_MINUTES } from '../utils/security.js';
 import { formatTaskActionsSummary, taskActionsFrontmatterLines } from '../utils/taskActions.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
-import { readTextInput, stdinReader } from '../utils/textInput.js';
+import { stdinReader } from '../utils/textInput.js';
 
-export interface AddOptions {
+export interface AddOptions extends AiTaskOptions {
   json: boolean;
   date?: string;
   time?: string;
@@ -33,15 +36,9 @@ export interface AddOptions {
   /** Parent task selector (`tc-task-<id>`, `"running"`, or `"title:<name>"`). */
   parent?: string;
   remind?: number;
-  /** Make it an AI task (the plugin's `ai_task: true`); the options below need it. */
-  ai?: boolean;
-  host?: string;
-  prompt?: string;
-  promptFile?: string;
-  /** One shell-like string, written as its argv tokens. */
-  args?: string;
-  cwd?: string;
-  recipe?: string;
+  /** Where the task comes from outside TaskChute, with sourceId: a note with both on the day is not added again. */
+  source?: string;
+  sourceId?: string;
   actionUrl?: string[];
   openIn?: string[];
   actionAi?: string[];
@@ -49,16 +46,13 @@ export interface AddOptions {
   actionTokens?: readonly TaskActionToken[];
 }
 
-const AI_OPTIONS = {
-  host: '--host',
-  prompt: '--prompt',
-  promptFile: '--prompt-file',
-  args: '--args',
-  cwd: '--cwd',
-  recipe: '--recipe',
-} as const;
-
-const PROMPT_FILE = { option: '--prompt-file', noun: 'prompt' };
+/** What a written note's output needs besides the options. */
+interface Written {
+  filePath: string;
+  goal: TaskGoalChoice | undefined;
+  goalLines: { lines: readonly string[]; warnings: GoalWarning[] } | undefined;
+  parentChoice: ParentTaskChosen | undefined;
+}
 
 export async function addCommand(
   services: ServiceContainer,
@@ -66,76 +60,36 @@ export async function addCommand(
   options: AddOptions = { json: false },
   readStdin: () => Promise<string> = stdinReader(PROMPT_FILE),
   now: Date = new Date(),
+  lockTiming?: LockTiming,
 ): Promise<void> {
   try {
-    const hasPathSeparator = /[\\/]/.test(name);
-    const hasTraversalSegment = name.includes('..');
-    if (hasPathSeparator || hasTraversalSegment) {
-      throw new TcoError('invalid_argument', `Invalid task name: "${name}". Task name must not contain "/", "\\\\", or "..".`);
-    }
-
-    if (!isSafeString(name)) {
-      throw new TcoError('invalid_argument', 'Invalid task name: contains control characters. Task name must not contain control characters or null bytes.');
-    }
-
-    if (name.length > MAX_TASK_NAME_LENGTH) {
-      throw new TcoError('invalid_argument', `Invalid task name: too long (${name.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
-    }
-
-    const dateKey = resolveDate(options.date);
+    checkTaskName(name);
+    const dateKey = resolveDate(options.date, now);
     const taskId = generateTaskId();
-    // Build frontmatter
-    const frontmatter: Record<string, unknown> = {
-      target_date: dateKey,
-      taskId,
-      tags: ['task'],
-    };
+    const frontmatter = newTaskFrontmatter(dateKey, taskId, options);
+    // Every check of the arguments alone comes first: a wrong one fails the same whether or not the task is there.
+    // `--recipe` and a `--prompt-file` path are not: they are checked against the vault's files (and the recipe
+    // folder, a setting) only when the task is made.
+    const marker = markerFromOptions(options.source, options.sourceId);
+    if (marker) checkMarkedTaskName(name);
+    const goalQuery = options.goal === undefined ? undefined : checkQuery('--goal', options.goal);
+    const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));
+    const aiSpec = aiTaskSpecOf(options);
+    if (options.parent !== undefined) parseTaskSelector(options.parent);
 
-    if (options.time) {
-      // Validate HH:mm format with range check (0-23 hours, 0-59 minutes)
-      if (!isValidTime(options.time)) {
-        throw new TcoError('invalid_argument', `Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
-      }
-      frontmatter.scheduled_time = options.time;
-    }
-
-    if (options.estimate !== undefined) {
-      if (!Number.isFinite(options.estimate) || options.estimate < 0 || options.estimate > MAX_ESTIMATE_MINUTES) {
-        throw new TcoError('invalid_argument', `Invalid estimate value: "${options.estimate}". Must be 0-${MAX_ESTIMATE_MINUTES} minutes.`);
-      }
-      frontmatter.estimatedMinutes = options.estimate;
-    }
-
-    if (options.project) {
-      frontmatter.project = options.project;
-    }
-
-    // Calculate reminder_time from --remind and --time
-    if (options.remind !== undefined) {
-      if (!options.time) {
-        throw new TcoError('invalid_argument', '--remind requires --time to be set.');
-      }
-
-      if (!Number.isFinite(options.remind) || options.remind < 0 || options.remind > MAX_REMIND_MINUTES) {
-        throw new TcoError('invalid_argument', `Invalid remind value: "${options.remind}". Must be 0-${MAX_REMIND_MINUTES} minutes.`);
-      }
-
-      const [h, m] = options.time.split(':').map(Number);
-      const totalMinutes = h * 60 + m - options.remind;
-      if (totalMinutes < 0) {
-        throw new TcoError('invalid_argument', 'Reminder time would be before midnight. Adjust --remind value.');
-      }
-      const rh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
-      const rm = String(totalMinutes % 60).padStart(2, '0');
-      frontmatter.reminder_time = `${rh}:${rm}`;
+    // Found without a lock, the add writes nothing at all (not even a lock file), and reads nothing more.
+    const found = marker && await findMarkedTask(services.taskLoaderService, marker, dateKey, now);
+    if (found) {
+      printFound(found, options.json);
+      return;
     }
 
     const taskFolderPath = services.pathService.getTaskFolderPath();
 
     // Before the AI request: its stdin is not drained for a goal, parent, or action refused anyway.
     let goal: TaskGoalChoice | undefined;
-    if (options.goal !== undefined) {
-      goal = await chooseTaskGoal(services.goalService, checkQuery('--goal', options.goal));
+    if (goalQuery !== undefined) {
+      goal = await chooseTaskGoal(services.goalService, goalQuery);
     }
 
     const candidateFilePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
@@ -151,70 +105,89 @@ export async function addCommand(
       }
     }
 
-    const pendingActions = parseTaskActionTokens(collectTaskActionTokens(options));
     const actions = await resolvePendingTaskActions(services, pendingActions, { now });
 
-    const request = await aiTaskRequest(services, options, readStdin);
+    const request = aiSpec && await readAiTaskRequest(services, aiSpec, options, readStdin);
     const ai = request && { ...request, ...checkedAiTaskFrontmatter(request.spec) };
 
-    if (goal && options.promptFile === '-') {
-      goal = await chooseTaskGoalAgain(services.goalService, goal);
-    }
-    if (options.promptFile === '-' && actions.some(action => action.type === 'run_ai_task')) {
-      await revalidateResolvedTaskActions(services, actions);
-    }
+    // A prompt on stdin, or another marked add holding the task folder's lock, can keep this add waiting:
+    // what it resolved before is checked again right before writing.
+    const mayHaveWaited = options.promptFile === '-' || marker !== null;
+    const write = async (): Promise<Written> => {
+      if (goal && mayHaveWaited) {
+        const during = [options.promptFile === '-' ? 'stdin was read' : '', marker ? 'this add ran' : ''].filter(Boolean).join(' or ');
+        goal = await chooseTaskGoalAgain(services.goalService, goal, during);
+      }
+      if (mayHaveWaited && actions.some(action => action.type === 'run_ai_task')) {
+        await revalidateResolvedTaskActions(services, actions);
+      }
+      // Named after everything is checked and read, so the name is still free.
+      const filePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
+      let chosenParent = parentChoice;
+      if (chosenParent && (mayHaveWaited || filePath !== candidateFilePath)) {
+        const revalidated = await revalidateParentTaskChoice(services, chosenParent, {
+          childFilePath: filePath,
+          isNewChild: true,
+        });
+        if (revalidated.parent) chosenParent = revalidated;
+      }
 
-    // Named after everything is checked and read (a prompt on stdin can take a while), so the name is still free.
-    const filePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
-    if (parentChoice && (options.promptFile === '-' || filePath !== candidateFilePath)) {
-      const revalidated = await revalidateParentTaskChoice(services, parentChoice, {
-        childFilePath: filePath,
-        isNewChild: true,
-      });
-      if (revalidated.parent) parentChoice = revalidated;
-    }
+      const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
 
-    const bodyContent = ai ? aiTaskBody(name, ai.prompt) : `\n# ${name}\n`;
-
-    let parentLines: readonly string[] | undefined;
-    let inheritedDirectGoal = false;
-    if (parentChoice) {
-      parentLines = parentTaskValue(parentChoice.parent.filePath, filePath, parentChoice.vaultFiles).lines;
-      if (options.project === undefined && options.goal === undefined) {
-        const inherited = inheritedParentProject(parentChoice.parent, filePath, parentChoice.vaultFiles);
-        if (inherited.project !== undefined) {
-          frontmatter.project = inherited.project;
-        } else if (inherited.projectPath !== undefined) {
-          frontmatter.project_path = inherited.projectPath;
-        }
-        if (services.goalService.isEnabled()) {
-          const loaded = await services.goalService.loadGoalNotes();
-          const resolvedParentGoal = await services.goalService.resolveTaskGoal(
-            parentChoice.parent.filePath,
-            parentChoice.parent.frontmatter,
-            loaded,
-          );
-          if (resolvedParentGoal && resolvedParentGoal.source === 'task') {
-            goal = { goal: resolvedParentGoal.goal, goalsFolder: goalsFolderOf(loaded), loaded };
-            inheritedDirectGoal = true;
+      let chosenGoal = goal;
+      let parentLines: readonly string[] | undefined;
+      let inheritedDirectGoal = false;
+      if (chosenParent) {
+        parentLines = parentTaskValue(chosenParent.parent.filePath, filePath, chosenParent.vaultFiles).lines;
+        if (options.project === undefined && options.goal === undefined) {
+          const inherited = inheritedParentProject(chosenParent.parent, filePath, chosenParent.vaultFiles);
+          if (inherited.project !== undefined) {
+            frontmatter.project = inherited.project;
+          } else if (inherited.projectPath !== undefined) {
+            frontmatter.project_path = inherited.projectPath;
+          }
+          if (services.goalService.isEnabled()) {
+            const loaded = await services.goalService.loadGoalNotes();
+            const resolvedParentGoal = await services.goalService.resolveTaskGoal(
+              chosenParent.parent.filePath,
+              chosenParent.parent.frontmatter,
+              loaded,
+            );
+            if (resolvedParentGoal && resolvedParentGoal.source === 'task') {
+              chosenGoal = { goal: resolvedParentGoal.goal, goalsFolder: goalsFolderOf(loaded), loaded };
+              inheritedDirectGoal = true;
+            }
           }
         }
       }
+
+      const goalLines = chosenGoal?.goal
+        ? await newTaskGoal(services.goalService, chosenGoal, filePath, frontmatter, { keepOwnGoalWhenMatchingProject: inheritedDirectGoal })
+        : undefined;
+      const actionLines = taskActionsFrontmatterLines(actions);
+
+      await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
+        ...ai?.lines ?? [],
+        ...goalLines?.lines ?? [],
+        ...parentLines ?? [],
+        ...actionLines,
+        ...marker ? markerFrontmatterLines(marker) : [],
+      ]);
+      return { filePath, goal: chosenGoal, goalLines, parentChoice: chosenParent };
+    };
+
+    // One marked add per task folder at a time on this machine: the look again and the write happen under its lock.
+    const outcome: MarkedOutcome<Written> = marker
+      ? await lookAgainAndWrite(services, taskFolderPath, { marker, dateKey, now }, write, lockTiming)
+      : { written: await write() };
+    if ('found' in outcome) {
+      printFound(outcome.found, options.json);
+      return;
     }
 
-    const goalLines = goal?.goal
-      ? await newTaskGoal(services.goalService, goal, filePath, frontmatter, { keepOwnGoalWhenMatchingProject: inheritedDirectGoal })
-      : undefined;
-    const actionLines = taskActionsFrontmatterLines(actions);
-
-    await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
-      ...ai?.lines ?? [],
-      ...goalLines?.lines ?? [],
-      ...parentLines ?? [],
-      ...actionLines,
-    ]);
-
-    const parentRef = parentChoice ? parentTaskRef(parentChoice) : undefined;
+    const { filePath, goalLines } = outcome.written;
+    const goalChoice = outcome.written.goal;
+    const parentRef = outcome.written.parentChoice ? parentTaskRef(outcome.written.parentChoice) : undefined;
     const aiFields = ai && {
       isAiTask: isAiTask(ai.frontmatter),
       ai: {
@@ -227,18 +200,21 @@ export async function addCommand(
     };
 
     if (options.json) {
+      // A marked add always gives scheduledTime and reminderTime (null when unset), as the found output does.
+      const unset = marker ? null : undefined;
       console.log(formatOutput({
         success: true,
         taskId,
         name,
         filePath,
         date: dateKey,
-        scheduledTime: frontmatter.scheduled_time,
-        reminderTime: frontmatter.reminder_time,
+        scheduledTime: frontmatter.scheduled_time ?? unset,
+        reminderTime: frontmatter.reminder_time ?? unset,
         ...aiFields,
-        ...(goal && goalLines ? { goal: goalRef(goal), warnings: goalLines.warnings } : {}),
+        ...(goalChoice && goalLines ? { goal: goalRef(goalChoice), warnings: goalLines.warnings } : {}),
         ...(parentRef ? { parent: parentRef } : {}),
         ...(actions.length > 0 ? { actions } : {}),
+        ...(marker ? markerFields(marker, false) : {}),
       }, true));
     } else {
       console.log(`Created task: ${name}`);
@@ -247,9 +223,10 @@ export async function addCommand(
       console.log(`  File: ${filePath}`);
       if (frontmatter.scheduled_time) console.log(`  Time: ${frontmatter.scheduled_time}`);
       if (frontmatter.reminder_time) console.log(`  Reminder: ${frontmatter.reminder_time}`);
-      if (goal?.goal) {
+      if (marker) console.log(`  Source: ${marker.source} ${marker.id}`);
+      if (goalChoice?.goal) {
         const via = goalLines?.lines.length === 0 ? ', through its project' : '';
-        console.log(`  Goal: ${goal.goal.name} (${goal.goal.path}${via})`);
+        console.log(`  Goal: ${goalChoice.goal.name} (${goalChoice.goal.path}${via})`);
       }
       if (parentRef) console.log(`  Parent: ${parentRef.title} (${parentRef.taskId})`);
       if (actions.length > 0) console.log(`  Actions: ${formatTaskActionsSummary(actions)}`);
@@ -259,6 +236,65 @@ export async function addCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+function checkTaskName(name: string): void {
+  if (/[\\/]/.test(name) || name.includes('..')) {
+    throw new TcoError('invalid_argument', `Invalid task name: "${name}". Task name must not contain "/", "\\\\", or "..".`);
+  }
+  if (!isSafeString(name)) {
+    throw new TcoError('invalid_argument', 'Invalid task name: contains control characters. Task name must not contain control characters or null bytes.');
+  }
+  if (name.length > MAX_TASK_NAME_LENGTH) {
+    throw new TcoError('invalid_argument', `Invalid task name: too long (${name.length} chars). Maximum is ${MAX_TASK_NAME_LENGTH} characters.`);
+  }
+}
+
+/** The new note's own keys from --time, --estimate, --project and --remind, each checked. */
+function newTaskFrontmatter(dateKey: string, taskId: string, options: AddOptions): Record<string, unknown> {
+  const frontmatter: Record<string, unknown> = {
+    target_date: dateKey,
+    taskId,
+    tags: ['task'],
+  };
+
+  if (options.time) {
+    // Validate HH:mm format with range check (0-23 hours, 0-59 minutes)
+    if (!isValidTime(options.time)) {
+      throw new TcoError('invalid_argument', `Invalid time format: "${options.time}". Use HH:mm (0-23 hours, 0-59 minutes).`);
+    }
+    frontmatter.scheduled_time = options.time;
+  }
+
+  if (options.estimate !== undefined) {
+    if (!Number.isFinite(options.estimate) || options.estimate < 0 || options.estimate > MAX_ESTIMATE_MINUTES) {
+      throw new TcoError('invalid_argument', `Invalid estimate value: "${options.estimate}". Must be 0-${MAX_ESTIMATE_MINUTES} minutes.`);
+    }
+    frontmatter.estimatedMinutes = options.estimate;
+  }
+
+  if (options.project) {
+    frontmatter.project = options.project;
+  }
+
+  // Calculate reminder_time from --remind and --time
+  if (options.remind !== undefined) {
+    if (!options.time) {
+      throw new TcoError('invalid_argument', '--remind requires --time to be set.');
+    }
+    if (!Number.isFinite(options.remind) || options.remind < 0 || options.remind > MAX_REMIND_MINUTES) {
+      throw new TcoError('invalid_argument', `Invalid remind value: "${options.remind}". Must be 0-${MAX_REMIND_MINUTES} minutes.`);
+    }
+    const [h, m] = options.time.split(':').map(Number);
+    const totalMinutes = h * 60 + m - options.remind;
+    if (totalMinutes < 0) {
+      throw new TcoError('invalid_argument', 'Reminder time would be before midnight. Adjust --remind value.');
+    }
+    const rh = String(Math.floor(totalMinutes / 60)).padStart(2, '0');
+    const rm = String(totalMinutes % 60).padStart(2, '0');
+    frontmatter.reminder_time = `${rh}:${rm}`;
+  }
+  return frontmatter;
 }
 
 /** Pick the next free vault path in `taskFolderPath` for `name`: `name.md`, `name (1).md`, ... */
@@ -274,60 +310,4 @@ function nextAvailableTaskFilePath(
     counter++;
   }
   return `${taskFolderPath}/${fileName}.md`;
-}
-
-/**
- * The AI-task part of `tco add`, checked before anything is written: undefined
- * without --ai (then no AI option may be given), else the spec and the prompt.
- */
-async function aiTaskRequest(
-  services: ServiceContainer,
-  options: AddOptions,
-  readStdin: () => Promise<string>,
-): Promise<{ spec: AiTaskSpec; prompt: string } | undefined> {
-  const given = (Object.keys(AI_OPTIONS) as Array<keyof typeof AI_OPTIONS>).filter(key => options[key] !== undefined);
-  if (!options.ai) {
-    if (given.length > 0) {
-      throw new TcoError('invalid_argument', `${given.map(key => AI_OPTIONS[key]).join(', ')} ${given.length === 1 ? 'requires' : 'require'} --ai.`);
-    }
-    return undefined;
-  }
-
-  const spec: AiTaskSpec = { host: parseAiTaskHost(options.host ?? 'claude'), args: tokenizeArgString(options.args ?? '') };
-
-  if (options.cwd !== undefined) {
-    const cwd = options.cwd.trim();
-    if (cwd === '') throw new TcoError('invalid_argument', '--cwd must not be empty.');
-    if (!isSafeString(cwd)) throw new TcoError('invalid_argument', '--cwd must not contain control characters.');
-    spec.cwd = cwd;
-  }
-
-  if (options.recipe !== undefined) {
-    const folder = services.pathService.getRecipeFolderPath();
-    // The plugin finds the note by its exact path: a file, in the letter case it has (macOS would match any case).
-    const notes = new Set((await services.vault.listMarkdownFiles(folder)).map(path => path.normalize('NFC')));
-    const recipe = resolveRecipeReference(options.recipe, folder, path => notes.has(path));
-    if ('error' in recipe) throw new TcoError(recipe.code, recipe.error);
-    spec.recipePath = recipe.path;
-  }
-
-  return { spec, prompt: await promptOf(options, readStdin) };
-}
-
-/** --prompt as given, or --prompt-file's text without the line break that ends the file. */
-async function promptOf(options: AddOptions, readStdin: () => Promise<string>): Promise<string> {
-  if (options.prompt !== undefined && options.promptFile !== undefined) {
-    throw new TcoError('invalid_argument', '--prompt and --prompt-file cannot be used together.');
-  }
-  let prompt = options.prompt ?? '';
-  if (options.promptFile !== undefined) {
-    const text = await readTextInput(PROMPT_FILE, options.promptFile, readStdin);
-    // An AI task without a prompt is spelled out by leaving both off; an empty file or pipe is more likely a mistake.
-    if (text === '') {
-      const source = options.promptFile === '-' ? 'got nothing on stdin' : `"${options.promptFile}" is empty`;
-      throw new TcoError('invalid_argument', `--prompt-file ${source}; leave out --prompt-file for an AI task without a prompt.`);
-    }
-    prompt = text.replace(/\r?\n$/, '');
-  }
-  return checkPrompt(prompt);
 }

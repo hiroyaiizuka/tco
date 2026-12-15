@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { runCli } from '../../src/cli';
 import { TCO_VERSION } from '../../src/utils/version';
 
-const NAMES = ['tco', 'goals'];
+const NAMES = ['tco', 'goals', 'calendar'];
 
 function guideFile(name: string): string {
   return readFileSync(resolve(__dirname, '../../skills', `${name}.md`), 'utf-8');
@@ -38,7 +38,7 @@ describe('tco skills', () => {
     return log.mock.calls[0][0] as string;
   }
 
-  it('lists the two guides, tco first, each with a one-line description', async () => {
+  it('lists the three guides, tco first, each with a one-line description', async () => {
     await tco('skills', 'list', '--json');
 
     expect(exit).not.toHaveBeenCalled();
@@ -62,7 +62,11 @@ describe('tco skills', () => {
 
     await tco('skills', 'list');
 
-    expect(printed()).toBe([`tco    ${skills[0].description}`, `goals  ${skills[1].description}`].join('\n'));
+    expect(printed()).toBe([
+      `tco       ${skills[0].description}`,
+      `goals     ${skills[1].description}`,
+      `calendar  ${skills[2].description}`,
+    ].join('\n'));
   });
 
   it.each(NAMES)('gets the %s guide as JSON with this tco version and the bundled text', async name => {

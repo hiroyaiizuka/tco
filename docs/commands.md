@@ -102,7 +102,7 @@ tco today
 tco today --json
 ```
 
-- 今日のタスク行は `tco list --json` と同じフィールド・同じ並び順（各プロジェクト組の中）で返ります。
+- 今日のタスク行は `tco list --json` と同じフィールド（外の予定の目印 `externalSource`・`externalId` も）・同じ並び順（各プロジェクト組の中）で返ります。
 - ゴール機能がオンのときは効くゴール（タスク自身の `goal`、無ければプロジェクトの `goal`）ごとに `compareGoals` 順で並び、ゴールなしの組が末尾に付きます。各ゴールの `purpose` / `successLine` は 160 文字超のとき先頭 160 文字＋`…` に短縮されます。
 - ゴール機能がオフ（`goalFeatureEnabled` がオフ）の Vault でもエラーにせず exit 0（`goalFeature: "off"`）でプロジェクト単位にまとめて返します（人向け表示ではゴール見出しを省きます）。
 - `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と最新実行ログ（`lastRun`）を時刻順に返します。
@@ -271,7 +271,9 @@ Tasks for 2026-02-27 (3 tasks):
       "focusLevel": 4,
       "energyLevel": 3,
       "isDuplicate": false,
-      "isAiTask": false
+      "isAiTask": false,
+      "externalSource": null,
+      "externalId": null
     }
   ],
   "count": 3,
@@ -283,7 +285,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 `startTime`・`stopTime`（`HH:mm:ss`）・`actualMinutes`・`durationSec` は、`idle` では `null`、`running` では `startTime` だけが入ります。
 
-`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`・`antigravity`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。
+`comments` はその行（instanceId）に付いた実行中コメント、`dayComments` はその日のコメント（どちらも消されていない物だけ、古い順。`at` はミリ秒の時刻）。`executionComment`・`focusLevel`・`energyLevel` は実行後コメント（`tco review`）で、付いていなければ `null`。`isDuplicate` は `tco duplicate`（プラグインの「Duplicate selected task」）で足した行なら `true`。`isAiTask` は frontmatter が `ai_task: true`（TaskChute Pro の AI タスク）のノートの行なら `true`（文字列の `"true"` などは `false`）で、表の形式では名前の前に `🤖` が付きます。`aiHost` は AI タスクの行にだけ付き、プラグインが動かす CLI（`claude`・`codex`・`cursor`・`antigravity`。`ai_task_host` が無い・知らない値なら `claude`）です。表の形式では、コメントの件数だけを行末の `💬2` と `Comments for the day: 1` で出します。`externalSource`・`externalId` は `tco add --source --source-id` で付けた目印（frontmatter の `external_source`・`external_id`）で、Obsidian の読み（YAML 1.2）でどちらも文字列の時だけ入り、無ければ `null` です（表の形式には出ません）。
 
 ---
 
@@ -353,7 +355,9 @@ Body:
   "lastAiRun": null,
   "actions": [],
   "parent": null,
-  "subtasks": []
+  "subtasks": [],
+  "externalSource": null,
+  "externalId": null
 }
 ```
 
@@ -364,6 +368,7 @@ Body:
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
 - `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error }`）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
+- `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。目印はこの 2 つで読みます。`frontmatter` の `external_id` は tco のほかのキーと同じ読み（YAML 1.1）なので、プラグインが引用符を外した `1_000` などは数に見えます。
 - 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
@@ -468,7 +473,48 @@ cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model 
 
 # 開始時アクション（⚡ task_actions）を付けて追加（複数可・指定順を保持）
 tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai "title:議事録AI" --json
+
+# カレンダーの予定を、目印（出どころと ID）付きで取り込む。同じ日にもう一度打っても 1 つのまま
+tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gcal --source-id 7kq2m9v4qa1b_20261214T010000Z --json
 ```
+
+**外の予定の目印（`--source` / `--source-id`）：** カレンダーなど TaskChute の外にある物から作るタスクに、どこの何から来たかを残し、同じ日に二重に作らないための目印です。AI 向けの手順は `tco skills get calendar` にあります。
+
+- 2 つは対で付けます。片方だけ、`--source` が英小文字・数字・`-` 以外（先頭は英小文字か数字、64 文字まで）、`--source-id` が空・前後に空白（全角の空白・NBSP・U+FEFF など `trim` が外す文字も）・制御文字・1024 文字超（Unicode のコードポイントで数えます。`😀` は 1 文字）は、`invalid_argument` で exit 1。タスクのノートを探す前で、何も書きません（Vault の場所とプラグインの設定は、その前に読みます）。
+- 目印を付ける時、名前が空か `.` で始まると `invalid_argument` で exit 1（何も書きません）。そういう名前のノートは隠しファイルになり、`tco list` もプラグインも数えないので、次の取り込みでまた作ってしまうためです。見える名前に直して打ち直します。目印を付けない add は今までどおりです。
+- frontmatter の最後に `external_source: <出どころ>` と `external_id: <ID>` を書きます。ID は渡したまま 1 文字も変えず（ゼロ幅スペースなどの見えない文字も ID の一部として比べます）、`12345`・`2026-12-14`・`true` のように YAML が数・日付・真偽に読む物は引用符で囲み、文字列のまま残します。
+- 突き合わせは日ごとです。`--date`（既定は今日）の日に、同じ出どころと ID のタスクがあれば何も書かずに exit 0 で、そのタスクの今の値を返します（`alreadyExists: true`。渡した名前・時刻・オプションは使いません）。「その日にある」はタスクの予定の日（`tco list` が予定として出す判定。`tco move` で動かした先の日、ルーチンは出る日ごと）で決め、その日の一覧から消したタスクも数えます。実行の記録だけでその日に出る行（終えた後で別の日へ動かしたタスクの、終えた日の行など）は数えません。
+- 別の日にある同じ目印のタスクは数えず、その日に新しく作ります。別の日のタスクには触りません（別の日へ動いた予定を取りこぼさないため）。
+- 「何も書かない」の範囲：タスクのノートを 1 回目に探した時（ロックを取る前）に見つかれば、ディスクに何も作らず何も変えません。同時に打って、1 回目に探した後で先の add が作った時は、後の add はロックファイルを作って消します（ノートは変えませんが、タスクフォルダの更新時刻は変わります）。exit 1 で止まった時（`conflict`・`io_error`）の「何も書かない」はノートのことで、ロックを取った後や待った後に止まった時は、ロックのファイル（と `.break`）を作って消したり、止まった tco が残したロックを外したりしていることがあります。タスクフォルダがまだ無い Vault では、ロックを置くためにタスクフォルダを作るので、その後にノートを書かずに止まっても、空のタスクフォルダが残ります。
+- 同じ目印で同時に打っても 1 つしか作りません。目印を付けた add は、タスクフォルダの隠しファイル `.tco-add.lock`（中身は持ち主の pid と乱数）で、1 台の機械の中で 1 つずつ通ります（目印が違っても、同じフォルダなら順番です）。
+  - 動いている tco が持っている間は、どれだけ長くても取りません。待つ側は 30 秒待ってから、もう 1 度だけ探し、その間に前の tco が作っていれば `alreadyExists: true` で exit 0、無ければ `conflict` で何も書かずに exit 1。
+  - 止まった tco（Ctrl-C など）が残したロックは、持ち主の pid がもうこの機械で動いていない時だけ、待つ側が外して進みます。動いているかは、待った時間やファイルの時刻では決めません。この tco と同じ pid のロックも、動いている pid の物として取りません（前に同じ pid をもらって止まった tco の物なら、30 秒で `conflict`）。
+  - `conflict` の文は、最後に見た事実（待った秒数、ロックの pid とその pid のプロセスが動いているか、トークンがまだ無いか、残った `.break` など）だけを書き、どのプログラムか・tco が書いている最中か止まったのかのように tco に分からない所は、分からないと書きます。tco のトークンの形の物（空・書きかけ・止まった pid）なら、tco が動いていなければ人が消して打ち直せます。
+  - ロックの場所（と、止まったロックを外す時の `.break` の場所）に tco が作らない物（シンボリックリンク・フォルダ・FIFO などの特別なファイル・トークンでない中身のファイル・ハードリンクで名前が 2 つ以上あるファイル）があれば、変えず・消さずに、待たずにすぐ `conflict` でそのパスを示して exit 1。リンク・フォルダ・FIFO は開かず、小さいファイルは中身を読んで決めます。中身を確かめ、要らなければタスクフォルダの外へ移してから打ち直します。
+  - 待っている間・ロックを持っている間に、タスクフォルダが動かされた・消された・リンクに替えられた・見られなくなった時は（tco はどれかを見分けません）、そこで何も作らず消さずに `conflict` で止まります（ロックを持った後なら、ロックを外す前に気づくので、タスクを書いたか、既にあって何も書かなかったかを文で示し、ロックのファイルは消しません。打ち直すと、あればそれを返します）。tco は消す・作る直前に確かめますが、確かめた後の一瞬の差し替えは見分けられません（`docs/architecture.md` の LEV-474「守る範囲」の N1）。
+  - 以前の版が残した `.tco-add-<32 桁>.lock` は、もう使わず、消しもしません（害はありません。消してかまいません）。
+- その日に同じ目印があるかを決めるための読みは、全部読めたか、止まるかのどちらかです。次の時は、別の場所を探したり「無い」と見たりせず、`io_error` でそのパスと直し方を示し、ノートを書かずに exit 1。プラグインの設定（`.obsidian/plugins/taskchute-plus/data.json`）が、在るのに（在るかを確かめられない時も）読めない・JSON として読めない・UTF-8 として読めないバイトがある時（タスクフォルダの場所を決めるため。読めないバイトは、ほかの読みでは別の文字（U+FFFD）になり、別のフォルダの名前になるため。無い時と、JSON でもオブジェクトでない時は、プラグインと同じく既定の場所です。ほかのコマンドと目印の無い add は、今までどおり既定の値で進みます（読めないバイトは U+FFFD として読みます）。設定のパスを Vault の中で解決できない（I/O エラー）時は、今までどおりどのコマンドも止まり、そのパスと直し方を示します）。タスクフォルダ（`Task`・`Tasks` のどちらを使うかを決める時に見るフォルダも）が在るのに見られない・中を列挙できない・Vault の中のパスを解決できない時（無いフォルダは「タスク無し」）。タスクフォルダの中に、フォルダか `.md` の名前のファイルへ行く、隠しの名前でないリンクがある時（tco はリンクの先を一覧に入れず、Obsidian は入れることがあるため。tco はリンクの先がフォルダかファイルかの種類だけを確かめ、中身は読みも書きもしません。種類を確かめられない時は止まります。画像などへのリンクと行き先の無いリンクでは止まりません）。読めないノート（権限が無い・読み込みの失敗、frontmatter に UTF-8 として読めないバイトがある。最初の行（BOM と開きの `---` の行）にある時と、閉じの `---` が決まらない時は、ノートのどこにあっても。frontmatter の後の本文だけにある時は止まりません）がある時。Obsidian が frontmatter を読めないノートで、frontmatter のどこかに `external_` の文字か、キーを綴れるエスケープ（`"external\x5fsource"` の `\x5f` のように文字を作る物か、行末の `\`）がある物も同じです（キーは `{external_source: gcal, …}` のようなフローの形でも書けるため）（タスクとして読めたノートなら、`tco list`・`tco show` ではそのノートの `externalSource`・`externalId` は `null`。タスクとして読めないノートは、今までどおり `tco list` に出ず、`tco show` では `not_found` です）。tco のタスクの読み（gray-matter）が frontmatter の最上位に `external_source` か `external_id` を読み、Obsidian の読みがどちらも読まないノート（`--- ` のように区切りの `---` の後ろに空白がある、開きが `---yaml`、閉じの `---` が無いなど、2 つの読みがブロックを別の所に見ている物。本文にキーの例を書いただけのノートは対象にしません）も同じです（`tco list`・`tco show` では `null`）。`---` で始まり、閉じの行が壊れている（`--` になっている、無くて本文が続く）ために、2 つの読みがどちらも frontmatter を読めないノートで、ノートのどこかに `external_` の文字かキーを綴れるエスケープがある物も同じです（閉じがどこか決められないため。このノートはタスクとして読めないので、今までどおり `tco list` に出ず、`tco show` では `not_found` です）。探している目印を持つノートで、tco のタスクの読み（gray-matter）と Obsidian の読み（YAML 1.2）で frontmatter の最上位のキー（日付や数のキーを除く、ただの名前のキー）が違う物（`---other: 1` のような行で tco の読みが途中で切れる物）も同じです。探している間に消えたノートは数えません。`tco list` の扱いは変えていません（読めないノートとリンクは飛ばします）。
+- 同じ日に同じ目印のタスクが 2 つ以上ある時（2 台の端末で取り込んで同期で合わさった時など）は、パスの順で最初の 1 つを返し、`warnings` に `duplicate-external-marker` を出します。どれも書き換えません。
+- 既にあると分かれば、`--goal`・`--parent`・`--action-ai`・`--recipe` の先を探さず、`--prompt-file -` の stdin も読みません（大きなプロンプトをパイプで渡す側は、読まれずに閉じられて SIGPIPE を受けることがあります。`set -o pipefail` のスクリプトでは、tco の終了コードと結果の JSON で判断します）。`--dry-run` と `TCO_READONLY=1` でも、既にある物は exit 0 で返ります。
+
+新しく作った時の `--json` には `alreadyExists: false`・`externalSource`・`externalId` が足され、`scheduledTime`・`reminderTime` も無ければ `null` で必ず出ます（既にあった時と同じキー。目印を付けない時は今までどおり）。既にあった時の出力：
+
+```json
+{
+  "success": true,
+  "taskId": "tc-task-a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+  "name": "定例会議",
+  "filePath": "TaskChute/Task/定例会議.md",
+  "date": "2026-12-14",
+  "scheduledTime": "10:00",
+  "reminderTime": null,
+  "alreadyExists": true,
+  "externalSource": "gcal",
+  "externalId": "7kq2m9v4qa1b_20261214T010000Z"
+}
+```
+
+`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。同じ名前のノートが既にあるとファイル名に ` (1)` などが付くので、作った時の `name`（渡した名前）と違うことがあります。既にあった時のキーは上のものだけ（2 つ以上あれば `warnings` も）で、作った時に付く `goal`・`parent`・`actions`・`isAiTask`・`ai` は出ません。ノートの今の値は `tco show <taskId> --json` で読みます。`taskId` の無いノート（手で作ったノートなど）では `taskId` が `null` です。その時は `filePath` を人に示し、`taskId` が付くまで（Obsidian を開くと、プラグインがタスクフォルダのノートに付けます）そのタスクを tco で直したり戻したりしません。`title:<名前>` で指すと、同じ名前の別のタスクを直すことがあるためです。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
 
 **サブタスクとして追加（`--parent`）：** プラグイン（v3.1.3）と同じ形式で frontmatter に `parent_task: "[[<linktext>]]"` を書きます（多段ネスト対応、ゴール機能がオフの Vault でも動作）。
 

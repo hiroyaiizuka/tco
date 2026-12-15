@@ -1,0 +1,331 @@
+import { TaskLoaderService } from '../../src/services/TaskLoaderService';
+import { VaultService } from '../../src/services/VaultService';
+import { ExecutionSandbox, at } from './execution-sandbox';
+import { addText, cli, diskTree, markedNotes, TASKS } from './externalHarness';
+
+const MON = '2026-12-14';
+const NOW = at(MON, '09:00:00');
+const GCAL = ['--source', 'gcal', '--source-id', 'abc'];
+const MARKED_KEYS = ['success', 'taskId', 'name', 'filePath', 'date', 'scheduledTime', 'reminderTime', 'alreadyExists', 'externalSource', 'externalId'];
+
+describe('tco add --source / --source-id', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(() => box.setUp());
+  afterEach(async () => {
+    delete process.env.TCO_READONLY;
+    await box.tearDown();
+  });
+
+  const add = (...args: string[]) => cli(box, 'add', ...args);
+
+  it('writes the marker last in the frontmatter and answers alreadyExists: false with the marker', async () => {
+    const plain = await add('会議', '--date', MON, '--time', '10:00', '--estimate', '60');
+    const plainNote = await box.readText(`${TASKS}/会議.md`);
+    const marked = await add('会議', '--date', MON, '--time', '10:00', '--estimate', '60', ...GCAL);
+
+    expect(marked.exitCode).toBeUndefined();
+    expect(Object.keys(marked.body)).toEqual(MARKED_KEYS);
+    expect(marked.body).toMatchObject({
+      success: true, name: '会議', filePath: `${TASKS}/会議 (1).md`, date: MON, scheduledTime: '10:00',
+      alreadyExists: false, externalSource: 'gcal', externalId: 'abc',
+    });
+    const expected = plainNote
+      .replace(plain.body.taskId as string, marked.body.taskId as string)
+      .replace('estimatedMinutes: 60\n---\n', 'estimatedMinutes: 60\nexternal_source: gcal\nexternal_id: abc\n---\n');
+    expect(await box.readText(`${TASKS}/会議 (1).md`)).toBe(expected);
+  });
+
+  it('leaves an add without the options as it was: the same keys and the same note', async () => {
+    const run = await add('会議', '--date', MON, '--time', '10:00', '--estimate', '60', '--remind', '5');
+
+    expect(Object.keys(run.body)).toEqual(['success', 'taskId', 'name', 'filePath', 'date', 'scheduledTime', 'reminderTime']);
+    expect(await box.readText(`${TASKS}/会議.md`)).toBe([
+      '---', `target_date: '${MON}'`, `taskId: ${run.body.taskId}`, 'tags:', '  - task', 'scheduled_time: \'10:00\'',
+      'estimatedMinutes: 60', 'reminder_time: \'09:55\'', '---', '', '# 会議', '',
+    ].join('\n'));
+  });
+
+  it('writes nothing on the second run of the same command, takes no lock, and answers with the first task', async () => {
+    const first = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
+    const before = diskTree(box);
+    const lock = jest.spyOn(VaultService.prototype, 'withLockIn');
+
+    const second = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
+
+    expect(second.exitCode).toBeUndefined();
+    expect(Object.keys(second.body)).toEqual(MARKED_KEYS);
+    expect(second.body).toEqual({
+      success: true, taskId: first.body.taskId, name: '会議', filePath: `${TASKS}/会議.md`, date: MON, scheduledTime: '10:00',
+      reminderTime: null, alreadyExists: true, externalSource: 'gcal', externalId: 'abc',
+    });
+    expect(diskTree(box)).toEqual(before);
+    expect(lock).not.toHaveBeenCalled();
+    expect(markedNotes(box, 'gcal', 'abc')).toEqual([`${TASKS}/会議.md`]);
+  });
+
+  it('answers a task with no time and no reminder with null for both, every key there, added or found', async () => {
+    const first = await add('会議', '--date', MON, ...GCAL);
+    expect(Object.keys(first.body)).toEqual(MARKED_KEYS);
+    expect(first.body).toMatchObject({ scheduledTime: null, reminderTime: null, alreadyExists: false });
+
+    const second = await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
+
+    expect(Object.keys(second.body)).toEqual(MARKED_KEYS);
+    expect(second.body).toMatchObject({ taskId: first.body.taskId, scheduledTime: null, reminderTime: null, alreadyExists: true });
+  });
+
+  it('answers with the note as it is, not the name and time given: a renamed or retimed event writes nothing', async () => {
+    const first = await add('会議', '--date', MON, '--time', '10:00', '--remind', '10', ...GCAL);
+    const before = diskTree(box);
+
+    const renamed = await add('定例会議', '--date', MON, '--time', '10:00', ...GCAL);
+    const retimed = await add('会議', '--date', MON, '--time', '11:30', '--estimate', '15', ...GCAL);
+
+    for (const run of [renamed, retimed]) {
+      expect(run.body).toMatchObject({
+        alreadyExists: true, taskId: first.body.taskId, name: '会議', scheduledTime: '10:00', reminderTime: '09:50',
+      });
+    }
+    expect(diskTree(box)).toEqual(before);
+  });
+
+  it('adds another task for another source, or an id that differs only in letter case', async () => {
+    const gcal = await add('会議', '--date', MON, ...GCAL);
+    const linear = await add('会議', '--date', MON, '--source', 'linear', '--source-id', 'abc');
+    const upper = await add('会議', '--date', MON, '--source', 'gcal', '--source-id', 'ABC');
+
+    expect([gcal, linear, upper].map(run => run.body.alreadyExists)).toEqual([false, false, false]);
+    expect(new Set([gcal, linear, upper].map(run => run.body.taskId)).size).toBe(3);
+  });
+
+  it.each([
+    [['--source', 'gcal']],
+    [['--source-id', 'abc']],
+    [['--source', 'GCal', '--source-id', 'abc']],
+    [['--source', 'gcal', '--source-id', ' abc']],
+    [['--source', 'gcal', '--source-id', 'a\tb']],
+    [['--source', 'gcal', '--source-id', '']],
+  ])('refuses %j with invalid_argument and writes nothing', async options => {
+    const before = diskTree(box);
+
+    const run = await add('会議', '--date', MON, ...options);
+
+    expect(run.exitCode).toBe(1);
+    expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
+    expect(diskTree(box)).toEqual(before);
+  });
+
+  it('fails a wrong argument even when the task is already there, and writes nothing', async () => {
+    await add('会議', '--date', MON, '--time', '10:00', ...GCAL);
+    const before = diskTree(box);
+
+    for (const wrong of [
+      ['--time', '25:00'], ['--estimate', '1441'], ['--remind', '5'], ['--open-in', 'nowhere'], ['--ai', '--host', 'x'],
+      ['--ai', '--prompt', 'a\0b'], ['--parent', 'not-a-selector'], ['--parent', 'title:'],
+    ]) {
+      const run = await add('会議', '--date', MON, ...wrong, ...GCAL);
+      expect(run.exitCode).toBe(1);
+      expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
+    }
+    expect(diskTree(box)).toEqual(before);
+  });
+
+  it.each([
+    'false', 'null', '12345', '0123', '1e5', '2026-12-14', '12:30', 'abc_20261214T010000Z', 'a@google.com', 'LEV-123',
+    '3f2b8c1e-9a4d-4c7e-8b21-5d6f0a9e1c34', '#x', 'a: b', '123_456', '0b101',
+  ])('keeps the id %j as the same string: show reads it back, and the second add finds it', async id => {
+    const created = await add('予定', '--date', MON, '--source', 'gcal', '--source-id', id);
+    const shown = await cli(box, 'show', created.body.taskId as string, '--date', MON);
+    const again = await add('予定', '--date', MON, '--source', 'gcal', '--source-id', id);
+
+    expect(created.body).toMatchObject({ alreadyExists: false, externalId: id });
+    expect(shown.body).toMatchObject({ externalSource: 'gcal', externalId: id });
+    expect((shown.body.frontmatter as Record<string, unknown>).external_id).toBe(id);
+    expect(again.body).toMatchObject({ alreadyExists: true, taskId: created.body.taskId, externalId: id });
+  });
+
+  it('takes ids and sources at their length limits, and refuses one past', async () => {
+    const run = await add('長い', '--date', MON, '--source', 's'.repeat(64), '--source-id', 'i'.repeat(1024));
+    const over = await add('長い', '--date', MON, '--source', 'gcal', '--source-id', 'i'.repeat(1025));
+
+    expect(run.body).toMatchObject({ success: true, alreadyExists: false });
+    expect(over.body).toMatchObject({ success: false, code: 'invalid_argument' });
+  });
+
+  it('counts the id\'s length in Unicode code points: 1024 emoji are taken, 1025 are refused', async () => {
+    const before = diskTree(box);
+    const over = await add('絵文字', '--date', MON, '--source', 'gcal', '--source-id', '😀'.repeat(1025));
+    expect(diskTree(box)).toEqual(before);
+    const run = await add('絵文字', '--date', MON, '--source', 'gcal', '--source-id', '😀'.repeat(1024));
+
+    expect(over.body).toMatchObject({ success: false, code: 'invalid_argument' });
+    expect(over.body.error).toBe('--source-id is too long (1025 characters, counted as Unicode code points). Maximum is 1024.');
+    expect(run.body).toMatchObject({ success: true, alreadyExists: false, externalId: '😀'.repeat(1024) });
+  });
+
+  describe('a name that makes a hidden note', () => {
+    it.each(['', '.hidden', '.'])('is refused for a marked add (%j), reading and writing nothing', async name => {
+      const before = diskTree(box);
+      const lookup = jest.spyOn(TaskLoaderService.prototype, 'readTaskNotes');
+
+      const runs = [await add(name, '--date', MON, ...GCAL), await add(name, '--date', MON, ...GCAL)];
+
+      for (const run of runs) {
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
+        expect(run.body.error).toContain('needs a name that does not start with "." and is not empty');
+      }
+      expect(lookup).not.toHaveBeenCalled();
+      expect(diskTree(box)).toEqual(before);
+    });
+
+    it('is still made by an add without a marker, as before', async () => {
+      const run = await add('.hidden', '--date', MON);
+
+      expect(run.body).toMatchObject({ success: true, filePath: `${TASKS}/.hidden.md` });
+    });
+  });
+
+  it('writes the marker after the AI task keys, and finds the AI task again', async () => {
+    const args = ['--date', MON, '--ai', '--prompt', '調べて', '--source', 'linear', '--source-id', 'LEV-123'];
+    const created = await add('調べる', ...args);
+    const note = await box.readText(created.body.filePath as string);
+    const again = await add('調べる', ...args);
+
+    expect(created.body).toMatchObject({ isAiTask: true, alreadyExists: false, externalSource: 'linear', externalId: 'LEV-123' });
+    const frontmatter = note.split('---\n')[1].trimEnd().split('\n');
+    expect(frontmatter.slice(-2)).toEqual(['external_source: linear', 'external_id: LEV-123']);
+    expect(frontmatter).toContain('ai_task: true');
+    expect(again.body).toMatchObject({ alreadyExists: true, taskId: created.body.taskId });
+  });
+
+  it('writes the marker after the project, reminder and start-action keys', async () => {
+    const created = await add('打ち合わせ', '--date', MON, '--time', '10:00', '--remind', '10', '--project', 'Proj',
+      '--action-url', 'https://example.com/meet', ...GCAL);
+    const note = await box.readText(created.body.filePath as string);
+
+    expect(created.body).toMatchObject({ success: true, reminderTime: '09:50', alreadyExists: false });
+    const frontmatter = note.split('---\n')[1].trimEnd().split('\n');
+    expect(frontmatter.slice(-2)).toEqual(['external_source: gcal', 'external_id: abc']);
+    expect(frontmatter).toEqual(expect.arrayContaining(['project: Proj', 'reminder_time: \'09:50\'', 'task_actions:']));
+  });
+
+  it('answers a second add whose --parent running no longer resolves, without resolving it', async () => {
+    const parent = await add('親', '--date', MON);
+    await box.start(parent.body.taskId as string, at(MON, '09:00:00'), MON);
+    const child = await add('子', '--date', MON, '--parent', 'running', ...GCAL);
+    await box.stop(parent.body.taskId as string, at(MON, '09:30:00'), MON);
+
+    const again = await add('子', '--date', MON, '--parent', 'running', ...GCAL);
+    const unmarked = await add('子', '--date', MON, '--parent', 'running');
+
+    expect(child.body).toMatchObject({ alreadyExists: false, parent: { taskId: parent.body.taskId } });
+    expect(again.body).toMatchObject({ success: true, alreadyExists: true, taskId: child.body.taskId });
+    expect(unmarked.exitCode).toBe(1);
+  });
+
+  it('prints the created marker and the found task for people', async () => {
+    const created = await addText(box, '会議', { date: MON, time: '10:00', source: 'gcal', sourceId: 'abc' }, NOW);
+    const found = await addText(box, '会議', { date: MON, time: '11:00', source: 'gcal', sourceId: 'abc' }, NOW);
+
+    const lines = created.split('\n');
+    expect(lines[0]).toBe('Created task: 会議');
+    expect(lines.slice(2)).toEqual(['  Date: 2026-12-14', '  File: TaskChute/Task/会議.md', '  Time: 10:00', '  Source: gcal abc']);
+    expect(found).toBe([
+      'Already exists: 会議', lines[1], '  Date: 2026-12-14', '  File: TaskChute/Task/会議.md', '  Time: 10:00', '  Source: gcal abc',
+    ].join('\n'));
+  });
+
+  it('answers two notes with one marker on the day with the first by path and a warning, writing nothing', async () => {
+    const first = await add('会議', '--date', MON, ...GCAL);
+    const copy = (await box.readText(`${TASKS}/会議.md`)).replace(first.body.taskId as string, 'tc-task-copied');
+    await box.write(`${TASKS}/0 写し.md`, copy);
+    const before = diskTree(box);
+
+    const again = await add('会議', '--date', MON, ...GCAL);
+
+    expect(again.exitCode).toBeUndefined();
+    expect(again.body).toMatchObject({ alreadyExists: true, taskId: 'tc-task-copied', filePath: `${TASKS}/0 写し.md` });
+    expect(again.body.warnings).toEqual([{
+      code: 'duplicate-external-marker',
+      path: `${TASKS}/会議.md`,
+      message: expect.stringContaining(`${TASKS}/会議.md also has external_source "gcal" and external_id "abc"`),
+    }]);
+    expect(diskTree(box)).toEqual(before);
+  });
+
+  it('warns once for each other note when three hold the marker, and says it changed none of them', async () => {
+    const first = await add('会議', '--date', MON, ...GCAL);
+    const note = await box.readText(`${TASKS}/会議.md`);
+    await box.write(`${TASKS}/0 写し.md`, note.replace(first.body.taskId as string, 'tc-task-copied'));
+    await box.write(`${TASKS}/1 写し.md`, note.replace(first.body.taskId as string, 'tc-task-copied-2'));
+
+    const again = await add('会議', '--date', MON, ...GCAL);
+
+    expect(again.body).toMatchObject({ alreadyExists: true, filePath: `${TASKS}/0 写し.md` });
+    const warnings = again.body.warnings as Array<{ path: string; message: string }>;
+    expect(warnings.map(warning => warning.path)).toEqual([`${TASKS}/1 写し.md`, `${TASKS}/会議.md`]);
+    for (const warning of warnings) expect(warning.message).toMatch(/the first by path, and changed none of them\.$/);
+  });
+
+  it('skips a note whose frontmatter tco cannot parse and that has no marker line, as tco list does', async () => {
+    await box.write(`${TASKS}/壊れた.md`, '---\nfoo: [unclosed\n---\n');
+    const first = await add('会議', '--date', MON, ...GCAL);
+    const again = await add('会議', '--date', MON, ...GCAL);
+
+    expect(first.body).toMatchObject({ success: true, alreadyExists: false });
+    expect(again.body).toMatchObject({ success: true, alreadyExists: true, taskId: first.body.taskId });
+  });
+
+  it('does not look the marker up for a date that does not exist', async () => {
+    const lookup = jest.spyOn(TaskLoaderService.prototype, 'readTaskNotes');
+
+    const run = await add('会議', '--date', '2026-02-30', ...GCAL);
+
+    expect(run.body).toMatchObject({ success: false, code: 'invalid_argument' });
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
+  describe('--dry-run and TCO_READONLY', () => {
+    it('plans one create for a new task (each time) and none for one already there, writing nothing', async () => {
+      const before = diskTree(box);
+      const planned = await add('会議', '--date', MON, ...GCAL, '--dry-run');
+      const plannedAgain = await add('会議', '--date', MON, ...GCAL, '--dry-run');
+
+      for (const run of [planned, plannedAgain]) {
+        expect(run.body).toMatchObject({ success: true, alreadyExists: false, dryRun: true });
+        expect((run.body.plannedWrites as Array<{ op: string }>).map(w => w.op)).toEqual(['create']);
+      }
+      expect(diskTree(box)).toEqual(before);
+
+      const created = await add('会議', '--date', MON, ...GCAL);
+      const after = diskTree(box);
+      const existing = await add('会議', '--date', MON, ...GCAL, '--dry-run');
+
+      expect(existing.body).toMatchObject({ success: true, alreadyExists: true, taskId: created.body.taskId, dryRun: true, plannedWrites: [] });
+      expect(diskTree(box)).toEqual(after);
+    });
+
+    it('refuses a new task under TCO_READONLY=1 and answers one already there with exit 0', async () => {
+      process.env.TCO_READONLY = '1';
+      const before = diskTree(box);
+      const refused = await add('会議', '--date', MON, ...GCAL);
+      expect(refused.exitCode).toBe(1);
+      expect(refused.body).toMatchObject({ success: false, code: 'readonly' });
+      expect((refused.body.plannedWrites as Array<{ op: string }>).map(w => w.op)).toEqual(['create']);
+      expect(diskTree(box)).toEqual(before);
+
+      delete process.env.TCO_READONLY;
+      const created = await add('会議', '--date', MON, ...GCAL);
+      process.env.TCO_READONLY = '1';
+      const after = diskTree(box);
+      const existing = await add('会議', '--date', MON, ...GCAL);
+
+      expect(existing.exitCode).toBeUndefined();
+      expect(existing.body).toMatchObject({ success: true, alreadyExists: true, taskId: created.body.taskId });
+      expect(existing.body).not.toHaveProperty('plannedWrites');
+      expect(diskTree(box)).toEqual(after);
+    });
+  });
+});

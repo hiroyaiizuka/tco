@@ -962,6 +962,9 @@ tco skills get tco
 # ゴールに沿って動く手順（tco context の読み方・--goal でのつなぎ方・プロジェクトを作ってタスクをつなぐ・ゴールが無い時）
 tco skills get goals
 
+# カレンダーの予定を、目印（--source / --source-id）付きで日ごとに二重にならずに取り込む手順
+tco skills get calendar
+
 # JSON で（name・version・description・body）
 tco skills get tco --json
 ```
@@ -969,4 +972,4 @@ tco skills get tco --json
 - `tco skills get <名前>` は本文をそのまま標準出力に出します。1 行目は版の目印 `<!-- tco-skill <名前> <tco の版> -->` です。
 - 置いた手引き（`~/.claude/skills/tco/SKILL.md`・`~/.agents/skills/tco/SKILL.md`、または `tco doctor --skill-file <path>` で指定したファイル）の版が今の tco と合っているかは、`tco doctor` の `skill-version` check で確認できます。
 - `--json` は、`skills list` が `{ "success": true, "skills": [{ "name", "description" }] }`、`skills get` が `{ "success": true, "name", "version", "description", "body" }` です。`version` は tco の版、`body` は `--json` 無しで出る本文と同じです。
-- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "skills": ["tco", "goals"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。
+- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "code": "not_found", "skills": ["tco", "goals", "calendar"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。

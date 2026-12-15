@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -43,22 +43,47 @@ export function runTcoAsWritten(target: TcoTarget, args: string[]): RunResult {
   return spawnTco(target, args);
 }
 
+/** The only environment a tco run gets: HOME, TCO_VAULT_PATH (and USERPROFILE) inside `target`, a fixed TZ. */
+function tcoEnv(target: TcoTarget, extraEnv: Record<string, string>): NodeJS.ProcessEnv {
+  return {
+    PATH: process.env.PATH ?? '',
+    HOME: target.home,
+    USERPROFILE: target.home,
+    TCO_VAULT_PATH: target.vault,
+    TCO_DISABLE_LIVE_URI: '1',
+    TZ: TCO_TZ,
+    ...extraEnv,
+  };
+}
+
 function spawnTco(target: TcoTarget, args: string[], input?: string, extraEnv: Record<string, string> = {}): RunResult {
   const result = spawnSync(process.execPath, [CLI, ...args], {
     cwd: target.home,
     encoding: 'utf8',
     input,
-    env: {
-      PATH: process.env.PATH ?? '',
-      HOME: target.home,
-      USERPROFILE: target.home,
-      TCO_VAULT_PATH: target.vault,
-      TCO_DISABLE_LIVE_URI: '1',
-      TZ: TCO_TZ,
-      ...extraEnv,
-    },
+    env: tcoEnv(target, extraEnv),
   });
   return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
+/**
+ * runTco without waiting: the run starts now and the promise settles when it exits, so several runs can be
+ * under way at once (spawnSync would run them one after another).
+ */
+export function runTcoAsync(target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}): Promise<RunResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [CLI, ...args, '--vault', target.vault], {
+      cwd: target.home,
+      env: tcoEnv(target, extraEnv),
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => stdout.push(chunk));
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => stderr.push(chunk));
+    child.on('error', reject);
+    child.on('close', status => resolve({ status, stdout: stdout.join(''), stderr: stderr.join('') }));
+  });
 }
 
 /** The time zone tco runs in; the plugin E2E starts Obsidian in the same one so both agree on "today". */

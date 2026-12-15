@@ -81,6 +81,8 @@ export async function showCommand(
         actions,
         parent,
         subtasks,
+        externalSource: task.externalMarker?.source ?? null,
+        externalId: task.externalMarker?.id ?? null,
       }, true));
     } else {
       console.log(formatDetail({
@@ -137,6 +139,7 @@ function formatDetail({ taskId, task, body, routine, dateKey, instances, comment
     field('reminder', task.reminderTime),
     field('target', task.targetDate),
     field('routine', routine ? describeRoutine(routine) : undefined),
+    ...(task.externalMarker ? [field('source', `${task.externalMarker.source} ${task.externalMarker.id}`)] : []),
     ...(actions.length > 0 ? [field('actions', formatTaskActionsSummary(actions))] : []),
     ...(ai ? ['', ...formatAi(ai, lastAiRun, field)] : []),
     '',

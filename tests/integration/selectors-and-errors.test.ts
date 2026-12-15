@@ -356,7 +356,7 @@ describe('task selectors (running, title:) and error codes (LEV-475)', () => {
     it('covers not_found, ambiguous, readonly, invalid_argument, ai_task, goal_feature_off, conflict, io_error, and internal_error', async () => {
       // 1. not_found
       expect((await cli('show', 'tc-task-missing')).body).toMatchObject({ success: false, code: 'not_found' });
-      expect((await cli('skills', 'get', 'unknown-guide')).body).toMatchObject({ success: false, code: 'not_found', skills: ['tco', 'goals'] });
+      expect((await cli('skills', 'get', 'unknown-guide')).body).toMatchObject({ success: false, code: 'not_found', skills: ['tco', 'goals', 'calendar'] });
       const missingVault = await runJson(async () => {
         await runCli(['node', 'tco', 'doctor', '--vault', join(box.workDir, 'does-not-exist'), '--json']);
       });

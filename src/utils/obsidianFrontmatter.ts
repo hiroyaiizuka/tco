@@ -69,6 +69,17 @@ export function hasObsidianFrontMatter(text: string): boolean {
   return findBlock(text) !== null;
 }
 
+/** The YAML of the frontmatter block Obsidian recognizes at the start of `text`, or null without one. */
+export function frontMatterYaml(text: string): string | null {
+  return findBlock(text)?.yaml ?? null;
+}
+
+/** Where the body starts after Obsidian's frontmatter block: 0 when `text` opens none, null when it opens one it does not close. */
+export function frontMatterBodyStart(text: string): number | null {
+  if (!OPENING.test(text)) return 0;
+  return findBlock(text)?.bodyStart ?? null;
+}
+
 /** The frontmatter as Obsidian's metadata cache reads it; `{}` without a block. Throws on YAML it cannot read. */
 export function readFrontMatter(text: string): Frontmatter {
   const block = findBlock(text);

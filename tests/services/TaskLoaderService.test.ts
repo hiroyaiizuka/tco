@@ -217,6 +217,8 @@ describe('TaskLoaderService', () => {
           'TaskChute/Task/z-invalid-time.md',
           'TaskChute/Task/a-invalid-time.md',
         ]),
+        // The note's text stands in as its path; parseString below maps it to the frontmatter.
+        readFile: jest.fn(async (filePath: string) => filePath),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
@@ -234,8 +236,8 @@ describe('TaskLoaderService', () => {
         },
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn(async (filePath: string) => ({
-          data: frontmatterByPath[filePath],
+        parseString: jest.fn((raw: string) => ({
+          data: frontmatterByPath[raw],
           content: '',
         })),
       };

@@ -3,8 +3,11 @@ import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
+import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
+import { pinFolder } from '../utils/folderIdentity.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
 
 /** Snapshot of a file read from the vault, used for CAS optimistic-lock writes. */
 export interface VaultFileSnapshot {
@@ -39,6 +42,38 @@ function realPathOrNull(absPath: string): string | null {
     if (code === 'ENOENT' || code === 'ENOTDIR') return null;
     throw err;
   }
+}
+
+/**
+ * `folder` (a vault path) is there, or may be, but tco could not look at or list it (permissions, I/O: anything
+ * but "not there"), so a lookup that must see every note cannot take it for an empty or a missing folder.
+ */
+const unlistable = (folder: string, reason: unknown): UnreadableError =>
+  new UnreadableError(`tco could not list ${folder} (${(reason as Error).message})`, 'Make the folder readable and run the command again.');
+
+/**
+ * Whether a link may stand for files a listing keeps: one to a folder, or to a file whose link name it keeps (a
+ * note). One to nothing, or to another file (an image), does not; one whose target tco cannot stat may. Only the
+ * target's kind is looked at (stat), wherever it is: its content is never read or written.
+ */
+async function mayLeadToKept(absPath: string, keptName: boolean): Promise<boolean> {
+  try {
+    const target = await stat(absPath);
+    return target.isDirectory() || (target.isFile() && keptName);
+  } catch (err) {
+    return !isMissing(err);
+  }
+}
+
+/** How to list a folder: also its sub folders (the default), and whether what a listing passes over throws. */
+export interface ListOptions {
+  recursive?: boolean;
+  /**
+   * Every note must be seen (tco add's lookup): an UnreadableError for a folder that is there but cannot be looked
+   * at, resolved or listed, and for a link to a folder or a kept file, which tco does not list through (Obsidian
+   * may), instead of passing over them.
+   */
+  strict?: boolean;
 }
 
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
@@ -95,6 +130,19 @@ export class VaultService {
     return resolved;
   }
 
+  /**
+   * resolve, for a folder a lookup that must see every note looks at (`strict`): a path tco cannot resolve (an I/O
+   * error from realpath) is a folder it could not look at, named by its vault path.
+   */
+  protected resolveFolder(vaultRelativeDir: string, strict: boolean): string {
+    try {
+      return this.resolve(vaultRelativeDir);
+    } catch (err) {
+      if (!strict || err instanceof TcoError) throw err;
+      throw unlistable(vaultRelativeDir, err);
+    }
+  }
+
   /** Vault folder name (matches Obsidian's window.app.vault.getName()). */
   getVaultName(): string {
     return basename(this.vaultPath);
@@ -108,6 +156,11 @@ export class VaultService {
   /** Read file content as string */
   async readFile(vaultRelativePath: string): Promise<string> {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
+  }
+
+  /** Read a file's bytes, which readFile gives as text with U+FFFD for any that are not UTF-8. */
+  async readFileBytes(vaultRelativePath: string): Promise<Buffer> {
+    return readFile(this.resolve(vaultRelativePath));
   }
 
   /**
@@ -157,6 +210,23 @@ export class VaultService {
     } finally {
       await unlink(tmpPath).catch(() => undefined);
     }
+  }
+
+  /**
+   * Run `fn` holding the lock file `lockName` in the folder `vaultRelativeDir` (utils/fileLock.ts), one tco at a
+   * time on this machine; the folder is made first, as createFile makes it. Only the folder goes through the
+   * boundary check: the lock file comes and goes while others wait, and is never followed when it is a link.
+   * Right before each file the lock makes or removes, the folder must still be the one it was here (its real path,
+   * and its device and inode where the OS gives them) and inside the vault: a folder moved, removed or replaced by a
+   * link while this tco waited is a FolderChangedError, with nothing made or removed in its place.
+   */
+  async withLockIn<T>(vaultRelativeDir: string, lockName: string, fn: () => Promise<T>, timing?: LockTiming): Promise<T> {
+    const absDir = this.resolve(vaultRelativeDir);
+    await mkdir(absDir, { recursive: true });
+    const lockPath = join(absDir, lockName);
+    const sameFolder = await pinFolder(this.vaultPath, absDir);
+    if (sameFolder === null) throw new FolderChangedError(absDir, false);
+    return withFileLock(lockPath, fn, timing, sameFolder);
   }
 
   /**
@@ -266,21 +336,26 @@ export class VaultService {
   /**
    * Whether a folder exists inside the vault and holds at least one non-hidden
    * entry (matching Obsidian's TFolder.children, which skips dotfiles like .DS_Store).
+   * A folder tco cannot look at is missing, and one it cannot list is empty, unless `strict`: then either is an
+   * UnreadableError, and only "not there" (ENOENT, ENOTDIR) is a missing folder.
    */
-  getFolderState(vaultRelativeDir: string): FolderState {
-    const absDir = this.resolve(vaultRelativeDir);
+  getFolderState(vaultRelativeDir: string, { strict = false }: { strict?: boolean } = {}): FolderState {
+    const absDir = this.resolveFolder(vaultRelativeDir, strict);
     let info;
     try {
       info = statSync(absDir);
-    } catch {
+    } catch (err) {
+      if (strict && !isMissing(err)) throw unlistable(vaultRelativeDir, err);
       return { exists: false, filled: false };
     }
     if (!info.isDirectory()) return { exists: false, filled: false };
     try {
       const entries = readdirSync(absDir);
       return { exists: true, filled: entries.some(name => !name.startsWith('.')) };
-    } catch {
-      return { exists: true, filled: false };
+    } catch (err) {
+      if (!strict) return { exists: true, filled: false };
+      if (isMissing(err)) return { exists: false, filled: false };
+      throw unlistable(vaultRelativeDir, err);
     }
   }
 
@@ -295,9 +370,12 @@ export class VaultService {
     return canWriteInPlace(this.resolve(vaultRelativePath));
   }
 
-  /** List all .md files in a directory (recursive, unless `recursive: false`: only those right in it) */
-  async listMarkdownFiles(vaultRelativeDir: string, { recursive = true }: { recursive?: boolean } = {}): Promise<string[]> {
-    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'));
+  /**
+   * List all .md files in a directory (recursive, unless `recursive: false`: only those right in it). A folder
+   * that is not there has none; one that cannot be looked at has none too, and links are passed over, unless `strict`.
+   */
+  async listMarkdownFiles(vaultRelativeDir: string, { recursive = true, strict = false }: ListOptions = {}): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, recursive, name => name.endsWith('.md'), strict);
   }
 
   /**
@@ -308,13 +386,13 @@ export class VaultService {
     return this.walkFiles(vaultRelativeDir, true, () => true);
   }
 
-  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean): Promise<string[]> {
-    const absDir = this.resolve(vaultRelativeDir);
-    if (!existsSync(absDir)) return [];
+  private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean, strict = false): Promise<string[]> {
+    const absDir = this.resolveFolder(vaultRelativeDir, strict);
     let info;
     try {
       info = statSync(absDir);
-    } catch {
+    } catch (err) {
+      if (strict && !isMissing(err)) throw unlistable(vaultRelativeDir, err);
       return [];
     }
     if (!info.isDirectory()) return [];
@@ -322,12 +400,25 @@ export class VaultService {
     const result: string[] = [];
 
     const walk = async (currentAbsDir: string, currentRelativeDir: string): Promise<void> => {
-      const entries = await readdir(currentAbsDir, { withFileTypes: true });
+      let entries;
+      try {
+        entries = await readdir(currentAbsDir, { withFileTypes: true });
+      } catch (err) {
+        if (!strict) throw err;
+        // Removed since it was seen: no notes in it.
+        if (isMissing(err)) return;
+        throw unlistable(currentRelativeDir, err);
+      }
 
       for (const entry of entries) {
         if (entry.name.startsWith('.')) continue;
         const childAbsPath = join(currentAbsDir, entry.name);
         const childRelativePath = currentRelativeDir ? `${currentRelativeDir}/${entry.name}` : entry.name;
+        if (strict && entry.isSymbolicLink()) {
+          if (!(await mayLeadToKept(childAbsPath, keep(entry.name)))) continue;
+          throw new UnreadableError(`${childRelativePath} is a link, which tco does not follow and Obsidian may`,
+            `Put the note or folder itself there, or move the link out of ${baseRelativeDir}, and run the command again.`);
+        }
 
         if (entry.isDirectory()) {
           if (recursive) await walk(childAbsPath, childRelativePath);

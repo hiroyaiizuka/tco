@@ -13,6 +13,17 @@ import { orderKeyOf, savedOrderOf } from './TaskOrder.js';
 import { generateInstanceId } from '../utils/id.js';
 import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
+import { readExternalMarker, type MarkerReading } from './externalMarker.js';
+import { frontmatterIsUtf8 } from '../utils/utf8.js';
+
+/**
+ * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
+ * note whose frontmatter tco cannot parse, or one it could not read.
+ */
+export type TaskNote =
+  | { readonly kind: 'task'; readonly filePath: string; readonly task: TaskData; readonly marker: MarkerReading; readonly keys: readonly string[] } |
+  { readonly kind: 'unparsed'; readonly filePath: string; readonly marker: MarkerReading } |
+  { readonly kind: 'unreadable'; readonly filePath: string; readonly error: unknown };
 
 /**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
@@ -64,10 +75,8 @@ export class TaskLoaderService {
   async loadDay(dateKey: string, now: Date = new Date()): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
   }> {
-    const taskFolderPath = this.pathService.getTaskFolderPath();
-    const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
     const dayState = await this.dayStateService.loadDay(dateKey);
-    const tasks = await this.loadTaskFiles(mdFiles);
+    const tasks = await this.loadTaskNotes();
 
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey);
@@ -93,18 +102,54 @@ export class TaskLoaderService {
     return { instances, tasks, executions, dayState };
   }
 
-  /** Parse every task note once; a note that cannot be parsed is skipped. */
-  private async loadTaskFiles(mdFiles: string[]): Promise<TaskData[]> {
-    const tasks: TaskData[] = [];
-    for (const filePath of mdFiles) {
+  /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */
+  async loadTaskNotes(): Promise<TaskData[]> {
+    return (await this.readTaskNotes()).flatMap(note => (note.kind === 'task' ? [note.task] : []));
+  }
+
+  /**
+   * Every note in the task folder, read once, with what came of it: a task (with its marker, when it has one),
+   * a note whose frontmatter tco cannot parse, or one it could not read (permissions, I/O). A note removed
+   * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note),
+   * each read that decides where to look and what is there is whole or an UnreadableError: the plugin's settings
+   * (SettingsService.assertRead), the choice of the task folder's spelling, and its listing (VaultService); and a note
+   * whose frontmatter holds bytes that are not UTF-8 is one tco could not read (readWholeNote).
+   */
+  async readTaskNotes({ strict = false }: { strict?: boolean } = {}): Promise<TaskNote[]> {
+    if (strict) this.settingsService.assertRead();
+    const taskFolderPath = this.pathService.getTaskFolderPath({ strict });
+    const notes: TaskNote[] = [];
+    for (const filePath of await this.vault.listMarkdownFiles(taskFolderPath, { strict })) {
+      let raw: string;
       try {
-        const { data } = await this.frontmatterService.parseFrontmatter(filePath);
-        tasks.push(this.buildTaskData(filePath, data));
-      } catch {
-        // Skip files that can't be parsed
+        raw = strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
+        continue;
       }
+      let read: { keys: string[]; task: TaskData };
+      try {
+        const { data } = this.frontmatterService.parseString(raw);
+        read = { keys: Object.keys(data), task: this.buildTaskData(filePath, data) };
+      } catch {
+        notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw, null) });
+        continue;
+      }
+      const { keys, task } = read;
+      const marker = readExternalMarker(raw, keys);
+      notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
     }
-    return tasks;
+    return notes;
+  }
+
+  /**
+   * A note's text for a lookup that must read what it holds: an Error when the bytes either frontmatter reader reads
+   * are not UTF-8, which readFile would turn into U+FFFD and so into another id or key.
+   */
+  private async readWholeNote(filePath: string): Promise<string> {
+    const bytes = await this.vault.readFileBytes(filePath);
+    if (!frontmatterIsUtf8(bytes)) throw new Error('its frontmatter holds bytes that are not UTF-8');
+    return bytes.toString('utf-8');
   }
 
   /**

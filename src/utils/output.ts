@@ -33,6 +33,8 @@ export function taskRow(i: TaskInstance, comments: DayComment[]) {
     isDuplicate: i.isDuplicate === true,
     isAiTask: ai,
     ...(ai ? { aiHost: aiTaskHost(i.task.frontmatter) } : {}),
+    externalSource: i.task.externalMarker?.source ?? null,
+    externalId: i.task.externalMarker?.id ?? null,
   };
 }
 
