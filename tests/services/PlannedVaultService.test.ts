@@ -1,4 +1,4 @@
-import { cp, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { cp, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
@@ -108,6 +108,20 @@ describe('PlannedVaultService', () => {
     await vault.restoreFromTrash('.trash/daily-task.md', 'TaskChute/Task/daily-task.md');
     expect(await vault.readFile('TaskChute/Task/daily-task.md')).toBe(original);
     expect(plan.writes.at(-1)).toEqual({ op: 'rename', path: join(vaultPath, '.trash/daily-task.md') });
+  });
+
+  it('gives a planned note the birth time of now, as the real write would, and leaves other notes as on disk', async () => {
+    const untouched = (await stat(join(vaultPath, 'TaskChute/Task/reminder-task.md'))).birthtimeMs;
+    const before = Date.now();
+    await vault.writeFile('TaskChute/Task/New.md', 'new');
+    await vault.moveToTrash('TaskChute/Task/daily-task.md');
+
+    const planned = await vault.birthtimeMs('TaskChute/Task/New.md');
+
+    expect(planned).toBeGreaterThanOrEqual(before);
+    expect(planned).toBeLessThanOrEqual(Date.now());
+    await expect(vault.birthtimeMs('TaskChute/Task/daily-task.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await vault.birthtimeMs('TaskChute/Task/reminder-task.md')).toBe(untouched);
   });
 
   it('gives a second trashed file of the same name a free name in .trash, as the real trash does', async () => {

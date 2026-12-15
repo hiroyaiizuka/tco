@@ -28,6 +28,7 @@ function isOnDay(loader: TaskLoaderService, task: TaskData, marker: ExternalMark
   try {
     return loader.isDueOn(task, dateKey, now);
   } catch (err) {
+    if (err instanceof UnreadableError) throw new TcoError('io_error', `${err.what}, ${cannotTell(marker, dateKey)} ${err.fix}`);
     throw new TcoError('io_error', `tco cannot tell which day ${task.filePath} is on (${(err as Error).message}), and it holds ` +
       `${markerOptions(marker)}, so tco cannot tell whether that is already on ${dateKey}; nothing was written. Fix the ` +
       'note\'s frontmatter and run the command again.');

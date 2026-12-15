@@ -1,4 +1,4 @@
-import type { TaskData, TaskInstance, DayState, TaskLogEntry } from '../types/index.js';
+import type { FileCreated, TaskData, TaskInstance, DayState, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -15,6 +15,8 @@ import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 import { frontmatterIsUtf8 } from '../utils/utf8.js';
+import { isPluginTaskFile } from '../utils/taskFile.js';
+import { UnreadableError } from '../utils/unreadable.js';
 
 /**
  * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
@@ -135,11 +137,35 @@ export class TaskLoaderService {
         notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw, null) });
         continue;
       }
-      const { keys, task } = read;
+      const { keys } = read;
       const marker = readExternalMarker(raw, keys);
-      notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
+      const fileCreated = await this.readFileCreated(read.task, raw, strict);
+      const task: TaskData = {
+        ...read.task,
+        ...(fileCreated ? { fileCreated } : {}),
+        ...(marker.kind === 'marker' ? { externalMarker: marker.marker } : {}),
+      };
+      notes.push({ kind: 'task', filePath, marker, keys, task });
     }
     return notes;
+  }
+
+  /**
+   * The birth time of a note the plugin lists on the day its file was made (shouldShowNonRoutineTask): a task to the
+   * plugin (isTaskFile) that is not a routine and has no target_date, nor a createdMillis, which tco reads first. A
+   * failed stat gives nothing, as the plugin then lists the note on no day; a strict lookup keeps the error.
+   */
+  private async readFileCreated(task: TaskData, raw: string, strict: boolean): Promise<FileCreated | undefined> {
+    const data = task.frontmatter;
+    if (task.isRoutine || data.target_date || Number.isFinite(task.createdMillis) || !isPluginTaskFile(raw, data)) return undefined;
+    try {
+      return { birthtimeMs: await this.vault.birthtimeMs(task.filePath) };
+    } catch (err) {
+      if (!strict) return undefined;
+      const what = `tco could not read when ${task.filePath} was made (${(err as Error).message}); with no target_date, ` +
+        'that is the day the plugin lists it on';
+      return { error: new UnreadableError(what, 'Check that the note is there and readable, and run the command again.') };
+    }
   }
 
   /**
@@ -153,9 +179,10 @@ export class TaskLoaderService {
   }
 
   /**
-   * Whether the note belongs to the day by its frontmatter alone: an active routine when
-   * RoutineService.isDue (a target_date other than routine_start is a move), a disabled
-   * routine or another task on its target_date, else on the day it was made.
+   * Whether the note belongs to the day by what readTaskNotes read (the frontmatter and, for a task the plugin lists on
+   * the day it was made, the file's birth time; no day state): an active routine when RoutineService.isDue (a
+   * target_date other than routine_start is a move), a disabled routine or another task on its target_date, else on
+   * the day it was made (resolveCreatedDate). Throws the error a strict read kept for that day.
    */
   isDueOn(taskData: TaskData, dateKey: string, now: Date = new Date()): boolean {
     const data = taskData.frontmatter;
@@ -260,11 +287,16 @@ export class TaskLoaderService {
     return 'none';
   }
 
+  /** The note's createdMillis, else its file's birth time as the plugin reads it; throws the error a strict read kept. */
   private resolveCreatedDate(taskData: TaskData): string | undefined {
-    if (typeof taskData.createdMillis !== 'number' || !Number.isFinite(taskData.createdMillis)) {
-      return undefined;
+    if (typeof taskData.createdMillis === 'number' && Number.isFinite(taskData.createdMillis)) {
+      return formatDate(new Date(taskData.createdMillis));
     }
-    return formatDate(new Date(taskData.createdMillis));
+    const made = taskData.fileCreated;
+    if (!made) return undefined;
+    if ('error' in made) throw made.error;
+    // Obsidian's adapter.stat reports Math.round(birthtimeMs), which can carry the last half millisecond into the next day.
+    return formatDate(new Date(Math.round(made.birthtimeMs)));
   }
 
   private sortInstances(instances: TaskInstance[], dayState: DayState): void {

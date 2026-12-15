@@ -98,6 +98,14 @@ export class PlannedVaultService extends VaultService {
     return { ctime: now, mtime: now, size: Buffer.byteLength(content, 'utf-8') };
   }
 
+  /** A note this run planned to write is made now, as tco's write (a new file renamed into place) would make it. */
+  override async birthtimeMs(vaultRelativePath: string): Promise<number> {
+    const absPath = this.resolve(vaultRelativePath);
+    if (!this.overlay.has(absPath)) return super.birthtimeMs(vaultRelativePath);
+    if (this.overlay.get(absPath) === null) throw notFound(absPath);
+    return Date.now();
+  }
+
   /**
    * Under --dry-run, fail as the real write would on a file or folder tco may
    * not write to: writeFile and createFile go through a temp file in the

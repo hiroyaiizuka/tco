@@ -485,6 +485,14 @@ export class VaultService {
     return { files, unreadableDirs };
   }
 
+  /**
+   * The file's `birthtimeMs` (0 where the file system keeps none), which Obsidian's adapter.stat rounds and reports as
+   * `ctime`: the time the plugin takes a task's day from when it has no target_date. Throws when tco cannot stat the file.
+   */
+  async birthtimeMs(vaultRelativePath: string): Promise<number> {
+    return (await stat(this.resolve(vaultRelativePath))).birthtimeMs;
+  }
+
   /** File creation timestamp (`birthtimeMs`, falling back to `mtimeMs`) matching Obsidian's `file.stat.ctime ?? mtime`. */
   async getFileCreatedMillis(vaultRelativePath: string): Promise<number | undefined> {
     try {
