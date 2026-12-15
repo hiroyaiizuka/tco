@@ -123,6 +123,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 ```
 
 - `tco today --json` は読むだけで、ゴール機能がオフの Vault でもプロジェクト単位にまとめて返します。
+- `yesterdayUnfinished` には、予定日（`target_date`）が無く前日に作ったタスクも入ります。`targetDate` はやり残した日（いつも前日）で、ノートに予定日がある印ではありません。ノートの予定日は `tco show <taskId> --json` の `targetDate` で見ます。
 - `tco list --json` の各行の `state` は `idle`（未実行）・`running`（実行中）・`done`（終えた）です。日付を付けると別の日（`tco list tomorrow --json`）。
 - `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示）を出します。読み方は `tco skills get goals`。
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
