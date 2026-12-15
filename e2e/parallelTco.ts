@@ -75,6 +75,14 @@ export interface Counts {
   errors: Record<string, number>;
 }
 
+/** The counts of that shape that its zeros are out of: while one of these is 0, the round it is about never came. */
+export function outOf({ ends, noteWriter }: Shape, { started, takenBack, ended }: Counts): Partial<Counts> {
+  return { ...(noteWriter ? { takenBack } : { started }), ...(ends ? { ended } : {}) };
+}
+
+/** How many times the rounds asked for are run while such a count is still 0: whether the note changes in time is up to chance. */
+const AT_MOST = 5;
+
 /** How far from that difference the two may begin, as it is not the same each time. */
 const JITTER_MS = 15;
 
@@ -117,17 +125,19 @@ export class ParallelTco {
     return parsed(result);
   }
 
-  /** `rounds` rounds, and what they came to. */
+  /** `rounds` rounds, or more while one of `outOf` is 0, and what they came to. */
   async count(rounds: number): Promise<Counts> {
     if (this.shape.ends) await this.run(['start', idOf(OTHER)]);
     cpSync(this.box.vault, this.template, { recursive: true });
     const head = await this.headStart();
     const counts: Counts = {
-      rounds, started: 0, lost: 0, twoTimers: 0, bothStarted: 0, ended: 0, endedButThere: 0, takenBack: 0, takenBackButThere: 0, hidden: 0, errors: {},
+      rounds: 0, started: 0, lost: 0, twoTimers: 0, bothStarted: 0, ended: 0, endedButThere: 0, takenBack: 0, takenBackButThere: 0, hidden: 0, errors: {},
     };
-    for (let i = 0; i < rounds; i += 1) {
+    const shown = (): boolean => Object.values(outOf(this.shape, counts)).every(count => count !== 0);
+    while (counts.rounds < rounds || (counts.rounds < rounds * AT_MOST && !shown())) {
       this.freshVault();
       await this.round(counts, head);
+      counts.rounds += 1;
     }
     return counts;
   }

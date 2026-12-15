@@ -1,7 +1,7 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { KINDS } from './heldTco';
-import { ParallelTco, type Shape } from './parallelTco';
+import { outOf, ParallelTco, type Shape } from './parallelTco';
 import { CLI } from './tco';
 
 /**
@@ -17,7 +17,7 @@ const ROUNDS = Number(process.env.TCO_PARALLEL_ROUNDS ?? 4);
 const REPORT = process.env.TCO_PARALLEL_REPORT;
 const TCO = process.env.TCO_PARALLEL_CLI ? resolve(process.env.TCO_PARALLEL_CLI) : CLI;
 
-jest.setTimeout(60_000 + ROUNDS * 20_000);
+jest.setTimeout(60_000 + ROUNDS * 60_000);
 
 const DATED = 'a task with target_date';
 const STARTS: Shape[] = [
@@ -40,7 +40,7 @@ describe('tco processes that run at once', () => {
       if (REPORT) appendFileSync(REPORT, `${JSON.stringify({ name, ...counts, node: process.version, platform: process.platform, tco: TCO })}\n`);
 
       expect(counts).toMatchObject({ lost: 0, twoTimers: 0, bothStarted: 0, endedButThere: 0, takenBackButThere: 0, hidden: 0 });
-      expect(counts.started + counts.takenBack).toBeGreaterThan(0);
+      expect(Object.entries(outOf(shape, counts)).filter(([, count]) => count === 0)).toEqual([]);
     } finally {
       tco.dispose();
     }
