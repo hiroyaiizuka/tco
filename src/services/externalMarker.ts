@@ -1,4 +1,5 @@
 import type { ExternalMarker, TaskData } from '../types/index.js';
+import { hasTaggedOpening } from '../utils/grayMatter.js';
 import { editKeys } from '../utils/noteText.js';
 import { frontMatterYaml, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -70,7 +71,8 @@ export function markerOfFrontmatter(frontmatter: Record<string, unknown>): Exter
  * undecidable: Obsidian cannot read the frontmatter, and it holds `external_` or an escape that can spell a key,
  * so the note may hold a marker, in any form YAML allows a key, that neither tco nor the plugin can see; tco's
  * task reader finds a marker key at the top level where Obsidian finds neither (they found other blocks); or the
- * note opens a frontmatter whose end neither reader finds, and holds such a key anywhere.
+ * note opens a frontmatter whose end neither reader finds, or has a first line such as `---yaml`, which opens none,
+ * and holds such a key anywhere.
  */
 export type MarkerReading =
   | { readonly kind: 'marker'; readonly marker: ExternalMarker; readonly keys: readonly string[] } |
@@ -90,7 +92,7 @@ const isMarkerKey = (key: string): boolean => key === EXTERNAL_SOURCE_KEY || key
 
 const mayHoldKey = (text: string): boolean => text.includes('external_') || KEY_ESCAPE.test(text);
 
-/** A first line that opens a frontmatter for tco's task reader (gray-matter): `---`, not `----`, and anything after it. */
+/** A first line that opens a frontmatter, or was meant to: `---`, not `----`, and anything after it. */
 const OPENS_FRONTMATTER = /^---(?!-)/u;
 
 /**
@@ -101,13 +103,13 @@ const OPENS_FRONTMATTER = /^---(?!-)/u;
  * reader (gray-matter) read from the same text, or null when it could not read the frontmatter. With a marker key
  * among them where Obsidian reads neither (a delimiter line `--- ` with a space after it is one for gray-matter,
  * none for Obsidian), the note is undecidable. Their values never make a marker. When neither reader reads a
- * frontmatter the note opens (its closing line cut to `--`, or gone), where it ends is unknown, so a key anywhere
- * in the note may be in it.
+ * frontmatter the note opens (its closing line cut to `--`, or gone), or its first line is one such as `---yaml`,
+ * which opens none for either, where it was meant to end is unknown, so a key anywhere in the note may be in it.
  */
 export function readExternalMarker(raw: string, taskKeys: readonly string[] | null = []): MarkerReading {
   const text = raw.startsWith('\uFEFF') ? raw.slice(1) : raw;
   const yaml = frontMatterYaml(text);
-  if (taskKeys === null && yaml === null) return OPENS_FRONTMATTER.test(text) && mayHoldKey(text) ? UNDECIDABLE : NO_MARKER;
+  if (yaml === null && (taskKeys === null || hasTaggedOpening(text))) return OPENS_FRONTMATTER.test(text) && mayHoldKey(text) ? UNDECIDABLE : NO_MARKER;
   const noKeyForObsidian = taskKeys?.some(isMarkerKey) ? UNDECIDABLE : NO_MARKER;
   // A key can be spelled with an escape ("external\x5fsource"): only a block with neither `external_` nor a
   // backslash cannot hold one, and only that one goes unread.

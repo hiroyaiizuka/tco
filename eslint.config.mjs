@@ -48,4 +48,18 @@ export default tseslint.config(
       '@stylistic/arrow-parens': ['error', 'as-needed'],
     },
   },
+  {
+    // gray-matter を呼ぶのは src/utils/grayMatter.ts だけ（frontmatter は YAML だけを受ける）。
+    files: ['src/**/*.ts'],
+    ignores: ['src/utils/grayMatter.ts'],
+    rules: {
+      'no-restricted-imports': ['error', {
+        patterns: [{ group: ['gray-matter', 'gray-matter/**'], message: 'src/utils/grayMatter.ts の readGrayMatter を使う。' }],
+      }],
+      'no-restricted-syntax': ['error', {
+        selector: 'ImportExpression[source.value=/^gray-matter/]',
+        message: 'src/utils/grayMatter.ts の readGrayMatter を使う。',
+      }],
+    },
+  },
 );
