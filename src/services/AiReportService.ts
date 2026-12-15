@@ -83,7 +83,7 @@ export class AiReportService {
 
   /** The report of each run, joined only when it says the same run and the same task as the run's log. */
   async fieldsOf(runs: readonly LoggedRunRef[]): Promise<{ fields: AiRunReportFields[]; warning?: string }> {
-    const leftOut: string[] = [];
+    const leftOut = new Set<string>();
     const fields = await Promise.all(runs.map(async ({ runId, taskId }): Promise<AiRunReportFields> => {
       const none: AiRunReportFields = { runId, outcome: null, summary: null, artifacts: [] };
       // tco writes no report for an id of another form, and one from a log is not to name a file elsewhere.
@@ -93,18 +93,18 @@ export class AiReportService {
       try {
         report = await readAiReport(this.vault, path);
       } catch (err) {
-        leftOut.push((err as Error).message);
+        leftOut.add((err as Error).message);
         return none;
       }
       if (!report) return none;
       if (report.runId !== runId || report.taskId !== taskId) {
-        leftOut.push(printable(`${path} is of ${report.taskId} (${report.runId}), and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`));
+        leftOut.add(printable(`${path} is of ${report.taskId} (${report.runId}), and the run's log is of ${taskId ?? 'a task tco cannot tell'} (${runId})`));
         return none;
       }
       return { runId, outcome: report.outcome, summary: report.summary, artifacts: report.artifacts };
     }));
-    if (leftOut.length === 0) return { fields };
-    return { fields, warning: `Warning: left out of their runs ${leftOut.length} AI run report(s): ${leftOut.sort().join('; ').replace(/\s*\n\s*/g, ' ')}` };
+    if (leftOut.size === 0) return { fields };
+    return { fields, warning: `Warning: left out of their runs ${leftOut.size} AI run report(s): ${[...leftOut].sort().join('; ').replace(/\s*\n\s*/g, ' ')}` };
   }
 
   /** The order of these questions is the contract: what is there already answers before the run's age does. */
@@ -162,7 +162,7 @@ export class AiReportService {
     }
     if (err instanceof FolderChangedError) {
       return new TcoError('conflict', `${logsPath} was moved, removed or replaced by a link, or could not be looked at, while tco was reporting; ` +
-        `${inPlace ? `the report of ${runId} was in place before that` : nothing}. Check the folder, then run the command again ` +
+        `${inPlace ? `the report of ${runId} was there when tco last looked` : nothing}. Check the folder, then run the command again ` +
         '(the same report again changes nothing).');
     }
     if (err instanceof LockBusyError) {

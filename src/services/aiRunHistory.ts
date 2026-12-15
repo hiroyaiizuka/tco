@@ -160,6 +160,7 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   else if (!owners.includes('this')) doubts.push(`its log ${own[0].logPath} names no task note tco can read`);
   if (tied.length > 0) doubts.push(`${listed(tied)} started at the same time`);
   if (unknown.length > 0) doubts.push(`${listed(unknown)} did not start before it, and tco cannot tell whose run that is`);
+  if (elsewhere !== -1) doubts.push(`${logged[elsewhere].logPath} has the same run_id and is another task's`);
   // A copy a sync left, say, of the log as it was before the run was resumed.
   if (over.length > 0) doubts.push(`its logs disagree on whether it was stopped: ${listed(over.map(run => run.logPath))}`);
   const undated: string[] = [];

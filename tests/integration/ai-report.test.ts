@@ -330,6 +330,13 @@ describe('tco ai report', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/own.md names no task note tco can read.`);
     });
 
+    it('takes it with a warning when another task\'s log has the same run_id', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('other', { run: RUN, path: OTHER_PATH, start: '01:00:00' });
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}${MONTH}/other.md has the same run_id and is another task's.`);
+    });
+
     it('names the log of the run that has no date, and at most three of the logs in doubt', async () => {
       await log('own a', { run: RUN, start: '01:00:00' });
       await log('own b', { run: RUN });
@@ -551,7 +558,7 @@ describe('tco ai report', () => {
       });
       mkdirSync(box.path(LOGS), { recursive: true });
 
-      expect((await report()).body).toEqual({ success: false, code: 'conflict', error: expect.stringContaining(`the report of ${RUN} was in place before that`) });
+      expect((await report()).body).toEqual({ success: false, code: 'conflict', error: expect.stringContaining(`the report of ${RUN} was there when tco last looked`) });
     });
 
     it('of a tco that was killed is removed, and something else there is left alone', async () => {

@@ -107,6 +107,17 @@ describe('the report of a run in tco show and tco ai logs', () => {
     expect(error.mock.calls).toEqual([[expect.stringMatching(/^Warning: left out of their runs 2 AI run report\(s\): .*a task tco cannot tell/)]]);
   });
 
+  it('is warned of once when two logs have the same run_id', async () => {
+    await log('100000', { run: RUN, start: '01:00:00' });
+    await box.write(REPORT, '{');
+    const error = jest.mocked(console.error);
+    error.mockClear();
+
+    expect((await box.aiLogs(NOW)).body.count).toBe(2);
+
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Warning: left out of their runs 1 AI run report\(s\): [^;]*$/)]]);
+  });
+
   it('never opens a file elsewhere for a run_id of another form', async () => {
     await log('090000', { run: `../Logs/${RUN}` });
     await box.write(REPORT, reportOf());

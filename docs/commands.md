@@ -82,7 +82,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `ambiguous` | `running` / `title:` / ゴール / プロジェクトが 2 件以上一致（`candidates` 付き）、複数タイマー／複製で `--instance` 指定が必要 |
 | `readonly` | `TCO_READONLY=1` により書き込みを拒否（`plannedWrites` 付き） |
 | `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
-| `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink`・`--ai` 無し AI オプション編集 |
+| `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report`・`--ai` 無し AI オプション編集 |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 |
 | `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合等） |
 | `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
