@@ -179,6 +179,17 @@ describe('tco ai report（ビルド済み CLI）', () => {
       .toEqual([expect.objectContaining(fields), expect.objectContaining({ runId: RUN, outcome: null, summary: null, artifacts: [] })]);
   });
 
+  it.each([
+    ['引用符を忘れた要約', ['--summary', '3', '件を要約した']],
+    ['--artifact の後の 2 つ目', ['--summary', 'A', '--artifact', 'out/a.md', 'out/b.md']],
+    ['値が無くて次の名前を要約に取った --summary', ['--summary', '--artifact', 'out/a.md']],
+  ])('余った引数は捨てずに断り、欠けた報告を残さない：%s', (_name, content) => {
+    const refused = report(taskId, RUN, '--outcome', 'succeeded', ...content);
+
+    expect([refused.status, refused.body.code]).toEqual([1, 'invalid_argument']);
+    expect(inLogs()).toEqual([]);
+  });
+
   it('要る物が無い時と --dry-run は何も書かない', () => {
     const missing = sandbox.json('ai', 'report', taskId, '--run', RUN, '--summary', 'x');
     expect([missing.status, missing.body.code]).toEqual([1, 'invalid_argument']);

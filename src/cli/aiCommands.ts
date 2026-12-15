@@ -121,6 +121,8 @@ export function registerAiCommands(
     .description('Report once how the work of an AI run ended, for tco show and tco ai logs to read. ' +
       'The same report again changes nothing; another one is refused')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (default: TCO_TASK_ID)')
+    // A word commander would drop (a summary without its quotes) is a piece of a report that cannot be made again.
+    .allowExcessArguments(false)
     .option('--run <runId>', 'The run that reports: ai-run-<...> (default: TCO_RUN_ID, when the task is the one in TCO_TASK_ID)')
     .requiredOption('--outcome <outcome>', 'succeeded (the work asked for is done, whatever problems it found) or failed (it could not be done)')
     .requiredOption('--summary <text>', 'What came of it, in 1 to 3 lines (at most 2000 characters; no keys or personal data)')

@@ -359,7 +359,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - **鍵や個人情報を要約に書かない**でください。報告は Vault の中の普通のファイルで、同期やバックアップにそのまま乗ります。
 - 引数が環境変数より優先です。空・空白だけの環境変数は、無いのと同じに扱います。タスクか実行がどちらにも無ければ、推測せずに `invalid_argument` です。引数でタスクを指した時に `TCO_RUN_ID` を使うのは、そのタスクが `TCO_TASK_ID` と同じ時だけで、ほかのタスクには `--run` が要ります。`TCO_RUN_ID` だけがあって `TCO_TASK_ID` が無い時は、`<taskId>` と `--run` の両方を渡します。自分の実行でない物を手で指して報告する時は、環境変数があっても、`<taskId>` と `--run` の両方を書いてください（`--run` だけだと `TCO_TASK_ID` のタスクの実行として扱います）。`taskId` の無いノートの実行は報告できません（`title:<表示名>` で指しても `not_found`）。
 - 報告で受ける `runId` は、`ai-run-` で始まり、続きが小文字の英数字・`-`・`_` だけ、全体で 128 字までの物です。
-- 要約は前後の空白を除き、改行を LF にそろえて残します。要約は 2,000 字まで、`--artifact` は 1 件 2,000 字で 50 件までです。空の物と上限を超えた物は、切らずに `invalid_argument` で断ります。`--artifact` は文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。
+- 要約は前後の空白を除き、改行を LF にそろえて残します。要約は 2,000 字まで、`--artifact` は 1 件 2,000 字で 50 件までです。空の物と上限を超えた物は、切らずに `invalid_argument` で断ります。`--artifact` は文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。引用符を忘れた要約や、1 つの `--artifact` に並べた 2 つ目のように、引数が余った時も `invalid_argument` で、報告は残りません。
 - 書く先は、実行ログと同じフォルダの `<runId>.report.json` です。新しく書く時は、書き終えた一時ファイルの名前を変えて置くので、書きかけが報告として読まれることはありません。
 - **2 回目の報告**：`outcome`・要約・`artifacts` が同じなら、何も書かずに成功します（`changed: false`、`reportedAt` は最初の時刻。`TCO_READONLY=1` でも同じ）。違えば `report_conflict` で、最初の報告が残ります。実行が止められた後や、新しい実行が始まった後に打ち直しても同じです。
 - **最初の報告を守れる範囲**は、同じ Vault のフォルダで動く tco どうしです。同時に打っても、残るのは先の 1 つです。同期などが、tco が書く瞬間に同じ実行の報告を同じ名前で置いた時だけは、後の方が残ることがあります。
@@ -392,7 +392,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 | `conflict` | `report_conflict` | この実行は、違う内容でもう報告している | `existing`（先にある報告の `taskId`・`runId`・`outcome`・`summary`・`artifacts`・`reportedAt`） |
 | `conflict` | `run_task_mismatch` | この `runId` は、別のタスクの実行（ロックを待つ間にノートが入れ替わった時も、書く前に見直す） | |
 | `conflict` | （無し） | 報告のロック `.tco-ai-report.lock` を取れなかった、またはフォルダが途中で変わった。書いたかどうかと次の手は `error` に出る。同じ内容の打ち直しは安全 | |
-| `invalid_argument` | | ID の形が合わない・要る ID が無い・要約や `--artifact` が受けられない | |
+| `invalid_argument` | | ID の形が合わない・要る ID が無い・要約や `--artifact` が受けられない・引数が余っている | |
 | `not_found` / `ambiguous` / `ai_task` | | タスクが無い・同じ名前が複数・AI タスクでない | `ambiguous` に `candidates` |
 | `io_error` | | 先にある報告のファイルが読めない・中の時刻や要約が `tco ai report` の書く形でない（直しも上書きもしない。`error` にパスが出る）、または書けない | |
 
