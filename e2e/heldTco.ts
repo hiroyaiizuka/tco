@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { basename, join } from 'node:path';
 import { runTcoAsync, Sandbox, TCO_TZ, type RunResult } from './tco';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const dayOf = (millis: number): string =>
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const dayOf = (millis: number): string =>
   new Intl.DateTimeFormat('en-CA', { timeZone: TCO_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(millis));
 
 /**

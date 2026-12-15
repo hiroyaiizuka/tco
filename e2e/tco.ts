@@ -68,11 +68,11 @@ function spawnTco(target: TcoTarget, args: string[], input?: string, extraEnv: R
 
 /**
  * runTco without waiting: the run starts now and the promise settles when it exits, so several runs can be
- * under way at once (spawnSync would run them one after another).
+ * under way at once (spawnSync would run them one after another). `cli` is another build of tco to run instead.
  */
-export function runTcoAsync(target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}): Promise<RunResult> {
+export function runTcoAsync(target: TcoTarget, args: string[], extraEnv: Record<string, string> = {}, cli = CLI): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI, ...args, '--vault', target.vault], {
+    const child = spawn(process.execPath, [cli, ...args, '--vault', target.vault], {
       cwd: target.home,
       env: tcoEnv(target, extraEnv),
       stdio: ['ignore', 'pipe', 'pipe'],
