@@ -39,7 +39,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
-| `conflict` | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
+| `conflict` | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール、実行中にほかの誰かが変えたノート等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
@@ -128,6 +128,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
 - タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
+- 過去の日に残ったタスクは `tco start <taskId> --date <元の日> --json` で、今日へ移して始めます。途中で強制終了されると、タイマーだけが残り、タスクは元の日のままのことがあります。もう一度打つと `alreadyRunning: true` が返り、二重には計測しません。この時 `tco list <元の日> --json` にまだ同じタスクがあれば、計測を続けるなら `tco move <taskId> --from <元の日> --date <開始した日> --json`、始める前に戻すなら `tco reset <taskId> --date <開始した日> --json` を打ちます（`<開始した日>` は `alreadyRunning` の答えの `date`。ふつうは今日）。エラーに `may still be running` とある時も、`tco list --json` で `running` かを確かめてから同じように直します。
 - AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。今すぐ AI を走らせるには起動中の Obsidian へ送る `tco ai start <taskId> --json`（停止は `tco ai stop <taskId> --json` / `--timer`、終了タブの掃除は `tco ai close --json`）、時刻予約なら `tco ai schedule <taskId> --at 14:30 --json` を使います。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
 - AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 
