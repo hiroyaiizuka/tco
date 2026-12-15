@@ -112,6 +112,20 @@ describe('the lock of the timers', () => {
     expect(timers(box)).toEqual(held);
   });
 
+  itWithPosixPermissions('a umask that lets nobody read new files leaves no lock behind', async () => {
+    await cli(box, 'start', String((await cli(box, 'add', '別の仕事')).body.taskId));
+    const usual = process.umask(0o444);
+    try {
+      await took('start');
+    } finally {
+      process.umask(usual);
+    }
+    expect(hidden()).toEqual([]);
+
+    await took('reset');
+    expect(hidden()).toEqual([]);
+  });
+
   it('is held while the timers are written, and not while the note is', async () => {
     writeFileSync(box.path(RUNNING), JSON.stringify([otherTimer(task.today)]));
     const during: Record<string, string[]> = {};
