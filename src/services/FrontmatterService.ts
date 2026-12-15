@@ -3,7 +3,14 @@ import yaml from 'js-yaml';
 import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
+import { FileNotKeptError, type KeptFile } from '../utils/keptFile.js';
 import { TcoError } from '../utils/tcoError.js';
+
+/**
+ * Whether updateFrontmatter keeps the note's own file while it rewrites the note, for undo to put back: it must (else
+ * nothing is written), it does where the file system can (else undo writes the old text), or it does not.
+ */
+export type KeepFile = 'must' | 'if-possible' | 'no';
 
 /** A change updateFrontmatter made, which may still be taken back. */
 export interface FrontmatterChange {
@@ -71,24 +78,30 @@ export class FrontmatterService {
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
    *
-   * Returns the change, whose undo puts the note back byte for byte. With
-   * `keepFile`, the note's file is kept (VaultService.keepFile, before
-   * anything is written) and the undo puts back that file itself, its birth
-   * time with its bytes; settle lets it go once the change stands. An undo
-   * that fails leaves the kept file, by then the only one of the original,
-   * and names it; one that finds another writer's note there lets it go.
+   * Returns the change, whose undo puts the note back byte for byte.
+   * `keepFile` is asked about the very text that is rewritten. Unless it says
+   * 'no', the note is replaced only while it still holds that text, and is
+   * still the file that was kept (VaultService.keepFile, before anything is
+   * written): what another writer put there meanwhile stays, as a conflict.
+   * The undo then puts back that file itself, its birth time with its bytes;
+   * settle lets it go once the change stands. An undo that fails leaves the
+   * kept file, by then the only one of the original, and names it; one that
+   * finds another writer's note there lets it go.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
-    { keepFile = false }: { keepFile?: boolean } = {},
+    keepFile?: (raw: string) => Promise<KeepFile>,
   ): Promise<FrontmatterChange> {
-    const raw = await this.vault.readFile(vaultRelativePath);
+    const read = keepFile ? await this.vault.readFileWithSnapshot(vaultRelativePath) : undefined;
+    const raw = read?.content ?? await this.vault.readFile(vaultRelativePath);
+    const keep = await keepFile?.(raw) ?? 'no';
     const next = setFrontmatterKeys(raw, Object.entries(updates));
     if (next === raw) return { undo: async () => {}, settle: async () => {} };
-    const kept = keepFile ? await this.vault.keepFile(vaultRelativePath) : null;
+    const kept = await this.keep(vaultRelativePath, keep);
     try {
-      await this.vault.writeFile(vaultRelativePath, next);
+      if (read && keep !== 'no') await this.vault.writeFileIfUnchanged(vaultRelativePath, next, read, kept);
+      else await this.vault.writeFile(vaultRelativePath, next);
     } catch (err) {
       await kept?.release();
       throw err;
@@ -100,7 +113,7 @@ export class FrontmatterService {
             return await (kept ? kept.putBack() : this.vault.writeFile(vaultRelativePath, raw));
           }
         } catch (err) {
-          if (!kept) throw err;
+          if (!kept || !(await kept.isKept())) throw err;
           throw new Error(`${err instanceof Error ? err.message : String(err)}; the note as it was before is kept in ${kept.name}, beside it`);
         }
         await kept?.release();
@@ -110,6 +123,16 @@ export class FrontmatterService {
         await kept?.release();
       },
     };
+  }
+
+  private async keep(vaultRelativePath: string, keep: KeepFile): Promise<KeptFile | undefined> {
+    if (keep === 'no') return undefined;
+    try {
+      return await this.vault.keepFile(vaultRelativePath);
+    } catch (err) {
+      if (keep === 'if-possible' && err instanceof FileNotKeptError) return undefined;
+      throw err;
+    }
   }
 
   /**

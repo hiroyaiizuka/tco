@@ -2,8 +2,7 @@ import type { ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLo
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
-import type { FrontmatterChange, FrontmatterService } from './FrontmatterService.js';
-import { FileNotKeptError } from './VaultService.js';
+import type { FrontmatterChange, FrontmatterService, KeepFile } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
@@ -18,6 +17,7 @@ import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
+import { FileNotKeptError } from '../utils/keptFile.js';
 import { isValidTaskId } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -169,7 +169,7 @@ export class TaskExecutionService {
     };
     if (crossDay) {
       // As the plugin does: the task moves to today, then its timer starts there.
-      const move = await this.moveToToday(target, taskId, todayKey);
+      const move = await this.moveToToday(target, taskId, now);
       try {
         await this.runningTaskService.add(record);
       } catch (err) {
@@ -177,7 +177,8 @@ export class TaskExecutionService {
         try {
           await move.undo();
         } catch (undoError) {
-          throw new TcoError('io_error', `${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
+          throw new TcoError('io_error', `${message(err)} (tco could not put ${target.task.filePath} back by itself: ${message(undoError)}. ` +
+            'Check the note as it is now.)');
         }
         throw err;
       }
@@ -349,16 +350,24 @@ export class TaskExecutionService {
    * renamed over the note) would make that day today even if the timer then failed. So its file is kept to put back.
    * Where the file system cannot keep it, nothing is written if tco reads that day too (fileCreated); a task tco lists
    * by createdMillis keeps its day in tco, and starts as it did before notes were kept, its text alone put back.
+   * All of it goes by the text that is rewritten: another writer may have changed the note since the task was found.
    */
-  private async moveToToday(target: TaskInstance, taskId: string, todayKey: string): Promise<FrontmatterChange> {
+  private async moveToToday(target: TaskInstance, taskId: string, now: Date): Promise<FrontmatterChange> {
     const path = target.task.filePath;
-    const keepFile = target.task.isRoutine !== true && !target.task.frontmatter.target_date;
-    const updates = { target_date: todayKey };
+    const todayKey = formatDate(now);
+    const keepFile = async (raw: string): Promise<KeepFile> => {
+      const task = await this.taskLoaderService.readTaskText(path, raw).catch(() => undefined);
+      if (task?.taskId !== taskId || task.isRoutine !== target.task.isRoutine || !this.taskLoaderService.isDueOn(task, target.date, now)) {
+        throw new TcoError('conflict', `${path} changed after tco found ${taskId} on ${target.date}, and is not that day's task as it was; ` +
+          `nothing was written. Look at "tco list ${target.date}" and start the task again.`);
+      }
+      if (task.isRoutine || task.frontmatter.target_date) return 'no';
+      return task.fileCreated ? 'must' : 'if-possible';
+    };
     try {
-      return await this.frontmatterService.updateFrontmatter(path, updates, { keepFile });
+      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, keepFile);
     } catch (err) {
       if (!(err instanceof FileNotKeptError)) throw err;
-      if (!target.task.fileCreated) return await this.frontmatterService.updateFrontmatter(path, updates);
       throw new TcoError('io_error', `${path} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
         `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Where the file system ` +
         `has no hard links, move the task to today first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);

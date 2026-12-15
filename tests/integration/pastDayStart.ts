@@ -79,3 +79,12 @@ export function rightAfter(name: 'link' | 'readFile', notePath: string, write: (
     return result;
   }) as never);
 }
+
+/** Another writer gets in each time tco is about to make such a call on a path `when` picks. */
+export function rightBefore(name: 'link' | 'writeFile', when: (path: string) => boolean, act: () => void): void {
+  const real = fsp[name] as (...args: unknown[]) => Promise<unknown>;
+  jest.spyOn(fsp, name).mockImplementation((async (path: PathLike, ...rest: unknown[]) => {
+    if (when(String(path))) act();
+    return real(path, ...rest);
+  }) as never);
+}

@@ -150,6 +150,13 @@ export class TaskLoaderService {
     return notes;
   }
 
+  /** The task a note's text holds, with its file's birth time, as readTaskNotes reads both; throws when it does not parse. */
+  async readTaskText(filePath: string, raw: string): Promise<TaskData> {
+    const task = this.buildTaskData(filePath, this.frontmatterService.parseString(raw).data);
+    const fileCreated = await readFileCreated(this.vault, task, raw, false);
+    return fileCreated ? { ...task, fileCreated } : task;
+  }
+
   /**
    * A note's text for a lookup that must read what it holds: an Error when the bytes either frontmatter reader reads
    * are not UTF-8, which readFile would turn into U+FFFD and so into another id or key.

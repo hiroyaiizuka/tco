@@ -293,8 +293,9 @@ describe('tco start / stop', () => {
         expect(others).toEqual([]);
         const keptPath = [...notePath.split('/').slice(0, -1), hidden].join('/');
         expect(noteAt(box, keptPath)).toEqual(note);
-        expect(String(run.body.error)).toContain(`target_date of ${notePath} stays ${today}: `);
-        expect(String(run.body.error)).toContain(`the note as it was before is kept in ${hidden}, beside it`);
+        expect(run.body.code).toBe('io_error');
+        expect(String(run.body.error)).toContain(`(tco could not put ${notePath} back by itself: EPERM: operation not permitted, ${name}; ` +
+          `the note as it was before is kept in ${hidden}, beside it. Check the note as it is now.)`);
       });
 
       it('leaves the note as it is when it changed after tco wrote it, and its second name goes', async () => {
@@ -305,7 +306,9 @@ describe('tco start / stop', () => {
         const run = await box.start(taskId, at(today, '10:00:00'), madeDay);
 
         expect(run.exitCode).toBe(1);
-        expect(String(run.body.error)).toContain(`target_date of ${notePath} stays ${today}: the note changed after tco wrote it, so tco left it as it is`);
+        expect(run.body.code).toBe('io_error');
+        expect(String(run.body.error)).toContain(`(tco could not put ${notePath} back by itself: the note changed after tco wrote it, so tco left it as it is. ` +
+          'Check the note as it is now.)');
         expect(readFileSync(box.path(notePath), 'utf-8')).toBe(changed);
         expect(hiddenInTaskFolder(box)).toEqual([]);
       });

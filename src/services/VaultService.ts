@@ -5,6 +5,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, 
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
 import { pinFolder } from '../utils/folderIdentity.js';
+import { keepFileAs, type KeptFile } from '../utils/keptFile.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing, UnreadableError } from '../utils/unreadable.js';
@@ -14,23 +15,6 @@ export interface VaultFileSnapshot {
   content: string;
   mtimeMs: number;
   sha256: string;
-}
-
-/** A file tco keeps under a second name while it rewrites the file (VaultService.keepFile). */
-export interface KeptFile {
-  /** The second name, beside the file. */
-  readonly name: string;
-  /** Put the kept file back at its path, in place of what is there now; the second name goes with it. */
-  putBack(): Promise<void>;
-  /** Drop the second name, leaving what is at the path as it is. */
-  release(): Promise<void>;
-}
-
-/** The file system would not give a file a second name (no hard links there); nothing was made. */
-export class FileNotKeptError extends Error {
-  constructor(err: unknown) {
-    super(err instanceof Error ? err.message : String(err));
-  }
 }
 
 /** SHA-256 hex digest of UTF-8 text. */
@@ -276,32 +260,29 @@ export class VaultService {
    * Keep the file at the path under a second name beside it (a hard link with a hidden name, which is no note) while
    * tco rewrites it, so the rewrite can be taken back with the file itself and not a new file of the same text: its
    * bytes, its mode and its birth time, the day the plugin lists a task without target_date on (writeFile renames a
-   * new file over the old one). Throws FileNotKeptError, making nothing, where the file system has no hard links.
+   * new file over the old one). Throws FileNotKeptError, making nothing, where the file system has no hard links, and
+   * conflict when the file is gone.
    */
   async keepFile(vaultRelativePath: string): Promise<KeptFile> {
-    const targetPath = realpathSync(this.resolve(vaultRelativePath));
-    const keptPath = tempPathFor(targetPath);
     try {
-      await link(targetPath, keptPath);
+      const targetPath = realpathSync(this.resolve(vaultRelativePath));
+      return await keepFileAs(targetPath, tempPathFor(targetPath));
     } catch (err) {
-      throw new FileNotKeptError(err);
+      throw isMissing(err) ? casConflict(vaultRelativePath) : err;
     }
-    return {
-      name: basename(keptPath),
-      putBack: () => rename(keptPath, targetPath),
-      release: () => unlink(keptPath).catch(() => undefined),
-    };
   }
 
   /**
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
-   * modified or deleted since the snapshot was taken.
+   * modified or deleted since the snapshot was taken, or, with `kept`, if the
+   * path no longer names the file kept for it.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot,
+    kept?: KeptFile,
   ): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     let targetPath: string;
@@ -325,6 +306,7 @@ export class VaultService {
       if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
         throw casConflict(vaultRelativePath);
       }
+      if (kept && !(await kept.isAtPath())) throw casConflict(vaultRelativePath);
       return currentStat.mode & 0o7777;
     };
 

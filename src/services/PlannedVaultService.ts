@@ -1,6 +1,7 @@
 import { basename, isAbsolute, join, relative, sep } from 'node:path';
-import { sha256Hex, VaultService, type KeptFile, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
+import { sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
+import type { KeptFile } from '../utils/keptFile.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -149,6 +150,8 @@ export class PlannedVaultService extends VaultService {
     const planned = this.overlay.get(absPath);
     return {
       name: basename(absPath),
+      isAtPath: async () => true,
+      isKept: async () => true,
       putBack: async () => {
         if (planned === undefined) this.overlay.delete(absPath);
         else this.overlay.set(absPath, planned);
