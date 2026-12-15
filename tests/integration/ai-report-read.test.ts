@@ -126,6 +126,13 @@ describe('the report of a run in tco show and tco ai logs', () => {
     expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stdout).not.toContain('reported ');
   });
 
+  it('is cut in the table of tco ai logs without splitting an emoji', async () => {
+    await box.write(REPORT, reportOf({ summary: `${'a'.repeat(96)}😀${'b'.repeat(20)}` }));
+
+    const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
+    expect(stdout).toContain(`\n  reported failed: ${'a'.repeat(96)}...\n`);
+  });
+
   it('is never taken for a run log, and neither is its lock', async () => {
     const before = (await box.aiLogs(NOW)).body;
     await box.write(`${LOGS}/ai-run-unlogged.report.json`, reportOf({ runId: 'ai-run-unlogged' }));

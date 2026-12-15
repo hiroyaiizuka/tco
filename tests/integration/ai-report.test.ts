@@ -4,6 +4,7 @@ import { basename } from 'node:path';
 import { aiReportCommand } from '../../src/commands/aiReport';
 import { createServices } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
+import { FolderChangedError } from '../../src/utils/fileLock';
 import { WritePlan } from '../../src/utils/writePlan';
 import { ended, exitedPid, sleeper } from '../processes';
 import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
@@ -341,6 +342,14 @@ describe('tco ai report', () => {
       expect((await nothingWritten(() => report())).body).toMatchObject({ reason: 'stale_run', currentRunId: NEWER });
     });
 
+    (process.platform === 'win32' ? it.skip : it)('nor a month that is a link, which it does not follow', async () => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      mkdirSync(box.path('Elsewhere'));
+      symlinkSync(box.path('Elsewhere'), box.path(`${LOGS}/2026-03`));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}tco could not read ${LOGS}.`);
+    });
+
     it('takes it with a warning when the times do not settle it', async () => {
       await log('own', { run: RUN });
       await log('newer', { run: NEWER, start: '02:00:00' });
@@ -472,6 +481,18 @@ describe('tco ai report', () => {
 
       expect((await report()).body).toMatchObject({ reason: 'stale_run', currentRunId: NEWER });
       expect(box.exists(REPORT)).toBe(false);
+    });
+
+    it.each([['was made', false], ['was there already', true]])('says the report is in place when the folder goes after it %s', async (_name, there) => {
+      const real = VaultService.prototype.withLockIn;
+      jest.spyOn(VaultService.prototype, 'withLockIn').mockImplementationOnce(async function (this: VaultService, ...args) {
+        if (there) writeFileSync(box.path(REPORT), JSON.stringify({ schemaVersion: 1, runId: RUN, taskId: TASK, ...DONE, reportedAt: NOW.toISOString() }));
+        await real.apply(this, args);
+        throw new FolderChangedError(box.path(LOGS), true);
+      });
+      mkdirSync(box.path(LOGS), { recursive: true });
+
+      expect((await report()).body).toEqual({ success: false, code: 'conflict', error: expect.stringContaining(`the report of ${RUN} was in place before that`) });
     });
 
     it('of a tco that was killed is removed, and something else there is left alone', async () => {

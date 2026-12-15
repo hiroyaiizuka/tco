@@ -58,6 +58,8 @@ async function readLoggedRuns(
     unreadable.push(logsPath);
     return [];
   });
+  // A month that is a link is not among them.
+  if (unreadable.length === 0) await vault.listMarkdownFiles(logsPath, { recursive: false, strict: true }).catch(() => unreadable.push(logsPath));
   for (const month of months) {
     const folder = `${logsPath}/${month}`;
     const files = await vault.listMarkdownFiles(folder, { recursive: false, strict: true }).catch(() => {

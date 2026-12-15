@@ -5,7 +5,7 @@ export function plural(count: number, noun: string): string {
 }
 
 export function truncate(value: string, max: number): string {
-  return value.length > max ? `${value.slice(0, max - 3)}...` : value;
+  return value.length > max ? `${value.slice(0, max - 3).replace(/[\uD800-\uDBFF]$/, '')}...` : value;
 }
 
 /** Pads every column but the last to its width. */

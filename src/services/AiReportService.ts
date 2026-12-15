@@ -61,13 +61,12 @@ export class AiReportService {
   async report(request: AiReportRequest, now: Date = new Date(), timing?: LockTiming): Promise<AiReportResult> {
     const judged = await this.judge(request);
     if (judged.kind === 'settled') return judged.result;
-    let written = false;
+    let inPlace = false;
     try {
       return await this.vault.withLockIn(this.pathService.getAiLogsPath(), REPORT_LOCK_NAME, async () => {
         const again = await this.judge(request);
-        if (again.kind === 'settled') return again.result;
-        const result = await this.write(request, now, again.warning);
-        written = true;
+        const result = again.kind === 'settled' ? again.result : await this.write(request, now, again.warning);
+        inPlace = true;
         return result;
       }, timing);
     } catch (err) {
@@ -76,7 +75,7 @@ export class AiReportService {
         const last = await this.judge(request);
         if (last.kind === 'settled') return last.result;
       }
-      throw this.lockFailure(err, request.runId, written);
+      throw this.lockFailure(err, request.runId, inPlace);
     }
   }
 
@@ -151,7 +150,7 @@ export class AiReportService {
   }
 
   /** What became of the report when its lock could not be had, or let go of; any other error as it is. */
-  private lockFailure(err: unknown, runId: string, written: boolean): unknown {
+  private lockFailure(err: unknown, runId: string, inPlace: boolean): unknown {
     const logsPath = this.pathService.getAiLogsPath();
     const nothing = `no report was written for ${runId}`;
     if (err instanceof ForeignLockError) {
@@ -160,7 +159,7 @@ export class AiReportService {
     }
     if (err instanceof FolderChangedError) {
       return new TcoError('conflict', `${logsPath} was moved, removed or replaced by a link, or could not be looked at, while tco was reporting; ` +
-        `${written ? `the report of ${runId} was written before that` : nothing}. Check the folder, then run the command again ` +
+        `${inPlace ? `the report of ${runId} was in place before that` : nothing}. Check the folder, then run the command again ` +
         '(the same report again changes nothing).');
     }
     if (err instanceof LockBusyError) {
