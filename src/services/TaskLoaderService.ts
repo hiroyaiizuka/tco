@@ -16,7 +16,7 @@ import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 import { frontmatterIsUtf8 } from '../utils/utf8.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
-import { UnreadableError } from '../utils/unreadable.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
 
 /**
  * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
@@ -162,7 +162,7 @@ export class TaskLoaderService {
     try {
       return { birthtimeMs: await this.vault.birthtimeMs(task.filePath) };
     } catch (err) {
-      if (!strict || (err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      if (!strict || isMissing(err)) return undefined;
       const what = `tco could not read when ${task.filePath} was made (${(err as Error).message}); with no target_date, ` +
         'that is the day the plugin lists it on';
       return { error: new UnreadableError(what, 'Check that the note is there and readable, and run the command again.') };

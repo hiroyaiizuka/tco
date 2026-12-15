@@ -169,8 +169,8 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
       });
     });
 
-    it('takes a marked note removed after its read as not there, as one removed before the read', async () => {
-      await put('meeting', ['taskId: meeting', ...marked], Object.assign(new Error('ENOENT: no such file or directory, stat'), { code: 'ENOENT' }));
+    it.each(['ENOENT', 'ENOTDIR'])('takes a marked note gone after its read (%s) as not there', async code => {
+      await put('meeting', ['taskId: meeting', ...marked], Object.assign(new Error(`${code}: stat`), { code }));
 
       expect(await findMarkedTask(await loader(), MARKER, MAR_5, new Date(local(2026, 3, 5)))).toBeNull();
     });
