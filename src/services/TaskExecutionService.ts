@@ -344,19 +344,21 @@ export class TaskExecutionService {
   }
 
   /**
-   * Write today's target_date into the note of a task started from a past day. A task without one is on the day its
-   * file was made (fileCreated), which a rewrite (a new file renamed over the note) would make today even if the
-   * timer then failed: its file is kept to put back, and where the file system cannot keep it, nothing is written.
+   * Write today's target_date into the note of a task started from a past day. The plugin lists a task without one
+   * (not a routine) on the day its file was made, even where tco reads a createdMillis first; a rewrite (a new file
+   * renamed over the note) would make that day today even if the timer then failed. So its file is kept to put back,
+   * and where the file system cannot keep it, nothing is written.
    */
   private async moveToToday(target: TaskInstance, taskId: string, todayKey: string): Promise<FrontmatterChange> {
     const path = target.task.filePath;
+    const keepFile = target.task.isRoutine !== true && !target.task.frontmatter.target_date;
     try {
-      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, { keepFile: target.task.fileCreated !== undefined });
+      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, { keepFile });
     } catch (err) {
       if (!(err instanceof FileNotKeptError)) throw err;
-      throw new TcoError('io_error', `${path} has no target_date, so it is on ${target.date}, the day its file was made; tco could not ` +
-        `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Move the task to today ` +
-        `first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);
+      throw new TcoError('io_error', `${path} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
+        `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Where the file system ` +
+        `has no hard links, move the task to today first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);
     }
   }
 

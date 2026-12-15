@@ -290,9 +290,10 @@ describe('tco start / stop', () => {
 
         expect(run.exitCode).toBe(1);
         expect(run.body).toMatchObject({ success: false, code: 'io_error' });
-        expect(run.body.error).toBe(`${notePath} has no target_date, so it is on ${madeDay}, the day its file was made; tco could not ` +
+        expect(run.body.error).toBe(`${notePath} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
           'keep that file (EPERM: operation not permitted, link) to put it back should the start fail, so nothing was written. ' +
-          `Move the task to today first (tco move ${taskId} --from ${madeDay} --date ${today}), then start it.`);
+          `Where the file system has no hard links, move the task to today first (tco move ${taskId} --from ${madeDay} --date ${today}), ` +
+          'then start it.');
         expect(noteAt(notePath)).toEqual(note);
         expect(await box.readJson(RUNNING)).toEqual([]);
         expect(hiddenInTaskFolder(box)).toEqual([]);
