@@ -56,7 +56,7 @@ export const noteAt = (box: ExecutionSandbox, notePath: string): { text: string;
 
 /** The fs call fails with EPERM on the paths `when` picks, once `before` ran. */
 export function failing(
-  name: 'link' | 'readFile' | 'writeFile' | 'rename', when: (path: string) => boolean, before: () => void = () => undefined,
+  name: 'link' | 'lstat' | 'readFile' | 'writeFile' | 'rename', when: (path: string) => boolean, before: () => void = () => undefined,
 ): void {
   const real = fsp[name] as (...args: unknown[]) => Promise<void>;
   jest.spyOn(fsp, name).mockImplementation((async (path: PathLike, ...rest: unknown[]) => {

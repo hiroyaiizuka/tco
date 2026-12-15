@@ -207,6 +207,13 @@ describe('tco start from a past day while the note is written elsewhere (LEV-516
       expect(await box.readText(notePath)).toContain(`target_date: '${today}'`);
     });
 
+    it('names the kept note when it cannot look whether it is still there', async () => {
+      const { run, hidden } = await failedStart(keptPath => failing('lstat', path => basename(path) === basename(keptPath)));
+
+      expect(String(run.body.error)).toContain(`EPERM: operation not permitted, lstat; the note as it was before is kept in ${hidden}, beside it.`);
+      expect(hiddenInTaskFolder(box)).toEqual([hidden]);
+    });
+
     it('does not put another file under that name in the place of the note, nor remove it', async () => {
       const { run, hidden, notePath, today } = await failedStart(keptPath => {
         unlinkSync(keptPath);
