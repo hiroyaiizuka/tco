@@ -1,0 +1,116 @@
+import type { Command } from 'commander';
+import type { ServicesFn } from '../cli.js';
+import { aiScheduleCommand } from '../commands/aiSchedule.js';
+import { aiLogsCommand } from '../commands/aiLogs.js';
+import { aiLinkCommand } from '../commands/aiLink.js';
+import { aiUnlinkCommand } from '../commands/aiUnlink.js';
+import { aiStartCommand } from '../commands/aiStart.js';
+import { aiStopCommand } from '../commands/aiStop.js';
+import { aiCloseCommand } from '../commands/aiClose.js';
+import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from '../utils/aiTask.js';
+
+type RunWithServices = (program: Command, fn: ServicesFn) => Promise<void>;
+
+/**
+ * Register `tco ai` and its subcommands on `program`. The two runners are passed in because
+ * they live in cli.ts, and importing it here at run time would be a cycle.
+ */
+export function registerAiCommands(
+  program: Command,
+  { withServices, withWritingServices }: { withServices: RunWithServices; withWritingServices: RunWithServices },
+): void {
+  // tco ai <subcommand>: AI tasks. tco writes and reads their data; the plugin runs them.
+  const ai = program
+    .command('ai')
+    .description('AI tasks (ai_task: true): tco writes and reads their data, TaskChute in Obsidian runs them');
+
+  // tco ai schedule <taskId>
+  ai
+    .command('schedule')
+    .description(`Schedule an AI task for today at a time, for the plugin's automatic run. ${AI_SCHEDULE_NOTE} ` +
+      `A routine needs --at: the time becomes its time on every day it is due. ${AI_SCHEDULE_ROUTINE_ONLY_TODAY}`)
+    .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
+    .option('--at <HH:mm>', 'Time to run it today (default: now; required for a routine)')
+    .action(async (taskId: string, cmdOpts: { at?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiScheduleCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai logs [--task <taskId>] [--date <date> | --month <YYYY-MM>] [--limit <n>]
+  ai
+    .command('logs')
+    .description('List the AI run logs the plugin wrote (TaskChute/AI/Logs), newest first, for a month or a day, ' +
+      'with their totals (reads only)')
+    .option('--task <taskId>', 'Only the runs of this task (tc-task-<id>, "running", or "title:<name>"), in the month read')
+    .option('--date <date>', 'Only the runs that started on this day (YYYY-MM-DD, "today", "yesterday")')
+    .option('--month <YYYY-MM>', 'The month to list (default: this month)')
+    .option('--limit <n>', `How many runs to list (default: 50)`)
+    .action(async (cmdOpts: { task?: string; date?: string; month?: string; limit?: string }) => {
+      await withServices(program, async (services, { json }) => {
+        await aiLogsCommand(services, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai link <aiTaskId> --to <text>
+  ai
+    .command('link')
+    .description('Link an AI routine to a human task by its display name (obsidian_sync): the plugin starts the AI ' +
+      'when that task starts and keeps the two in step. A linked note is left out of the plugin\'s automatic run')
+    .argument('<aiTaskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
+    .requiredOption('--to <text>', 'Display name of the human task (its title, else its file name)')
+    .option('--match <type>', 'exact (the whole name, case-sensitive; the default) or contains (the name holds the text)')
+    .action(async (taskId: string, cmdOpts: { to: string; match?: string }) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiLinkCommand(services, taskId, { json, ...cmdOpts });
+      });
+    });
+
+  // tco ai unlink <aiTaskId>
+  ai
+    .command('unlink')
+    .description('Remove an AI task\'s link to a human task (obsidian_sync); nothing changes when it has none')
+    .argument('<aiTaskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
+    .action(async (taskId: string) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiUnlinkCommand(services, taskId, { json });
+      });
+    });
+
+  // tco ai start <taskId>
+  ai
+    .command('start')
+    .description('Start an AI task right now in the running Obsidian via obsidian://taskchute (requires Obsidian open with Pro enabled)')
+    .argument('<taskId>', 'AI task selector: tc-task-<id>, "running", or "title:<name>"')
+    .action(async (taskId: string) => {
+      await withWritingServices(program, async (services, { json }) => {
+        await aiStartCommand(services, taskId, { json });
+      });
+    });
+
+  // tco ai stop [taskId] [--run <runId>] [--timer]
+  const aiStop = ai
+    .command('stop')
+    .description('Stop a running AI task in Obsidian (AI process only by default; pass --timer to also stop the TaskChute timer)')
+    .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
+    .option('--run <runId>', 'Specific AI runId to stop (mutually exclusive with <taskId>)')
+    .option('--timer', 'Also stop the TaskChute timer (as pressing ■ in Obsidian)', false);
+  aiStop.action(async (taskId: string | undefined, cmdOpts: { run?: string; timer: boolean }) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await aiStopCommand(services, taskId, { json, ...cmdOpts, help: aiStop.helpInformation() });
+    });
+  });
+
+  // tco ai close [taskId] [--run <runId>] [--scope <task|all>]
+  const aiClose = ai
+    .command('close')
+    .description('Close finished AI run tabs in Obsidian (as pressing × on finished tabs)')
+    .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
+    .option('--run <runId>', 'Specific finished AI runId to close (mutually exclusive with <taskId>)')
+    .option('--scope <scope>', 'When no taskId/runId is given: task (default, AI tasks only) or all (includes goal/project sessions and terminals)', 'task');
+  aiClose.action(async (taskId: string | undefined, cmdOpts: { run?: string; scope?: string }) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await aiCloseCommand(services, taskId, { json, ...cmdOpts, help: aiClose.helpInformation() });
+    });
+  });
+}
