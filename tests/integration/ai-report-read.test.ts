@@ -149,18 +149,20 @@ describe('the report of a run in tco show and tco ai logs', () => {
     expect(twins.warnings).toEqual(Array(2).fill(expect.stringContaining('a task tco cannot tell')));
   });
 
-  it('alone is left out of tco show, not the run, when the task notes cannot be listed once the log was read', async () => {
+  it.each([
+    ['tco show', async () => (await box.show(TASK, NOW, DAY)).body.lastAiRun],
+    ['tco ai logs --task', async () => ((await box.aiLogs(NOW, { task: TASK })).body.runs as Fields[])[0]],
+  ])('alone is left out of %s, not the run, when the task notes cannot be listed once the log was read', async (_name, shown) => {
     await box.write(REPORT, reportOf());
-    const real = AiRunLogService.prototype.latestEntry;
-    jest.spyOn(AiRunLogService.prototype, 'latestEntry').mockImplementationOnce(async function (this: AiRunLogService, task) {
-      const entry = await real.call(this, task);
+    const real = AiRunLogService.prototype.taskIdsOf;
+    jest.spyOn(AiRunLogService.prototype, 'taskIdsOf').mockImplementationOnce(function (this: AiRunLogService, entries) {
       jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
-      return entry;
+      return real.call(this, entries);
     });
     const error = jest.mocked(console.error);
     error.mockClear();
 
-    expect((await box.show(TASK, NOW, DAY)).body.lastAiRun).toMatchObject({ status: 'succeeded', runId: RUN, ...NONE });
+    expect(await shown()).toMatchObject({ status: 'succeeded', runId: RUN, ...NONE });
     expect(error.mock.calls).toEqual([[expect.stringContaining('a task tco cannot tell')]]);
   });
 
