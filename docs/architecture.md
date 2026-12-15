@@ -5,6 +5,7 @@
 ```text
 src/
 ├─ cli.ts        commander の登録と配線だけ。Vault のパスを決めて services を組み、commands に渡す
+├─ cli/          cli.ts から分けたコマンドの登録（`tco ai` は aiCommands.ts）。services を組んで渡す関数は cli.ts から引数で受け取り、cli.ts からは型だけを読む
 ├─ commands/     1 コマンド 1 ファイル。引数の検査と出力（人向け / --json）。add の補助は `addFound.ts`（既にあった時の出力）と `addAi.ts`（--ai の引数だけの検査と、レシピ・プロンプト（stdin）の読み）
 ├─ services/     Vault の読み書きとデータの規則
 │   ├─ ConfigService        ~/.tcorc と Vault のパスの解決（--vault > TCO_VAULT_PATH > ~/.tcorc）
