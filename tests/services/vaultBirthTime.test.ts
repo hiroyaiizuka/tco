@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync, type PathLike, type StatOptions, type Stats } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync, type PathLike, type StatOptions, type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -74,6 +74,39 @@ describe('the birth time of a note VaultService rewrites', () => {
       expect(readFileSync(path, 'utf8')).toBe('new');
       expect(birthMs(path)).toBe(made);
       expect(names()).toEqual([NAME]);
+    });
+
+    // Obsidian compares the size and the mtime rounded to a millisecond, so one millisecond too few hides this write.
+    itOnMac('stays, and the mtime keeps its rounded millisecond, when the write ends on half a millisecond', async () => {
+      setBirthTime(path, 1797179863310);
+      utimesSync(path, 1797352663.3101366, 1797352663.3101366);
+      const before = Math.round(statSync(path).mtimeMs);
+      const real = fsp.chmod;
+      let left: number | undefined;
+      jest.spyOn(fsp, 'chmod').mockImplementationOnce(async (file, mode) => {
+        await real(file, mode);
+        utimesSync(file, 1797352663.3105004, 1797352663.3105004);
+        left = statSync(file).mtimeMs;
+      });
+
+      await write(vault, 'new');
+
+      expect(left).toBe(1797352663310.5);
+      expect([before, Math.round(statSync(path).mtimeMs)]).toEqual([1797352663310, 1797352663311]);
+      expect(birthMs(path)).toBe(1797179863310);
+    });
+
+    itOnMac('keeps its rounded millisecond through one rewrite after another, from half a millisecond', async () => {
+      utimesSync(path, 1797179863.3105004, 1797179863.3105004);
+      expect(statSync(path).birthtimeMs).toBe(1797179863310.5);
+
+      const made: number[] = [];
+      for (const text of ['a', 'b', 'c', 'd', 'e']) {
+        await write(vault, text);
+        made.push(birthMs(path));
+      }
+
+      expect(made).toEqual([1797179863311, 1797179863311, 1797179863311, 1797179863311, 1797179863311]);
     });
 
     itOnMac('is given up, and the note still written, where no time can be set', async () => {
