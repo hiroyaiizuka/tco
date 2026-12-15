@@ -23,11 +23,20 @@ const local = (y: number, m: number, d: number, h = 12, min = 0, s = 0, ms = 0):
 const MAR_5 = '2026-03-05';
 const MAR_6 = '2026-03-06';
 
-/** A vault whose notes have the birth times given here (an Error is a failed stat); any other note as on disk. */
+/**
+ * A vault whose notes have the birth times given here (an Error is a failed stat) and fail the reads given here; any
+ * other note as on disk.
+ */
 class StubbedBirthVault extends VaultService {
   readonly asked: string[] = [];
-  constructor(root: string, private readonly births: Map<string, number | Error>) {
+  constructor(root: string, private readonly births: Map<string, number | Error>, private readonly failedReads: Map<string, Error>) {
     super(root);
+  }
+
+  override async readFileBytes(vaultRelativePath: string): Promise<Buffer> {
+    const failed = this.failedReads.get(vaultRelativePath);
+    if (failed) throw failed;
+    return super.readFileBytes(vaultRelativePath);
   }
 
   override async birthtimeMs(vaultRelativePath: string): Promise<number> {
@@ -44,6 +53,7 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
   let root: string;
   let vaultPath: string;
   const births = new Map<string, number | Error>();
+  const failedReads = new Map<string, Error>();
   let vault: StubbedBirthVault;
 
   beforeEach(async () => {
@@ -51,6 +61,7 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
     vaultPath = join(root, 'vault');
     await cp(FIXTURE_VAULT, vaultPath, { recursive: true });
     births.clear();
+    failedReads.clear();
   });
 
   afterEach(async () => {
@@ -65,7 +76,7 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
   };
 
   const loader = async (): Promise<TaskLoaderService> => {
-    vault = new StubbedBirthVault(vaultPath, births);
+    vault = new StubbedBirthVault(vaultPath, births, failedReads);
     const settings = new SettingsService(vault);
     await settings.loadSettings();
     const paths = new PathService(settings.getSettings(), vault);
@@ -171,6 +182,13 @@ describe('TaskLoaderService: the day a task without target_date is on', () => {
 
     it.each(['ENOENT', 'ENOTDIR'])('takes a marked note gone after its read (%s) as not there', async code => {
       await put('meeting', ['taskId: meeting', ...marked], Object.assign(new Error(`${code}: stat`), { code }));
+
+      expect(await findMarkedTask(await loader(), MARKER, MAR_5, new Date(local(2026, 3, 5)))).toBeNull();
+    });
+
+    it.each(['ENOENT', 'ENOTDIR'])('takes a marked note gone before its read (%s) as not there too', async code => {
+      const path = await put('meeting', ['taskId: meeting', ...marked], local(2026, 3, 5));
+      failedReads.set(path, Object.assign(new Error(`${code}: open`), { code }));
 
       expect(await findMarkedTask(await loader(), MARKER, MAR_5, new Date(local(2026, 3, 5)))).toBeNull();
     });

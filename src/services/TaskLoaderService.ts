@@ -126,7 +126,7 @@ export class TaskLoaderService {
       try {
         raw = strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
+        if (!isMissing(error)) notes.push({ kind: 'unreadable', filePath, error });
         continue;
       }
       let read: { keys: string[]; task: TaskData };

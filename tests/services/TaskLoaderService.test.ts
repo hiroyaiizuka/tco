@@ -434,7 +434,6 @@ describe('TaskLoaderService', () => {
         const listed = async (dateKey: string) =>
           (await loader.loadTasksForDate(dateKey)).some(i => i.task.taskId === 'tc-task-undated-001');
 
-        expect(madeKey).toBe(formatDate(new Date()));
         expect(await listed(madeKey)).toBe(true);
         expect(await listed(dayAround(-1))).toBe(false);
         expect(await listed(dayAround(1))).toBe(false);

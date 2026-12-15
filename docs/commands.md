@@ -106,7 +106,7 @@ tco today --json
 - ゴール機能がオンのときは効くゴール（タスク自身の `goal`、無ければプロジェクトの `goal`）ごとに `compareGoals` 順で並び、ゴールなしの組が末尾に付きます。各ゴールの `purpose` / `successLine` は 160 文字超のとき先頭 160 文字＋`…` に短縮されます。
 - ゴール機能がオフ（`goalFeatureEnabled` がオフ）の Vault でもエラーにせず exit 0（`goalFeature: "off"`）でプロジェクト単位にまとめて返します（人向け表示ではゴール見出しを省きます）。
 - `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と最新実行ログ（`lastRun`）を時刻順に返します。
-- `yesterdayUnfinished` は前日 1 日分の非ルーチン単発タスク（`target_date` が前日）のうち、前日の一時削除・前日の完了ログ・現在の実行中タイマーのいずれも無いものを返します。
+- `yesterdayUnfinished` は前日 1 日分の非ルーチン単発タスク（`target_date` が前日）のうち、前日の一時削除・前日の完了ログ・現在の実行中タイマーのいずれも無いものを返します。`target_date` の無いタスクは、ノートを作った日が前日で `tco list <前日>` に出ていても入りません。
 
 **JSON出力例：**
 
