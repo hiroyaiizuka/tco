@@ -2,7 +2,7 @@ import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, 
 import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
-import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
+import { canWriteFile, canWriteInPlace, nearestExistingAncestor, permissionDenied } from '../utils/writable.js';
 import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
 import { pinFolder } from '../utils/folderIdentity.js';
 import type { FolderState } from './folderNames.js';
@@ -363,6 +363,11 @@ export class VaultService {
   async canWrite(vaultRelativePath: string): Promise<boolean> {
     const absPath = this.resolve(vaultRelativePath);
     return canWriteFile(existsSync(absPath) ? realpathSync(absPath) : absPath);
+  }
+
+  /** Fail, as writeFile would, on a file it could not write. Writes nothing. */
+  async assertWritable(vaultRelativePath: string): Promise<void> {
+    if (!(await this.canWrite(vaultRelativePath))) throw permissionDenied(this.resolve(vaultRelativePath));
   }
 
   /** Whether appendFile could add to this file, which it does in place. Writes nothing. */

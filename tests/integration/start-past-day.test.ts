@@ -177,17 +177,42 @@ describe('tco start from a past day', () => {
     });
   });
 
-  itUnlessRoot('takes the timer back when the note is read-only', async () => {
-    const task = await clearedTask(box);
-    await chmod(box.path(task.notePath), 0o444);
-    const note = fileAt(box, task.notePath);
+  describe('a note that cannot be moved to today, as tco sees before it saves anything', () => {
+    itUnlessRoot('saves no timer when the note is read-only', async () => {
+      const task = await clearedTask(box);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      await chmod(box.path(task.notePath), 0o444);
+      const before = diskTree(box);
 
-    const run = await startPast(task);
+      const run = await startPast(task);
 
-    expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
-    expect(timers(box)).toEqual([]);
-    expect(fileAt(box, task.notePath)).toEqual(note);
-    await chmod(box.path(task.notePath), 0o644);
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+      expect(run.body.error).toContain('permission denied');
+      expect(diskTree(box)).toEqual(before);
+      await chmod(box.path(task.notePath), 0o644);
+    });
+
+    it('saves no timer when tco cannot write target_date into its frontmatter', async () => {
+      const task = await clearedTask(box);
+      await box.writeJson(RUNNING, [otherTimer(task.today)]);
+      const { frontmatterService } = await box.services();
+      const { frontmatter } = frontmatterService.noteFromText(await box.readText(task.notePath));
+      await box.write(task.notePath, `---\n${JSON.stringify(frontmatter, null, 2)}\n---\n`);
+      expect(await rowsOn(task.madeDay, task)).toEqual(['idle']);
+      const before = diskTree(box);
+
+      const run = await startPast(task);
+
+      expect(run).toEqual({
+        exitCode: 1,
+        body: {
+          success: false,
+          error: 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.',
+          code: 'io_error',
+        },
+      });
+      expect(diskTree(box)).toEqual(before);
+    });
   });
 
   it('still says that the timer may be left when the month\'s state file cannot be written either', async () => {

@@ -3,11 +3,11 @@ import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import type { PastDayStart } from './pastDayStart.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { PastDayStart } from './pastDayStart.js';
 import {
   resolveTaskDisplayTitle,
   type ProjectNoteSyncService,
@@ -62,8 +62,6 @@ export interface StopResult {
  * Both then touch the month's `-state.json` so an open Obsidian reloads its board.
  */
 export class TaskExecutionService {
-  private readonly pastDayStart: PastDayStart;
-
   constructor(
     private readonly configService: ConfigService,
     private readonly taskLoaderService: TaskLoaderService,
@@ -74,9 +72,8 @@ export class TaskExecutionService {
     private readonly dayStateService: DayStateService,
     private readonly sectionConfig: SectionConfigService,
     private readonly projectNoteSyncService: ProjectNoteSyncService,
-  ) {
-    this.pastDayStart = new PastDayStart(taskLoaderService, frontmatterService, runningTaskService, dayStateService);
-  }
+    private readonly pastDayStart: PastDayStart,
+  ) {}
 
   /**
    * Start `taskId` as listed on `boardDate`. The timer always runs on today's
@@ -161,6 +158,7 @@ export class TaskExecutionService {
     const aiTask = isAiTask(task.frontmatter);
     if (aiTask && !timerOnly) throw new AiTaskStartRefused(displayTitle(task));
     const todayKey = formatDate(now);
+    const move = checked && await this.pastDayStart.planMove(checked, todayKey);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
     const record: RunningTaskRecord = {
@@ -175,7 +173,7 @@ export class TaskExecutionService {
       taskId,
     };
     await this.runningTaskService.add(record);
-    if (checked) await this.pastDayStart.move(checked, record, target.date, now);
+    if (move) await this.pastDayStart.move(move, record, target.date, now);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {

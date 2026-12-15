@@ -1,9 +1,9 @@
 import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import type { DayStateService } from './DayStateService.js';
-import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import type { VaultFileSnapshot } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
+import { setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing } from '../utils/unreadable.js';
 
@@ -15,15 +15,21 @@ export interface CheckedTask {
   read: VaultFileSnapshot;
 }
 
+/** The checked note with its new target_date, not written yet. */
+export interface PlannedMove {
+  read: VaultFileSnapshot;
+  text: string;
+}
+
 /**
- * What `tco start` does besides the timer for a task listed on a past day: `check` before the timer is saved, `move`
- * (the note's target_date to today) after. The note comes last because it cannot be put back as it was: the plugin
- * lists a task without target_date on the day its file was made, and any rewrite makes a new file.
+ * What `tco start` does besides the timer for a task listed on a past day: `check` and `planMove` before the timer is
+ * saved, `move` (the note's target_date to today) after. The note comes last because it cannot be put back as it was:
+ * the plugin lists a task without target_date on the day its file was made, and any rewrite makes a new file.
  */
 export class PastDayStart {
   constructor(
+    private readonly vault: VaultService,
     private readonly taskLoaderService: TaskLoaderService,
-    private readonly frontmatterService: FrontmatterService,
     private readonly runningTaskService: RunningTaskService,
     private readonly dayStateService: DayStateService,
   ) {}
@@ -53,10 +59,18 @@ export class PastDayStart {
       `nothing was written. Look at "tco list ${date}" and start the task again.`);
   }
 
-  /** Move the checked note from the past day `from` to the timer's day; when it cannot be written, take the timer back. */
-  async move({ read }: CheckedTask, timer: RunningTaskRecord, from: string, now: Date): Promise<void> {
+  /** The move of the checked note to `day`. Fails, with nothing written, on a note that tco cannot edit or may not write. */
+  async planMove({ task, read }: CheckedTask, day: string): Promise<PlannedMove> {
+    const text = setFrontmatterKeys(read.content, [['target_date', day]]);
+    if (text !== read.content) await this.vault.assertWritable(task.filePath);
+    return { read, text };
+  }
+
+  /** Write the move planned for the timer's note, from the past day `from`; when it cannot be written, take the timer back. */
+  async move({ read, text }: PlannedMove, timer: RunningTaskRecord, from: string, now: Date): Promise<void> {
+    if (text === read.content) return;
     try {
-      await this.frontmatterService.updateFrontmatter(timer.taskPath, { target_date: timer.date }, read);
+      await this.vault.writeFileIfUnchanged(timer.taskPath, text, read);
     } catch (err) {
       const changed = err instanceof TcoError && err.code === 'conflict';
       const cause = changed ? `${timer.taskPath} changed while tco was starting ${timer.taskId}, so tco left it as it is` : reasonOf(err);

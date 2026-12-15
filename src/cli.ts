@@ -14,6 +14,7 @@ import { RunningTaskService } from './services/RunningTaskService.js';
 import { ExecutionLogService } from './services/ExecutionLogService.js';
 import { TaskExecutionService } from './services/TaskExecutionService.js';
 import { CommentService } from './services/CommentService.js';
+import { PastDayStart } from './services/pastDayStart.js';
 import { ProjectNoteSyncService } from './services/ProjectNoteSyncService.js';
 import { TaskDuplicateService } from './services/TaskDuplicateService.js';
 import { TaskResetService } from './services/TaskResetService.js';
@@ -147,6 +148,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     dayStateService,
     sectionConfig,
     projectNoteSyncService,
+    new PastDayStart(vault, taskLoaderService, runningTaskService, dayStateService),
   );
   const commentService = new CommentService(
     configService,

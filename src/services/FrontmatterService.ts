@@ -1,6 +1,6 @@
 import matter from 'gray-matter';
 import yaml from 'js-yaml';
-import type { VaultFileSnapshot, VaultService } from './VaultService.js';
+import type { VaultService } from './VaultService.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -62,21 +62,14 @@ export class FrontmatterService {
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
-   *
-   * With `read`, the note is written from that version and only over it
-   * (VaultService.writeFileIfUnchanged): what another writer put there since
-   * stays, as a conflict.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
-    read?: VaultFileSnapshot,
   ): Promise<void> {
-    const raw = read?.content ?? await this.vault.readFile(vaultRelativePath);
+    const raw = await this.vault.readFile(vaultRelativePath);
     const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next === raw) return;
-    if (read) await this.vault.writeFileIfUnchanged(vaultRelativePath, next, read);
-    else await this.vault.writeFile(vaultRelativePath, next);
+    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
   }
 
   /**
