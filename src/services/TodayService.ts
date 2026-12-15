@@ -8,6 +8,7 @@ import type { AiRunLogService, AiRunSummary } from './AiRunLogService.js';
 import type { GoalNote, GoalService, GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectService, ProjectWarning } from './ProjectService.js';
 import type { GoalStatus } from './goalConfig.js';
+import { notesOfRecords } from './notesOfRecords.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { goalSections } from './goalSections.js';
 import { shortenGoalField } from './aiContextPrompt.js';
@@ -373,18 +374,20 @@ export class TodayService {
     now: Date,
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
-    const started = [
-      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey), ...today.executions, ...runningRecords,
+    const records = [
+      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey), ...today.executions,
+      ...today.instances.filter(row => row.state === 'idle')
+        .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
     ];
-    const openToday = new Set(today.instances.filter(row => row.state === 'idle').map(row => row.task.filePath));
+    const doneOrOpenToday = new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
     const unfinished: TodayUnfinishedTask[] = [];
 
     for (const task of today.tasks) {
       if (task.isRoutine === true) continue;
       if (!this.taskLoaderService.isDueOn(task, yesterdayKey, now)) continue;
       if (this.taskLoaderService.isTakenOffOn(task, yesterdayKey, yesterdayState)) continue;
-      if (openToday.has(task.filePath)) continue;
-      if (started.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId))) continue;
+      if (doneOrOpenToday.has(task.filePath)) continue;
+      if (runningRecords.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId))) continue;
 
       unfinished.push({
         taskId: task.taskId ?? null,

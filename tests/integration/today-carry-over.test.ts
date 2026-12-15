@@ -185,6 +185,83 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
     });
   });
 
+  // Whose run, timer or row it is: notesOfRecords.test.ts has each rule; these go through the vault.
+  describe('when the log and the notes no longer agree', () => {
+    const putNote = (name: string, fields: string[]): Promise<void> =>
+      box.write(notePath(name), ['---', ...fields, 'tags:', '  - task', '---', ''].join('\n'));
+    const putRun = (date: string, name: string, taskId?: string): Promise<void> => box.writeJson(`${LOG}/2026-12-tasks.json`, {
+      taskExecutions: {
+        [date]: [{
+          taskId, taskPath: notePath(name), taskTitle: name, instanceId: `${taskId ?? notePath(name)}::${date}`,
+          startTime: '09:00:00', stopTime: '09:10:00', isCompleted: true,
+        }],
+      },
+    });
+    const namesOn = async (date: string): Promise<string[]> =>
+      (await box.list(date)).filter(row => !row.isRoutine).map(row => `${String(row.name)} ${String(row.state)}`).sort();
+    const carriedNames = async (): Promise<string[]> => (await carriedOver()).map(task => task.name);
+
+    it.each([YESTERDAY, TODAY])('keeps an open copy that kept its taskId when the note it came from was done on %s', async doneOn => {
+      await putNote('original', ['taskId: tc-task-one', `target_date: ${doneOn}`]);
+      await putNote('copy', ['taskId: tc-task-one', DATED]);
+      await putRun(doneOn, 'original', 'tc-task-one');
+
+      expect(await namesOn(doneOn)).toContain('original done');
+      expect(await namesOn(YESTERDAY)).toContain('copy idle');
+      expect(await carriedNames()).toEqual(['copy']);
+    });
+
+    it('keeps a new note at the path of one done yesterday and renamed since', async () => {
+      await putNote('memo-old', ['taskId: tc-task-one', DATED]);
+      await putNote('memo', ['taskId: tc-task-two', UNDATED]);
+      expect(await carriedNames()).toEqual(['memo', 'memo-old']);
+
+      await putRun(YESTERDAY, 'memo', 'tc-task-one');
+
+      expect(await carriedNames()).toEqual(['memo']);
+    });
+
+    it.each([YESTERDAY, TODAY])('leaves out both notes a timer of %s may be of, after a rename and a new note at the old path', async date => {
+      await putNote('memo-old', ['taskId: tc-task-one', DATED]);
+      await putNote('memo', ['taskId: tc-task-two', UNDATED]);
+      await box.writeJson(`${LOG}/running-task.json`, [{
+        date, taskId: 'tc-task-one', taskPath: notePath('memo'), taskTitle: 'memo', slotKey: 'none',
+        startTime: at(date, '09:30').toISOString(), instanceId: `tc-task-one::${date}`,
+      }]);
+
+      expect(await carriedNames()).toEqual([]);
+    });
+
+    it('leaves out a note done yesterday whose taskId is not the one in the log, as two synced devices can give it two', async () => {
+      await putNote('memo', ['taskId: tc-task-two', UNDATED]);
+      expect(await carriedNames()).toEqual(['memo']);
+
+      await putRun(YESTERDAY, 'memo', 'tc-task-one');
+
+      expect(await namesOn(YESTERDAY)).toEqual(['memo done']);
+      expect(await carriedNames()).toEqual([]);
+    });
+
+    it('leaves out a renamed note whose duplicate on today\'s list still has the old path', async () => {
+      await putNote('renamed', ['taskId: tc-task-one', DATED]);
+      await box.writeJson(`${LOG}/2026-12-state.json`, {
+        days: {
+          [TODAY]: {
+            duplicatedInstances: [{
+              instanceId: `tc-task-one_${TODAY}_dup-1`, originalPath: notePath('old-name'), originalTaskId: 'tc-task-one',
+              slotKey: 'none', timestamp: NOW.getTime(), createdMillis: NOW.getTime(),
+            }],
+          },
+        },
+        metadata: { version: '1.0' },
+      });
+
+      expect(await namesOn(YESTERDAY)).toEqual(['renamed idle']);
+      expect(await namesOn(TODAY)).toEqual(['old-name idle']);
+      expect(await carriedNames()).toEqual([]);
+    });
+  });
+
   it('leaves out a note whose frontmatter does not parse and gives the rest', async () => {
     await note('undated-open', [UNDATED]);
     await box.write(notePath('broken'), `---\ntaskId: tc-task-broken\n${UNDATED}\ntitle: "unclosed\n---\n`);

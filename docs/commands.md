@@ -111,7 +111,7 @@ tco today --json
   - 今日の一覧に未完了の行があるタスク（今日の一覧に複製した、など）。今日の行は `groups` にあります。
   - 前日の一覧に、複製だけが未完了で残っているタスク。`tco list <前日>` には出ますが、`yesterdayUnfinished` には出ません。
 - 終えた後に一覧から完了の行を消したタスクも、`yesterdayUnfinished` には出ません（`tco delete` は完了ログを残すためです）。今日終えて今日の行を消したタスクは、前日の一覧には `idle` で出ています。
-- 終えたかどうかは、完了ログのノートのパスか `taskId` で見ます。`tco list` は、表示名が同じノートが 2 つある時や、終えた後にノートを改名した時に、完了の行を別のノートに付けたり付け損ねたりすることがあり（[LEV-517](https://linear.app/leversco/issue/LEV-517)）、その時は `yesterdayUnfinished` と答えが違います。
+- 終えたかどうかは、完了ログ 1 件ごとに、どのノートの物かを 1 つに決めて見ます。ログのパスにあるノートです。ただし、ログの `taskId` を持つノートが別の場所にだけある時（移動・改名の後など）は、そのノートです。表示名では探しません。`tco list` は、表示名が同じノートが 2 つある時や、終えた後にノートを改名した時に、完了の行を別のノートに付けたり付け損ねたりすることがあり（[LEV-517](https://linear.app/leversco/issue/LEV-517)）、その時は `yesterdayUnfinished` と答えが違います。
 - 完了ログは前日と今日の分だけを見ます。もっと前に終えた `target_date` の無いタスクでも、ノートの作成時刻が前日に変わると（前日の `tco edit` など。[LEV-520](https://linear.app/leversco/issue/LEV-520)）、`tco list <前日>` に `idle` で出て、`yesterdayUnfinished` にも入ります。
 - `yesterdayUnfinished` の `targetDate` は、やり残した日です。いつも `yesterdayDate` と同じ日付が入ります。ノートに `target_date` が無いタスクにも入るので、ノートに予定日がある印にはなりません。ノートの予定日は `tco show <taskId> --json` の `targetDate`（無ければ `null`）で確かめます。
 
