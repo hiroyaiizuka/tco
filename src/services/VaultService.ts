@@ -5,7 +5,6 @@ import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, 
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor } from '../utils/writable.js';
 import { FolderChangedError, withFileLock, type LockTiming } from '../utils/fileLock.js';
 import { pinFolder } from '../utils/folderIdentity.js';
-import { keepFileAs, type KeptFile } from '../utils/keptFile.js';
 import type { FolderState } from './folderNames.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing, UnreadableError } from '../utils/unreadable.js';
@@ -257,32 +256,14 @@ export class VaultService {
   }
 
   /**
-   * Keep the file at the path under a second name beside it (a hard link with a hidden name, which is no note) while
-   * tco rewrites it, so the rewrite can be taken back with the file itself and not a new file of the same text: its
-   * bytes, its mode and its birth time, the day the plugin lists a task without target_date on (writeFile renames a
-   * new file over the old one). Throws FileNotKeptError, making nothing, where the file system has no hard links, and
-   * conflict when the file is gone.
-   */
-  async keepFile(vaultRelativePath: string): Promise<KeptFile> {
-    try {
-      const targetPath = realpathSync(this.resolve(vaultRelativePath));
-      return await keepFileAs(targetPath, tempPathFor(targetPath));
-    } catch (err) {
-      throw isMissing(err) ? casConflict(vaultRelativePath) : err;
-    }
-  }
-
-  /**
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
-   * modified or deleted since the snapshot was taken, or, with `kept`, if the
-   * path no longer names the file kept for it.
+   * modified or deleted since the snapshot was taken.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot,
-    kept?: KeptFile,
   ): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     let targetPath: string;
@@ -306,7 +287,6 @@ export class VaultService {
       if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
         throw casConflict(vaultRelativePath);
       }
-      if (kept && !(await kept.isAtPath())) throw casConflict(vaultRelativePath);
       return currentStat.mode & 0o7777;
     };
 

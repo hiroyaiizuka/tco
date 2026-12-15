@@ -1,7 +1,6 @@
-import { basename, isAbsolute, join, relative, sep } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 import { sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
-import type { KeptFile } from '../utils/keptFile.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -140,24 +139,6 @@ export class PlannedVaultService extends VaultService {
     await this.assertWritable(vaultRelativePath);
     this.plan.record('write', this.resolve(vaultRelativePath), content);
     this.overlay.set(this.resolve(vaultRelativePath), content);
-  }
-
-  /** No second name on disk: putting back brings back what this run saw at the path before it was kept. */
-  override async keepFile(vaultRelativePath: string): Promise<KeptFile> {
-    const absPath = this.resolve(vaultRelativePath);
-    if (!this.fileExists(vaultRelativePath)) throw notFound(absPath);
-    await this.assertWritable(vaultRelativePath);
-    const planned = this.overlay.get(absPath);
-    return {
-      name: basename(absPath),
-      isAtPath: async () => true,
-      isKept: async () => true,
-      putBack: async () => {
-        if (planned === undefined) this.overlay.delete(absPath);
-        else this.overlay.set(absPath, planned);
-      },
-      release: async () => {},
-    };
   }
 
   override async writeFileIfUnchanged(

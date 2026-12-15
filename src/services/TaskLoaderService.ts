@@ -1,5 +1,5 @@
 import type { TaskData, TaskInstance, DayState, TaskLogEntry } from '../types/index.js';
-import type { VaultService } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
@@ -150,11 +150,20 @@ export class TaskLoaderService {
     return notes;
   }
 
-  /** The task a note's text holds, with its file's birth time, as readTaskNotes reads both; throws when it does not parse. */
-  async readTaskText(filePath: string, raw: string): Promise<TaskData> {
-    const task = this.buildTaskData(filePath, this.frontmatterService.parseString(raw).data);
-    const fileCreated = await readFileCreated(this.vault, task, raw, false);
-    return fileCreated ? { ...task, fileCreated } : task;
+  /**
+   * One note as it is now: the version read, for writing only over that one, and the task it holds, or null when its
+   * frontmatter does not parse. A birth time tco cannot read is an error when the task's day is asked (isDueOn).
+   */
+  async readTask(filePath: string): Promise<{ read: VaultFileSnapshot; task: TaskData | null }> {
+    const read = await this.vault.readFileWithSnapshot(filePath);
+    let task: TaskData;
+    try {
+      task = this.buildTaskData(filePath, this.frontmatterService.parseString(read.content).data);
+    } catch {
+      return { read, task: null };
+    }
+    const fileCreated = await readFileCreated(this.vault, task, read.content, true);
+    return { read, task: fileCreated ? { ...task, fileCreated } : task };
   }
 
   /**

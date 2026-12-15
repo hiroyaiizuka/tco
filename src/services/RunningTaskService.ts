@@ -13,6 +13,9 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
     typeof record.startTime === 'string';
 }
 
+/** How often takeBack reads the file again when another writer changed it in between. */
+const TAKE_BACK_TRIES = 3;
+
 /**
  * `<log>/running-task.json`: the array of timers that are running now. The
  * plugin restores them on every reload (RunningTasksService.restoreForDate).
@@ -53,6 +56,31 @@ export class RunningTaskService {
     await this.vault.writeFile(this.dataPath, JSON.stringify(entries, null, 2));
   }
 
+  /**
+   * Take back the record `add` wrote: one entry of that very start, whatever path and title it has by now (Obsidian
+   * rewrites both when the note is renamed), and only over the file as read, so what others save meanwhile stays.
+   * Returns false, writing nothing, when no such entry is there any more.
+   */
+  async takeBack(added: RunningTaskRecord): Promise<boolean> {
+    for (let tries = 0; tries < TAKE_BACK_TRIES; tries += 1) {
+      if (!this.vault.fileExists(this.dataPath)) return false;
+      const read = await this.vault.readFileWithSnapshot(this.dataPath);
+      const entries = this.parseEntries(read.content);
+      const own = entries.findIndex(entry => isRunningTaskRecord(entry) &&
+        entry.date === added.date && entry.startTime === added.startTime &&
+        entry.instanceId === added.instanceId && entry.taskId === added.taskId);
+      if (own < 0) return false;
+      const kept = entries.filter((_entry, index) => index !== own);
+      try {
+        await this.vault.writeFileIfUnchanged(this.dataPath, JSON.stringify(kept, null, 2), read);
+        return true;
+      } catch (err) {
+        if (!(err instanceof TcoError && err.code === 'conflict')) throw err;
+      }
+    }
+    throw new TcoError('conflict', `${this.dataPath} kept changing while tco was updating it`);
+  }
+
   /** Remove the entries `match` selects; returns how many went. */
   async remove(match: (record: RunningTaskRecord) => boolean): Promise<number> {
     const entries = await this.readEntries();
@@ -79,7 +107,10 @@ export class RunningTaskService {
    */
   private async readEntries(): Promise<unknown[]> {
     if (!this.vault.fileExists(this.dataPath)) return [];
-    const raw = await this.vault.readFile(this.dataPath);
+    return this.parseEntries(await this.vault.readFile(this.dataPath));
+  }
+
+  private parseEntries(raw: string): unknown[] {
     if (raw.trim().length === 0) return [];
     let parsed: unknown;
     try {

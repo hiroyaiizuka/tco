@@ -267,9 +267,9 @@ describe('tco start from a past day while others write (LEV-516)', () => {
       const task = await datedTask();
       const second = otherTimer(task.today, 'second');
       failing('writeFile', task.notePath);
-      // The first read of the timers after tco saved its own is the one for taking it back.
+      // To take its timer back tco reads the file between two stats; the other writer gets in right after the second.
       after('rename', RUNNING, () => {
-        after('readFile', RUNNING, () => writeFileSync(box.path(RUNNING), JSON.stringify([...timers(box), second]), 'utf-8'));
+        after('stat', RUNNING, () => writeFileSync(box.path(RUNNING), JSON.stringify([...timers(box), second]), 'utf-8'), 2);
       });
 
       const run = await startPast(task);
@@ -293,6 +293,33 @@ describe('tco start from a past day while others write (LEV-516)', () => {
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(box.exists(renamed)).toBe(true);
       expect(box.exists(task.notePath)).toBe(false);
+    });
+
+    it('takes one timer back when another tco started the task in the same instant', async () => {
+      const task = await datedTask();
+      failing('writeFile', task.notePath);
+      after('rename', RUNNING, () => writeFileSync(box.path(RUNNING), JSON.stringify([...timers(box), timers(box)[1]]), 'utf-8'));
+
+      const run = await startPast(task);
+
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
+      expect(timers(box)).toEqual([otherTimer(task.today), expect.objectContaining({ taskId: task.taskId })]);
+    });
+
+    it('says its timer may be running when the timers change each time tco is about to take it back', async () => {
+      const task = await datedTask();
+      const saveAnother = (): void => {
+        writeFileSync(box.path(RUNNING), JSON.stringify([...timers(box), otherTimer(task.today, `other ${timers(box).length}`)]), 'utf-8');
+        after('readFile', RUNNING, saveAnother);
+      };
+      failing('writeFile', task.notePath);
+      after('rename', RUNNING, () => after('readFile', RUNNING, saveAnother));
+
+      const run = await startPast(task);
+
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+      expect(String(run.body.error)).toContain(`started: ${RUNNING} kept changing while tco was updating it. A timer of ${task.taskId} may still be running`);
+      expect(timers(box).filter(timer => timer.taskId === task.taskId)).toHaveLength(1);
     });
 
     it('leaves a timer of the same task that was started again meanwhile, and says it may be running', async () => {

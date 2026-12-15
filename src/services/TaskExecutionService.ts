@@ -2,11 +2,12 @@ import type { ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLo
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
-import type { FrontmatterChange, FrontmatterService, KeepFile } from './FrontmatterService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import type { VaultFileSnapshot } from './VaultService.js';
 import {
   resolveTaskDisplayTitle,
   type ProjectNoteSyncService,
@@ -17,9 +18,9 @@ import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
-import { FileNotKeptError } from '../utils/keptFile.js';
 import { isValidTaskId } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing } from '../utils/unreadable.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -151,46 +152,32 @@ export class TaskExecutionService {
     now: Date,
     timerOnly: boolean,
   ): Promise<StartResult> {
-    const aiTask = isAiTask(target.task.frontmatter);
-    if (aiTask && !timerOnly) throw new AiTaskStartRefused(displayTitle(target.task));
+    // A start from a past day rewrites the note, so it goes by the note as it is now, not as the list read it.
+    const checked = crossDay ? await this.checkStillThatDay(target, taskId, now) : undefined;
+    const task = checked?.task ?? target.task;
+    const aiTask = isAiTask(task.frontmatter);
+    if (aiTask && !timerOnly) throw new AiTaskStartRefused(displayTitle(task));
     const todayKey = formatDate(now);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
     const record: RunningTaskRecord = {
       date: todayKey,
-      taskTitle: target.task.name,
-      taskPath: target.task.filePath,
+      taskTitle: task.name,
+      taskPath: task.filePath,
       startTime: now.toISOString(),
       slotKey,
       ...(target.slotKey !== slotKey ? { originalSlotKey: target.slotKey } : {}),
       instanceId,
-      isRoutine: target.task.isRoutine === true,
+      isRoutine: task.isRoutine === true,
       taskId,
     };
-    if (crossDay) {
-      // As the plugin does: the task moves to today, then its timer starts there.
-      const move = await this.moveToToday(target, taskId, now);
-      try {
-        await this.runningTaskService.add(record);
-      } catch (err) {
-        const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-        try {
-          await move.undo();
-        } catch (undoError) {
-          throw new TcoError('io_error', `${message(err)} (tco could not put ${target.task.filePath} back by itself: ${message(undoError)}. ` +
-            'Check the note as it is now.)');
-        }
-        throw err;
-      }
-      await move.settle();
-    } else {
-      await this.runningTaskService.add(record);
-    }
+    await this.runningTaskService.add(record);
+    if (checked) await this.moveToToday(record, target.date, checked.read);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {
       taskId,
-      title: displayTitle(target.task),
+      title: displayTitle(task),
       instanceId,
       date: todayKey,
       startTime: formatTimeHMS(now),
@@ -345,32 +332,51 @@ export class TaskExecutionService {
   }
 
   /**
-   * Write today's target_date into the note of a task started from a past day. The plugin lists a task without one
-   * (not a routine) on the day its file was made, even where tco reads a createdMillis first; a rewrite (a new file
-   * renamed over the note) would make that day today even if the timer then failed. So its file is kept to put back.
-   * Where the file system cannot keep it, nothing is written if tco reads that day too (fileCreated); a task tco lists
-   * by createdMillis keeps its day in tco, and starts as it did before notes were kept, its text alone put back.
-   * All of it goes by the text that is rewritten: another writer may have changed the note since the task was found.
+   * The note of a task found on a past day, read again right before the start writes anything, with the version read.
+   * Another writer may have changed it since: it must still be that task, on that day's list, a routine or not as it
+   * was. Whether it is an AI task is for the caller to judge by what this returns.
    */
-  private async moveToToday(target: TaskInstance, taskId: string, now: Date): Promise<FrontmatterChange> {
-    const path = target.task.filePath;
-    const todayKey = formatDate(now);
-    const keepFile = async (raw: string): Promise<KeepFile> => {
-      const task = await this.taskLoaderService.readTaskText(path, raw).catch(() => undefined);
-      if (task?.taskId !== taskId || task.isRoutine !== target.task.isRoutine || !this.taskLoaderService.isDueOn(task, target.date, now)) {
-        throw new TcoError('conflict', `${path} changed after tco found ${taskId} on ${target.date}, and is not that day's task as it was; ` +
-          `nothing was written. Look at "tco list ${target.date}" and start the task again.`);
-      }
-      if (task.isRoutine || task.frontmatter.target_date) return 'no';
-      return task.fileCreated ? 'must' : 'if-possible';
-    };
+  private async checkStillThatDay(target: TaskInstance, taskId: string, now: Date): Promise<{ task: TaskData; read: VaultFileSnapshot }> {
+    const { date, task: { filePath, isRoutine } } = target;
     try {
-      return await this.frontmatterService.updateFrontmatter(path, { target_date: todayKey }, keepFile);
+      // The day's state from the disk too, not as cached: tco delete takes a task off its day there.
+      this.dayStateService.clearCache();
+      const dayState = await this.dayStateService.loadDay(date);
+      const { task, read } = await this.taskLoaderService.readTask(filePath);
+      if (task?.taskId === taskId && task.isRoutine === isRoutine && this.taskLoaderService.isDueOn(task, date, now) &&
+        !this.taskLoaderService.isTakenOffOn(task, date, dayState)) return { task, read };
     } catch (err) {
-      if (!(err instanceof FileNotKeptError)) throw err;
-      throw new TcoError('io_error', `${path} has no target_date, so the plugin lists it on the day its file was made; tco could not ` +
-        `keep that file (${err.message}) to put it back should the start fail, so nothing was written. Where the file system ` +
-        `has no hard links, move the task to today first (tco move ${taskId} --from ${target.date} --date ${todayKey}), then start it.`);
+      if (!isMissing(err)) {
+        throw new TcoError('io_error', `tco could not check that ${taskId} is still on ${date}, so nothing was written: ${reasonOf(err)}. ` +
+          'Start the task again once tco can read it.');
+      }
+    }
+    throw new TcoError('conflict', `${filePath} changed after tco found ${taskId} on ${date}, and is not that day's task as it was; ` +
+      `nothing was written. Look at "tco list ${date}" and start the task again.`);
+  }
+
+  /**
+   * Move the note of a task started from the past day `from` to today (target_date), once its timer is saved: a note
+   * cannot be put back as it was. The plugin lists a task without target_date on the day its file was made, and any
+   * rewrite makes a new file. When the note cannot be written, the timer is what goes again.
+   */
+  private async moveToToday(record: RunningTaskRecord, from: string, read: VaultFileSnapshot): Promise<void> {
+    const { date, taskId, taskPath } = record;
+    const { dataPath } = this.runningTaskService;
+    try {
+      await this.frontmatterService.updateFrontmatter(taskPath, { target_date: date }, read);
+    } catch (err) {
+      const changed = err instanceof TcoError && err.code === 'conflict';
+      const cause = changed ? `${taskPath} changed while tco was starting ${taskId}, so tco left it as it is` : reasonOf(err);
+      const stays = await this.runningTaskService.takeBack(record)
+        .then(taken => (taken ? null : `it is not in ${dataPath} any more as tco wrote it`), reasonOf);
+      if (stays !== null) {
+        throw new TcoError('io_error', `${cause} (tco could not take back the timer it had started: ${stays}. A timer of ${taskId} ` +
+          `may still be running in ${dataPath}, and tco did not move ${taskPath}. See "tco list ${date}"; ` +
+          `"tco reset ${taskId} --date ${date}" takes the timer away.)`);
+      }
+      if (!changed) throw err;
+      throw new TcoError('conflict', `${cause} and took back the timer it had started. Look at "tco list ${from}" and start the task again.`);
     }
   }
 
@@ -462,6 +468,9 @@ export class TaskExecutionService {
       : `Task ${taskId} is not running on ${boardDate}.`);
   }
 }
+
+/** An error's message as part of a longer one, without the full stop it may end with. */
+const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err)).replace(/\.$/u, '');
 
 /**
  * How to run a task again the day it already ran: the plugin's "Duplicate

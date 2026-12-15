@@ -1,4 +1,5 @@
 import { chmod } from 'node:fs/promises';
+import { moveCommand } from '../../src/commands/move';
 import { itUnlessRoot } from '../permissions';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli, diskTree, hiddenInTaskFolder } from './externalHarness';
@@ -135,6 +136,41 @@ describe('tco start from a past day', () => {
       ]);
       expect(refused).toMatchObject({ exitCode: 1, body: { success: false, code: 'readonly' } });
       expect(diskTree(box)).toEqual(tree);
+    });
+  });
+
+  describe('a timer left without its note moved, the day after', () => {
+    let task: PastTask;
+    let tomorrow: Date;
+    beforeEach(async () => {
+      task = await taskOfKind(box, 'a task with target_date');
+      const note = failing('rename', task.notePath, 1);
+      const takingBack = failing('writeFile', RUNNING, 2);
+      await startPast(task);
+      expect([note.ran, takingBack.ran]).toEqual([true, true]);
+      tomorrow = new Date(at(task.today, '09:00:00').getTime() + 24 * 60 * 60 * 1000);
+    });
+
+    it('goes on with tco move and tco stop to the day it started on, which a second start names', async () => {
+      const again = await box.start(task.taskId, tomorrow, task.madeDay);
+      await moveCommand(await box.services(), task.taskId, { json: true, from: task.madeDay, date: task.today }, tomorrow);
+      const stopped = await box.stop(task.taskId, tomorrow, task.today);
+
+      expect(again.body).toMatchObject({ success: true, alreadyRunning: true, date: task.today });
+      expect(stopped.body).toMatchObject({ success: true, date: task.today });
+      expect(await rowsOn(task.madeDay, task)).toEqual([]);
+      expect(await rowsOn(task.today, task)).toEqual(['done']);
+      expect(timers(box)).toEqual([]);
+    });
+
+    it('goes back with tco reset on that day, and starts again', async () => {
+      const reset = await box.reset(task.taskId, tomorrow, { date: task.today });
+
+      expect(reset.body).toMatchObject({ success: true, date: task.today });
+      expect(timers(box)).toEqual([]);
+      expect(await rowsOn(task.madeDay, task)).toEqual(['idle']);
+      expect((await box.start(task.taskId, tomorrow, task.madeDay)).body).toMatchObject({ success: true, alreadyRunning: false });
+      expect(timers(box)).toHaveLength(1);
     });
   });
 
