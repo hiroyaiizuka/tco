@@ -107,16 +107,24 @@ export class RunningTaskService {
 
   /**
    * Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went.
+   * A `conflict`, with nothing written, when none is there but the same start still is, under another path or date.
    * `saved`: what the command wrote before this, for the error.
    */
   async removeRecords(records: RunningTaskRecord[], saved = ''): Promise<number> {
-    return this.update(TRIES, `${this.dataPath} kept changing, so tco took no timer out of it: the timer may still be running.${saved}`, async read => {
+    const gaveUp = `${this.dataPath} kept changing, so tco took no timer out of it: the timer may still be running.${saved}`;
+    return this.update(TRIES, gaveUp, async read => {
       const entries = read ? this.parseEntries(read.content) : [];
       const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record =>
         entry.date === record.date && entry.startTime === record.startTime &&
         entry.taskPath === record.taskPath && entry.instanceId === record.instanceId)));
       const removed = entries.length - kept.length;
-      return removed > 0 ? { entries: kept, result: removed } : { result: 0 };
+      if (removed > 0) return { entries: kept, result: removed };
+      // Only an id names the start: timers without one may be other tasks' that began at the same moment.
+      const changed = entries.some(entry => isRunningTaskRecord(entry) &&
+        typeof entry.instanceId === 'string' && entry.instanceId !== '' &&
+        records.some(record => entry.instanceId === record.instanceId && entry.startTime === record.startTime));
+      if (changed) throw new TcoError('conflict', gaveUp);
+      return { result: 0 };
     });
   }
 
