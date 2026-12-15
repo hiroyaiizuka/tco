@@ -1,0 +1,139 @@
+import { unlink } from 'node:fs/promises';
+import { basename } from 'node:path';
+import { aiLogsCommand } from '../../src/commands/aiLogs';
+import { doctorCommand } from '../../src/commands/doctor';
+import { ExecutionSandbox, at } from './execution-sandbox';
+
+const DAY = '2026-02-26';
+const NOW = at(DAY, '12:00:00');
+const LOGS = 'TaskChute/AI/Logs';
+const MONTH = `${LOGS}/2026-02`;
+const TASK = 'tc-task-digest';
+const TASK_PATH = 'TaskChute/Task/digest.md';
+const OTHER = 'tc-task-other';
+const RUN = 'ai-run-1772067600000-1';
+const REPORT = `${LOGS}/${RUN}.report.json`;
+const NONE = { outcome: null, summary: null, artifacts: [] };
+
+const note = (taskId: string): string => `---\ntaskId: ${taskId}\ntarget_date: "${DAY}"\nai_task: true\n---\n\n#task\n`;
+
+const reportOf = (fields: Record<string, unknown> = {}): string => JSON.stringify({
+  schemaVersion: 1, runId: RUN, taskId: TASK, outcome: 'failed', summary: '権限が無い\n2 行目', artifacts: ['a.md', 'https://example.com'],
+  reportedAt: '2026-02-26T01:00:00.000Z', ...fields,
+});
+
+describe('the report of a run in tco show and tco ai logs', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(async () => {
+    await box.setUp();
+    await box.write(TASK_PATH, note(TASK));
+    await box.write('TaskChute/Task/other.md', note(OTHER));
+    await log('090000', { run: RUN });
+  });
+  afterEach(() => box.tearDown());
+
+  async function log(file: string, { run, path = TASK_PATH, start = '00:00:00' }: { run?: string; path?: string; start?: string }): Promise<void> {
+    await box.write(`${MONTH}/20260226-${file}-${basename(path)}`, ['---', `task_path: ${JSON.stringify(path)}`, `task_name: ${JSON.stringify(basename(path, '.md'))}`,
+      'host: claude', 'status: succeeded', ...(run === undefined ? [] : [`run_id: ${JSON.stringify(run)}`]),
+      `started_at: "${DAY}T${start}.000Z"`, 'exit_code: 0', '---', '', '## Transcript', ''].join('\n'));
+  }
+
+  type Fields = Record<'runId' | 'outcome' | 'summary' | 'artifacts', unknown>;
+  const pick = ({ runId, outcome, summary, artifacts }: Fields): Fields => ({ runId, outcome, summary, artifacts });
+
+  /** The four fields as both commands give them, and what each said on stderr. */
+  async function read(): Promise<{ show: Fields; logs: Fields[]; warnings: string[] }> {
+    const error = jest.mocked(console.error);
+    error.mockClear();
+    const show = (await box.show(TASK, NOW, DAY)).body.lastAiRun as Fields;
+    const logs = (await box.aiLogs(NOW)).body.runs as Fields[];
+    return { show: pick(show), logs: logs.map(pick), warnings: error.mock.calls.map(([line]) => String(line)) };
+  }
+
+  it('is in both, beside what the log says of the process', async () => {
+    await box.write(REPORT, reportOf());
+
+    const fields = { runId: RUN, outcome: 'failed', summary: '権限が無い\n2 行目', artifacts: ['a.md', 'https://example.com'] };
+    expect(await read()).toEqual({ show: fields, logs: [fields], warnings: [] });
+    expect((await box.show(TASK, NOW, DAY)).body.lastAiRun).toMatchObject({ status: 'succeeded', exitCode: 0 });
+  });
+
+  it('is [] artifacts when the report has none', async () => {
+    await box.write(REPORT, reportOf({ artifacts: undefined }));
+
+    expect((await read()).show).toEqual({ runId: RUN, outcome: 'failed', summary: '権限が無い\n2 行目', artifacts: [] });
+  });
+
+  it('is null without a report, with the run id of the log; nothing is made up from status or exit_code', async () => {
+    expect(await read()).toEqual({ show: { runId: RUN, ...NONE }, logs: [{ runId: RUN, ...NONE }], warnings: [] });
+
+    await log('090000', {});
+    await box.write(REPORT, reportOf());
+    expect(await read()).toEqual({ show: { runId: null, ...NONE }, logs: [{ runId: null, ...NONE }], warnings: [] });
+  });
+
+  it.each([
+    ['another task', reportOf({ taskId: OTHER })],
+    ['another run', reportOf({ runId: 'ai-run-copy' })],
+    ['nothing tco can read', '{"schemaVersion":\n1'],
+    ['a later schemaVersion', reportOf({ schemaVersion: 2 })],
+  ])('is left out with one warning line when the file is of %s', async (_name, content) => {
+    await box.write(REPORT, content);
+
+    const { show, logs, warnings } = await read();
+
+    expect({ show, logs }).toEqual({ show: { runId: RUN, ...NONE }, logs: [{ runId: RUN, ...NONE }] });
+    expect(warnings).toHaveLength(2);
+    for (const warning of warnings) {
+      expect(warning).toContain('Warning: left out of their runs 1 AI run report(s): ');
+      expect(warning).toContain(REPORT);
+      expect(warning).not.toContain('\n');
+    }
+  });
+
+  it('is left out with one warning for all, when the task of the log cannot be told', async () => {
+    await unlink(box.path(`${MONTH}/20260226-090000-digest.md`));
+    await log('090000', { run: RUN, path: 'TaskChute/Task/gone.md' });
+    await log('100000', { run: 'ai-run-2', path: 'TaskChute/Task/gone.md', start: '01:00:00' });
+    await box.write(REPORT, reportOf());
+    await box.write(`${LOGS}/ai-run-2.report.json`, reportOf({ runId: 'ai-run-2' }));
+
+    const error = jest.mocked(console.error);
+    error.mockClear();
+    const rows = (await box.aiLogs(NOW)).body.runs as Fields[];
+
+    expect(rows.map(pick)).toEqual([{ runId: 'ai-run-2', ...NONE }, { runId: RUN, ...NONE }]);
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Warning: left out of their runs 2 AI run report\(s\): .*a task tco cannot tell/)]]);
+  });
+
+  it('never opens a file elsewhere for a run_id of another form', async () => {
+    await log('090000', { run: `../Logs/${RUN}` });
+    await box.write(REPORT, reportOf());
+
+    expect(await read()).toEqual({ show: { runId: `../Logs/${RUN}`, ...NONE }, logs: [{ runId: `../Logs/${RUN}`, ...NONE }], warnings: [] });
+  });
+
+  it('is in the human output of both', async () => {
+    await box.write(REPORT, reportOf());
+
+    expect(await box.showText(TASK, NOW, DAY)).toContain('\n  reported   failed: 権限が無い\n             2 行目\n');
+    const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
+    expect(stdout).toContain('\n  reported failed: 権限が無い 2 行目\n');
+
+    await box.write(REPORT, reportOf({ runId: 'ai-run-copy' }));
+    expect(await box.showText(TASK, NOW, DAY)).not.toContain('reported ');
+    expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stdout).not.toContain('reported ');
+  });
+
+  it('is never taken for a run log, and neither is its lock', async () => {
+    const before = (await box.aiLogs(NOW)).body;
+    await box.write(`${LOGS}/ai-run-unlogged.report.json`, reportOf({ runId: 'ai-run-unlogged' }));
+    await box.write(`${MONTH}/ai-run-unlogged.report.json`, reportOf({ runId: 'ai-run-unlogged' }));
+    await box.write(`${LOGS}/.tco-ai-report.lock`, `1 ${'ab'.repeat(12)}`);
+
+    expect((await box.aiLogs(NOW)).body).toEqual(before);
+    const { stdout } = await box.text(() => doctorCommand({ json: false, vault: box.vault }, NOW));
+    expect(stdout).toContain(`${LOGS}: 1 month folder(s), 1 run note(s)`);
+  });
+});

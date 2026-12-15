@@ -24,6 +24,7 @@ import type { TaskActionToken } from './services/taskActionInput.js';
 import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
+import { AiReportService } from './services/AiReportService.js';
 import { PlannedUriDispatchService, UriDispatchService } from './services/UriDispatchService.js';
 import { AiControlService } from './services/AiControlService.js';
 import { GoalService } from './services/GoalService.js';
@@ -99,6 +100,7 @@ export interface ServiceContainer {
   aiRunLogService: AiRunLogService;
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
+  aiReportService: AiReportService;
   uriDispatchService: UriDispatchService;
   aiControlService: AiControlService;
   goalService: GoalService;
@@ -188,6 +190,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService,
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
+    aiReportService: new AiReportService(vault, pathService, frontmatterService),
     uriDispatchService,
     aiControlService,
     goalService,

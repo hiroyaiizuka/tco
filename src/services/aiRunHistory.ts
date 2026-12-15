@@ -1,0 +1,133 @@
+import type { VaultService } from './VaultService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
+import { isRunOfNote, monthFolders, ownerOf, startOf, type AiRunOwner } from './AiRunLogService.js';
+
+/**
+ * Where a run stands among the runs of its task, as far as the run logs tell. The plugin writes a log when its run
+ * ends, so a run that is still going has none, and a plugin that writes no `run_id` leaves none tco can tell apart.
+ */
+export type RunStanding =
+  | { kind: 'newest' } |
+  /** A log with this run_id is another task's, or no task's (a shell session). */
+  { kind: 'other-task'; logPath: string } |
+  /** Over: stopped, or followed by a newer run of the task. `currentRunId` is the newest one's, null when not known. */
+  { kind: 'stale'; because: string; currentRunId: string | null } |
+  /** The logs do not settle it. */
+  { kind: 'untold'; because: string };
+
+/** The task a run is said to be of. */
+export interface RunTask {
+  taskId: string;
+  filePath: string;
+  name: string;
+}
+
+/** What a log says of its run; `at` (started_at) is null without a date. */
+interface LoggedRun extends AiRunOwner {
+  logPath: string;
+  status: unknown;
+  at: number | null;
+}
+
+const OVER = new Set<unknown>(['stopped', 'interrupted']);
+
+/** At most this many paths are named in a message; the rest are counted. */
+const PATHS_SHOWN = 3;
+
+function listed(paths: readonly string[]): string {
+  const rest = paths.length - PATHS_SHOWN;
+  return `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+}
+
+interface HistoryServices {
+  vault: Pick<VaultService, 'readFile' | 'listFolders' | 'listMarkdownFiles'>;
+  frontmatterService: Pick<FrontmatterService, 'noteFromText' | 'parseFrontmatter'>;
+}
+
+/**
+ * Every run log under `logsPath`, of every month and task: the run asked about may be logged under any of them. What
+ * could not be read (a log, or a folder that could not be listed whole) is in `unreadable`.
+ */
+async function readLoggedRuns(
+  { vault, frontmatterService }: HistoryServices,
+  logsPath: string,
+): Promise<{ runs: LoggedRun[]; unreadable: string[] }> {
+  const runs: LoggedRun[] = [];
+  const unreadable: string[] = [];
+  const months = await monthFolders(vault, logsPath).catch(() => {
+    unreadable.push(logsPath);
+    return [];
+  });
+  for (const month of months) {
+    const folder = `${logsPath}/${month}`;
+    const files = await vault.listMarkdownFiles(folder, { recursive: false, strict: true }).catch(() => {
+      unreadable.push(folder);
+      // Only a link, say, is in the way: the logs beside it still tell what they can.
+      return vault.listMarkdownFiles(folder, { recursive: false }).catch(() => []);
+    });
+    for (const logPath of files) {
+      try {
+        const { frontmatter } = frontmatterService.noteFromText(await vault.readFile(logPath));
+        runs.push({ logPath, status: frontmatter.status, at: startOf(frontmatter)?.at ?? null, ...ownerOf(frontmatter) });
+      } catch {
+        unreadable.push(logPath);
+      }
+    }
+  }
+  return { runs, unreadable };
+}
+
+/**
+ * Whose run a log is: `task`'s, another's, or untold (its `task_path` names no note tco can read: the note was
+ * moved, renamed or deleted since).
+ */
+async function ownerAmong({ frontmatterService }: HistoryServices, run: LoggedRun, task: RunTask): Promise<'this' | 'other' | 'untold'> {
+  if (run.taskless) return 'other';
+  if (isRunOfNote(run, task)) return 'this';
+  if (run.taskPath === null) return 'untold';
+  return frontmatterService.parseFrontmatter(run.taskPath).then(({ data }) => (data.taskId === task.taskId ? 'this' : 'other'), () => 'untold');
+}
+
+/**
+ * Where the run `runId`, said to be of `task`, stands. Runs are ordered by `started_at` only, never by their ids: the
+ * form of an id is the plugin's to change. Reads the logs; writes nothing.
+ */
+export async function standingOf(services: HistoryServices, logsPath: string, task: RunTask, runId: string): Promise<RunStanding> {
+  const { runs, unreadable } = await readLoggedRuns(services, logsPath);
+  const own = runs.filter(run => run.runId === runId);
+  const owners = await Promise.all(own.map(run => ownerAmong(services, run, task)));
+  const elsewhere = owners.indexOf('other');
+  if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: own[elsewhere].logPath };
+
+  const ownStart = own.length > 0 && own.every(run => run.at !== null) ? Math.max(...own.map(run => run.at as number)) : null;
+  const others = runs.filter(run => run.runId !== runId);
+  // Newest first; with no time to compare to, none can be called newer.
+  const notOlder = ownStart === null
+    ? []
+    : others.filter(run => run.at !== null && run.at >= ownStart).sort((a, b) => (b.at as number) - (a.at as number));
+  const doubts: string[] = [];
+  let newer: LoggedRun | undefined;
+  for (const run of notOlder) {
+    const owner = await ownerAmong(services, run, task);
+    if (owner === 'other') continue;
+    if (owner === 'this' && run.at !== ownStart) {
+      newer = run;
+      break;
+    }
+    doubts.push(owner === 'this'
+      ? `${run.logPath} started at the same time`
+      : `${run.logPath} did not start before it, and tco cannot tell whose run that is`);
+  }
+
+  const over = own.find(run => OVER.has(run.status));
+  if (over) return { kind: 'stale', because: `its log ${over.logPath} says ${String(over.status)}`, currentRunId: newer?.runId ?? null };
+  if (newer) return { kind: 'stale', because: `a newer run of the task is logged in ${newer.logPath}`, currentRunId: newer.runId };
+
+  if (own.length === 0) doubts.unshift(`no AI run log has run_id ${runId}`);
+  else if (ownStart === null) doubts.unshift(`its log ${own[0].logPath} has no started_at date`);
+  else if (!owners.includes('this')) doubts.unshift(`its log ${own[0].logPath} names no task note tco can read`);
+  const undated = others.filter(run => run.at === null).map(run => run.logPath);
+  if (unreadable.length > 0) doubts.push(`tco could not read ${listed(unreadable)}`);
+  if (undated.length > 0) doubts.push(`no started_at date is in ${listed(undated)}`);
+  return doubts.length > 0 ? { kind: 'untold', because: doubts.join('; ') } : { kind: 'newest' };
+}

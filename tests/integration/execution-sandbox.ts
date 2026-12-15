@@ -16,6 +16,7 @@ import { logCommand } from '../../src/commands/log';
 import { duplicateCommand } from '../../src/commands/duplicate';
 import { aiScheduleCommand } from '../../src/commands/aiSchedule';
 import { aiLogsCommand, type AiLogsOptions } from '../../src/commands/aiLogs';
+import { aiReportCommand, type AiReportCommandOptions } from '../../src/commands/aiReport';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 export const LOG = 'TaskChute/Log';
@@ -126,6 +127,11 @@ export class ExecutionSandbox {
 
   aiLogs(now: Date, options: Omit<AiLogsOptions, 'json'> = {}): Promise<CommandRun> {
     return this.capture(services => aiLogsCommand(services, { json: true, ...options }, now));
+  }
+
+  /** `env` is all the environment the command sees: no TCO_TASK_ID or TCO_RUN_ID unless given. */
+  aiReport(taskId: string | undefined, now: Date, options: Omit<AiReportCommandOptions, 'json'>, env: NodeJS.ProcessEnv = {}): Promise<CommandRun> {
+    return this.capture(services => aiReportCommand(services, taskId, { json: true, ...options }, now, env));
   }
 
   dayComment(text: string, now: Date, date?: string): Promise<CommandRun> {

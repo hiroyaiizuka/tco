@@ -247,6 +247,11 @@ describe('--dry-run and TCO_READONLY', () => {
       writes: () => ['uri obsidian://taskchute?vault=vault&op=close-ai-tabs&requestId=<new requestId>&scope=task'],
     },
     {
+      command: 'ai report',
+      prepare: async () => ['ai', 'report', await add('Reporting AI', '--ai', '--prompt', 'Summarize'), '--run', 'ai-run-1', '--outcome', 'succeeded', '--summary', 'Done'],
+      writes: () => ['write vault/TaskChute/AI/Logs/ai-run-1.report.json'],
+    },
+    {
       command: 'goal add',
       prepare: async () => {
         await sandbox.writeJson('.obsidian/plugins/taskchute-plus/data.json', {

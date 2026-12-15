@@ -105,6 +105,10 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         costUsd: 0.12,
         numTurns: 3,
         error: 'boom',
+        runId: null,
+        outcome: null,
+        summary: null,
+        artifacts: [],
       });
     });
 
@@ -124,6 +128,10 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
         costUsd: null,
         numTurns: null,
         error: null,
+        runId: null,
+        outcome: null,
+        summary: null,
+        artifacts: [],
       });
     });
 

@@ -7,6 +7,7 @@ import { aiUnlinkCommand } from '../commands/aiUnlink.js';
 import { aiStartCommand } from '../commands/aiStart.js';
 import { aiStopCommand } from '../commands/aiStop.js';
 import { aiCloseCommand } from '../commands/aiClose.js';
+import { aiReportCommand } from '../commands/aiReport.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from '../utils/aiTask.js';
 
 type RunWithServices = (program: Command, fn: ServicesFn) => Promise<void>;
@@ -111,6 +112,23 @@ export function registerAiCommands(
   aiClose.action(async (taskId: string | undefined, cmdOpts: { run?: string; scope?: string }) => {
     await withWritingServices(program, async (services, { json }) => {
       await aiCloseCommand(services, taskId, { json, ...cmdOpts, help: aiClose.helpInformation() });
+    });
+  });
+
+  // tco ai report [taskId] [--run <runId>] --outcome <outcome> --summary <text> [--artifact <path|URL>]...
+  const aiReport = ai
+    .command('report')
+    .description('Report once how the work of an AI run ended, for tco show and tco ai logs to read. An AI task the plugin ' +
+      'starts takes its task and run from TCO_TASK_ID and TCO_RUN_ID. The same report again changes nothing; another one is refused')
+    .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (default: TCO_TASK_ID)')
+    .option('--run <runId>', 'The run that reports: ai-run-<...> (default: TCO_RUN_ID, when the task is the one in TCO_TASK_ID)')
+    .requiredOption('--outcome <outcome>', 'succeeded (the work asked for is done, whatever problems it found) or failed (it could not be done)')
+    .requiredOption('--summary <text>', 'What came of it, in 1 to 3 lines (at most 2000 characters; no keys or personal data)')
+    .option('--artifact <pathOrUrl>', 'Something the run made, kept as text and never opened (repeatable, at most 50)',
+      (value: string, previous: string[] | undefined) => [...(previous ?? []), value]);
+  aiReport.action(async (taskId: string | undefined, cmdOpts: { run?: string; outcome: string; summary: string; artifact?: string[] }) => {
+    await withWritingServices(program, async (services, { json }) => {
+      await aiReportCommand(services, taskId, { json, ...cmdOpts, help: aiReport.helpInformation() });
     });
   });
 }
