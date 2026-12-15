@@ -250,6 +250,25 @@ describe('tco start / stop', () => {
         expect(hiddenInTaskFolder(box)).toEqual([]);
       });
 
+      itUnlessRoot('keeps the day the plugin reads from the file when tco reads createdMillis first, and the timer cannot be written', async () => {
+        const { taskId, notePath, madeDay, today } = await cleared();
+        const tcoDay = dayBefore(madeDay);
+        await box.write(notePath, (await box.readText(notePath)).replace(/^---\n/u, `---\ncreatedMillis: ${at(tcoDay, '09:00:00').getTime()}\n`));
+        expect(await markedOn(tcoDay)).toEqual([taskId]);
+        const note = noteAt(notePath);
+        await box.writeJson(RUNNING, []);
+        await chmod(box.path(RUNNING), 0o444);
+
+        const run = await box.start(taskId, at(today, '10:00:00'), tcoDay);
+
+        await chmod(box.path(RUNNING), 0o644);
+        expect(run.exitCode).toBe(1);
+        expect(noteAt(notePath)).toEqual(note);
+        expect(await markedOn(tcoDay)).toEqual([taskId]);
+        expect(await box.readJson(RUNNING)).toEqual([]);
+        expect(hiddenInTaskFolder(box)).toEqual([]);
+      });
+
       it('moves it to today when the start goes through, leaving no second name of the note behind', async () => {
         const { taskId, notePath, madeDay, today } = await cleared();
 
