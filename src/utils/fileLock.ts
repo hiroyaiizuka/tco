@@ -111,6 +111,8 @@ async function createExclusive(path: string, content: string, again = false): Pr
   let made;
   try {
     made = await handle.stat({ bigint: true });
+    // Read again before it is removed: under a umask that takes that right away, no tco could remove it.
+    if ((made.mode & 0o400n) === 0n) await handle.chmod(Number(made.mode & 0o777n) | 0o400);
     await handle.writeFile(content, 'utf-8');
     await handle.close();
     return true;
