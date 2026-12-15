@@ -8,10 +8,11 @@ import type { AiRunLogService, AiRunSummary } from './AiRunLogService.js';
 import type { GoalNote, GoalService, GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectService, ProjectWarning } from './ProjectService.js';
 import type { GoalStatus } from './goalConfig.js';
+import { notesOfRecords } from './notesOfRecords.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { goalSections } from './goalSections.js';
 import { shortenGoalField } from './aiContextPrompt.js';
-import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
+import { formatDate, timeToSeconds } from '../utils/date.js';
 import { commentView, dayComments, normalizeDayComments } from '../utils/dayComments.js';
 import { taskRow } from '../utils/output.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -100,6 +101,8 @@ export interface TodayOptions {
   onAiLogError?: (message: string) => void;
 }
 
+type LoadedDay = Awaited<ReturnType<TaskLoaderService['loadDay']>>;
+
 function byProjectName(left: TodayProjectRef, right: TodayProjectRef): number {
   return left.name.localeCompare(right.name, 'ja') || left.path.localeCompare(right.path, 'en');
 }
@@ -172,11 +175,7 @@ export class TodayService {
       now,
       options.onAiLogError,
     );
-    const yesterdayUnfinished = await this.buildYesterdayUnfinished(
-      day.tasks,
-      runningRecords,
-      yesterdayKey,
-    );
+    const yesterdayUnfinished = await this.buildYesterdayUnfinished(day, runningRecords, yesterdayKey, now);
 
     return {
       date: todayKey,
@@ -363,25 +362,37 @@ export class TodayService {
     return scheduled;
   }
 
+  /**
+   * One-off tasks that were on yesterday (as tco list decides the day; a duplicate's row does not count), not done
+   * yesterday or today, not running, and with no open row on today's list. The log says what is done, not the list,
+   * which can give a run to another note of the same title (LEV-517).
+   */
   private async buildYesterdayUnfinished(
-    tasks: TaskData[],
+    today: LoadedDay,
     runningRecords: RunningTaskRecord[],
     yesterdayKey: string,
+    now: Date,
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
-    const yesterdayExecutions = await this.executionLogService.loadExecutionsForDate(yesterdayKey);
+    const records = [
+      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey),
+      ...today.instances.filter(row => row.state === 'idle')
+        .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
+    ];
+    // A run of today with another taskId than its note's may be of a task deleted since, whose path a new one took.
+    const doneToday = notesOfRecords(today.executions, today.tasks).filter((note, index) => {
+      const { taskId } = today.executions[index];
+      return !taskId || !note?.taskId || note.taskId === taskId;
+    });
+    const doneOrOpenToday = new Set([...notesOfRecords(records, today.tasks), ...doneToday].map(note => note?.filePath));
     const unfinished: TodayUnfinishedTask[] = [];
 
-    for (const task of tasks) {
+    for (const task of today.tasks) {
       if (task.isRoutine === true) continue;
-      if (frontmatterDate(task.frontmatter.target_date) !== yesterdayKey) continue;
+      if (!this.taskLoaderService.isDueOn(task, yesterdayKey, now)) continue;
       if (this.taskLoaderService.isTakenOffOn(task, yesterdayKey, yesterdayState)) continue;
-      const doneYesterday = yesterdayExecutions.some(exec =>
-        exec.taskPath === task.filePath || (Boolean(task.taskId) && exec.taskId === task.taskId));
-      if (doneYesterday) continue;
-      const runningNow = runningRecords.some(record =>
-        record.taskPath === task.filePath || (Boolean(task.taskId) && record.taskId === task.taskId));
-      if (runningNow) continue;
+      if (doneOrOpenToday.has(task.filePath)) continue;
+      if (runningRecords.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId))) continue;
 
       unfinished.push({
         taskId: task.taskId ?? null,

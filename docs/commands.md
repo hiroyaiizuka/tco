@@ -106,7 +106,14 @@ tco today --json
 - ゴール機能がオンのときは効くゴール（タスク自身の `goal`、無ければプロジェクトの `goal`）ごとに `compareGoals` 順で並び、ゴールなしの組が末尾に付きます。各ゴールの `purpose` / `successLine` は 160 文字超のとき先頭 160 文字＋`…` に短縮されます。
 - ゴール機能がオフ（`goalFeatureEnabled` がオフ）の Vault でもエラーにせず exit 0（`goalFeature: "off"`）でプロジェクト単位にまとめて返します（人向け表示ではゴール見出しを省きます）。
 - `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と最新実行ログ（`lastRun`）を時刻順に返します。
-- `yesterdayUnfinished` は前日 1 日分の非ルーチン単発タスク（`target_date` が前日）のうち、前日の一時削除・前日の完了ログ・現在の実行中タイマーのいずれも無いものを返します。`target_date` の無いタスクは、ノートを作った日が前日で `tco list <前日>` に出ていても入りません。
+- `yesterdayUnfinished` は、前日 1 日分のやり残しです。`tco list <前日>` にノート自身の行（`isDuplicate` が `false`）が `idle` で出ている、ルーチンでないタスクを返します。日の決め方は `tco list` と同じなので、`target_date` が前日のタスクに加えて、`target_date` が無く前日に作ったタスクも入ります。次のタスクは入りません。
+  - 前日か今日の完了ログがあるタスクと、今タイマーが動いているタスク。ただし今日の完了ログは、ログとノートの `taskId` が違えば別のタスクの物と見ます（今日終えて消したタスクと同じ名前で、前日の日付のタスクを作り直した時など）。このため、同期した 2 台が同じノートに別々の `taskId` を付けると、今日終えたタスクが今日の行と `yesterdayUnfinished` の両方に出ることがあります。
+  - 今日の一覧に未完了の行があるタスク（今日の一覧に複製した、など）。今日の行は `groups` にあります。
+  - 前日の一覧に、複製だけが未完了で残っているタスク。`tco list <前日>` には出ますが、`yesterdayUnfinished` には出ません。
+- 終えた後に一覧から完了の行を消したタスクも、`yesterdayUnfinished` には出ません（`tco delete` は完了ログを残すためです）。今日終えて今日の行を消したタスクは、ノート自身の日（`target_date`、無ければ作った日）が前日のままなら、前日の一覧には `idle` で出ています。
+- 終えたかどうかは、完了ログ 1 件ごとに、どのノートの物かを 1 つに決めて見ます。ログのパスにあるノートです。ただし、ログの `taskId` を持つノートが別の場所にだけある時（移動・改名の後など）は、そのノートです。表示名では探しません。`tco list` は、表示名が同じノートが 2 つある時や、終えた後にノートを改名した時に、完了の行を別のノートに付けたり付け損ねたりすることがあり（[LEV-517](https://linear.app/leversco/issue/LEV-517)）、その時は `yesterdayUnfinished` と答えが違います。
+- 完了ログは前日と今日の分だけを見ます。もっと前に終えた `target_date` の無いタスクでも、ノートの作成時刻が前日に変わると（前日の `tco edit` など。[LEV-520](https://linear.app/leversco/issue/LEV-520)）、`tco list <前日>` に `idle` で出て、`yesterdayUnfinished` にも入ります。
+- `yesterdayUnfinished` の `targetDate` は、やり残した日です。いつも `yesterdayDate` と同じ日付が入ります。ノートに `target_date` が無いタスクにも入るので、ノートに予定日がある印にはなりません。ノートの予定日は `tco show <taskId> --json` の `targetDate`（無ければ `null`）で確かめます。
 
 **JSON出力例：**
 

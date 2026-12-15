@@ -145,6 +145,17 @@ describe('tco today E2E (LEV-473)', () => {
       '',
     ].join('\n'));
 
+    writeVaultFile('TaskChute/Task/昨日作った予定日なし.md', [
+      '---',
+      'taskId: tc-task-e2e-yesterday-undated',
+      'title: 昨日作った予定日なし',
+      `createdMillis: ${Date.parse(`${yesterday}T12:00:00+09:00`)}`,
+      'tags:',
+      '  - task',
+      '---',
+      '',
+    ].join('\n'));
+
     writeVaultFile('TaskChute/Log/running-task.json', JSON.stringify([
       {
         date: today,
@@ -174,7 +185,15 @@ describe('tco today E2E (LEV-473)', () => {
     expect(jsonRes.body.scheduledAiTasks).toHaveLength(1);
     expect(jsonRes.body.scheduledAiTasks[0].taskId).toBe('tc-task-e2e-today-ai');
     expect(jsonRes.body.scheduledAiTasks[0].lastRun?.status).toBe('succeeded');
-    expect(jsonRes.body.yesterdayUnfinished.map(t => t.taskId)).toEqual(['tc-task-e2e-yesterday-1']);
+    expect(jsonRes.body.yesterdayUnfinished.map(t => [t.taskId, t.targetDate])).toEqual([
+      ['tc-task-e2e-yesterday-1', yesterday],
+      ['tc-task-e2e-yesterday-undated', yesterday],
+    ]);
+    const listed = sandbox.json<{ tasks: Array<{ taskId: string; state: string; isRoutine: boolean }> }>('list', yesterday);
+    expect(listed.body.tasks.filter(t => !t.isRoutine).map(t => [t.taskId, t.state])).toEqual([
+      ['tc-task-e2e-yesterday-1', 'idle'],
+      ['tc-task-e2e-yesterday-undated', 'idle'],
+    ]);
 
     // Human-readable output
     const humanRes = sandbox.run('today');
@@ -184,7 +203,7 @@ describe('tco today E2E (LEV-473)', () => {
     expect(humanRes.stdout).toContain('Success line: E2E まで全部通る');
     expect(humanRes.stdout).toContain('Project: CLI 整備');
     expect(humanRes.stdout).toContain('Scheduled AI tasks (1):');
-    expect(humanRes.stdout).toContain(`Yesterday unfinished (1, ${yesterday}):`);
+    expect(humanRes.stdout).toContain(`Yesterday unfinished (2, ${yesterday}):`);
 
     // --dry-run and TCO_READONLY=1 work identically
     const readonlyRes = sandbox.runWithEnv({ TCO_READONLY: '1' }, 'today', '--json');
