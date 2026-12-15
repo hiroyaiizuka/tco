@@ -82,7 +82,7 @@ describe('the day of a task after tco rewrites its note (CLI E2E, LEV-520)', () 
   itOnMac.each<[what: string, setUp: string[], runs: (taskId: string) => string[][]]>([
     ['edit --title --estimate', [], id => [['edit', id, '--title', '別の名前', '--estimate', '30']]],
     ['edit --body', [], id => [['edit', id, '--body', '本文']]],
-    ['remind --time', [], id => [['remind', id, '--time', '09:30']]],
+    ['remind --time, then remind --clear', [], id => [['remind', id, '--time', '09:30'], ['remind', id, '--clear']]],
     ['ai link, then ai unlink', AI, id => [['ai', 'link', id, '--to', '会議'], ['ai', 'unlink', id]]],
   ])('stays on the day its note was made after tco %s', (_what, setUp, runs) => {
     add('会議');

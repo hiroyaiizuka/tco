@@ -36,11 +36,18 @@ describe('the birth time of a note VaultService rewrites', () => {
 
   const names = (): string[] => readdirSync(join(root, FOLDER));
 
+  /** What the disk gives a file written now: some disks go by a coarser clock than Date.now(). */
+  const diskTime = (): number => {
+    const probe = join(root, 'probe');
+    writeFileSync(probe, '');
+    return statSync(probe).mtimeMs;
+  };
+
   /** Run `write`; the note's mtime must then be a time of that run. */
   const writtenNow = async (write: () => Promise<void>): Promise<void> => {
-    const from = Date.now();
+    const from = diskTime();
     await write();
-    const to = Date.now() + 1;
+    const to = diskTime();
     const { mtimeMs } = statSync(path);
     expect([mtimeMs >= from, mtimeMs <= to]).toEqual([true, true]);
   };

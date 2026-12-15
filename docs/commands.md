@@ -216,7 +216,7 @@ tco today --json
 
 タスクが出る日は、プラグインの画面と同じ決め方で決めます。ルーチンは規則で出る日、ほかのタスクは `target_date` の日に出ます。`target_date` の無いタスク（プラグインの「Clear destination」で予定日を消したタスクなど。値が空・`null`・`false`・`0` の時も）は、ノートのファイルを作った日に出ます。`target_date` が日付でない値（`someday` など）のタスクは、どの日にも出ません（プラグインと同じです。`createdMillis` があればその日に出ます）。作った日は、Obsidian が `ctime` として返すファイルの作成時刻（`birthtime`）の、tco を動かす機械のローカルの日付です。frontmatter に `createdMillis`（数）があるノートは、今までどおりその日に出ます（プラグインは `createdMillis` を読まないので、日が違うことがあります。`createdMillis: 0` なら時刻 0 の日です）。ただし、プラグインがタスクと見ないノート（本文に `#task` が無く、`tags` に `task` が無く、`estimatedMinutes` も無いノート）は、作った日には出ません（プラグインはこのノートを一覧に出しません。tco は今までどおり、`target_date` があればその日に出します）。作成時刻を読めないノートは、どの日にも出ません（プラグインと同じです）。作成時刻は機械ごとのファイルの値です。同期した別の機械では日が違うことがあります。
 
-`target_date` の無いタスクのノートを、tco が日を変えずに書き直した後（`tco edit`・`tco remind --time`・`tco ai link`・`tco ai unlink`）の日は、OS で違います。tco は新しいファイルに書いてから置き換えるためです（Obsidian の書き込みはその場で書くので、作成時刻は変わりません）。
+`target_date` の無いタスクのノートを、tco が日を変えずに書き直した後（`tco edit`・`tco remind`・`tco ai link`・`tco ai unlink`）の日は、OS で違います。tco は新しいファイルに書いてから置き換えるためです（Obsidian の書き込みはその場で書くので、作成時刻は変わりません）。
 
 - macOS（APFS・HFS+ のディスク）では、元の作成時刻を引き継ぐので、元の日のままです。ディスクが exFAT か FAT の時、ディスクが時刻の設定を断った時、元の作成時刻が今より後の時（時計がずれていた時など）は引き継げず、Linux・Windows と同じになります。
 - Linux と Windows では、作成時刻が書き直した時刻になり、プラグインでも tco でも書き直した日に移ります。移った先の日に同じ目印のタスクがあれば、同じ日に 2 件並びます。元の日に取り込み直すと、もう 1 つできます（[LEV-534](https://linear.app/leversco/issue/LEV-534) で扱います）。
