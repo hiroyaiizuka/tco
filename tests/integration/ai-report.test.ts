@@ -361,6 +361,25 @@ describe('tco ai report', () => {
       expect(stale((await nothingWritten(() => report())).body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
+    it.each(['""', '"  "'])('takes a note whose taskId is %s for one without: the run its log is of may be this task\'s', async blank => {
+      await log('own', { run: RUN, start: '01:00:00' });
+      await log('newer', { run: NEWER, start: '02:00:00' });
+      await log('later', { run: 'ai-run-later', path: OTHER_PATH, start: '03:00:00' });
+      const refused = async () => stale((await nothingWritten(() => report())).body);
+      const newest = async () => {
+        const { body } = await report({ run: NEWER });
+        await fsp.unlink(box.path(`${LOGS}/${NEWER}.report.json`));
+        return body;
+      };
+      expect(await refused()).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+      expect(await newest()).not.toHaveProperty('warning');
+
+      await box.write(OTHER_PATH, note(blank));
+
+      expect(await refused()).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
+      expect((await newest()).warning).toContain(`${MONTH}/later.md did not start before it, and tco cannot tell whose run that is.`);
+    });
+
     // Each is a date to `tco ai logs`; the plugin writes none of them.
     it.each(['2027-02-30T01:00:00.000Z', '2026-12-16', '2026-02-26T03:00:00Z', '2026-02-26T12:00:00.000+09:00'])(
       'takes started_at %s for no time, of another run and of its own', async start => {

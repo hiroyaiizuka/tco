@@ -1,4 +1,4 @@
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import fsp, { readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { aiLogsCommand } from '../../src/commands/aiLogs';
 import { doctorCommand } from '../../src/commands/doctor';
@@ -164,6 +164,41 @@ describe('the report of a run in tco show and tco ai logs', () => {
 
     expect(await shown()).toMatchObject({ status: 'succeeded', runId: RUN, ...NONE });
     expect(error.mock.calls).toEqual([[expect.stringContaining('a task tco cannot tell')]]);
+  });
+
+  it.each([
+    ['tco show', async () => {
+      const { exitCode, body } = await box.show(TASK, NOW, DAY);
+      return { exitCode, taskId: body.taskId, run: body.lastAiRun };
+    }],
+    ['tco ai logs --task', async () => {
+      const { exitCode, body } = await box.aiLogs(NOW, { task: TASK });
+      const [run, ...more] = body.runs as Array<Fields & { taskId: string }>;
+      expect([body.count, more]).toEqual([1, []]);
+      return { exitCode, taskId: run.taskId, run };
+    }],
+  ])('of another task is left out of %s, not the run, when its note takes the path of the task while tco reads', async (_name, shown) => {
+    const readdir = fsp.readdir as (...args: unknown[]) => Promise<unknown>;
+    let swapped = false;
+    // The logs of the month are listed once the task was found, and before tco looks whose they are.
+    (jest.spyOn(fsp, 'readdir') as unknown as jest.SpyInstance<Promise<unknown>, unknown[]>).mockImplementation(async (...args) => {
+      if (!swapped && basename(String(args[0])) === basename(MONTH)) {
+        swapped = true;
+        await rename(box.path(TASK_PATH), box.path('TaskChute/Task/moved.md'));
+        await box.write(TASK_PATH, note('tc-task-new'));
+        await box.write(REPORT, reportOf({ taskId: 'tc-task-new' }));
+      }
+      return readdir(...args);
+    });
+    const error = jest.mocked(console.error);
+    error.mockClear();
+
+    const { exitCode, taskId, run } = await shown();
+
+    expect(swapped).toBe(true);
+    expect({ exitCode, taskId }).toEqual({ exitCode: undefined, taskId: TASK });
+    expect(run).toMatchObject({ status: 'succeeded', runId: RUN, ...NONE });
+    expect(error.mock.calls).toEqual([[expect.stringMatching(/^Warning: left out of their runs 1 AI run report\(s\): [^\n]*$/)]]);
   });
 
   it('is warned of once when two logs have the same run_id', async () => {

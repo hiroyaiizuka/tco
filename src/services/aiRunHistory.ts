@@ -93,7 +93,8 @@ type OwnerOfLog = (log: LoggedRun) => Promise<Owner>;
 function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): OwnerOfLog {
   const read = async (path: string): Promise<Owner> => {
     const { taskId } = frontmatterService.noteFromText(await vault.readFile(path)).frontmatter;
-    if (typeof taskId !== 'string') return 'untold';
+    // As the plugin reads it: a blank taskId is none.
+    if (typeof taskId !== 'string' || !taskId.trim()) return 'untold';
     return taskId === task.taskId ? 'this' : 'other';
   };
   let index: Promise<TaskNoteIndex> | undefined;
