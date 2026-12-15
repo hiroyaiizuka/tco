@@ -34,50 +34,49 @@ describe('tco add --source / --source-id after the plugin clears the task\'s tar
   /** The local day of the note's birth time, as Obsidian's adapter.stat reports it to the plugin. */
   const madeOn = (filePath: string): string => formatDate(new Date(Math.round(statSync(box.path(filePath)).birthtimeMs)));
 
+  // Every later run names the day the note was made, so a run that crosses midnight asks about the same day.
   it('lists the task on the day its note was made and answers a re-import that day with it, writing nothing', async () => {
     const first = await add();
-    const today = first.body.date as string;
     const filePath = first.body.filePath as string;
-    expect(madeOn(filePath)).toBe(today);
+    const madeDay = madeOn(filePath);
     clearTargetDate(filePath);
 
-    expect(await listed(today)).toContain(first.body.taskId);
+    expect(await listed(madeDay)).toContain(first.body.taskId);
     const before = diskTree(box);
-    const planned = await add('--dry-run');
-    const again = await add();
+    const planned = await add('--date', madeDay, '--dry-run');
+    const again = await add('--date', madeDay);
 
     expect(planned.body).toMatchObject({ alreadyExists: true, taskId: first.body.taskId, plannedWrites: [] });
-    expect(again.body).toMatchObject({ success: true, alreadyExists: true, taskId: first.body.taskId, filePath, date: today });
+    expect(again.body).toMatchObject({ success: true, alreadyExists: true, taskId: first.body.taskId, filePath, date: madeDay });
     expect(diskTree(box)).toEqual(before);
     expect(markedNotes(box, 'gcal', 'g-demo')).toEqual([filePath]);
   });
 
   it('keeps one task a day when the next day\'s task is already there, and leaves the cleared note as it is', async () => {
     const first = await add();
-    const today = first.body.date as string;
-    const tomorrow = nextDay(today);
+    const madeDay = madeOn(first.body.filePath as string);
+    const tomorrow = nextDay(madeDay);
     const next = await add('--date', tomorrow);
     expect(next.body).toMatchObject({ alreadyExists: false, date: tomorrow });
     clearTargetDate(first.body.filePath as string);
     const before = diskTree(box);
 
-    const todayAgain = await add();
+    const madeDayAgain = await add('--date', madeDay);
     const tomorrowAgain = await add('--date', tomorrow);
 
-    expect(todayAgain.body).toMatchObject({ alreadyExists: true, taskId: first.body.taskId, date: today });
+    expect(madeDayAgain.body).toMatchObject({ alreadyExists: true, taskId: first.body.taskId, date: madeDay });
     expect(tomorrowAgain.body).toMatchObject({ alreadyExists: true, taskId: next.body.taskId, date: tomorrow });
     expect(diskTree(box)).toEqual(before);
-    expect(await listed(today)).toContain(first.body.taskId);
+    expect(await listed(madeDay)).toContain(first.body.taskId);
     expect(await listed(tomorrow)).not.toContain(first.body.taskId);
   });
 
   it('adds a new task on another day and leaves the cleared note byte for byte', async () => {
     const first = await add();
-    const today = first.body.date as string;
     const filePath = first.body.filePath as string;
     clearTargetDate(filePath);
     const clearedNote = diskTree(box).get(`vault/${filePath}`);
-    const tomorrow = nextDay(today);
+    const tomorrow = nextDay(madeOn(filePath));
 
     const next = await add('--date', tomorrow);
 

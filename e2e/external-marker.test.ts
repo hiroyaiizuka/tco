@@ -130,26 +130,27 @@ describe('tco add --source / --source-id (CLI E2E)', () => {
     const note = sandbox.path(...TASKS, '会議.md');
     // Obsidian's adapter.stat reports Math.round(birthtimeMs) as ctime; the plugin lists the task on that local day.
     const made = Math.round(statSync(note).birthtimeMs);
-    expect(dayIn(TCO_TZ, made)).toBe(first.date);
+    // Every later run names the day the note was made, so a run that crosses midnight asks about the same day.
+    const madeDay = dayIn(TCO_TZ, made);
     // The plugin's clearTaskTargetDate: processFrontMatter drops target_date and writes the file in place.
     writeFileSync(note, readFileSync(note, 'utf8').replace(/^target_date: .*\n/mu, ''));
     const tasksOn = (date: string, env: Record<string, string> = {}): string[] =>
       (JSON.parse(runTco(sandbox, ['list', date, '--json'], undefined, env).stdout) as { tasks: Array<{ taskId: string }> })
         .tasks.map(task => task.taskId);
 
-    expect(tasksOn(first.date)).toContain(first.taskId);
+    expect(tasksOn(madeDay)).toContain(first.taskId);
     const before = diskTree(sandbox);
-    const planned = sandbox.json<Added & { plannedWrites: unknown[] }>('add', '会議', ...GCAL, '--dry-run');
-    const again = sandbox.json<Added>('add', '会議', ...GCAL);
+    const planned = sandbox.json<Added & { plannedWrites: unknown[] }>('add', '会議', ...GCAL, '--date', madeDay, '--dry-run');
+    const again = sandbox.json<Added>('add', '会議', ...GCAL, '--date', madeDay);
 
     expect(planned.body).toMatchObject({ alreadyExists: true, taskId: first.taskId, plannedWrites: [] });
-    expect(again).toMatchObject({ status: 0, body: { alreadyExists: true, taskId: first.taskId, date: first.date } });
+    expect(again).toMatchObject({ status: 0, body: { alreadyExists: true, taskId: first.taskId, date: madeDay } });
     expect(diskTree(sandbox)).toEqual(before);
 
     // The day is local to where tco runs, as it is to Obsidian.
     const elsewhere = { TZ: 'America/Los_Angeles' };
     expect(tasksOn(dayIn(elsewhere.TZ, made), elsewhere)).toContain(first.taskId);
-    if (dayIn(elsewhere.TZ, made) !== first.date) expect(tasksOn(first.date, elsewhere)).not.toContain(first.taskId);
+    if (dayIn(elsewhere.TZ, made) !== madeDay) expect(tasksOn(madeDay, elsewhere)).not.toContain(first.taskId);
   });
 
   it('shows the marker in list and show', () => {
