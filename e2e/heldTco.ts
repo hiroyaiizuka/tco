@@ -22,7 +22,7 @@ const PRELOAD = `
 const fsp = require('node:fs/promises');
 const fs = require('node:fs');
 const path = require('node:path');
-const { stat, access, writeFile, rename, link } = fsp;
+const { stat, access, writeFile, rename } = fsp;
 const { ROLE, GATES, NOTE, KILLED } = process.env;
 const places = new Set((process.env.HOLD || '').split(',').filter(Boolean));
 const holdAt = async place => {
@@ -34,11 +34,6 @@ const holdAt = async place => {
     if (Date.now() - since > 60000) process.exit(99);
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-};
-const savedTimers = async file => {
-  if (KILLED !== '1' || path.basename(String(file)) !== 'running-task.json') return;
-  process.kill(process.pid, 'SIGKILL');
-  await new Promise(() => {});
 };
 fsp.stat = async (file, options) => {
   const info = await stat(file, options);
@@ -58,11 +53,9 @@ fsp.writeFile = async (file, ...rest) => {
 };
 fsp.rename = async (from, to) => {
   await rename(from, to);
-  await savedTimers(to);
-};
-fsp.link = async (from, to) => {
-  await link(from, to);
-  await savedTimers(to);
+  if (KILLED !== '1' || path.basename(String(to)) !== 'running-task.json') return;
+  process.kill(process.pid, 'SIGKILL');
+  await new Promise(() => {});
 };
 `;
 

@@ -1,4 +1,4 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, lstat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open } from 'node:fs/promises';
 import { constants, existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
@@ -74,12 +74,6 @@ export interface ListOptions {
    * may), instead of passing over them.
    */
   strict?: boolean;
-}
-
-/** Whether a symlink that leads to nothing is at `absPath`: no file to read, yet the name is taken. */
-async function isLinkToNothing(absPath: string): Promise<boolean> {
-  const info = await lstat(absPath).catch(() => null);
-  return info?.isSymbolicLink() === true && !existsSync(absPath);
 }
 
 /** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
@@ -264,30 +258,30 @@ export class VaultService {
   /**
    * Atomically overwrite an existing file only if both its mtimeMs and SHA-256
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
-   * modified or deleted since the snapshot was taken. `null` expects no file:
-   * it is created (createFile), and one there by now is the same conflict;
-   * a link to nothing is replaced by the file, as writeFile does.
+   * modified or deleted since the snapshot was taken. `null` expects no file (a
+   * link to nothing is none, as in writeFile): one there by now is the same conflict.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
   ): Promise<void> {
-    if (expected === null) {
-      if (await this.createFile(vaultRelativePath, content)) return;
-      if (!(await isLinkToNothing(this.resolve(vaultRelativePath)))) throw casConflict(vaultRelativePath);
-      return this.writeFile(vaultRelativePath, content);
-    }
     const absPath = this.resolve(vaultRelativePath);
-    let targetPath: string;
+    let targetPath = absPath;
     try {
-      targetPath = realpathSync(absPath);
+      if (expected === null) await this.ensureDir(absPath);
+      else targetPath = realpathSync(absPath);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
       throw err;
     }
 
-    const assertMatches = async (): Promise<number> => {
+    /** The mode of the file that is there, as expected; undefined when none is, as expected. */
+    const assertMatches = async (): Promise<number | undefined> => {
+      if (expected === null) {
+        if (existsSync(absPath)) throw casConflict(vaultRelativePath);
+        return undefined;
+      }
       let currentStat;
       let currentContent: string;
       try {
@@ -304,12 +298,12 @@ export class VaultService {
     };
 
     const existingMode = await assertMatches();
-    await access(targetPath, constants.W_OK);
+    if (existingMode !== undefined) await access(targetPath, constants.W_OK);
 
     const tmpPath = tempPathFor(targetPath);
     try {
       await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
-      await chmod(tmpPath, existingMode);
+      if (existingMode !== undefined) await chmod(tmpPath, existingMode);
       await assertMatches();
       await rename(tmpPath, targetPath);
     } catch (err) {

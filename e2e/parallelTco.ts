@@ -18,13 +18,12 @@ const OTHER = 'other';
 const PRELOAD = `
 const fsp = require('node:fs/promises');
 const fs = require('node:fs');
-const { stat, rename, link } = fsp;
+const { stat, rename } = fsp;
 const { WROTE_AT } = process.env;
-const put = real => async (from, to) => {
-  await real(from, to);
+if (WROTE_AT) fsp.rename = async (from, to) => {
+  await rename(from, to);
   if (String(to).endsWith('running-task.json')) fs.writeFileSync(WROTE_AT, String(Date.now()));
 };
-if (WROTE_AT) Object.assign(fsp, { rename: put(rename), link: put(link) });
 fsp.stat = async (file, options) => {
   const info = await stat(file, options);
   if (/[\\\\/]n[0-9]+\\.md$/.test(String(file)) && !(options && options.bigint)) info.birthtimeMs = Number(process.env.NOTE_MADE);
