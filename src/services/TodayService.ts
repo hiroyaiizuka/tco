@@ -375,11 +375,16 @@ export class TodayService {
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
     const records = [
-      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey), ...today.executions,
+      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey),
       ...today.instances.filter(row => row.state === 'idle')
         .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
     ];
-    const doneOrOpenToday = new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
+    // A run of today with another taskId than its note's may be of a task deleted since, whose path a new one took.
+    const doneToday = notesOfRecords(today.executions, today.tasks).filter((note, index) => {
+      const { taskId } = today.executions[index];
+      return !taskId || !note?.taskId || note.taskId === taskId;
+    });
+    const doneOrOpenToday = new Set([...notesOfRecords(records, today.tasks), ...doneToday].map(note => note?.filePath));
     const unfinished: TodayUnfinishedTask[] = [];
 
     for (const task of today.tasks) {
