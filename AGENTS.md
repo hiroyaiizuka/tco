@@ -54,8 +54,8 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 ## 開発メモリ
 
-- セッション開始時に `bm tool read-note corrections/lessons --project tco-memory` を読む（ファイルは開きに行かない。`memory/` は git 管理外で worktree には無い）。
-- 探すときは `bm tool search-notes '<語>' --project tco-memory`。
+- セッション開始時に `bm tool read corrections/lessons --project tco-memory` を読む（ファイルは開きに行かない。`memory/` は git 管理外で worktree には無い）。
+- 探すときは `bm tool search '<語>' --project tco-memory`。
 - 終わったら `memory-manager` スキルで残す。ミスはその場で `corrections/inbox` に足す。
 
 ## このプロジェクトで絶対に守ること
