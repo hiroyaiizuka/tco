@@ -1,4 +1,4 @@
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 import { sha256Hex, VaultService, type KeptFile, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
@@ -148,6 +148,7 @@ export class PlannedVaultService extends VaultService {
     await this.assertWritable(vaultRelativePath);
     const planned = this.overlay.get(absPath);
     return {
+      name: basename(absPath),
       putBack: async () => {
         if (planned === undefined) this.overlay.delete(absPath);
         else this.overlay.set(absPath, planned);

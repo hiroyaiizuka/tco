@@ -74,7 +74,9 @@ export class FrontmatterService {
    * Returns the change, whose undo puts the note back byte for byte. With
    * `keepFile`, the note's file is kept (VaultService.keepFile, before
    * anything is written) and the undo puts back that file itself, its birth
-   * time with its bytes; settle lets it go once the change stands.
+   * time with its bytes; settle lets it go once the change stands. An undo
+   * that fails leaves the kept file, by then the only one of the original,
+   * and names it; one that finds another writer's note there lets it go.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
@@ -94,14 +96,15 @@ export class FrontmatterService {
     return {
       undo: async () => {
         try {
-          if (await this.vault.readFile(vaultRelativePath) !== next) {
-            throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
+          if (await this.vault.readFile(vaultRelativePath) === next) {
+            return await (kept ? kept.putBack() : this.vault.writeFile(vaultRelativePath, raw));
           }
-          if (kept) await kept.putBack();
-          else await this.vault.writeFile(vaultRelativePath, raw);
-        } finally {
-          await kept?.release();
+        } catch (err) {
+          if (!kept) throw err;
+          throw new Error(`${err instanceof Error ? err.message : String(err)}; the note as it was before is kept in ${kept.name}, beside it`);
         }
+        await kept?.release();
+        throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
       },
       settle: async () => {
         await kept?.release();

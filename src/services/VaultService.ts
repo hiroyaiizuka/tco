@@ -18,12 +18,11 @@ export interface VaultFileSnapshot {
 
 /** A file tco keeps under a second name while it rewrites the file (VaultService.keepFile). */
 export interface KeptFile {
-  /**
-   * Put the kept file back at its path, in place of what is there now; the second name goes with it. Where that fails,
-   * the second name is the only one the file has left, so it stays, and the error says where.
-   */
+  /** The second name, beside the file. */
+  readonly name: string;
+  /** Put the kept file back at its path, in place of what is there now; the second name goes with it. */
   putBack(): Promise<void>;
-  /** Drop the second name, leaving what is at the path as it is. Does nothing after putBack. */
+  /** Drop the second name, leaving what is at the path as it is. */
   release(): Promise<void>;
 }
 
@@ -287,21 +286,10 @@ export class VaultService {
     } catch (err) {
       throw new FileNotKeptError(err);
     }
-    let kept = true;
     return {
-      putBack: async () => {
-        kept = false;
-        try {
-          await rename(keptPath, targetPath);
-        } catch (err) {
-          throw new Error(`${err instanceof Error ? err.message : String(err)}; the note as it was before is kept in ${basename(keptPath)}, beside it`);
-        }
-      },
-      release: async () => {
-        if (!kept) return;
-        kept = false;
-        await unlink(keptPath).catch(() => undefined);
-      },
+      name: basename(keptPath),
+      putBack: () => rename(keptPath, targetPath),
+      release: () => unlink(keptPath).catch(() => undefined),
     };
   }
 
