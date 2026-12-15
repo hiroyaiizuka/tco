@@ -1,6 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test, type Tco } from '../fixtures';
-import { type AddedTask, rowState, showTask, todayKey } from '../helpers/taskchute';
+import { type AddedTask, reopenTaskChute, rowState, showTask, taskRow, todayKey } from '../helpers/taskchute';
 import { runningRecords, snapshotEntries } from '../helpers/vault-files';
 
 // LEV-474: `tco add --source --source-id` writes external_source / external_id
@@ -101,4 +103,56 @@ test('after Obsidian rewrites the frontmatter the marker is the same strings, an
   // The rewritten tasks are still on today's list.
   const row = await showTask(page, added[0]);
   await expect(row).toBeVisible();
+});
+
+test('a task whose target_date the plugin cleared stays on the day its note was made, and tco answers a re-import with it (LEV-516)', async ({ obsidian, tco }) => {
+  const { page, vaultDir } = obsidian;
+  const today = await todayKey(page);
+  const added = await addMarked(page, tco, 'Review', 'evt_cleared');
+  const notePath = path.join(vaultDir, added.filePath);
+
+  // What Obsidian's adapter.stat calls ctime, the time shouldShowNonRoutineTask takes the day from: the birth time,
+  // not Node's ctime (the last change to the inode, which a chmod moves on).
+  const mode = fs.statSync(notePath).mode & 0o777;
+  await new Promise(resolve => setTimeout(resolve, 50));
+  fs.chmodSync(notePath, 0o600);
+  fs.chmodSync(notePath, mode);
+  const node = fs.statSync(notePath);
+  expect(node.birthtimeMs, 'the file system keeps birth times').toBeGreaterThan(0);
+  expect(Math.round(node.ctimeMs)).toBeGreaterThan(Math.round(node.birthtimeMs));
+  const reported = await page.evaluate(p => {
+    const app = window.app as unknown as { vault: { adapter: { stat(path: string): Promise<{ ctime: number; mtime: number } | null> } } };
+    return app.vault.adapter.stat(p);
+  }, added.filePath);
+  expect(reported).toMatchObject({ ctime: Math.round(node.birthtimeMs), mtime: Math.round(node.mtimeMs) });
+
+  // TaskScheduleController.clearTaskTargetDate, the plugin's "Clear destination".
+  await page.evaluate(async p => {
+    const app = window.app as unknown as {
+      vault: { getAbstractFileByPath(p: string): unknown };
+      fileManager: { processFrontMatter(file: unknown, fn: (fm: Record<string, unknown>) => void): Promise<void> };
+    };
+    await app.fileManager.processFrontMatter(app.vault.getAbstractFileByPath(p), fm => {
+      if (fm.target_date) delete fm.target_date;
+    });
+  }, added.filePath);
+  await expect.poll(() => fs.readFileSync(notePath, 'utf8').includes('target_date')).toBe(false);
+  await page.waitForFunction(p => {
+    const app = window.app as unknown as { metadataCache: { getCache(path: string): { frontmatter?: Record<string, unknown> } | null } };
+    const fm = app.metadataCache.getCache(p)?.frontmatter;
+    return !!fm && !('target_date' in fm);
+  }, added.filePath);
+  expect(fs.statSync(notePath).birthtimeMs, 'processFrontMatter writes the file in place').toBe(node.birthtimeMs);
+
+  await reopenTaskChute(page);
+  await expect(taskRow(page, added.filePath)).toBeVisible();
+
+  const listed = tco.json<{ tasks: Array<{ taskId: string }> }>('list', today);
+  expect(listed.tasks.map(task => task.taskId)).toContain(added.taskId);
+  const note = fs.readFileSync(notePath);
+  const names = fs.readdirSync(path.dirname(notePath)).sort();
+  const again = tco.json<Marked>('add', 'Review', '--source', 'gcal', '--source-id', 'evt_cleared');
+  expect(again).toMatchObject({ alreadyExists: true, taskId: added.taskId, filePath: added.filePath, date: today });
+  expect(fs.readdirSync(path.dirname(notePath)).sort()).toEqual(names);
+  expect(fs.readFileSync(notePath).equals(note)).toBe(true);
 });

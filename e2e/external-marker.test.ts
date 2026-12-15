@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs';
-import { runTco, Sandbox } from './tco';
+import { readFileSync, statSync, writeFileSync } from 'node:fs';
+import { runTco, Sandbox, TCO_TZ } from './tco';
 import { diskTree, markedNotes, parsed, TASKS, type Added } from './externalMarker';
 
 const MON = '2026-12-14';
 const TUE = '2026-12-15';
 const GCAL = ['--source', 'gcal', '--source-id', 'abc_20261214T010000Z'];
+
+/** The day of `millis` in `timeZone`, as YYYY-MM-DD. */
+const dayIn = (timeZone: string, millis: number): string =>
+  new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(millis));
 
 describe('tco add --source / --source-id (CLI E2E)', () => {
   let sandbox: Sandbox;
@@ -119,6 +123,34 @@ describe('tco add --source / --source-id (CLI E2E)', () => {
 
     expect(again.status).toBe(0);
     expect(parsed(again)).toMatchObject({ alreadyExists: true, taskId: parsed(created).taskId });
+  });
+
+  it('finds a task whose target_date the plugin cleared on the day its note was made, and lists it there (LEV-516)', () => {
+    const first = sandbox.json<Added>('add', '会議', ...GCAL).body;
+    const note = sandbox.path(...TASKS, '会議.md');
+    // Obsidian's adapter.stat reports Math.round(birthtimeMs) as ctime; the plugin lists the task on that local day.
+    const made = Math.round(statSync(note).birthtimeMs);
+    // Every later run names the day the note was made, so a run that crosses midnight asks about the same day.
+    const madeDay = dayIn(TCO_TZ, made);
+    // The plugin's clearTaskTargetDate: processFrontMatter drops target_date and writes the file in place.
+    writeFileSync(note, readFileSync(note, 'utf8').replace(/^target_date: .*\n/mu, ''));
+    const tasksOn = (date: string, env: Record<string, string> = {}): string[] =>
+      (JSON.parse(runTco(sandbox, ['list', date, '--json'], undefined, env).stdout) as { tasks: Array<{ taskId: string }> })
+        .tasks.map(task => task.taskId);
+
+    expect(tasksOn(madeDay)).toContain(first.taskId);
+    const before = diskTree(sandbox);
+    const planned = sandbox.json<Added & { plannedWrites: unknown[] }>('add', '会議', ...GCAL, '--date', madeDay, '--dry-run');
+    const again = sandbox.json<Added>('add', '会議', ...GCAL, '--date', madeDay);
+
+    expect(planned.body).toMatchObject({ alreadyExists: true, taskId: first.taskId, plannedWrites: [] });
+    expect(again).toMatchObject({ status: 0, body: { alreadyExists: true, taskId: first.taskId, date: madeDay } });
+    expect(diskTree(sandbox)).toEqual(before);
+
+    // The day is local to where tco runs, as it is to Obsidian.
+    const elsewhere = { TZ: 'America/Los_Angeles' };
+    expect(tasksOn(dayIn(elsewhere.TZ, made), elsewhere)).toContain(first.taskId);
+    if (dayIn(elsewhere.TZ, made) !== madeDay) expect(tasksOn(madeDay, elsewhere)).not.toContain(first.taskId);
   });
 
   it('shows the marker in list and show', () => {

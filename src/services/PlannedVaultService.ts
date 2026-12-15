@@ -103,7 +103,7 @@ export class PlannedVaultService extends VaultService {
    * not write to: writeFile and createFile go through a temp file in the
    * folder, appendFile writes the file in place.
    */
-  private async assertWritable(vaultRelativePath: string, inPlace = false): Promise<void> {
+  override async assertWritable(vaultRelativePath: string, inPlace = false): Promise<void> {
     if (!this.plan.checkAccess) return;
     const ok = inPlace ? await this.canAppend(vaultRelativePath) : await this.canWrite(vaultRelativePath);
     if (!ok) throw permissionDenied(this.resolve(vaultRelativePath));

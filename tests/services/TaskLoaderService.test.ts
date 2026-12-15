@@ -5,7 +5,7 @@ import { FrontmatterService } from '../../src/services/FrontmatterService';
 import { DayStateService } from '../../src/services/DayStateService';
 import { SettingsService } from '../../src/services/SettingsService';
 import { resolve, join } from 'path';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'os';
 import { formatDate } from '../../src/utils/date';
 
@@ -405,7 +405,7 @@ describe('TaskLoaderService', () => {
       }
     });
 
-    it('should not show non-routine tasks without target_date and createdMillis', async () => {
+    it('shows a task without target_date or createdMillis on the day its file was made, as the plugin does (LEV-516)', async () => {
       const tempRoot = await mkdtemp(join(tmpdir(), 'tco-undated-task-test-'));
       const tempVault = join(tempRoot, 'vault');
       try {
@@ -428,10 +428,15 @@ describe('TaskLoaderService', () => {
         const dayStateService = new DayStateService(vault, pathService);
         const loader = new TaskLoaderService(vault, pathService, frontmatterService, dayStateService, settingsService, noExecutions, noRunning);
 
-        const today = formatDate(new Date());
-        const instances = await loader.loadTasksForDate(today);
+        const madeOn = new Date(Math.round((await stat(taskPath)).birthtimeMs));
+        const madeKey = formatDate(madeOn);
+        const dayAround = (days: number) => formatDate(new Date(madeOn.getFullYear(), madeOn.getMonth(), madeOn.getDate() + days, 12));
+        const listed = async (dateKey: string) =>
+          (await loader.loadTasksForDate(dateKey)).some(i => i.task.taskId === 'tc-task-undated-001');
 
-        expect(instances.some(i => i.task.taskId === 'tc-task-undated-001')).toBe(false);
+        expect(await listed(madeKey)).toBe(true);
+        expect(await listed(dayAround(-1))).toBe(false);
+        expect(await listed(dayAround(1))).toBe(false);
       } finally {
         await rm(tempRoot, { recursive: true, force: true });
       }

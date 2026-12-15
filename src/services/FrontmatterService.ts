@@ -62,24 +62,14 @@ export class FrontmatterService {
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value.
-   *
-   * Returns an undo that puts the note back byte for byte. It throws, leaving
-   * the note alone, when the note changed after this write.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
-  ): Promise<() => Promise<void>> {
+  ): Promise<void> {
     const raw = await this.vault.readFile(vaultRelativePath);
     const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next === raw) return async () => {};
-    await this.vault.writeFile(vaultRelativePath, next);
-    return async () => {
-      if (await this.vault.readFile(vaultRelativePath) !== next) {
-        throw new TcoError('conflict', 'the note changed after tco wrote it, so tco left it as it is');
-      }
-      await this.vault.writeFile(vaultRelativePath, raw);
-    };
+    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
   }
 
   /**

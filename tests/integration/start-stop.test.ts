@@ -151,7 +151,7 @@ describe('tco start / stop', () => {
       expect(await box.readJson<unknown[]>(RUNNING)).toHaveLength(1);
     });
 
-    itUnlessRoot('puts an unquoted YAML target_date back as the same date', async () => {
+    itUnlessRoot('leaves an unquoted YAML target_date as the same date when the timer cannot be written', async () => {
       await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('target_date: "2026-02-26"', 'target_date: 2026-02-26'));
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);
@@ -163,7 +163,7 @@ describe('tco start / stop', () => {
       expect(await box.readText(DAILY_PATH)).toMatch(/target_date: '?2026-02-26'?\n/);
     });
 
-    itUnlessRoot('puts target_date back when the timer cannot be written', async () => {
+    itUnlessRoot('leaves target_date as it was when the timer cannot be written', async () => {
       const before = await box.readText(DAILY_PATH);
       await box.writeJson(RUNNING, []);
       await chmod(box.path(RUNNING), 0o444);

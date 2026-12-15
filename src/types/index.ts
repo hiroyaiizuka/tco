@@ -72,8 +72,16 @@ export interface TaskData {
   createdMillis?: number;
   /** The external item the note was added for (`external_source` + `external_id`), when it has one. */
   externalMarker?: ExternalMarker;
+  /**
+   * For a note the plugin lists on the day its file was made (TaskLoaderService.readTaskNotes says which): the file's
+   * birth time, or why a lookup that must read everything could not read it. Never printed.
+   */
+  fileCreated?: FileCreated;
   [key: string]: unknown;
 }
+
+/** A note file's `birthtimeMs` as Node reports it (Obsidian's adapter.stat rounds it into `ctime`), or the read's error. */
+export type FileCreated = { readonly birthtimeMs: number } | { readonly error: Error };
 
 /** Where a task came from outside TaskChute: a source such as `gcal` and that source's id for the item. */
 export interface ExternalMarker {

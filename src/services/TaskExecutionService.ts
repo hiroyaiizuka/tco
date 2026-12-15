@@ -3,6 +3,7 @@ import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import type { PastDayStart } from './pastDayStart.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
@@ -71,6 +72,7 @@ export class TaskExecutionService {
     private readonly dayStateService: DayStateService,
     private readonly sectionConfig: SectionConfigService,
     private readonly projectNoteSyncService: ProjectNoteSyncService,
+    private readonly pastDayStart: PastDayStart,
   ) {}
 
   /**
@@ -150,44 +152,33 @@ export class TaskExecutionService {
     now: Date,
     timerOnly: boolean,
   ): Promise<StartResult> {
-    const aiTask = isAiTask(target.task.frontmatter);
-    if (aiTask && !timerOnly) throw new AiTaskStartRefused(displayTitle(target.task));
+    // A start from a past day rewrites the note, so it goes by the note as it is now, not as the list read it.
+    const checked = crossDay ? await this.pastDayStart.check(target, taskId, now) : undefined;
+    const { task, slotKey: plannedSlotKey } = checked ?? target;
+    const aiTask = isAiTask(task.frontmatter);
+    if (aiTask && !timerOnly) throw new AiTaskStartRefused(displayTitle(task));
     const todayKey = formatDate(now);
+    const move = checked && await this.pastDayStart.planMove(checked, todayKey);
 
     const slotKey = this.sectionConfig.getCurrentTimeSlot(now);
     const record: RunningTaskRecord = {
       date: todayKey,
-      taskTitle: target.task.name,
-      taskPath: target.task.filePath,
+      taskTitle: task.name,
+      taskPath: task.filePath,
       startTime: now.toISOString(),
       slotKey,
-      ...(target.slotKey !== slotKey ? { originalSlotKey: target.slotKey } : {}),
+      ...(plannedSlotKey !== slotKey ? { originalSlotKey: plannedSlotKey } : {}),
       instanceId,
-      isRoutine: target.task.isRoutine === true,
+      isRoutine: task.isRoutine === true,
       taskId,
     };
-    if (crossDay) {
-      // As the plugin does: the task moves to today, then its timer starts there.
-      const undoMove = await this.frontmatterService.updateFrontmatter(target.task.filePath, { target_date: todayKey });
-      try {
-        await this.runningTaskService.add(record);
-      } catch (err) {
-        const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-        try {
-          await undoMove();
-        } catch (undoError) {
-          throw new TcoError('io_error', `${message(err)} (target_date of ${target.task.filePath} stays ${todayKey}: ${message(undoError)})`);
-        }
-        throw err;
-      }
-    } else {
-      await this.runningTaskService.add(record);
-    }
+    await this.runningTaskService.add(record);
+    if (move) await this.pastDayStart.move(move, record, target.date, now);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {
       taskId,
-      title: displayTitle(target.task),
+      title: displayTitle(task),
       instanceId,
       date: todayKey,
       startTime: formatTimeHMS(now),

@@ -27,7 +27,8 @@ const NON_WRITING = new Set([
   'getFolderState',
   // Read-only helpers for `tco show` subtask hierarchy (never touch disk writes).
   'listMarkdownFilesPartial',
-  'getFileCreatedMillis',
+  // Reads a note's birth time from disk, the day the plugin lists an undated task on; a dry run plans no birth times.
+  'birthtimeMs',
   // Lists files of any kind for `tco project talk`, which only reads (nothing is planned while it runs).
   'listFiles',
   // Private; the folder walk listMarkdownFiles and listFiles share (it only reads).

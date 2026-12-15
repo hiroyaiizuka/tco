@@ -1,5 +1,5 @@
 import type { TaskData, TaskInstance, DayState, TaskLogEntry } from '../types/index.js';
-import type { VaultService } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
@@ -15,6 +15,8 @@ import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 import { frontmatterIsUtf8 } from '../utils/utf8.js';
+import { isMissing } from '../utils/unreadable.js';
+import { createdDay, readFileCreated } from './taskCreatedDay.js';
 
 /**
  * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
@@ -124,7 +126,7 @@ export class TaskLoaderService {
       try {
         raw = strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') notes.push({ kind: 'unreadable', filePath, error });
+        if (!isMissing(error)) notes.push({ kind: 'unreadable', filePath, error });
         continue;
       }
       let read: { keys: string[]; task: TaskData };
@@ -135,11 +137,33 @@ export class TaskLoaderService {
         notes.push({ kind: 'unparsed', filePath, marker: readExternalMarker(raw, null) });
         continue;
       }
-      const { keys, task } = read;
+      const { keys } = read;
       const marker = readExternalMarker(raw, keys);
-      notes.push({ kind: 'task', filePath, marker, keys, task: marker.kind === 'marker' ? { ...task, externalMarker: marker.marker } : task });
+      const fileCreated = await readFileCreated(this.vault, read.task, raw, strict);
+      const task: TaskData = {
+        ...read.task,
+        ...(fileCreated ? { fileCreated } : {}),
+        ...(marker.kind === 'marker' ? { externalMarker: marker.marker } : {}),
+      };
+      notes.push({ kind: 'task', filePath, marker, keys, task });
     }
     return notes;
+  }
+
+  /**
+   * One note as it is now: the version read, for writing only over that one, and the task it holds, or null when its
+   * frontmatter does not parse. A birth time tco cannot read is an error when the task's day is asked (isDueOn).
+   */
+  async readTask(filePath: string): Promise<{ read: VaultFileSnapshot; task: TaskData | null }> {
+    const read = await this.vault.readFileWithSnapshot(filePath);
+    let task: TaskData;
+    try {
+      task = this.buildTaskData(filePath, this.frontmatterService.parseString(read.content).data);
+    } catch {
+      return { read, task: null };
+    }
+    const fileCreated = await readFileCreated(this.vault, task, read.content, true);
+    return { read, task: fileCreated ? { ...task, fileCreated } : task };
   }
 
   /**
@@ -153,9 +177,10 @@ export class TaskLoaderService {
   }
 
   /**
-   * Whether the note belongs to the day by its frontmatter alone: an active routine when
-   * RoutineService.isDue (a target_date other than routine_start is a move), a disabled
-   * routine or another task on its target_date, else on the day it was made.
+   * Whether the note belongs to the day by what readTaskNotes read (the frontmatter and, for a task the plugin lists on
+   * the day it was made, the file's birth time; no day state): an active routine when RoutineService.isDue (a
+   * target_date other than routine_start is a move), a disabled routine or another task on its target_date, else on
+   * the day it was made (taskCreatedDay.createdDay). Throws the error a strict read kept for that day.
    */
   isDueOn(taskData: TaskData, dateKey: string, now: Date = new Date()): boolean {
     const data = taskData.frontmatter;
@@ -170,7 +195,7 @@ export class TaskLoaderService {
     if (targetDate) return targetDate === dateKey;
     // Disabled routine without target_date: today; another task: the day it was made.
     if (isRoutine) return dateKey === formatDate(now);
-    return this.resolveCreatedDate(taskData) === dateKey;
+    return createdDay(taskData) === dateKey;
   }
 
   /** The day's state took the note's own row off the day: a hidden routine, or a deletion of that row. */
@@ -242,7 +267,8 @@ export class TaskLoaderService {
     });
   }
 
-  private resolveSlotKey(taskData: TaskData, dayState: DayState): string {
+  /** The time slot the task is planned in that day, not where its timer runs. */
+  resolveSlotKey(taskData: TaskData, dayState: DayState): string {
     const taskId = taskData.taskId;
 
     // 1. Check slot overrides in DayState
@@ -258,13 +284,6 @@ export class TaskLoaderService {
 
     // 3. Default to 'none'
     return 'none';
-  }
-
-  private resolveCreatedDate(taskData: TaskData): string | undefined {
-    if (typeof taskData.createdMillis !== 'number' || !Number.isFinite(taskData.createdMillis)) {
-      return undefined;
-    }
-    return formatDate(new Date(taskData.createdMillis));
   }
 
   private sortInstances(instances: TaskInstance[], dayState: DayState): void {
