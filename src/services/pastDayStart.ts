@@ -86,21 +86,21 @@ export class PastDayStart {
     const changed = err instanceof TcoError && err.code === 'conflict';
     const cause = changed ? `${taskPath} changed while tco was starting ${taskId}, so tco left it as it is` : reasonOf(err);
     // So that an open Obsidian shows the timer left, and nobody starts a second one there.
-    const showTimerLeft = (): Promise<unknown> => this.dayStateService.touchMonth(date.slice(0, 7), now).catch(() => undefined);
+    const showTimerLeft = (day: string): Promise<unknown> => this.dayStateService.touchMonth(day.slice(0, 7), now).catch(() => undefined);
 
     let outcome: TakenBack;
     try {
       outcome = await this.runningTaskService.takeBack(timer, findRunning);
     } catch (takeBackErr) {
-      await showTimerLeft();
+      await showTimerLeft(date);
       return new TcoError('io_error', `${cause} (tco could not take back the timer it had started: ${reasonOf(takeBackErr)}. A timer of ${taskId} ` +
         `may still be running in ${dataPath}, and tco did not move ${taskPath}. See "tco list ${date}". The timer may be another start's: ` +
         `run "tco reset ${taskId} --date ${date}", which takes it away, only once you have checked that nobody needs it.)`);
     }
-    if (outcome === 'replaced') {
-      await showTimerLeft();
+    if (typeof outcome === 'object') {
+      await showTimerLeft(outcome.other.date);
       return new TcoError(classifyError(err).code, `${cause} (the timer it had started is no longer in ${dataPath}, but a timer of ${taskId} ` +
-        `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${date}".)`);
+        `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${outcome.other.date}".)`);
     }
     if (!changed) return err;
     const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';

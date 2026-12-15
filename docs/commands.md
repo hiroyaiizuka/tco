@@ -759,7 +759,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 
 - 実行中のタイマーは今の時刻の時間帯（slot）に入ります。
 - もう実行中なら（日付をまたいで動いているタイマーも含む）何も足さず、`alreadyRunning: true` で成功します。同じタスクを 2 つの tco がほぼ同時に始めた時は、後の方がこの答えか `conflict` になり、二重には計測しません。
-- 開始と同時にほかの書き込み（とくに別の `tco stop`・`tco reset`。ほかのタスクの物も）が重なると、成功と返ってもタイマーが残らないことがまれにあります。`tco list <今日>` で確かめ、`idle` なら始め直します。
+- 開始と同時にほかの書き込み（とくに別の `tco stop`・`tco reset`。ほかのタスクの物も）が重なると、成功と返ってもタイマーが残らないことがまれにあります。`alreadyRunning: true` の答えでも、そのタイマーを足した過去の日からの開始が、この後でノートを書けずに失敗すると、タイマーは取り消されて残りません。`tco list <今日>` で確かめ、`running` でも `done` でもなければ始め直します（ノートが過去の日のままなら、`--date <その日>` を付けます）。
 - `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて足せなかった時は、何も書かずに `conflict` です。そのまま打ち直せます。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
 - 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。

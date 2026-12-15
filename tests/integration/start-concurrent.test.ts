@@ -115,6 +115,20 @@ describe('tco start while others write the timers (LEV-521)', () => {
       expect(timers(box).map(timer => timer.taskId)).toEqual([undefined, task.taskId, task.taskId]);
     });
 
+    it('is not taken for the task when the day\'s state cannot be read by then: nothing is written, and the error says why', async () => {
+      const instanceId = await duplicate();
+      await start(false, instanceId);
+      const before = timers(box);
+      // tco stats the timers first when it reads them to write over them.
+      after('stat', RUNNING, () => writeFileSync(box.path(stateFile(task.madeDay)), '{"days":', 'utf-8'));
+
+      const run = await start();
+
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+      expect(run.body.error).toContain(`Failed to parse day state file: ${stateFile(task.madeDay)}`);
+      expect(timers(box)).toEqual(before);
+    });
+
     it('starts beside the task\'s own timer saved meanwhile', async () => {
       const instanceId = await duplicate();
       savedMeanwhile([timerOfTask()]);
@@ -233,6 +247,17 @@ describe('tco start while others write the timers (LEV-521)', () => {
       expect(timers(box)).toEqual([theirs]);
       // The month's state file is what makes an open Obsidian read the timers again.
       expect(box.exists(stateFile(task.today))).toBe(true);
+    });
+
+    it('names the day another timer of the task is on', async () => {
+      after('rename', RUNNING, () => save([timerOfTask()]));
+      failing('writeFile', task.notePath);
+
+      const run = await startPast();
+
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+      expect(run.body.error).toContain(`See "tco list ${task.madeDay}".`);
+      expect(run.body.error).not.toContain(task.today);
     });
 
     it('cannot tell from a file that is empty, as while another program writes it', async () => {

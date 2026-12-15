@@ -14,8 +14,8 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
 }
 
 /**
- * How often `add` reads the file and tries to write over it. Of the starts that read the same file one writes it, so
- * each failed try is another writer's success, and 10 tasks started at once all get their timer.
+ * How often `add` reads the file and tries to write over it. Of the starts that read the same file one gets to write,
+ * so each failed try is another writer's success, and none of 10 tasks started at once runs out of tries.
  */
 const ADD_TRIES = 10;
 
@@ -27,9 +27,9 @@ export type FindRunning = (records: RunningTaskRecord[]) => Promise<RunningTaskR
 
 /**
  * What became of the timer `add` wrote: `taken-back` removed now; `gone` not in the file any more, nor any other for
- * the row; `replaced` not in the file any more, but another for the row is.
+ * the row; `other` not in the file any more, but this one for the row is.
  */
-export type TakenBack = 'taken-back' | 'gone' | 'replaced';
+export type TakenBack = 'taken-back' | 'gone' | { other: RunningTaskRecord };
 
 /**
  * `<log>/running-task.json`: the array of timers that are running now. The
@@ -96,7 +96,10 @@ export class RunningTaskService {
       const own = entries.findIndex(entry => isRunningTaskRecord(entry) &&
         entry.date === added.date && entry.startTime === added.startTime &&
         entry.instanceId === added.instanceId && entry.taskId === added.taskId);
-      if (own < 0) return await findRunning(entries.filter(isRunningTaskRecord)) ? 'replaced' : 'gone';
+      if (own < 0) {
+        const other = await findRunning(entries.filter(isRunningTaskRecord));
+        return other ? { other } : 'gone';
+      }
       if (await this.writeOver(read, entries.filter((_entry, index) => index !== own))) return 'taken-back';
     }
     throw new TcoError('conflict', `${this.dataPath} kept changing while tco was updating it`);

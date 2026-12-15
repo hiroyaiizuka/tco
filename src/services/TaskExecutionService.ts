@@ -330,19 +330,26 @@ export class TaskExecutionService {
   private timerOfRow(taskId: string, instanceId: string, dateKey: string, task: TaskData): FindRunning {
     if (instanceId !== generateInstanceId(taskId, dateKey)) return async records => records.find(record => record.instanceId === instanceId);
     return async records => {
+      const candidates = records.filter(record => ownTimer([record], taskId, task));
+      if (candidates.length === 0) return undefined;
       // From the disk, not as cached: a timer saved since may be of a duplicate made since.
       this.dayStateService.clearCache();
-      return ownTimer(await this.withoutDuplicates(records), taskId, task);
+      return ownTimer(await this.withoutDuplicates(candidates, { strict: true }), taskId, task);
     };
   }
 
-  /** The timers of the tasks' own rows: a record whose instanceId is a duplicate of its day is left out. */
-  private async withoutDuplicates(records: RunningTaskRecord[]): Promise<RunningTaskRecord[]> {
+  /**
+   * The timers of the tasks' own rows: a record whose instanceId is a duplicate of its day is left out. A month whose
+   * state file cannot be read names no duplicates, and its timers count as the tasks' own, unless `strict`: then it throws.
+   */
+  private async withoutDuplicates(records: RunningTaskRecord[], { strict = false }: { strict?: boolean } = {}): Promise<RunningTaskRecord[]> {
     const dates = [...new Set(records.filter(record => record.instanceId).map(record => record.date))];
     const perDate = await Promise.all(dates.map(date => this.dayStateService.loadDay(date)
       .then(day => day.duplicatedInstances.map(entry => entry.instanceId))
-      // A month whose state file cannot be read names no duplicates; its timers count as the tasks' own, as before.
-      .catch(() => [] as string[])));
+      .catch((err: unknown): string[] => {
+        if (strict) throw err;
+        return [];
+      })));
     const duplicates = new Set(perDate.flat());
     return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
   }
