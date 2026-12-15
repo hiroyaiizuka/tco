@@ -5,8 +5,8 @@ import { ParallelTco, type Shape } from './parallelTco';
 import { CLI } from './tco';
 
 /**
- * tco start, stop and reset let go at once, as they come (LEV-521). Every count is 0 with the lock of the timers, and
- * none is without it given enough rounds. To run many, or another build, after `npm run build`:
+ * tco start, stop and reset let go at once, as they come (LEV-521). Every count is 0 with the lock of the timers;
+ * without it, every shape failed in 200 rounds. To run many, or another build, after `npm run build`:
  *
  *   TCO_PARALLEL_ROUNDS=100 TCO_PARALLEL_REPORT=e2e-results/parallel.jsonl \
  *   TCO_PARALLEL_CLI=/path/to/another/dist/tco.js npx jest -c jest.e2e.config.ts start-parallel
