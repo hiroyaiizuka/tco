@@ -116,18 +116,22 @@ describe('tco ai report', () => {
     it('takes TCO_RUN_ID for a task given only when that is the task of TCO_TASK_ID, once its name is resolved', async () => {
       expect((await box.aiReport('title:digest', NOW, DONE, env)).body).toMatchObject({ taskId: TASK, runId: RUN });
 
-      for (const other of [env, { TCO_RUN_ID: RUN }, { TCO_RUN_ID: RUN, TCO_TASK_ID: '  ' }]) {
-        const run = await nothingWritten(() => box.aiReport(OTHER, NOW, DONE, other));
-        expect(run.body).toEqual({
-          success: false, code: 'invalid_argument',
-          error: `TCO_RUN_ID is a run of the task in TCO_TASK_ID, which is not ${OTHER}: give --run <runId>.`,
-        });
+      const refused = (error: string) => ({ success: false, code: 'invalid_argument', error });
+      expect((await nothingWritten(() => box.aiReport(OTHER, NOW, DONE, env))).body)
+        .toEqual(refused(`TCO_RUN_ID is a run of the task in TCO_TASK_ID, which is not ${OTHER}: give --run <runId>.`));
+      for (const taskless of [{ TCO_RUN_ID: RUN }, { TCO_RUN_ID: RUN, TCO_TASK_ID: '  ' }]) {
+        expect((await nothingWritten(() => box.aiReport(OTHER, NOW, DONE, taskless))).body)
+          .toEqual(refused('TCO_TASK_ID is not set, so tco cannot tell whose run TCO_RUN_ID is: give --run <runId> too.'));
       }
     });
 
+    const NO_TASK = 'No task to report on: TCO_TASK_ID is not set. Give the task and its run both as arguments, ' +
+      'tco ai report <taskId> --run <runId>: TCO_RUN_ID counts only together with TCO_TASK_ID.';
+
     it.each([
-      ['no task', {}, 'No task to report on: give <taskId>, or run this where TCO_TASK_ID is set.'],
-      ['a blank task', { TCO_TASK_ID: ' ', TCO_RUN_ID: RUN }, 'No task to report on: give <taskId>, or run this where TCO_TASK_ID is set.'],
+      ['no task', {}, NO_TASK],
+      ['a run without its task', { TCO_RUN_ID: RUN }, NO_TASK],
+      ['a blank task', { TCO_TASK_ID: ' ', TCO_RUN_ID: RUN }, NO_TASK],
       ['no run', { TCO_TASK_ID: TASK }, 'No run to report for: give --run <runId>, or run this where TCO_RUN_ID is set.'],
       ['a blank run', { TCO_TASK_ID: TASK, TCO_RUN_ID: '' }, 'No run to report for: give --run <runId>, or run this where TCO_RUN_ID is set.'],
       ['a task that is no id', { TCO_TASK_ID: 'title:digest', TCO_RUN_ID: RUN }, 'Invalid TCO_TASK_ID: "title:digest". Expected tc-task-<id>.'],
@@ -173,6 +177,13 @@ describe('tco ai report', () => {
       const artifact = Array.from({ length: 50 }, () => '字'.repeat(2000));
 
       expect((await report({ artifact })).body.artifacts).toEqual(artifact);
+    });
+
+    it('finds no task in a note without a taskId, named by its title', async () => {
+      await box.write('TaskChute/Task/no id.md', note(TASK).replace(`taskId: ${TASK}\n`, ''));
+
+      expect((await nothingWritten(() => box.aiReport('title:no id', NOW, { run: RUN, ...DONE }, { TCO_RUN_ID: RUN }))).body)
+        .toEqual({ success: false, error: 'Task not found with title: "no id"', code: 'not_found' });
     });
 
     it('refuses a task that is not there, a name of two tasks, and a task that is not the AI\'s', async () => {

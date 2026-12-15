@@ -26,7 +26,10 @@ function fromEnv(env: NodeJS.ProcessEnv, name: 'TCO_TASK_ID' | 'TCO_RUN_ID'): st
 async function taskIdOf(services: ServiceContainer, given: string | undefined, env: NodeJS.ProcessEnv, now: Date): Promise<string> {
   if (given !== undefined) return (await resolveTaskSelector(services, given, { scope: 'task', now })).taskId;
   const taskId = fromEnv(env, 'TCO_TASK_ID');
-  if (taskId === undefined) throw new UsageError('No task to report on: give <taskId>, or run this where TCO_TASK_ID is set.');
+  if (taskId === undefined) {
+    throw new UsageError('No task to report on: TCO_TASK_ID is not set. Give the task and its run both as arguments, ' +
+      'tco ai report <taskId> --run <runId>: TCO_RUN_ID counts only together with TCO_TASK_ID.');
+  }
   if (!isValidTaskId(taskId)) throw new TcoError('invalid_argument', `Invalid TCO_TASK_ID: "${taskId}". Expected tc-task-<id>.`);
   return taskId;
 }
@@ -36,7 +39,11 @@ function runIdOf(given: string | undefined, taskId: string, env: NodeJS.ProcessE
   if (given !== undefined) return checkRunId('--run', given);
   const runId = fromEnv(env, 'TCO_RUN_ID');
   if (runId === undefined) throw new UsageError('No run to report for: give --run <runId>, or run this where TCO_RUN_ID is set.');
-  if (fromEnv(env, 'TCO_TASK_ID') !== taskId) {
+  const runsTask = fromEnv(env, 'TCO_TASK_ID');
+  if (runsTask === undefined) {
+    throw new UsageError('TCO_TASK_ID is not set, so tco cannot tell whose run TCO_RUN_ID is: give --run <runId> too.');
+  }
+  if (runsTask !== taskId) {
     throw new UsageError(`TCO_RUN_ID is a run of the task in TCO_TASK_ID, which is not ${taskId}: give --run <runId>.`);
   }
   return checkRunId('TCO_RUN_ID', runId);

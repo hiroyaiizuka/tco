@@ -183,7 +183,7 @@ tco ai report --outcome succeeded --summary "受信箱の 12 件を 3 つに分�
 tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダーを読む権限が無く、1 件も移せなかった" --json
 ```
 
-- どの実行の報告かは、環境変数 `TCO_TASK_ID` と `TCO_RUN_ID` から読みます。無ければ `invalid_argument` です。`<taskId>` と `--run <runId>` を知っていれば渡し、知らなければ報告せずに、結果を本人に直接伝えます。ID を推測して渡しません。
+- どの実行の報告かは、環境変数 `TCO_TASK_ID` と `TCO_RUN_ID` から読みます。`TCO_TASK_ID` が無ければ `invalid_argument` です（`TCO_RUN_ID` だけあっても使いません）。`<taskId>` と `--run <runId>` の両方を知っていれば両方渡し、知らなければ報告せずに、結果を本人に直接伝えます。ID を推測して渡しません。
 - 問題を見つけたが、頼まれた仕事は終わった時は `succeeded` にして、問題は要約に書きます。`failed` は、やり遂げられなかった時だけです。
 - 鍵や個人情報を要約に書きません。報告は Vault の中の普通のファイルに残ります。
 - 要約は 1〜3 行にします。作った物のパスや URL は `--artifact` に 1 つずつ渡します（何回でも）。
@@ -199,7 +199,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
-残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
+残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` と食い違う時は、両方を本人に伝えます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
 ### タスクを足すとき
 

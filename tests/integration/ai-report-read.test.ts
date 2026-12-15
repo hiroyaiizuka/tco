@@ -1,4 +1,4 @@
-import { unlink } from 'node:fs/promises';
+import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { aiLogsCommand } from '../../src/commands/aiLogs';
 import { doctorCommand } from '../../src/commands/doctor';
@@ -57,6 +57,28 @@ describe('the report of a run in tco show and tco ai logs', () => {
     const fields = { runId: RUN, outcome: 'failed', summary: '権限が無い\n2 行目', artifacts: ['a.md', 'https://example.com'] };
     expect(await read()).toEqual({ show: fields, logs: [fields], warnings: [] });
     expect((await box.show(TASK, NOW, DAY)).body.lastAiRun).toMatchObject({ status: 'succeeded', exitCode: 0 });
+  });
+
+  // A run resumed with the same run id has its log rewritten with how the resumed part ended; its report stands.
+  it.each([
+    ['failed', 1, 'succeeded', '直せた'],
+    ['succeeded', 0, 'failed', '権限が無い'],
+    ['stopped', 143, 'succeeded', '直せた'],
+  ])('says both when the log says %s (exit %i) and the report %s', async (status, exitCode, outcome, summary) => {
+    const path = box.path(`${MONTH}/20260226-090000-digest.md`);
+    const log = await readFile(path, 'utf-8');
+    await writeFile(path, log.replace('status: succeeded', `status: ${status}`).replace('exit_code: 0', `exit_code: ${exitCode}`));
+    await box.write(REPORT, reportOf({ outcome, summary }));
+
+    const both = { status, exitCode, outcome, summary };
+    expect((await box.show(TASK, NOW, DAY)).body.lastAiRun).toMatchObject(both);
+    expect((await box.aiLogs(NOW)).body).toMatchObject({ runs: [both], total: { runs: 1, succeeded: status === 'succeeded' ? 1 : 0 } });
+
+    const shown = await box.showText(TASK, NOW, DAY);
+    expect(shown).toContain(`\n  last run   ${status}, `);
+    expect(shown).toContain(`\n  reported   ${outcome}: ${summary}\n`);
+    const { stdout } = await box.text(services => aiLogsCommand(services, { json: false }, NOW));
+    expect(stdout).toMatch(new RegExp(`\\n2026-02-26 09:00 +${status} .*\\n  reported ${outcome}: ${summary}\\n`));
   });
 
   it('is [] artifacts when the report has none', async () => {
