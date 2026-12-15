@@ -1,5 +1,8 @@
-import { chmod, unlink } from 'node:fs/promises';
+import { readFileSync, statSync, type PathLike, type StatOptions, type Stats } from 'node:fs';
+import fsp, { chmod, unlink } from 'node:fs/promises';
+import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { cli, hiddenInTaskFolder } from './externalHarness';
 import { itUnlessRoot } from '../permissions';
 
 const DAILY = 'tc-task-daily-001';
@@ -175,6 +178,62 @@ describe('tco start / stop', () => {
       expect(await box.readText(DAILY_PATH)).toContain('2026-02-26');
       expect(await box.readText(DAILY_PATH)).not.toContain('2026-02-27');
       expect(before).toContain('2026-02-26');
+    });
+
+    describe('a task without target_date, on the day its note was made (LEV-516)', () => {
+      const MARKER = ['--source', 'gcal', '--source-id', 'g-start'];
+      const dayBefore = (date: string): string => formatDate(new Date(at(date, '12:00:00').getTime() - 24 * 60 * 60 * 1000));
+      afterEach(() => jest.restoreAllMocks());
+
+      /**
+       * The day the note was made is the day before the one its file was really made on: Obsidian and tco read it from
+       * the file's birth time, which no test can set on every OS, so stat gives it for the note's own file (its inode).
+       * A new file at the note's path (a rewrite through rename) has a birth time of now, and so a day of today.
+       */
+      const madeTheDayBefore = async (notePath: string): Promise<string> => {
+        const realDay = formatDate(new Date(Math.round(statSync(box.path(notePath)).birthtimeMs)));
+        const madeDay = dayBefore(realDay);
+        const own = (await fsp.stat(box.path(notePath), { bigint: true })).ino;
+        const realStat = fsp.stat;
+        jest.spyOn(fsp, 'stat').mockImplementation((async (path: PathLike, options?: StatOptions) => {
+          const info = await realStat(path, options);
+          if (!options?.bigint && (await realStat(path, { bigint: true })).ino === own) (info as Stats).birthtimeMs = at(madeDay, '10:00:00').getTime();
+          return info;
+        }) as typeof fsp.stat);
+        return madeDay;
+      };
+      const markedOn = async (date: string): Promise<string[]> =>
+        (await box.list(date)).filter(task => task.externalId === 'g-start').map(task => String(task.taskId));
+
+      itUnlessRoot('stays on that day, with the next day\'s task, when the timer cannot be written', async () => {
+        const first = await cli(box, 'add', '会議', ...MARKER);
+        const notePath = String(first.body.filePath);
+        const madeDay = await madeTheDayBefore(notePath);
+        const today = formatDate(new Date(at(madeDay, '12:00:00').getTime() + 24 * 60 * 60 * 1000));
+        // The plugin's Clear destination: processFrontMatter writes the note in place, without target_date.
+        await box.write(notePath, (await box.readText(notePath)).replace(/^target_date: .*\n/mu, ''));
+        const next = await cli(box, 'add', '会議', ...MARKER, '--date', today);
+        expect(await markedOn(madeDay)).toEqual([first.body.taskId]);
+        expect(await markedOn(today)).toEqual([next.body.taskId]);
+        const note = { text: readFileSync(box.path(notePath), 'utf-8'), birthtimeMs: statSync(box.path(notePath)).birthtimeMs };
+        await box.writeJson(RUNNING, []);
+        await chmod(box.path(RUNNING), 0o444);
+
+        const run = await box.start(String(first.body.taskId), at(today, '10:00:00'), madeDay);
+
+        await chmod(box.path(RUNNING), 0o644);
+        expect(run.exitCode).toBe(1);
+        expect(readFileSync(box.path(notePath), 'utf-8')).toBe(note.text);
+        expect(statSync(box.path(notePath)).birthtimeMs).toBe(note.birthtimeMs);
+        expect(await markedOn(madeDay)).toEqual([first.body.taskId]);
+        expect(await markedOn(today)).toEqual([next.body.taskId]);
+        expect((await cli(box, 'add', '会議', ...MARKER, '--date', madeDay, '--dry-run')).body)
+          .toMatchObject({ alreadyExists: true, taskId: first.body.taskId });
+        expect((await cli(box, 'add', '会議', ...MARKER, '--date', today, '--dry-run')).body)
+          .toMatchObject({ alreadyExists: true, taskId: next.body.taskId });
+        expect(await box.readJson(RUNNING)).toEqual([]);
+        expect(hiddenInTaskFolder(box)).toEqual([]);
+      });
     });
 
     it('refuses a task that is not listed on that day', async () => {
