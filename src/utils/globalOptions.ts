@@ -29,7 +29,7 @@ export function refuseGlobalOptionsAsValues(program: Command, args: readonly str
       const value = args[i + 1];
       if (value !== undefined && globalOptionAt(program, value)) {
         throw new UsageError(`option '${option.flags}' needs a value, but tco reads the '${value}' after it as its own option. ` +
-          `To pass that text as the value, join the two with =: ${word}=${value}`);
+          `Write that option after the value, or join the value with =, as in ${option.flags.replace(' ', '=')}, to pass that text.`);
       }
       if (value !== '--') i++;
     } else if (command.commands.length > 0) {

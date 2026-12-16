@@ -24,7 +24,7 @@ describe('オプションの値の位置に全体のオプションが来た時�
   const run = (...args: string[]): RunResult => runTcoAsWritten(sandbox, ['--vault', sandbox.vault, ...args]);
   const report = (...rest: string[]): string[] => ['ai', 'report', taskId, '--run', RUN, '--outcome', 'succeeded', ...rest];
   const refusal = (option: string, word: string): string =>
-    `option '${option}' needs a value, but tco reads the '${word}' after it as its own option. To pass that text as the value, join the two with =: ${option.split(' ')[0]}=${word}`;
+    `option '${option}' needs a value, but tco reads the '${word}' after it as its own option. Write that option after the value, or join the value with =, as in ${option.replace(' ', '=')}, to pass that text.`;
 
   it.each(['-Vault was locked', 'ordinary'])('ai report の --artifact の後ろの --vault=<別の Vault> を断り、どちらの Vault にも書かない（要約は %s）', summary => {
     const args = report('--summary', summary, '--artifact', `--vault=${other}`, '--artifact=proof.md');
@@ -71,7 +71,7 @@ describe('オプションの値の位置に全体のオプションが来た時�
       for (const { place, word, args } of work) {
         const { status, stdout } = await runTcoAsync(sandbox, ['--json', ...args, '--no-such-option']);
         const { error } = JSON.parse(stdout) as { error: string };
-        if (status !== 1 || !error.endsWith(` ${place.split(' ').at(-1)}=${word}`)) accepted.push(`${place} ${word}: ${error}`);
+        if (status !== 1 || !error.startsWith(`option '${place.split(' ').at(-1)} <`) || !error.includes(`tco reads the '${word}' after it`)) accepted.push(`${place} ${word}: ${error}`);
       }
     }));
     expect(accepted).toEqual([]);

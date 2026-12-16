@@ -140,7 +140,7 @@ describe('cli --json error output', () => {
     expect(mockExit).toHaveBeenCalledWith(1);
     expect(JSON.parse(String(mockConsoleLog.mock.calls[0][0]))).toEqual({
       success: false,
-      error: `option '${flags}' needs a value, but tco reads the '${word}' after it as its own option. To pass that text as the value, join the two with =: ${flags.split(' ')[0]}=${word}`,
+      error: `option '${flags}' needs a value, but tco reads the '${word}' after it as its own option. Write that option after the value, or join the value with =, as in ${flags.replace(' ', '=')}, to pass that text.`,
       code: 'invalid_argument',
     });
   });
