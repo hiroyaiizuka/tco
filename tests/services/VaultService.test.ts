@@ -328,6 +328,17 @@ describe('VaultService', () => {
         expect(await readFile(target, 'utf-8')).toBe(TEXT);
       });
 
+      it('keeps a link another writer put there, also to the very file it made', async () => {
+        const target = join(vaultRoot, FILE);
+        await vault.createFile(FILE, TEXT);
+        await fsPromises.rename(target, `${target}.moved`);
+        await symlink(`${target}.moved`, target);
+
+        await expect(vault.removeMadeFile(FILE, TEXT)).rejects.toThrow('was changed, moved or removed');
+
+        expect((await lstat(target)).isSymbolicLink()).toBe(true);
+      });
+
       it('keeps a file it did not make, and one whose file system gives no number to tell it by', async () => {
         await writeFile(join(vaultRoot, FILE), TEXT, 'utf-8');
         await expect(vault.removeMadeFile(FILE, TEXT)).rejects.toThrow('was changed, moved or removed');
