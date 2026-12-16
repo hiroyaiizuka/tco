@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import { isRunOfNote, newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
+import { newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
 import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
 import { taskNoteName } from '../utils/taskTitle.js';
@@ -72,15 +72,14 @@ export async function aiLogsCommand(
     const taskId = resolvedTask?.taskId;
     const found = taskId === undefined ? null : await services.taskMutationService.findTaskByTaskId(taskId);
     if (taskId !== undefined && !found) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    const note = found && { filePath: found.filePath, name: taskNoteName(found.filePath) };
+    const note = found ? { taskId, filePath: found.filePath, name: taskNoteName(found.filePath) } : undefined;
 
-    const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note?.name);
+    const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
     }
     const matched = runs
       .filter(entry => date === undefined || formatDate(new Date(entry.at)) === date)
-      .filter(entry => !note || isRunOfNote(entry, note))
       .sort(newestFirst);
     const total = totalOf(matched);
     const listed = matched.slice(0, limit);
@@ -114,7 +113,7 @@ function parseLimit(value: string | undefined): number {
   return limit;
 }
 
-/** A run as `--json` lists it; `taskId` is that of the note it is of (AiRunLogService.taskIdsOf), when there is one. */
+/** A run as `--json` lists it; `taskId` is that of the task it is of (AiRunLogService.taskIdsOf), when tco can tell. */
 function runRow(entry: AiRunLogEntry, taskId: string | null, report: AiRunReportFields): AiRunRow {
   const { run } = entry;
   return {

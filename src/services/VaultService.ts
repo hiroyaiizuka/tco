@@ -16,6 +16,10 @@ export interface VaultFileSnapshot {
   sha256: string;
 }
 
+/** How much of a note readFrontmatterText reads first: more than the frontmatter of a run log holds. */
+const FRONTMATTER_READ_BYTES = 16 * 1024;
+const FRONTMATTER_END = '\n---';
+
 /** A note, and the version of it a command read. */
 export interface NoteRead {
   filePath: string;
@@ -209,6 +213,24 @@ export class VaultService {
   /** Read file content as string */
   async readFile(vaultRelativePath: string): Promise<string> {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
+  }
+
+  /**
+   * The start of a note, with its whole frontmatter: FrontmatterService reads the same from it as from the note, which
+   * a run log's transcript can make half a megabyte. The frontmatter ends (grayMatter.ts) at the first line but the
+   * first that begins with `---`; a note without one among its first bytes is read whole.
+   */
+  async readFrontmatterText(vaultRelativePath: string): Promise<string> {
+    const file = await open(this.resolve(vaultRelativePath), 'r');
+    try {
+      const head = Buffer.alloc(FRONTMATTER_READ_BYTES);
+      const { bytesRead } = await file.read(head, 0, head.length, 0);
+      const end = head.subarray(0, bytesRead).indexOf(FRONTMATTER_END);
+      if (end !== -1) return head.toString('utf-8', 0, end + FRONTMATTER_END.length);
+    } finally {
+      await file.close();
+    }
+    return this.readFile(vaultRelativePath);
   }
 
   /** Read a file's bytes, which readFile gives as text with U+FFFD for any that are not UTF-8. */

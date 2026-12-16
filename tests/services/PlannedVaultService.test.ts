@@ -24,6 +24,8 @@ const NON_WRITING = new Set([
   'missingFolders',
   // Lists only the AI run log folders, which no tco command writes into.
   'listFolders',
+  // Reads only the AI run logs, which no tco command writes.
+  'readFrontmatterText',
   // Only checks whether a TaskChute folder exists and has entries, before writes happen.
   'getFolderState',
   // Read-only helpers for `tco show` subtask hierarchy (never touch disk writes).

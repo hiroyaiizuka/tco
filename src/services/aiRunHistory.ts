@@ -1,7 +1,8 @@
 import type { VaultService } from './VaultService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PathService } from './PathService.js';
-import { indexTaskNotes, isRunOfNote, monthFolders, ownerOf, type AiRunOwner, type TaskNoteIndex } from './AiRunLogService.js';
+import { indexTaskNotes, monthFolders, type TaskNoteIndex } from './AiRunLogService.js';
+import { isRunOfNote, ownerOf, type AiRunOwner, type RunNote } from './aiRunOwner.js';
 import { utcTimeOf } from '../utils/date.js';
 
 /**
@@ -18,11 +19,7 @@ export type RunStanding =
   { kind: 'untold'; because: string };
 
 /** The task a run is said to be of. */
-export interface RunTask {
-  taskId: string;
-  filePath: string;
-  name: string;
-}
+export type RunTask = RunNote & { taskId: string };
 
 /** What a log says of its run; `at` (started_at) is null unless it is a time as the plugin writes it. */
 interface LoggedRun extends AiRunOwner {
@@ -86,9 +83,9 @@ type Owner = 'this' | 'other' | 'untold';
 type OwnerOfLog = (log: LoggedRun) => Promise<Owner>;
 
 /**
- * Tells whose run a log is: `task`'s, another's, or untold (its `task_path` names no note with a taskId tco can read:
- * the note was moved, renamed or deleted since, say; or it has no `task_path`, and its `task_name` is not the task's
- * alone). Looks at each path once.
+ * Tells whose run a log is: `task`'s, another's, or untold. Its `task_id` always tells. Without one it is untold when its
+ * `task_path` names no note with a taskId tco can read (the note was moved, renamed or deleted since, say), or when it
+ * has no `task_path`, and its `task_name` is not the task's alone. Looks at each path once.
  */
 function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): OwnerOfLog {
   const read = async (path: string): Promise<Owner> => {
@@ -108,13 +105,19 @@ function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices
     notes().then(({ byName }) => typeof byName.get(task.name.normalize('NFC')) === 'string', () => false);
 
   const known = new Map<string, Promise<Owner>>();
-  return async log => {
-    if (log.taskless) return 'other';
-    if (log.taskPath === null) return isRunOfNote(log, task) && await hasItsNameAlone() ? 'this' : 'untold';
-    if (isRunOfNote(log, task)) return 'this';
-    const owner = known.get(log.taskPath) ?? ownerAt(log.taskPath);
-    known.set(log.taskPath, owner);
-    return owner;
+  return async ({ claim }) => {
+    const isOurs = isRunOfNote(claim, task);
+    switch (claim.by) {
+      case 'taskId': return isOurs ? 'this' : 'other';
+      case 'nobody': return 'other';
+      case 'name': return isOurs && await hasItsNameAlone() ? 'this' : 'untold';
+      case 'path': {
+        if (isOurs) return 'this';
+        const owner = known.get(claim.taskPath) ?? ownerAt(claim.taskPath);
+        known.set(claim.taskPath, owner);
+        return owner;
+      }
+    }
   };
 }
 

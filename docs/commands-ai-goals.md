@@ -300,7 +300,9 @@ tco ai logs --task tc-task-abc12345 --limit 5
 ```
 
 - 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
-- `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。各行の `taskId` は渡した taskId です。
+- `--task` は、そのタスクの実行だけです。`tco show` の `lastAiRun` と同じ決まりで選びます。各行の `taskId` は渡した taskId です。
+  - `task_id` のあるログ（プラグイン 3.1.7 から）は、それがこのタスクの taskId の物。ノートを移した・改名した後も出ます。ログの `task_path`・`task_name`・ファイル名とは比べません。
+  - `task_id` の無いログ（3.1.6 以前）は、`task_path` がノートの今のパスの物（`task_path` も無ければ `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。
 - `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
 - `total` の `succeeded`・`failed`・`stopped`・`interrupted`（人向けの `Total:` の行も）は、ログの `status` の数で、仕事の結果の数ではありません。`succeeded` と報告した後にタブを閉じた実行は `stopped` に数えます。仕事の結果は、各実行の `outcome` で見ます。
 - `costUsd` と `durationSec` の合計は、値のある実行だけを足します。1 件も無ければ `null`。
@@ -341,9 +343,9 @@ tco ai logs --task tc-task-abc12345 --limit 5
 }
 ```
 
-`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_path` のノートが今あればその taskId（`task_path` の無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
+`--date` を付けた時は `month`（読んだ月）に加えて `date` が出ます。`taskId` は、ログの `task_id` です（そのノートが今は無くても出ます）。`task_id` の無いログは、`task_path` のノートが今あればその taskId（`task_path` も無いログは、名前が `task_name` のノートが 1 つだけならその taskId）、無ければ `null` です。`--task` を付けた時は渡した taskId です。
 
-`runId` はログの `run_id`（無ければ `null`）です。`outcome`・`summary`・`artifacts` は、その実行の AI が [`tco ai report`](#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) で残した報告です。報告が無ければ `null`・`null`・`[]` で、`status` や `exitCode` から作ることはしません。報告のファイルはあるのに読めない・中の `taskId` がログのタスクと同じだと確かめられない時も同じ値にし、stderr に警告を 1 行出します（exit 0）。`task_path` の無いログは、同じ名前のノートが複数あると、`--task` や `tco show` でタスクを指しても確かめられません。人向けの表では、報告のある実行の下に `reported succeeded: <要約>` の行が出ます。
+`runId` はログの `run_id`（無ければ `null`）です。`outcome`・`summary`・`artifacts` は、その実行の AI が [`tco ai report`](#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) で残した報告です。報告が無ければ `null`・`null`・`[]` で、`status` や `exitCode` から作ることはしません。報告のファイルはあるのに読めない・中の `taskId` がログのタスクと同じだと確かめられない時も同じ値にし、stderr に警告を 1 行出します（exit 0）。`task_id` も `task_path` も無いログは、同じ名前のノートが複数あると、`--task` や `tco show` でタスクを指しても確かめられません。人向けの表では、報告のある実行の下に `reported succeeded: <要約>` の行が出ます。
 
 ---
 
@@ -413,7 +415,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 
 ### 新しい実行かどうか決められない時（`warning`）
 
-新旧は、実行ログの `run_id` と `started_at` だけで比べます（ID の文字の順では決めません）。この `run_id` のログが無い、読めないログがある、どのタスクのログか分からない（前のノートが無い、`task_path` が無くて同じ名前のノートが複数ある）、時刻で決められない時は、報告を受けたうえで、理由を `warning` に 1 行で付けます。使う時刻は、プラグインが書く形（`2026-12-02T00:00:00.000Z`）の実在する日時だけで、ほかの形は日時が無いのと同じに扱います。同じ `run_id` のログで開始時刻が食い違う時は、そのどれよりも新しい実行がある時だけ `stale_run` です。
+新旧は、実行ログの `run_id` と `started_at` だけで比べます（ID の文字の順では決めません）。この `run_id` のログが無い、読めないログがある、どのタスクのログか分からない（`task_id` の無いログで、前のノートが無い、または `task_path` も無くて同じ名前のノートが複数ある）、時刻で決められない時は、報告を受けたうえで、理由を `warning` に 1 行で付けます。使う時刻は、プラグインが書く形（`2026-12-02T00:00:00.000Z`）の実在する日時だけで、ほかの形は日時が無いのと同じに扱います。同じ `run_id` のログで開始時刻が食い違う時は、そのどれよりも新しい実行がある時だけ `stale_run` です。
 
 ```json
 "warning": "tco took this report without being able to tell whether ai-run-1796169600000-1 is the newest run of Inbox digest: no AI run log has run_id ai-run-1796169600000-1."

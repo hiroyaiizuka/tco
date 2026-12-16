@@ -1,4 +1,5 @@
 import { VaultService } from '../../src/services/VaultService';
+import { FrontmatterService } from '../../src/services/FrontmatterService';
 import { resolve as pathResolve } from 'path';
 import fsPromises, { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +19,57 @@ describe('VaultService', () => {
       const vault = new VaultService('tests/fixtures/vault');
       const expected = pathResolve('tests/fixtures/vault', 'TaskChute/Task/test.md');
       expect(vault.resolve('TaskChute/Task/test.md')).toBe(expected);
+    });
+  });
+
+  describe('readFrontmatterText', () => {
+    const LONG = '  - "ゴール/あいうえお.md"\n'.repeat(900);
+    let dir: string;
+    beforeEach(async () => {
+      dir = await mkdtemp(join(tmpdir(), 'tco-frontmatter-text-'));
+    });
+    afterEach(() => rm(dir, { recursive: true, force: true }));
+
+    it.each<[string, string, Record<string, unknown> | 'throws']>([
+      ['a whole note', '---\nid: "あ"\n---\n\nbody\n---\nid: body\n', { id: 'あ' }],
+      ['CRLF line ends', '---\r\nid: a\r\n---\r\nbody\r\n', { id: 'a' }],
+      ['a BOM', '\uFEFF---\nid: a\n---\nbody', { id: 'a' }],
+      ['a note still being written, without its closing line', '---\nid: a\nstatus: run', { id: 'a', status: 'run' }],
+      ['a value cut halfway', '---\nid: "a', 'throws'],
+      ['a closing line with more behind it', '---\nid: a\n---- x\nother: b\n---\n', { id: 'a' }],
+      ['frontmatter longer than what is read first', `---\ngoals:\n${LONG}id: a\n---\nbody`, { goals: Array(900).fill('ゴール/あいうえお.md'), id: 'a' }],
+      ['no frontmatter', 'text\n---\nid: a\n---\n', {}],
+      ['a tagged opening', '---yaml\nid: a\n---\n', {}],
+      ['four dashes', '----\nid: a\n---\n', {}],
+      ['an empty block', '---\n---\nid: a\n', {}],
+      ['nothing', '', {}],
+    ])('gives the frontmatter of the whole text for %s', async (_name, content, expected) => {
+      await writeFile(join(dir, 'a.md'), content);
+      const vault = new VaultService(dir);
+      const service = new FrontmatterService(vault);
+      const text = await vault.readFrontmatterText('a.md');
+
+      const read = (raw: string) => () => service.noteFromText(raw).frontmatter;
+      if (expected === 'throws') {
+        expect(read(text)).toThrow();
+        expect(read(content)).toThrow();
+      } else {
+        expect(read(text)()).toEqual(expected);
+        expect(read(content)()).toEqual(expected);
+      }
+    });
+
+    it('leaves out the text after the frontmatter', async () => {
+      await writeFile(join(dir, 'a.md'), `---\nid: a\n---\n${'x'.repeat(1000)}`);
+
+      expect(await new VaultService(dir).readFrontmatterText('a.md')).toBe('---\nid: a\n---');
+    });
+
+    it('fails outside the vault and for a missing note', async () => {
+      const vault = new VaultService(dir);
+
+      await expect(vault.readFrontmatterText('../a.md')).rejects.toThrow('Path traversal detected');
+      await expect(vault.readFrontmatterText('a.md')).rejects.toMatchObject({ code: 'ENOENT' });
     });
   });
 
