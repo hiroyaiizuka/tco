@@ -1,4 +1,5 @@
 import { runCli } from '../src/cli';
+import { TCO_VERSION } from '../src/utils/version';
 
 describe('cli --json error output', () => {
   let mockExit: jest.SpyInstance;
@@ -90,5 +91,29 @@ describe('cli --json error output', () => {
     const output = mockConsoleLog.mock.calls[0][0];
     const parsed = JSON.parse(output);
     expect(parsed.success).toBe(false);
+  });
+
+  it.each([
+    [['--json', 'add', '-Vault was locked'], 'unknown option \'-Vault was locked\''],
+    [['add', '--vault', 'ai', '--version', '--json'], 'unknown option \'--version\''],
+    [['--json', 'doctor', '-Vault was locked'], 'unknown option \'-Vault was locked\''],
+    [['--json', 'ai', 'report', '--summary', '-V', '--outcome'], 'option \'--outcome <outcome>\' argument missing'],
+  ])('should not read a version flag after the command as the version: %j', async (args, error) => {
+    await runCli(['node', 'tco', ...args]);
+
+    expect(mockExit).toHaveBeenCalledWith(1);
+    expect(JSON.parse(String(mockConsoleLog.mock.calls[0][0]))).toEqual({ success: false, error, code: 'invalid_argument' });
+  });
+
+  it.each([
+    [['--version']],
+    [['--vault', 'add', '-V']],
+    [['--vault=x', 'goal', '--version']],
+    [['doctor', '--vault', 'x', '--version']],
+  ])('should still print the version for %j', async args => {
+    await runCli(['node', 'tco', ...args]);
+
+    expect(mockStdoutWrite.mock.calls).toEqual([[`${TCO_VERSION}\n`]]);
+    expect(mockExit).not.toHaveBeenCalled();
   });
 });
