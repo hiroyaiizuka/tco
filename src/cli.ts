@@ -59,6 +59,7 @@ import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { registerAiCommands } from './cli/aiCommands.js';
+import { keepVersionFlagOutOfValues } from './cli/versionFlag.js';
 import { goalAddCommand } from './commands/goalAdd.js';
 import { goalEditCommand, type GoalEditOptions } from './commands/goalEdit.js';
 import { goalLogCommand } from './commands/goalLog.js';
@@ -881,6 +882,7 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
     },
   });
   applyExitOverrideRecursively(program);
+  keepVersionFlagOutOfValues(program, argv.slice(2));
 
   try {
     await runInExitBoundary(() => program.parseAsync(argv));

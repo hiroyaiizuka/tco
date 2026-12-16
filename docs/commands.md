@@ -42,6 +42,8 @@ tco init /path/to/your/obsidian-vault
 | `--dry-run` | 書くコマンドを、読みは全部行って書く直前で止める。書く予定のファイルを出す（[書かずに試す](#書かずに試す--dry-run-と-tco_readonly1)） |
 | `-h, --help` | ヘルプを表示 |
 
+`tco --version`（`-V`）は版を出します。コマンドの名前より前に書いてください。コマンドの後ろに書くと、`-V` で始まる文と同じく、オプションの値ならそのまま値になり、位置の引数なら知らないオプションとして断ります（`invalid_argument`。値にするには `--` の後ろに置きます）。引数を取らないコマンド（`tco doctor` など）の後ろにそれだけを書いた時は、版を出します。
+
 ### 書かずに試す：`--dry-run` と `TCO_READONLY=1`
 
 書くコマンド（`init` `add` `move` `delete` `routinize` `remind` `edit` `duplicate` `start` `stop` `comment` `review` `reset` `restore`）は、`--dry-run` を付けると Vault にも `~/.tcorc` にも何も書かず（フォルダも作らず）、いつもの成功の出力に `dryRun: true` と `plannedWrites` を足して exit 0 で返します。`plannedWrites` は書く予定の順の `{ op, path, bytes? }` で、`op` は `write`（丸ごと書く）・`append`（追記）・`create`（無い時だけ作る）・`trash`（`.trash/` へ移す）・`rename`、`path` は絶対パスです。deviceId がまだ無ければ作らず、inbox のパスには `<new deviceId>` と出ます。人向けの出力は各行の頭に `[dry-run]` が付き、最後に書く予定のファイルの一覧が出ます。書けないファイル・フォルダ（読み取り専用など）への書きは、本番と同じく `EACCES` で失敗します（`TCO_READONLY=1` は書けるかを見ずに拒否します）。
