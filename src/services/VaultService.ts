@@ -669,7 +669,7 @@ export class VaultService {
   async removeMadeFile(vaultRelativePath: string, content: string): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     const made = this.made.get(absPath);
-    const isAsWritten = await readFile(absPath, 'utf-8') === content;
+    const isAsWritten = (await readFile(absPath)).equals(Buffer.from(content, 'utf-8'));
     const now = await lstat(absPath, { bigint: true });
     if (!isAsWritten || !made?.ino || now.ino !== made.ino || now.dev !== made.dev) throw noteChanged(vaultRelativePath);
     await unlink(absPath);
