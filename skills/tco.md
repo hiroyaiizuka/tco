@@ -46,6 +46,13 @@ tco move tc-task-xxx --date tomorrow --json
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
+### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
+
+- `tco review`・`tco start`・`tco reset` は、何も書いていません。
+- `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
+- 同期や Obsidian の書きかけを読んだだけのことがあるので、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを打ち直します。待っても exit 1 のままなら、`error` を本人に見せます。
+- exit 1 の間は、`tco list`・`tco today` が「終えていない」と出しても、そう決めません。
+
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
 - `tco comment`・`tco stop --comment`・`tco review --comment` を実際に打った時は、下の「コメントを書き写せなかった時」に従います（この 3 つの `--dry-run` は、ノートが変わっていても計画を出します）。ほかのコマンドは、次のとおりにします。
