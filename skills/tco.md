@@ -46,6 +46,18 @@ tco move tc-task-xxx --date tomorrow --json
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
+### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
+
+- `tco review`・`tco start`・`tco reset` は、何も書いていません。
+- `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
+- 同期や Obsidian の書きかけを読んだだけのことがあるので、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します（`tco reset`・`tco review` は、次の項目を先に確かめます）。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
+- **`tco reset`・`tco review` は、打ち直す前に `tco log <対象の日付> --json` で対象の実行を見ます。** 待つ間に本人が終えた記録を `tco reset` がコメントごと外したり、本人が書いたコメントを `tco review` が上書きしたりするためです。次のどれかなら、打ち直さずに、見た内容を本人に伝えて聞きます。
+  - 最初に打った時から、対象のタスクの終えた実行が増えている（`stopTime` が最初に打った時刻より後の記録や、下で控えた計測と同じ `instanceId` の記録がある）。
+  - `tco review` で付ける値（コメント・集中度・元気度）が、もう入っている。前からあった値で、書き換えるように頼まれていた時は除きます。
+  - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（実行ログを読めない間も見られます）、打ち直す前にもう一度見ます。
+  - 最初に打った時の中身が分からず、比べられない。
+- 同じ `error` が出る間は、`tco list`・`tco today`・`tco log` に終えた実行が無くても、「終えていない」と決めません。
+
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
 - `tco comment`・`tco stop --comment`・`tco review --comment` を実際に打った時は、下の「コメントを書き写せなかった時」に従います（この 3 つの `--dry-run` は、ノートが変わっていても計画を出します）。ほかのコマンドは、次のとおりにします。

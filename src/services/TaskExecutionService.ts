@@ -86,6 +86,9 @@ export class TaskExecutionService {
    * (AiTaskManager.coordinateOrphanedTaskStateReconciliation), and a row that is
    * not idle keeps its ambient run from firing that day. The note judged is the
    * one whose row starts, or whose timer already runs.
+   *
+   * A log that cannot be read is an error (`strictLog`): a run it has done would start again under the same
+   * instanceId, and its stop would write over that run.
    */
   async start(taskId: string, boardDate: string, now: Date, instanceId: string | undefined, timerOnly: boolean): Promise<StartResult> {
     const result = await this.startTimer(taskId, boardDate, now, instanceId, timerOnly);
@@ -126,8 +129,15 @@ export class TaskExecutionService {
   private async startDuplicate(
     taskId: string, boardDate: string, now: Date, instanceId: string, timerOnly: boolean,
   ): Promise<StartResult> {
-    const rows = (await this.taskLoaderService.loadTasksForDate(boardDate, now)).filter(inst => inst.task.taskId === taskId);
-    const target = rows.find(inst => inst.instanceId === instanceId);
+    const findRow = async (strictLog: boolean): Promise<TaskInstance | undefined> =>
+      (await this.taskLoaderService.loadDay(boardDate, now, { strictLog })).instances
+        .find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
+    // Whether to start a row goes by the log; one that runs already is answered without it.
+    const target = await findRow(true).catch(async (err: unknown) => {
+      const shown = await findRow(false);
+      if (shown?.state === 'running') return shown;
+      throw err;
+    });
     if (!target) {
       throw new TcoError('not_found', `Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
     }
@@ -372,11 +382,11 @@ export class TaskExecutionService {
 
   /** A task moved from a past day must not already have run or be running on today's board. */
   private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
-    const rows = (await this.taskLoaderService.loadTasksForDate(todayKey, now)).filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
+    const { instances, executions } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
+    const rows = instances.filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
     }
-    const executions = await this.executionLogService.loadExecutionsForDate(todayKey);
     if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
       throw new TcoError('conflict', `Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey)}`);
     }
@@ -384,7 +394,7 @@ export class TaskExecutionService {
 
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
-    const instances = await this.taskLoaderService.loadTasksForDate(boardDate, now);
+    const { instances } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);

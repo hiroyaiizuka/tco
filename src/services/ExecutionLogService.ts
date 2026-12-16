@@ -8,6 +8,7 @@ import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isValidDeviceId } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
+import { isMissing } from '../utils/unreadable.js';
 
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
@@ -149,16 +150,23 @@ export class ExecutionLogService {
    * past the snapshot's processedCursor, which the plugin has not folded yet
    * (nobody folds them while Obsidian is closed). Folded lines are not read
    * again, so a deletion or edit made in Obsidian stays.
-   * A missing or unreadable file counts as empty, as in the plugin's loadTodayExecutions.
+   * A missing or unreadable file counts as empty, as in the plugin's loadTodayExecutions. With `strict` it throws as in
+   * loadMonth, and so does a snapshot whose executions of the day are there but are not a list.
    */
-  async loadExecutionsForDate(dateKey: string): Promise<TaskLogEntry[]> {
-    return executionsOf(await this.loadMonth(dateKey.slice(0, 7)), dateKey).entries;
+  async loadExecutionsForDate(dateKey: string, options: { strict?: boolean } = {}): Promise<TaskLogEntry[]> {
+    const month = await this.loadMonth(dateKey.slice(0, 7), options);
+    const executions = month.snapshot?.taskExecutions ?? {};
+    if (options.strict && !(isObject(executions) && Array.isArray(executions[dateKey] ?? []))) {
+      throw new TcoError('io_error', `Execution log snapshot is broken: ${this.getSnapshotPath(dateKey.slice(0, 7))} (the executions of ${dateKey} are not a list)`);
+    }
+    return executionsOf(month, dateKey).entries;
   }
 
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
    * snapshot that cannot be read or parsed, or an inbox that cannot be read,
-   * throws an error naming the file instead of counting as empty.
+   * throws an error naming the file instead of counting as empty. Only a file that is not there is empty then: one
+   * in a folder tco may not search, of which existsSync says "not there", throws too.
    */
   async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
     if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
@@ -254,13 +262,12 @@ export class ExecutionLogService {
   private async readSnapshot(monthKey: string, strict: boolean): Promise<Record<string, unknown> | null> {
     const path = this.getSnapshotPath(monthKey);
     try {
-      if (!this.vault.fileExists(path)) return null;
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
       if (isObject(parsed)) return parsed;
       if (strict) throw new Error('not a JSON object');
       return null;
     } catch (err) {
-      if (!strict) return null;
+      if (!strict || isMissing(err)) return null;
       const reason = err instanceof Error ? err.message : String(err);
       throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${reason})`);
     }
@@ -277,7 +284,6 @@ export class ExecutionLogService {
   /** Every line that parses as JSON, counted the way the plugin counts its cursor. */
   private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
     try {
-      if (!this.vault.fileExists(path)) return [];
       const lines = (await this.vault.readFile(path)).split(/\r?\n/).filter(line => line.trim().length > 0);
       const records: unknown[] = [];
       for (const line of lines) {
@@ -289,7 +295,7 @@ export class ExecutionLogService {
       }
       return records;
     } catch (err) {
-      if (!strict) return [];
+      if (!strict || isMissing(err)) return [];
       const reason = err instanceof Error ? err.message : String(err);
       throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (${reason})`);
     }

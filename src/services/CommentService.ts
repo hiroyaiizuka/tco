@@ -204,12 +204,12 @@ export class CommentService {
 
   /**
    * The log entry of a done row `tco list` shows for the task that day (so not
-   * one hidden or deleted on the board), found by the row's instanceId.
+   * one hidden or deleted on the board), found by the row's instanceId. Its stored values go back into the log, so
+   * a log that cannot be read is an error, not a day without it.
    */
   private async findExecution(taskId: string, dateKey: string, now: Date, instanceId?: string): Promise<TaskLogEntry> {
-    const rows = (await this.taskLoaderService.loadTasksForDate(dateKey, now))
-      .filter(inst => inst.state === 'done' && inst.task.taskId === taskId);
-    const entries = await this.executionLogService.loadExecutionsForDate(dateKey);
+    const { instances, executions } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
+    const rows = instances.filter(inst => inst.state === 'done' && inst.task.taskId === taskId);
     const row = instanceId !== undefined
       ? rows.find(candidate => candidate.instanceId === instanceId.trim())
       : rows.reduce<TaskInstance | undefined>(
@@ -217,7 +217,7 @@ export class CommentService {
           undefined,
         );
     if (row) {
-      const { entry, sharingId } = entryOfRow(entries, row);
+      const { entry, sharingId } = entryOfRow(executions, row);
       // A legacy entry without an instanceId: the plugin's merge would skip the upsert.
       if (!entry) throw new TcoError('conflict', `The execution of ${taskId} on ${dateKey} has no instanceId; leave its comment in Obsidian.`);
       // The plugin merges an upsert into the first entry with its instanceId; with two, that may be the other run.
