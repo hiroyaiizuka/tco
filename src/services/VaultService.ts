@@ -222,7 +222,8 @@ export class VaultService {
   /** The note's text, read once, as of the modification time it had before: what is written meanwhile is another version. */
   async readNote(vaultRelativePath: string): Promise<VaultFileSnapshot> {
     const absPath = this.resolve(vaultRelativePath);
-    const { mtimeMs } = await stat(absPath);
+    // NaN where there is none to be had: it equals no time, itself included, so the check before a write refuses the note.
+    const mtimeMs = await stat(absPath).then(info => info.mtimeMs, () => NaN);
     const content = await readFile(absPath, 'utf-8');
     return { content, mtimeMs, sha256: sha256Hex(content) };
   }
