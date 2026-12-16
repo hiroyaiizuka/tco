@@ -2,8 +2,7 @@ import type { RunningTaskRecord } from '../types/index.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import type { TaskMutationService } from './TaskMutationService.js';
-import type { NoteRead } from './VaultService.js';
+import type { FoundTask, TaskMutationService } from './TaskMutationService.js';
 import { formatDate } from '../utils/date.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -52,8 +51,8 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
-  /** The task's note as read to choose it by `title:` or `running`: a command writes a note only while this one is as read. */
-  chosenBy?: NoteRead;
+  /** The task's note as read to choose it by `title:` or `running`: the one a command writes, never looked for again by taskId. */
+  chosen?: FoundTask;
 }
 
 const TITLE_PREFIX = 'title:';
@@ -142,7 +141,7 @@ async function resolveRunning(
 
   const described = await Promise.all(records.map(record => describeRunningRecord(services, record)));
   const entries = described.map(({ candidate }) => candidate);
-  const chosenBy = described[0].note;
+  const [{ chosen }] = described;
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
@@ -156,7 +155,7 @@ async function resolveRunning(
         taskId: unique[0].taskId,
         runningDate: unique[0].date,
         runningInstanceId: unique[0].instanceId,
-        chosenBy,
+        chosen,
       };
     }
     throw new TcoError(
@@ -184,7 +183,7 @@ async function resolveRunning(
 async function describeRunningRecord(
   services: TaskSelectorServices,
   record: RunningTaskRecord,
-): Promise<{ candidate: TaskCandidate; note?: NoteRead }> {
+): Promise<{ candidate: TaskCandidate; chosen?: FoundTask }> {
   const own = await services.frontmatterService.parseFrontmatter(record.taskPath).catch(() => null);
   const fm = own?.data;
 
@@ -201,14 +200,16 @@ async function describeRunningRecord(
 
   let title = record.taskTitle;
   let filePath = record.taskPath;
-  let read = own?.read;
-  if (fm) {
-    title = displayTitle({ frontmatter: fm, name: record.taskTitle });
+  let chosen: FoundTask | undefined;
+  if (own) {
+    title = displayTitle({ frontmatter: own.data, name: record.taskTitle });
+    if (fmTaskId) chosen = services.taskMutationService.foundAt(record.taskPath, fmTaskId, own);
   } else {
     const moved = await services.taskMutationService.findTaskByTaskId(taskId).catch(() => null);
     if (moved) {
       title = displayTitle({ frontmatter: moved.frontmatter, name: taskNoteName(moved.filePath) });
-      ({ filePath, read } = moved);
+      filePath = moved.filePath;
+      chosen = moved;
     }
   }
 
@@ -220,7 +221,7 @@ async function describeRunningRecord(
       ...(record.instanceId ? { instanceId: record.instanceId } : {}),
       date: record.date,
     },
-    ...(read ? { note: { filePath, read } } : {}),
+    chosen,
   };
 }
 
@@ -233,10 +234,10 @@ async function resolveTitle(
   const dateKey = options.dateKey ?? formatDate(now);
   const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true });
 
-  // The version goes with the task's first note, the one a command finds by the taskId and writes.
-  const chosen = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
+  // The task's first note, as a command given its taskId finds: not always the one whose title matched.
+  const resolved = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
     const note = day.tasks.find(task => task.taskId === taskId);
-    return { taskId, ...(note?.read ? { chosenBy: { filePath: note.filePath, read: note.read } } : {}) };
+    return { taskId, ...(note?.read ? { chosen: { taskId, filePath: note.filePath, frontmatter: note.frontmatter, read: note.read } } : {}) };
   };
 
   // Stage 1: match tasks listed on the target date's board, deduplicated by taskId
@@ -252,7 +253,7 @@ async function resolveTitle(
   }
   if (onDay.size === 1) {
     const [only] = onDay.values();
-    return chosen(only);
+    return resolved(only);
   }
   if (onDay.size > 1) {
     const candidates = [...onDay.values()];
@@ -275,7 +276,7 @@ async function resolveTitle(
   }
   if (allNotes.size === 1) {
     const [only] = allNotes.values();
-    return chosen(only);
+    return resolved(only);
   }
   if (allNotes.size > 1) {
     const candidates = [...allNotes.values()];

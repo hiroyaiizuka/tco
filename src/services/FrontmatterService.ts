@@ -19,7 +19,7 @@ export class FrontmatterService {
     content: string;
     read: VaultFileSnapshot;
   }> {
-    const read = await this.vault.readFileWithSnapshot(vaultRelativePath);
+    const read = await this.vault.readNote(vaultRelativePath);
     return { ...this.parseString(read.content), read };
   }
 

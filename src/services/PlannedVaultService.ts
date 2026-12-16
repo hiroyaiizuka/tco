@@ -56,9 +56,9 @@ export class PlannedVaultService extends VaultService {
   }
 
   override async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
-    if (!this.overlay.has(this.resolve(vaultRelativePath))) return super.readFileWithSnapshot(vaultRelativePath);
     const content = await this.readFile(vaultRelativePath);
-    return { content, mtimeMs: Date.now(), sha256: sha256Hex(content) };
+    const info = await this.stat(vaultRelativePath);
+    return { content, mtimeMs: info.mtime, sha256: sha256Hex(content) };
   }
 
   override fileExists(vaultRelativePath: string): boolean {

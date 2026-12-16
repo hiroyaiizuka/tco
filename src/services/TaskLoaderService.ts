@@ -30,13 +30,15 @@ export type TaskNote =
 /**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
  * in a loaded day: the note's own, plus logged runs of this taskId whose note is gone or renamed.
- * A copy of the note that kept the taskId has rows of its own and is left out. null without a note.
+ * A copy of the note that kept the taskId has rows of its own and is left out. null without a note. `filePath` names
+ * the note when it was chosen already.
  */
 export function taskWithRows(
   day: { instances: TaskInstance[]; tasks: TaskData[] },
   taskId: string,
+  filePath?: string,
 ): { task: TaskData; rows: TaskInstance[] } | null {
-  const task = day.tasks.find(candidate => candidate.taskId === taskId);
+  const task = day.tasks.find(candidate => candidate.taskId === taskId && (filePath ?? candidate.filePath) === candidate.filePath);
   if (!task) return null;
   const notePaths = new Set(day.tasks.map(candidate => candidate.filePath));
   const rows = day.instances.filter(i =>
@@ -128,7 +130,7 @@ export class TaskLoaderService {
       let raw: string;
       let version: VaultFileSnapshot | undefined;
       try {
-        if (versions) version = await this.vault.readFileWithSnapshot(filePath);
+        if (versions) version = await this.vault.readNote(filePath);
         raw = version?.content ?? (strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath));
       } catch (error) {
         if (!isMissing(error)) notes.push({ kind: 'unreadable', filePath, error });

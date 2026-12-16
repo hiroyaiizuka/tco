@@ -1,4 +1,4 @@
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
 import { after, failing, fileAt, withLine } from './pastDayStart';
@@ -51,6 +51,39 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
       expect(await schedule()).toEqual(changed);
       expect(box.exists(NOTE)).toBe(false);
+    });
+  });
+
+  describe('running', () => {
+    const DEEP = 'TaskChute/Task/奥/ガード Note.md';
+    const text = (body: string): string => ['---', `taskId: ${ID}`, 'tags: [task]', '---', '', body, ''].join('\n');
+    const remind = async (taskPath: string): Promise<CommandRun> => {
+      await box.write(`${LOG}/running-task.json`, JSON.stringify([
+        { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: 'own' },
+      ]));
+      return cli(box, 'remind', 'running', '--time', '09:15');
+    };
+
+    it.each([
+      ['as the folder lists it', DEEP],
+      ['in the other Unicode form', DEEP.normalize('NFD')],
+      ['in another letter case', DEEP.replace('Note', 'note')],
+      ['through a link to the folder', DEEP.replace('/Task/', '/Linked/')],
+    ])('names the note as its taskId does when the timer has its path %s', async (_what, taskPath) => {
+      await box.write(DEEP, text('body'));
+      symlinkSync('Task', box.path('TaskChute/Linked'));
+      const { body: { filePath } } = await cli(box, 'remind', ID, '--time', '08:00');
+
+      expect(await remind(taskPath)).toMatchObject({ body: { success: true, filePath } });
+      expect(textOf(DEEP)).toContain('09:15');
+    });
+
+    it.each(['TaskChute/Archive/前の.md', 'TaskChute/Task/.old/前の.md'])('writes the note in the task folder when the timer names %s', async outside => {
+      await box.write(NOTE, text('body'));
+      await box.write(outside, text('old'));
+
+      expect(await remind(outside)).toMatchObject({ body: { success: true, filePath: NOTE } });
+      expect(textOf(outside)).toBe(text('old'));
     });
   });
 

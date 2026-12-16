@@ -179,21 +179,23 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     const MOVE = 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"));';
     const act = inPlace === null ? MOVE : `${MOVE} fs.writeFileSync(NOTE, ${JSON.stringify(inPlace)});`;
 
-    it.each([...COMMANDS, DELETE])('%s never turns to another note of the same task once it has read the first', (_name, text, args) => {
+    it.each([...COMMANDS, DELETE])('%s never turns to another note of the same task once it has read the first', (name, text, args) => {
       const pair = ['下書き.md', '下書き 写し.md'];
       const withBoth = (cut: string, target: string): ReturnType<typeof run> => {
         fresh();
-        for (const name of pair) writeFileSync(inTasks(name), text);
+        for (const file of pair) writeFileSync(inTasks(file), text);
         return run(text, args, cut, act, '', inTasks(target));
       };
       // The one of the two tco writes: the first in the folder's order, or the one a title or a row names.
       withBoth('0', pair[0]);
-      const [first] = pair.filter(name => textAt(inTasks(name)) !== text);
-      const [other] = pair.filter(name => name !== first);
+      const [first] = pair.filter(file => textAt(inTasks(file)) !== text);
+      const [other] = pair.filter(file => file !== first);
       const { looks } = withBoth('0', first);
 
+      // Nothing is between the last look of a deletion and the move to the trash, which takes whatever is there by then.
+      const last = name === DELETE[0] && inPlace !== null ? looks - 1 : looks;
       const outcomes: unknown[] = [];
-      for (let nth = 2; nth <= looks; nth += 1) {
+      for (let nth = 2; nth <= last; nth += 1) {
         const { status, body } = withBoth(String(nth), first);
         outcomes.push([status, body.code, body.reason, ...[inTasks(first), inTasks(other), sandbox.path('moved.md')].map(textAt)]);
       }

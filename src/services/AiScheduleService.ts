@@ -1,4 +1,4 @@
-import type { NoteRead, VaultService } from './VaultService.js';
+import { noteChanged, type NoteRead, type VaultService } from './VaultService.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import { formatDate, formatTimeHMS } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -33,14 +33,14 @@ export class AiScheduleService {
     private readonly taskLoaderService: TaskLoaderService,
   ) {}
 
-  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). `chosenBy` as in findTaskByTaskId. */
-  async schedule(taskId: string, time: string | undefined, now: Date = new Date(), chosenBy?: NoteRead): Promise<AiScheduleResult> {
+  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). `chosen` as in TaskMutationService.moveToDate. */
+  async schedule(taskId: string, time: string | undefined, now: Date = new Date(), chosen?: NoteRead): Promise<AiScheduleResult> {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
     const day = await this.taskLoaderService.loadDay(date, now, { versions: true });
-    if (chosenBy) await this.vault.assertUnchanged(chosenBy.filePath, chosenBy.read);
     // The note and its rows today, as `tco show` reads them; the version the day was loaded from is written over.
-    const found = taskWithRows(day, taskId);
+    const found = taskWithRows(day, taskId, chosen?.filePath);
+    if (chosen && found?.task.read?.sha256 !== chosen.read.sha256) throw noteChanged(chosen.filePath);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { rows, task } = found;
     const { filePath } = task;

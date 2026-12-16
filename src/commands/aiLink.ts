@@ -37,8 +37,8 @@ export async function aiLinkCommand(
   try {
     parseTaskSelector(taskId);
     const { taskTitle, matchType } = linkRequest(options);
-    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const result = await services.aiLinkService.link(resolvedTaskId, taskTitle, matchType, chosenBy);
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiLinkService.link(resolvedTaskId, taskTitle, matchType, chosen);
     if (options.json) {
       console.log(formatOutput({
         success: true,

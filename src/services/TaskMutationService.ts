@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { DayState } from '../types/index.js';
-import type { NoteRead, VaultService } from './VaultService.js';
+import type { NoteRead, VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
@@ -38,25 +38,15 @@ export class TaskMutationService {
     }
   }
 
-  /**
-   * Find a task file by taskId, scanning TaskChute/Task/ folder. With `chosenBy` (resolveTaskSelector), fails when the
-   * note the task was named by is not as it was read then: what is found now may not be what was named.
-   */
-  async findTaskByTaskId(taskId: string, chosenBy?: NoteRead): Promise<FoundTask | null> {
+  /** Find a task file by taskId, scanning TaskChute/Task/ folder */
+  async findTaskByTaskId(taskId: string): Promise<FoundTask | null> {
     this.validateTaskId(taskId);
-    const found = await this.scanForTask(taskId);
-    if (chosenBy) await this.vault.assertUnchanged(chosenBy.filePath, chosenBy.read);
-    return found;
-  }
-
-  private async scanForTask(taskId: string): Promise<FoundTask | null> {
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
 
     for (const filePath of mdFiles) {
       try {
-        const read = await this.vault.readFileWithSnapshot(filePath);
-        const { data } = this.frontmatterService.parseString(read.content);
+        const { data, read } = await this.frontmatterService.parseFrontmatter(filePath);
         if (data.taskId === taskId) {
           return { taskId, filePath, frontmatter: data, read };
         }
@@ -67,15 +57,21 @@ export class TaskMutationService {
     return null;
   }
 
-  /** Move task to a different date */
+  /** The note at `path`, already read, as findTaskByTaskId gives it; undefined for one outside the folder that looks in. */
+  foundAt(path: string, taskId: string, { data, read }: { data: Record<string, unknown>; read: VaultFileSnapshot }): FoundTask | undefined {
+    const filePath = this.vault.pathIn(this.pathService.getTaskFolderPath(), path);
+    return filePath === null ? undefined : { taskId, filePath, frontmatter: data, read };
+  }
+
+  /** Move task to a different date. `chosen` is its note when a title or a timer chose it: the one written, not looked for again. */
   async moveToDate(
     taskId: string,
     fromDate: string,
     toDate: string,
-    chosenBy?: NoteRead,
+    chosen?: FoundTask,
   ): Promise<void> {
     this.validateTaskId(taskId);
-    const task = await this.findTaskByTaskId(taskId, chosenBy);
+    const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     if (fromDate === toDate) return;
 
@@ -256,16 +252,15 @@ export class TaskMutationService {
     });
   }
 
-  /** Delete a task (temporary or permanent) */
+  /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. */
   async deleteTask(
     taskId: string,
     dateKey: string,
     permanent: boolean,
-    chosenBy?: NoteRead,
+    chosen?: FoundTask,
   ): Promise<void> {
     this.validateTaskId(taskId);
-    // Only a permanent deletion touches the note.
-    const task = await this.findTaskByTaskId(taskId, permanent ? chosenBy : undefined);
+    const task = (permanent && chosen) || await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
 
     const { filePath, frontmatter, read } = task;

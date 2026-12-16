@@ -23,8 +23,8 @@ export async function aiScheduleCommand(
     if (options.at !== undefined && !time) {
       throw new TcoError('invalid_argument', `Invalid time format: "${options.at}". Use HH:mm (0-23 hours, 0-59 minutes).`);
     }
-    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const result = await services.aiScheduleService.schedule(resolvedTaskId, time, now, chosenBy);
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiScheduleService.schedule(resolvedTaskId, time, now, chosen);
 
     if (options.json) {
       console.log(formatOutput({

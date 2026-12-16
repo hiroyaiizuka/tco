@@ -48,9 +48,7 @@ export class PastDayStart {
       const dayState = await this.dayStateService.loadDay(date);
       byNote = true;
       const { task, read } = await this.taskLoaderService.readTask(filePath);
-      // A note removed while tco read it comes as it was: it is no longer there to start.
-      const there = this.vault.fileExists(filePath);
-      if (there && task?.taskId === taskId && task.isRoutine === isRoutine && this.taskLoaderService.isDueOn(task, date, now)) {
+      if (task?.taskId === taskId && task.isRoutine === isRoutine && this.taskLoaderService.isDueOn(task, date, now)) {
         if (!this.taskLoaderService.isTakenOffOn(task, date, dayState)) {
           return { task, slotKey: this.taskLoaderService.resolveSlotKey(task, dayState), read };
         }

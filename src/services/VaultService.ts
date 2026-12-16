@@ -185,6 +185,19 @@ export class VaultService {
     return basename(this.vaultPath);
   }
 
+  /**
+   * `file` as the listing of `folder` spells it, through links and letter case, whether it is there or not; null for a
+   * file not in that folder, or in one the listing skips (a dot entry).
+   */
+  pathIn(folder: string, file: string): string | null {
+    const [absFolder, absFile] = [this.resolve(folder), this.resolve(file)];
+    const realFile = realPathOrNull(absFile) ?? join(realPathOrNull(dirname(absFile)) ?? dirname(absFile), basename(absFile));
+    const rel = relative(realPathOrNull(absFolder) ?? absFolder, realFile);
+    if (isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.'))) return null;
+    const base = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+    return [...(base ? [base] : []), ...rel.split(sep)].join('/');
+  }
+
   /** Convert absolute path to vault-relative path (forward slash) */
   toVaultRelative(absolutePath: string): string {
     return relative(this.vaultPath, absolutePath).replace(/\\/g, '/');
@@ -202,24 +215,28 @@ export class VaultService {
 
   /**
    * Read file content together with its mtimeMs and SHA-256 hash so a later
-   * writeFileIfUnchanged can detect concurrent edits or deletions. A change while it reads is read again; once text
-   * was read, a file that then goes is the version read last, which no write finds there any more.
+   * writeFileIfUnchanged can detect concurrent edits or deletions.
    */
   async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
     const absPath = this.resolve(vaultRelativePath);
-    let read: VaultFileSnapshot | undefined;
-    try {
-      for (let left = 3; left > 0; left -= 1) {
-        const before = await stat(absPath);
-        const content = await readFile(absPath, 'utf-8');
-        read = { content, mtimeMs: before.mtimeMs, sha256: sha256Hex(content) };
-        const after = await stat(absPath);
-        if (before.mtimeMs === after.mtimeMs && before.size === after.size) break;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const before = await stat(absPath);
+      const content = await readFile(absPath, 'utf-8');
+      const after = await stat(absPath);
+      if (before.mtimeMs === after.mtimeMs && before.size === after.size) {
+        return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
       }
-    } catch (err) {
-      if (!read) throw err;
     }
-    return read!;
+    const content = await readFile(absPath, 'utf-8');
+    const after = await stat(absPath);
+    return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
+  }
+
+  /** The note's text, read once, as of the modification time it had before: what is written meanwhile is another version. */
+  async readNote(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    const { mtime } = await this.stat(vaultRelativePath);
+    const content = await this.readFile(vaultRelativePath);
+    return { content, mtimeMs: mtime, sha256: sha256Hex(content) };
   }
 
   /**

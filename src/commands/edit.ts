@@ -79,9 +79,9 @@ export async function editCommand(
   try {
     parseTaskSelector(taskId);
     const parsed = parseEditOptions(options);
-    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
     // Read once, before stdin, which may take long: a change to the note from here on is never written over.
-    const task = await services.taskMutationService.findTaskByTaskId(resolvedTaskId, chosenBy);
+    const task = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const request = await resolveEditRequest(parsed, options, readStdin, services, task, now);
     assertNoSelfTaskAction(resolvedTaskId, request.actions);

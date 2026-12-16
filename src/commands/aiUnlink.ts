@@ -11,8 +11,8 @@ export async function aiUnlinkCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const result = await services.aiLinkService.unlink(resolvedTaskId, chosenBy);
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const result = await services.aiLinkService.unlink(resolvedTaskId, chosen);
     if (options.json) {
       console.log(formatOutput({
         success: true, action: 'ai-unlink', taskId: resolvedTaskId, linked: null, matchedHumanTasks: [], changed: result.changed,
