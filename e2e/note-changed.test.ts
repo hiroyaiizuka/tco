@@ -86,9 +86,10 @@ const COMMANDS: Case[] = [
 /** It writes nothing in the note, which goes to the trash. */
 const DELETE: Case = ['delete --permanent', DATED, ['delete', ID, '--permanent', '--date', YESTERDAY], /(?!)/u];
 /** The commands that write the note they were pointed at, pointed at it without its taskId. */
-const SELECTED = ['title:下書き', 'running'].flatMap(selector => [...COMMANDS, DELETE]
+const by = (selector: string, commands: Case[]): Case[] => commands
   .filter(([name, , args]) => args.includes(ID) && !name.startsWith('start'))
-  .map(([name, text, args, writes]): Case => [`${name}, by ${selector}`, text, args.map(arg => (arg === ID ? selector : arg)), writes]));
+  .map(([name, text, args, writes]): Case => [`${name}, by ${selector}`, text, args.map(arg => (arg === ID ? selector : arg)), writes]);
+const TITLED = by('title:下書き', [...COMMANDS, DELETE]);
 
 describe('a task note another writer changes while tco is writing it (CLI E2E, LEV-535)', () => {
   let sandbox: Sandbox;
@@ -141,7 +142,8 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     expect(textOf()).toMatch(writes);
   });
 
-  it.each(COMMANDS)('%s leaves the note as the other writer left it right before tco replaces it', (_name, text, args) => {
+  it.each([...COMMANDS, ...by('running', COMMANDS)])('%s leaves the note as the other writer left it right before tco replaces it', (_name, text, args) => {
+    if (args.includes('running')) timerOf(NOTE[2]);
     const { status, body } = run(text, args, 'temp');
 
     expect({ status, body }).toEqual({ status: 1, body: refused });
@@ -204,15 +206,14 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     }, 60_000);
   });
 
-  describe('the note a title or a timer chose', () => {
+  describe('the note a title chose', () => {
     const done = (text: string, writes: RegExp): void => {
       if (textAt(inTasks('下書き.md')) === null) expect(textAt(sandbox.path('.trash', '下書き.md'))).toBe(text);
       else expect(textOf()).toMatch(writes);
     };
 
-    it.each(SELECTED)('%s: a copy of it made since, first in the folder\'s order, stays as it is', (_name, text, args, writes) => {
+    it.each(TITLED)('%s: a copy of it made since, first in the folder\'s order, stays as it is', (_name, text, args, writes) => {
       const copy = `${text}a copy made meanwhile\n`;
-      timerOf('下書き.md');
 
       const { status, body } = run(text, args, '2', `fs.writeFileSync(path.join(path.dirname(NOTE), 'AA.md'), ${JSON.stringify(copy)})`);
 
@@ -220,12 +221,10 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
       done(text, writes);
     });
 
-    it.each(SELECTED)('%s: another note of the task stays as it is when the chosen one is away for a moment', (name, text, args, writes) => {
+    it.each(TITLED)('%s: another note of the task stays as it is when the chosen one is away for a moment', (name, text, args, writes) => {
       // The list a title is looked up in is the first one of the folder.
-      const since = name.endsWith('running') ? 1 : 2;
-      const outcomes = [since, since + 1].map(nth => {
+      const outcomes = [2, 3].map(nth => {
         fresh();
-        timerOf('下書き.md');
         writeFileSync(inTasks('後の写し.md'), text);
         const { status, body } = run(text, args, `list${nth}`);
         expect(textAt(inTasks('後の写し.md'))).toBe(text);
@@ -238,16 +237,6 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
       });
       // Only these list the folder again, for the notes besides the one they write.
       expect(outcomes).toEqual([name.startsWith('ai ') ? 'refused' : 'written', 'written']);
-    });
-
-    it.each(SELECTED.filter(([name]) => name.endsWith('running')))('%s: is the one the timer names, not the first of its taskId', (_name, text, args, writes) => {
-      writeFileSync(inTasks('AA.md'), text);
-      timerOf('下書き.md');
-
-      const { status, body } = run(text, args, '0');
-
-      expect([status, body.success, textAt(inTasks('AA.md'))]).toEqual([0, true, text]);
-      done(text, writes);
     });
   });
 
@@ -286,19 +275,23 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     }
   });
 
-  it('remind running writes only while the note the timer names is as it was read', () => {
+  it('remind running keeps the other writer\'s text: it writes the version its taskId was found in, or nothing', () => {
     const args = ['remind', 'running', '--time', '09:15'];
     const started = (cut: string): ReturnType<typeof run> => {
       fresh();
       timerOf(NOTE[2]);
       return run(DATED, args, cut);
     };
-    const { looks, status } = started('0');
-    expect(status).toBe(0);
+    const { looks } = started('0');
+    const outcomes: unknown[] = [];
     for (let nth = 1; nth <= looks; nth += 1) {
-      expect(started(String(nth))).toMatchObject({ status: 1, body: refused });
-      expect(textOf()).toBe(DATED + OTHER);
+      const { status, body } = started(String(nth));
+      expect(textOf()).toBe((status === 0 ? DATED.replace('08:00', '09:15') : DATED) + OTHER);
+      outcomes.push(status === 0 ? 'written on the new text' : body);
     }
+    // The first two looks read the note the timer names, for its taskId; the next are the search for that taskId.
+    expect(outcomes).toEqual(outcomes.map((_, at) => (at < 2 ? 'written on the new text' : refused)));
+    expect(looks).toBeGreaterThan(2);
   });
 
   it('writes through a linked task folder, and nothing once the link leads elsewhere', () => {

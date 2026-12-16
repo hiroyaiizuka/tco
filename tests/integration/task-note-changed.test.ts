@@ -55,7 +55,6 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
   });
 
   describe('running', () => {
-    const DEEP = 'TaskChute/Task/奥/ガード Note.md';
     const text = (body: string): string => ['---', `taskId: ${ID}`, 'tags: [task]', '---', '', body, ''].join('\n');
     const timers = (...taskPaths: string[]): Promise<void> => box.write(`${LOG}/running-task.json`, JSON.stringify(taskPaths.map((taskPath, row) => (
       { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: `row-${row}` }))));
@@ -64,27 +63,19 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       return cli(box, 'remind', 'running', '--time', '09:15');
     };
 
-    it.each([
-      ['as the folder lists it', DEEP],
-      ['in the other Unicode form', DEEP.normalize('NFD')],
-      ['in another letter case', DEEP.replace('Note', 'note')],
-      ['through a link to the folder', DEEP.replace('/Task/', '/Linked/')],
-    ])('names the note as its taskId does when the timer has its path %s', async (_what, taskPath) => {
-      await box.write(DEEP, text('body'));
-      symlinkSync('Task', box.path('TaskChute/Linked'));
-      const { body: { filePath } } = await cli(box, 'remind', ID, '--time', '08:00');
-
-      expect(await remind(taskPath)).toMatchObject({ body: { success: true, filePath } });
-      expect(textOf(DEEP)).toContain('09:15');
-    });
-
-    it('writes the note its taskId finds, whatever the order of the timers, when they name two notes', async () => {
+    it('goes to the note its taskId finds, whichever of two notes of the task the timers name', async () => {
       const pair = ['TaskChute/Task/a.md', 'TaskChute/Task/b.md'];
       for (const path of pair) await box.write(path, text('body'));
       const { body: { filePath } } = await cli(box, 'remind', ID, '--time', '08:00');
+      const other = pair.find(path => path !== filePath)!;
 
-      expect(await remind(...pair)).toMatchObject({ body: { success: true, filePath } });
-      expect(await remind(...pair.reverse())).toMatchObject({ body: { success: true, filePath } });
+      for (const named of [[filePath as string], [other], pair, [...pair].reverse()]) {
+        expect(await remind(...named)).toMatchObject({ body: { success: true, filePath } });
+        await cli(box, 'remind', ID, '--clear');
+      }
+      await timers(other);
+      expect(await cli(box, 'delete', 'running', '--permanent')).toMatchObject({ body: { success: true } });
+      expect([box.exists(filePath as string), textOf(other)]).toEqual([false, text('body')]);
     });
 
     it.each([

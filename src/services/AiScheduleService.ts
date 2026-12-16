@@ -38,13 +38,13 @@ export class AiScheduleService {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
     const day = await this.taskLoaderService.loadDay(date, now, { versions: true });
-    // The note and its rows today, as `tco show` reads them; the version the day was loaded from is written over.
+    // The note and its rows today, as `tco show` reads them; written over is the version first read.
     const found = taskWithRows(day, taskId, chosen?.filePath);
     if (chosen && found?.task.read?.sha256 !== chosen.read.sha256) throw noteChanged(chosen.filePath);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { rows, task } = found;
     const { filePath } = task;
-    const read = task.read!;
+    const read = chosen?.read ?? task.read!;
     const title = displayTitle(task);
 
     if (!isAiTask(task.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);

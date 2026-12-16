@@ -51,7 +51,7 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
-  /** The task's note as read to choose it by `title:` or `running`: the one a command writes, never looked for again by taskId. */
+  /** The task's note as read to choose it by `title:`: the one a command writes, never looked for again by taskId. */
   chosen?: FoundTask;
 }
 
@@ -139,11 +139,7 @@ async function resolveRunning(
     );
   }
 
-  const described = await Promise.all(records.map(record => describeRunningRecord(services, record)));
-  const entries = described.map(({ candidate }) => candidate);
-  // Timers of one task on two notes choose neither: it is the one its taskId finds.
-  const [{ chosen: first }] = described;
-  const chosen = described.every(other => other.chosen?.filePath === first?.filePath) ? first : undefined;
+  const entries = await Promise.all(records.map(record => describeRunningRecord(services, record)));
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
@@ -157,7 +153,6 @@ async function resolveRunning(
         taskId: unique[0].taskId,
         runningDate: unique[0].date,
         runningInstanceId: unique[0].instanceId,
-        chosen,
       };
     }
     throw new TcoError(
@@ -185,9 +180,10 @@ async function resolveRunning(
 async function describeRunningRecord(
   services: TaskSelectorServices,
   record: RunningTaskRecord,
-): Promise<{ candidate: TaskCandidate; chosen?: FoundTask }> {
-  const own = await services.frontmatterService.parseFrontmatter(record.taskPath).catch(() => null);
-  const fm = own?.data;
+): Promise<TaskCandidate> {
+  const fm = await services.frontmatterService.parseFrontmatter(record.taskPath)
+    .then(note => note.data)
+    .catch(() => null);
 
   const fmTaskId = typeof fm?.taskId === 'string' && isValidTaskId(fm.taskId) ? fm.taskId : undefined;
   const recTaskId = typeof record.taskId === 'string' && isValidTaskId(record.taskId) ? record.taskId : undefined;
@@ -202,28 +198,22 @@ async function describeRunningRecord(
 
   let title = record.taskTitle;
   let filePath = record.taskPath;
-  let chosen: FoundTask | undefined;
-  if (own) {
-    title = displayTitle({ frontmatter: own.data, name: record.taskTitle });
-    if (fmTaskId) chosen = services.taskMutationService.foundAt(record.taskPath, fmTaskId, own);
+  if (fm) {
+    title = displayTitle({ frontmatter: fm, name: record.taskTitle });
   } else {
     const moved = await services.taskMutationService.findTaskByTaskId(taskId).catch(() => null);
     if (moved) {
       title = displayTitle({ frontmatter: moved.frontmatter, name: taskNoteName(moved.filePath) });
       filePath = moved.filePath;
-      chosen = moved;
     }
   }
 
   return {
-    candidate: {
-      taskId,
-      title,
-      filePath,
-      ...(record.instanceId ? { instanceId: record.instanceId } : {}),
-      date: record.date,
-    },
-    chosen,
+    taskId,
+    title,
+    filePath,
+    ...(record.instanceId ? { instanceId: record.instanceId } : {}),
+    date: record.date,
   };
 }
 

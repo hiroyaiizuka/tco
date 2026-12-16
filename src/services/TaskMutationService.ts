@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { DayState } from '../types/index.js';
-import type { NoteRead, VaultFileSnapshot, VaultService } from './VaultService.js';
+import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
@@ -57,13 +57,7 @@ export class TaskMutationService {
     return null;
   }
 
-  /** The note at `path`, already read, as findTaskByTaskId gives it; undefined for one outside the folder that looks in. */
-  foundAt(path: string, taskId: string, { data, read }: { data: Record<string, unknown>; read: VaultFileSnapshot }): FoundTask | undefined {
-    const filePath = this.vault.pathIn(this.pathService.getTaskFolderPath(), path);
-    return filePath === null ? undefined : { taskId, filePath, frontmatter: data, read };
-  }
-
-  /** Move task to a different date. `chosen` is its note when a title or a timer chose it: the one written, not looked for again. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. */
   async moveToDate(
     taskId: string,
     fromDate: string,

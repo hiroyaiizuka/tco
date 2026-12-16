@@ -185,19 +185,6 @@ export class VaultService {
     return basename(this.vaultPath);
   }
 
-  /**
-   * `file` as the listing of `folder` spells it, through links and letter case, whether it is there or not; null for a
-   * file not in that folder, or in one the listing skips (a dot entry).
-   */
-  pathIn(folder: string, file: string): string | null {
-    const [absFolder, absFile] = [this.resolve(folder), this.resolve(file)];
-    const realFile = realPathOrNull(absFile) ?? join(realPathOrNull(dirname(absFile)) ?? dirname(absFile), basename(absFile));
-    const rel = relative(realPathOrNull(absFolder) ?? absFolder, realFile);
-    if (isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.'))) return null;
-    const base = folder.replace(/\\/g, '/').replace(/\/+$/, '');
-    return [...(base ? [base] : []), ...rel.split(sep)].join('/');
-  }
-
   /** Convert absolute path to vault-relative path (forward slash) */
   toVaultRelative(absolutePath: string): string {
     return relative(this.vaultPath, absolutePath).replace(/\\/g, '/');
