@@ -15,9 +15,13 @@ function withoutGlobalOptions(program: Command, args: readonly string[]): string
   return words;
 }
 
-/** Whether `words` ask for tco's version: the flag comes before any command, or is all that follows one that takes no argument. */
+/**
+ * Whether `words` ask for tco's version: the flag, and no text that only starts like it, comes before the name of a
+ * command that does something, or is all that follows one that takes no argument.
+ */
 function asksForVersion(program: Command, words: readonly string[]): boolean {
   const at = words.findIndex(isVersionFlag);
+  if (!['--version', '-V'].includes(words[at])) return false;
   let command = program;
   for (const word of words.slice(0, at)) {
     const isGroup = command.commands.length > 0;
@@ -26,8 +30,7 @@ function asksForVersion(program: Command, words: readonly string[]): boolean {
     if (!sub) return false;
     command = sub;
   }
-  return command.commands.length > 0 ||
-    (command.registeredArguments.length === 0 && words.length === at + 1 && ['--version', '-V'].includes(words[at]));
+  return command.commands.length > 0 || (command.registeredArguments.length === 0 && words.length === at + 1);
 }
 
 /**

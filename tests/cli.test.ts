@@ -96,7 +96,10 @@ describe('cli --json error output', () => {
   it.each([
     [['--json', 'add', '-Vault was locked'], 'unknown option \'-Vault was locked\''],
     [['add', '--vault', 'ai', '--version', '--json'], 'unknown option \'--version\''],
+    [['--json', '--vault', '--version', 'add', '-V'], 'unknown option \'-V\''],
     [['--json', 'doctor', '-Vault was locked'], 'unknown option \'-Vault was locked\''],
+    [['--json', '-Vault was locked'], 'unknown option \'-Vault was locked\''],
+    [['--json', 'goal', '-Vision/G.md'], 'unknown option \'-Vision/G.md\''],
     [['--json', 'ai', 'report', '--summary', '-V', '--outcome'], 'option \'--outcome <outcome>\' argument missing'],
   ])('should not read a version flag after the command as the version: %j', async (args, error) => {
     await runCli(['node', 'tco', ...args]);
