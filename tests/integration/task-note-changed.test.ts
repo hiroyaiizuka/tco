@@ -57,9 +57,10 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
   describe('running', () => {
     const DEEP = 'TaskChute/Task/奥/ガード Note.md';
     const text = (body: string): string => ['---', `taskId: ${ID}`, 'tags: [task]', '---', '', body, ''].join('\n');
+    const timers = (...taskPaths: string[]): Promise<void> => box.write(`${LOG}/running-task.json`, JSON.stringify(taskPaths.map((taskPath, row) => (
+      { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: `row-${row}` }))));
     const remind = async (...taskPaths: string[]): Promise<CommandRun> => {
-      await box.write(`${LOG}/running-task.json`, JSON.stringify(taskPaths.map((taskPath, row) => (
-        { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: `row-${row}` }))));
+      await timers(...taskPaths);
       return cli(box, 'remind', 'running', '--time', '09:15');
     };
 
@@ -84,6 +85,23 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
       expect(await remind(...pair)).toMatchObject({ body: { success: true, filePath } });
       expect(await remind(...pair.reverse())).toMatchObject({ body: { success: true, filePath } });
+    });
+
+    it.each([
+      ['a file that is not a note', '下書き.txt', false],
+      ['a link to such a file', 'リンク.md', true],
+    ])('finds no task by a timer on %s, which the folder does not list', async (_what, name, linked) => {
+      const file = box.path('TaskChute/Task/下書き.txt');
+      await box.write('TaskChute/Task/下書き.txt', text('body'));
+      if (linked) symlinkSync(file, box.path(`TaskChute/Task/${name}`));
+      await timers(`TaskChute/Task/${name}`);
+      const days = textOf(STATE);
+
+      for (const args of [['edit', 'running', '--title', '新しい名前'], ['remind', 'running', '--time', '09:15'], ['delete', 'running', '--permanent']]) {
+        expect(await cli(box, ...args)).toMatchObject({ exitCode: 1, body: { success: false, code: 'not_found' } });
+      }
+      expect(readFileSync(file, 'utf-8')).toBe(text('body'));
+      expect([box.exists('.trash'), textOf(STATE)]).toEqual([false, days]);
     });
 
     it.each(['TaskChute/Archive/前の.md', 'TaskChute/Task/.old/前の.md'])('writes the note in the task folder when the timer names %s', async outside => {

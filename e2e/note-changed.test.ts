@@ -273,6 +273,19 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     }
   });
 
+  it.each([[[]], [['--dry-run']]])('ai schedule title:<name> %j refuses a note whose modification time alone changed since it was chosen', flags => {
+    const args = ['ai', 'schedule', 'title:下書き', '--at', '23:59', ...flags];
+    const act = 'const { atime, mtimeMs } = fs.statSync(NOTE); fs.utimesSync(NOTE, atime, new Date(mtimeMs - 60_000))';
+    const { looks, status } = run(AI, args, '0');
+    expect(status).toBe(0);
+    // The time is last looked at before the last read: under --dry-run, with no temp file to write, nothing looks after it.
+    for (let nth = 1; nth <= looks - (flags.length === 0 ? 0 : 2); nth += 1) {
+      fresh();
+      expect([nth, run(AI, args, String(nth), act)]).toMatchObject([nth, { status: 1, body: refused }]);
+      expect(textOf()).toBe(AI);
+    }
+  });
+
   it('remind running writes only while the note the timer names is as it was read', () => {
     const args = ['remind', 'running', '--time', '09:15'];
     const started = (cut: string): ReturnType<typeof run> => {
