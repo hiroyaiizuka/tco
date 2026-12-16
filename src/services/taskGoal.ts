@@ -5,7 +5,7 @@
  */
 import { GOAL_FEATURE_OFF_MESSAGE, GOAL_LINK_KEY, readLinkedGoalPath } from './goalConfig.js';
 import { findGoal, GoalLookupError } from './goalLookup.js';
-import { goalsFolderOf, type GoalNote, type GoalNotesResult, type GoalRef, type GoalService, type GoalWarning } from './GoalService.js';
+import { goalsFolderOf, type GoalNote, type GoalNotesResult, type GoalRef, type GoalService, type GoalWarning, type ReadText } from './GoalService.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { WrittenAs } from '../utils/noteText.js';
 import { countNoteNames, shortestLinktext } from '../utils/wikilink.js';
@@ -33,12 +33,12 @@ export function goalRef(choice: TaskGoalChoice): GoalRef | null {
  * The goal `query` names (see GoalService.find), or none for null. Throws
  * GoalLookupError when goals are off, for --no-goal too, or when `query` names
  * no goal or more than one, and an Error when no link to the goal would lead
- * back to it.
+ * back to it. `readText` is as in GoalService.loadGoalNotes.
  */
-export async function chooseTaskGoal(goals: GoalService, query: string | null): Promise<TaskGoalChoice> {
+export async function chooseTaskGoal(goals: GoalService, query: string | null, readText?: ReadText): Promise<TaskGoalChoice> {
   if (!goals.isEnabled()) throw new GoalLookupError(GOAL_FEATURE_OFF_MESSAGE);
   if (query === null) return { goal: null };
-  const loaded = await goals.loadGoalNotes();
+  const loaded = await goals.loadGoalNotes(readText);
   const choice = { goal: findGoal(loaded, query), goalsFolder: goalsFolderOf(loaded), loaded };
   // Whether a link leads back depends on the goal's name and path, not on the task linking it.
   goalValue(choice, choice.goal.path);
@@ -49,10 +49,12 @@ export async function chooseTaskGoal(goals: GoalService, query: string | null): 
  * The same goal chosen again from the vault as it is now. Reading stdin (or waiting for another tco) can take
  * a while, and the link's spelling depends on the other notes in the vault. `during` names the wait in the error.
  */
-export async function chooseTaskGoalAgain(goals: GoalService, choice: TaskGoalChoice, during = 'stdin was read'): Promise<TaskGoalChoice> {
+export async function chooseTaskGoalAgain(
+  goals: GoalService, choice: TaskGoalChoice, during = 'stdin was read', readText?: ReadText,
+): Promise<TaskGoalChoice> {
   if (!choice.goal) return choice;
   try {
-    return await chooseTaskGoal(goals, choice.goal.path);
+    return await chooseTaskGoal(goals, choice.goal.path, readText);
   } catch (err) {
     if (!(err instanceof GoalLookupError)) throw err;
     throw new GoalLookupError(

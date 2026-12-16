@@ -8,6 +8,7 @@ import {
   type GoalRef,
   type GoalService,
   type GoalWarning,
+  type ReadText,
 } from './GoalService.js';
 import {
   DEFAULT_PROJECT_TITLE_PREFIX,
@@ -88,8 +89,6 @@ export interface LoadedProject extends Omit<ProjectSummary, 'hasInstructions' | 
   warnings: ProjectWarning[];
 }
 
-type ReadText = (path: string) => Promise<string>;
-
 /** What resolving a project's links needs, read once per command. */
 interface VaultIndex {
   goals: GoalNotesResult;
@@ -138,7 +137,7 @@ export class ProjectService {
   /**
    * One project named by its vault path, note name, or display name, without
    * scanning task notes. Throws ProjectLookupError when none matches or several do.
-   * `readText` reads the project and instructions notes, for a command that keeps the version read.
+   * `readText` reads the goal, project and instructions notes, for a command that keeps the version read.
    */
   async findProject(query: string, readText?: ReadText): Promise<{
     project: LoadedProject;
@@ -217,7 +216,7 @@ export class ProjectService {
 
   private async loadProjects(readText?: ReadText): Promise<ProjectSet> {
     const projectsFolder = this.pathService.getProjectFolderPath();
-    const goals = await this.goalService.loadGoalNotes();
+    const goals = await this.goalService.loadGoalNotes(readText);
     const setupWarnings: Array<ProjectWarning | GoalWarning> = [
       ...(this.vault.getFolderState(projectsFolder).exists
         ? []

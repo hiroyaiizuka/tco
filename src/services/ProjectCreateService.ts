@@ -163,13 +163,13 @@ export class ProjectCreateService {
    * a step fails, removes what the earlier steps made and rethrows.
    */
   async write(plan: ProjectNotePlan): Promise<void> {
-    const files: string[] = [];
+    const files: Array<[path: string, content: string]> = [];
     const folders: string[] = [];
     const create = async (path: string, content: string): Promise<void> => {
       if (!(await this.vault.createFile(path, content))) {
         throw new TcoError('conflict', `${path} appeared while the project was being made; run the command again.`);
       }
-      files.push(path);
+      files.push([path, content]);
     };
     try {
       await this.vault.ensureVaultDir(plan.folder, folders);
@@ -180,13 +180,13 @@ export class ProjectCreateService {
     } catch (err) {
       if (files.length === 0 && folders.length === 0) throw err;
       const left: string[] = [];
-      for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
+      for (const [path, content] of files.reverse()) await this.vault.removeMadeFile(path, content).catch(() => left.push(path));
       for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
       const msg = err instanceof Error ? err.message : String(err);
       const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
       throw new TcoError(code, left.length === 0
         ? `${msg} Nothing this run made is left.`
-        : `${msg} What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
+        : `${msg} What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
     }
   }
 

@@ -9,10 +9,11 @@ export interface NoteEdit {
 }
 
 /**
- * The notes a command reads before it writes, each read once however often it is asked for: the version the command
- * chose by is the one it edits and the only one it writes over.
+ * The notes a command reads before it writes, each read once however often, and under whatever path, it is asked for:
+ * the version the command chose by is the one it edits and the only one it writes over.
  */
 export class NoteReads {
+  /** By the path asked for, which may be a link that leads elsewhere later, and by the real path it led to then. */
   private readonly reads = new Map<string, Promise<VaultFileSnapshot>>();
 
   constructor(private readonly vault: VaultService) {}
@@ -21,8 +22,9 @@ export class NoteReads {
   read(path: string): Promise<VaultFileSnapshot> {
     let read = this.reads.get(path);
     if (!read) {
-      read = this.vault.readNote(path);
-      this.reads.set(path, read);
+      const real = this.vault.realPath(path) ?? path;
+      read = this.reads.get(real) ?? this.vault.readNote(path);
+      this.reads.set(path, read).set(real, read);
     }
     return read;
   }

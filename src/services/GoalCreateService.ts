@@ -146,7 +146,7 @@ export class GoalCreateService {
     } catch (err) {
       if (files.length === 0 && folders.length === 0) throw err;
       const left: string[] = [];
-      for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
+      for (const path of files.reverse()) await this.vault.removeMadeFile(path, plan.content).catch(() => left.push(path));
       for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
       const msg = err instanceof Error ? err.message : String(err);
       const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';

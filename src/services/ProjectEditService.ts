@@ -96,9 +96,9 @@ export class ProjectEditService {
    * Decides all changes for `query` without writing anything. Throws on an
    * unknown or ambiguous project (ProjectLookupError), an `ai_instructions`
    * link pointing to a project note, or frontmatter that cannot be edited line by line.
+   * `notes` are the ones read for the request already.
    */
-  async plan(query: string, request: ProjectEditRequest): Promise<ProjectEditPlan> {
-    const notes = new NoteReads(this.vault);
+  async plan(query: string, request: ProjectEditRequest, notes: NoteReads): Promise<ProjectEditPlan> {
     const { project, vaultFiles, projectPaths } = await this.projectService.findProject(query, notes.readText);
     const projectPath = project.path;
     const read = await notes.read(projectPath);
@@ -152,7 +152,7 @@ export class ProjectEditService {
   /**
    * Applies `plan`, once every note it goes by is found to be as it was read: with nothing to write too, for a
    * note may not be as asked any more. On a failure partway through, removes any room files/folders made in this
-   * run and restores any overwritten note that nobody changed since.
+   * run and restores any overwritten note, each only while nobody changed it since.
    */
   async write({ project, instructionsAction: action }: ProjectEditPlan): Promise<void> {
     const instructions = 'note' in action ? [action.note] : [];
@@ -178,7 +178,7 @@ export class ProjectEditService {
     action: Extract<InstructionsWriteAction, { room: ProjectRoom }>,
     notes: NoteWrites,
   ): Promise<void> {
-    const files: string[] = [];
+    const files: Array<[path: string, content: string]> = [];
     const folders: string[] = [];
     try {
       await this.vault.ensureVaultDir(action.room.path, folders);
@@ -186,7 +186,7 @@ export class ProjectEditService {
         if (!(await this.vault.createFile(path, content))) {
           throw new TcoError('conflict', `${path} appeared while the AI room was being made; run the command again.`);
         }
-        files.push(path);
+        files.push([path, content]);
       }
       await this.vault.ensureVaultDir(action.room.sources, folders);
       await notes.write(project);
@@ -197,11 +197,11 @@ export class ProjectEditService {
       }
       if (files.length === 0 && folders.length === 0) throw err;
       const left: string[] = [];
-      for (const path of files.reverse()) await this.vault.removeMadeFile(path).catch(() => left.push(path));
+      for (const [path, content] of files.reverse()) await this.vault.removeMadeFile(path, content).catch(() => left.push(path));
       for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
       throw afterUndo(err, left.length === 0, left.length === 0
         ? 'Nothing this run made is left.'
-        : `What this run made could not all be removed; remove these by hand before running it again: ${left.join(', ')}`);
+        : `What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
     }
   }
 

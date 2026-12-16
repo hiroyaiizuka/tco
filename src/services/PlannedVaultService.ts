@@ -17,6 +17,7 @@ function notFound(absPath: string): NodeJS.ErrnoException {
  * it would for real. Nothing on disk changes, not even a folder.
  */
 export class PlannedVaultService extends VaultService {
+  override readonly planned = true;
   /** Absolute path to the content a planned write left, or null for a file planned away. */
   private readonly overlay = new Map<string, string | null>();
   /** Absolute paths of the folders planned (ensureVaultDir). */

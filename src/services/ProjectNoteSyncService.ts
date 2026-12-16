@@ -102,7 +102,8 @@ function joinLogSection(before: string, body: string, after: string): string {
  * log section, matching TaskChute plugin's `ProjectNoteSyncService` (v3.1.3 / LEV-462).
  *
  * The comment itself is saved by then, and only added to what the note holds: a note that changed since tco read it
- * is read again, unlike the notes other commands write, and the comment added to what is there by now.
+ * is read again, unlike the notes other commands write, and the comment added to what is there by now. A planned copy
+ * replaces nothing, and is planned whatever happens to the note meanwhile.
  *
  * All reads and writes go through `VaultService` so `--dry-run` and `TCO_READONLY=1`
  * automatically plan or refuse project note updates.
@@ -147,7 +148,8 @@ export class ProjectNoteSyncService {
       const next = change(read.content);
       if (next === null) return { changed: false, projectPath: path, warnings: [] };
       try {
-        await this.vault.writeFileIfUnchanged(path, next, read);
+        if (this.vault.planned) await this.vault.writeFile(path, next);
+        else await this.vault.writeFileIfUnchanged(path, next, read);
         return { changed: true, projectPath: path, warnings: [] };
       } catch (err) {
         if (!isNoteChanged(err)) throw err;

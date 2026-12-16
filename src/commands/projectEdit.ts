@@ -4,6 +4,7 @@ import { isProjectStatus, PROJECT_STATUSES } from '../services/ProjectCreateServ
 import type { ProjectEditField, ProjectEditRequest } from '../services/ProjectEditService.js';
 import type { ProjectRoom } from '../services/projectRoom.js';
 import type { ProjectInstructions, ProjectSummary, ProjectWarning } from '../services/ProjectService.js';
+import { NoteReads } from '../services/noteEdits.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { formatOutput } from '../utils/output.js';
 import { checkQuery } from '../utils/security.js';
@@ -49,8 +50,8 @@ export async function projectEditCommand(
   readStdin: () => Promise<string> = stdinReader(INSTRUCTIONS_FILE),
 ): Promise<void> {
   try {
-    const request = await buildRequest(services, options, readStdin);
-    const plan = await services.projectEditService.plan(query, request);
+    const { request, notes } = await buildRequest(services, options, readStdin);
+    const plan = await services.projectEditService.plan(query, request, notes);
     await services.projectEditService.write(plan);
 
     const detail = await services.projectService.showProject(plan.projectPath).catch((err: unknown) => {
@@ -77,11 +78,12 @@ export async function projectEditCommand(
   }
 }
 
+/** The edits asked for, and the notes read to choose them, which the edit goes by too. */
 async function buildRequest(
   services: ServiceContainer,
   options: ProjectEditOptions,
   readStdin: () => Promise<string>,
-): Promise<ProjectEditRequest> {
+): Promise<{ request: ProjectEditRequest; notes: NoteReads }> {
   const given = options.given ?? new Set<string>();
   if (given.has('goal') && given.has('no-goal')) {
     throw new UsageError('--goal and --no-goal cannot be used together.');
@@ -90,6 +92,7 @@ async function buildRequest(
     throw new UsageError('--instructions and --instructions-file cannot be used together.');
   }
 
+  let notes = new NoteReads(services.vault);
   const request: ProjectEditRequest = {};
   if (options.status !== undefined) {
     if (!isProjectStatus(options.status)) {
@@ -98,7 +101,7 @@ async function buildRequest(
     request.status = options.status;
   }
   if (options.goal !== undefined) {
-    request.goal = await chooseTaskGoal(services.goalService, options.goal === false ? null : checkQuery('--goal', options.goal));
+    request.goal = await chooseTaskGoal(services.goalService, options.goal === false ? null : checkQuery('--goal', options.goal), notes.readText);
   }
 
   if (options.instructionsFile !== undefined) {
@@ -114,14 +117,15 @@ async function buildRequest(
     request.instructions = options.instructions;
   }
 
-  if (request.goal && options.instructionsFile === '-') {
-    request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
+  if (options.instructionsFile === '-') {
+    notes = new NoteReads(services.vault);
+    if (request.goal) request.goal = await chooseTaskGoalAgain(services.goalService, request.goal, undefined, notes.readText);
   }
 
   if (Object.keys(request).length === 0) {
     throw new UsageError('Nothing to edit. Give at least one of --status, --goal/--no-goal, --instructions/--instructions-file.');
   }
-  return request;
+  return { request, notes };
 }
 
 function formatProjectEdited({ changed, changedFields, project, instructions, room, warnings }: ProjectEditResult): string {

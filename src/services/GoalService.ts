@@ -23,6 +23,9 @@ import { buildGoalShow, type GoalShowResult } from './goalShow.js';
 import { findGoal } from './goalLookup.js';
 import { TcoError } from '../utils/tcoError.js';
 
+/** Reads a note's text by its vault path. */
+export type ReadText = (path: string) => Promise<string>;
+
 export interface GoalRef {
   path: string;
   name: string;
@@ -141,7 +144,7 @@ export class GoalService {
    * breaks cycles by placing cycle members at the root with warnings, and sorts
    * by the plugin's `compareGoals`. `readText` reads each goal note, for a command that keeps the version read.
    */
-  async loadGoalNotes(readText?: (path: string) => Promise<string>): Promise<GoalNotesResult> {
+  async loadGoalNotes(readText?: ReadText): Promise<GoalNotesResult> {
     const goalsFolder = this.getGoalsFolder();
     if (!this.isEnabled()) {
       return { goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles: [], linkedParents: new Map() };
@@ -424,7 +427,7 @@ export class GoalService {
   private async readFrontmatter(
     filePath: string,
     onError?: (err: unknown) => void,
-    readText = (path: string): Promise<string> => this.vault.readFile(path),
+    readText: ReadText = path => this.vault.readFile(path),
   ): Promise<Record<string, unknown> | null> {
     try {
       const raw = await readText(filePath);

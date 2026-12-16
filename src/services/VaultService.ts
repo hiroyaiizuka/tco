@@ -135,6 +135,8 @@ async function writeExclusive(absPath: string, content: string): Promise<void> {
  * All paths are vault-relative (forward-slash separated).
  */
 export class VaultService {
+  /** Whether writes are only planned (PlannedVaultService), so that none replaces anything. */
+  readonly planned: boolean = false;
   private readonly vaultPath: string;
   private readonly vaultRealPath: string;
   private readonly enforceRealpathBoundary: boolean;
@@ -407,11 +409,14 @@ export class VaultService {
    * case-insensitive disk).
    */
   isSameFile(a: string, b: string): boolean {
-    const absA = this.resolve(a);
-    const absB = this.resolve(b);
-    if (absA === absB) return true;
-    const realA = realPathOrNull(absA);
-    return realA !== null && realA === realPathOrNull(absB);
+    if (this.resolve(a) === this.resolve(b)) return true;
+    const realA = this.realPath(a);
+    return realA !== null && realA === this.realPath(b);
+  }
+
+  /** The absolute path of the file a vault path reaches now, however the path is spelled; null when nothing is there. */
+  realPath(vaultRelativePath: string): string | null {
+    return realPathOrNull(this.resolve(vaultRelativePath));
   }
 
   /**
@@ -646,8 +651,9 @@ export class VaultService {
     }
   }
 
-  /** Removes a file this run made (to undo a command that failed partway); never anything else. */
-  async removeMadeFile(vaultRelativePath: string): Promise<void> {
+  /** Removes a file this run made (to undo a command that failed partway), only while it is as made: `content`. */
+  async removeMadeFile(vaultRelativePath: string, content: string): Promise<void> {
+    if (await this.readFile(vaultRelativePath) !== content) throw noteChanged(vaultRelativePath);
     await unlink(this.resolve(vaultRelativePath));
   }
 
