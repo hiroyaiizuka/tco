@@ -30,7 +30,7 @@ describe('undoDaySave', () => {
     });
 
     expect(undoDaySave(now, save)).toEqual(day({
-      hiddenRoutines: [theirs], deletedInstances: [deleted('a')], duplicatedInstances: [duplicate('theirs'), duplicate('mine')],
+      hiddenRoutines: [theirs], deletedInstances: [deleted('a')], duplicatedInstances: [duplicate('mine'), duplicate('theirs')],
       slotOverrides: { a: 'none', b: '8:00-12:00' }, slotOverridesMeta: {}, orders: { a: 9, d: 4 }, comments: [],
     }));
   });

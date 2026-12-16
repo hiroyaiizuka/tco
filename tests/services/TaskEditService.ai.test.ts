@@ -46,10 +46,10 @@ function setUp(raw: string, running: Array<Record<string, unknown>> = []) {
       if (content !== read.content) await vault.writeFile(path, content);
     },
   };
-  const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } } : null)) };
   const runningTasks = { listAll: jest.fn(async () => running) };
-  const service = new TaskEditService(vault as never, mutation as never, runningTasks as never, {} as never);
-  const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(TASK_ID, { ...more, ai });
+  const service = new TaskEditService(vault as never, runningTasks as never, {} as never);
+  const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(
+    { taskId: TASK_ID, filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } }, { ...more, ai });
   return { edit, vault, read: () => files.get(PATH)! };
 }
 

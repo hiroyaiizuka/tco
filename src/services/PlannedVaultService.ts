@@ -56,9 +56,9 @@ export class PlannedVaultService extends VaultService {
   }
 
   override async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    if (!this.overlay.has(this.resolve(vaultRelativePath))) return super.readFileWithSnapshot(vaultRelativePath);
     const content = await this.readFile(vaultRelativePath);
-    const info = await this.stat(vaultRelativePath);
-    return { content, mtimeMs: info.mtime, sha256: sha256Hex(content) };
+    return { content, mtimeMs: Date.now(), sha256: sha256Hex(content) };
   }
 
   override fileExists(vaultRelativePath: string): boolean {
@@ -195,7 +195,8 @@ export class PlannedVaultService extends VaultService {
     this.plannedFolders.delete(this.resolve(vaultRelativeDir));
   }
 
-  override async moveToTrash(vaultRelativePath: string): Promise<string> {
+  override async moveToTrash(vaultRelativePath: string, expected?: VaultFileSnapshot): Promise<string> {
+    if (expected) await this.assertUnchanged(vaultRelativePath, expected);
     const content = await this.readFile(vaultRelativePath);
     const trashPath = this.getAvailableTrashPath(vaultRelativePath.split('/').pop()!);
     await this.assertMovable(vaultRelativePath, trashPath);

@@ -18,13 +18,13 @@ export async function deleteCommand(
 ): Promise<void> {
   try {
     const dateKey = resolveDate(options.date, now);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, {
       dateKey,
       explicitDate: options.date !== undefined,
       scope: 'task',
       now,
     });
-    await services.taskMutationService.deleteTask(resolvedTaskId, dateKey, options.permanent);
+    await services.taskMutationService.deleteTask(resolvedTaskId, dateKey, options.permanent, chosenBy);
 
     const deletionType = options.permanent ? 'permanent' : 'temporary';
 

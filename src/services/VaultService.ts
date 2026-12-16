@@ -16,6 +16,12 @@ export interface VaultFileSnapshot {
   sha256: string;
 }
 
+/** A note, and the version of it a command read. */
+export interface NoteRead {
+  filePath: string;
+  read: VaultFileSnapshot;
+}
+
 /** SHA-256 hex digest of UTF-8 text. */
 export function sha256Hex(content: string): string {
   return createHash('sha256').update(content, 'utf-8').digest('hex');
@@ -196,21 +202,24 @@ export class VaultService {
 
   /**
    * Read file content together with its mtimeMs and SHA-256 hash so a later
-   * writeFileIfUnchanged can detect concurrent edits or deletions.
+   * writeFileIfUnchanged can detect concurrent edits or deletions. A change while it reads is read again; once text
+   * was read, a file that then goes is the version read last, which no write finds there any more.
    */
   async readFileWithSnapshot(vaultRelativePath: string): Promise<VaultFileSnapshot> {
     const absPath = this.resolve(vaultRelativePath);
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      const before = await stat(absPath);
-      const content = await readFile(absPath, 'utf-8');
-      const after = await stat(absPath);
-      if (before.mtimeMs === after.mtimeMs && before.size === after.size) {
-        return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
+    let read: VaultFileSnapshot | undefined;
+    try {
+      for (let left = 3; left > 0; left -= 1) {
+        const before = await stat(absPath);
+        const content = await readFile(absPath, 'utf-8');
+        read = { content, mtimeMs: before.mtimeMs, sha256: sha256Hex(content) };
+        const after = await stat(absPath);
+        if (before.mtimeMs === after.mtimeMs && before.size === after.size) break;
       }
+    } catch (err) {
+      if (!read) throw err;
     }
-    const content = await readFile(absPath, 'utf-8');
-    const after = await stat(absPath);
-    return { content, mtimeMs: after.mtimeMs, sha256: sha256Hex(content) };
+    return read!;
   }
 
   /**
@@ -323,10 +332,12 @@ export class VaultService {
         await carryBirthTime(tmpPath, existing);
       }
       await this.statAsExpected(vaultRelativePath, targetPath, expected);
+      // The folder or the note may be a link, which can lead elsewhere by now.
+      if (expected !== null && realpathSync(absPath) !== targetPath) throw noteChanged(vaultRelativePath);
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
-      if (expected !== null && isMissing(err) && !existsSync(targetPath)) throw noteChanged(vaultRelativePath);
+      if (expected !== null && isMissing(err) && !(existsSync(absPath) && existsSync(targetPath))) throw noteChanged(vaultRelativePath);
       throw err;
     }
   }
@@ -627,12 +638,13 @@ export class VaultService {
     await rmdir(this.resolve(vaultRelativeDir));
   }
 
-  /** Move file to .trash/ directory */
-  async moveToTrash(vaultRelativePath: string): Promise<string> {
+  /** Move file to .trash/ directory; with `expected`, only while it is that version (assertUnchanged). */
+  async moveToTrash(vaultRelativePath: string, expected?: VaultFileSnapshot): Promise<string> {
     const fileName = vaultRelativePath.split('/').pop()!;
     const trashDir = this.resolve('.trash');
     await mkdir(trashDir, { recursive: true });
     const trashPath = this.getAvailableTrashPath(fileName);
+    if (expected) await this.assertUnchanged(vaultRelativePath, expected);
     await this.moveFile(vaultRelativePath, trashPath);
     return trashPath;
   }

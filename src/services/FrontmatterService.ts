@@ -13,13 +13,14 @@ import { TcoError } from '../utils/tcoError.js';
 export class FrontmatterService {
   constructor(private readonly vault: VaultService) {}
 
-  /** Parse frontmatter from a vault-relative markdown file */
+  /** Parse frontmatter from a vault-relative markdown file; `read` is the version read. */
   async parseFrontmatter(vaultRelativePath: string): Promise<{
     data: Record<string, unknown>;
     content: string;
+    read: VaultFileSnapshot;
   }> {
-    const raw = await this.vault.readFile(vaultRelativePath);
-    return this.parseString(raw);
+    const read = await this.vault.readFileWithSnapshot(vaultRelativePath);
+    return { ...this.parseString(read.content), read };
   }
 
   /** Parse frontmatter from a raw string */

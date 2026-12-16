@@ -94,7 +94,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 #### ノートが途中で変わった時（`reason: "note_changed"`）
 
-`tco edit`・`tco remind`・`tco routinize`・`tco move --date`・`tco ai link`・`tco ai unlink`・`tco ai schedule`・過去の日からの `tco start`・`tco goal log` は、ノートを、読んだ時のままの時だけ書きます。読んでから書くまでの間に、Obsidian・同期・別の tco がそのノートを変えていたら、その変更を残し、書かずに exit 1 で終わります。
+`tco edit`・`tco remind`・`tco routinize`・`tco move --date`・`tco ai link`・`tco ai unlink`・`tco ai schedule`・過去の日からの `tco start`・`tco goal log` は、ノートを、最初に読んだ時のままの時だけ書きます。`tco delete --permanent` も、探した時のままの時だけゴミ箱へ移します。読んでから書くまでの間に、Obsidian・同期・別の tco がそのノートを変えていたら、その変更を残し、書かずに exit 1 で終わります。
 
 ```json
 {
@@ -105,11 +105,12 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 }
 ```
 
+- `tco edit` は、`--body-file -`・`--prompt-file -` の標準入力を待つ前にノートを読みます。待っている間に変わったノートも、書かずに終わります。
 - tco は自動では書き直しません。ノートの今の中身を見て、それでもよければ同じコマンドを打ち直します。
 - `tco move --date` は、日の状態を書き始める前にも確かめます。日の状態を書いている間にノートが変わった時は、自分が日の状態に書いた所だけを取り消し、エラーに `Nothing was moved` と出します。取り消せなかった時は、`part of it may still be there` と、その日と理由を出します。この時は、ルーチンがどちらの日にも出ないことがあります。ノートと `tco list <その日>` を確かめ、動かしてよければ同じコマンドを打つと、移動が終わります。
 - 過去の日からの `tco start` は、足したタイマーを取り消します（[`tco start`](#tco-start---タスクを開始)）。取り消せたか確かめられない時は `io_error` で、`reason` は付きません。
 - `reason` の無い `conflict` は、ほかの理由です。
-- 確かめるのは書き換える直前までです。最後の確かめと置き換えの間の、ごくわずかな時間に入った変更は、消えることがあります。
+- 確かめるのは書き換える直前までです。最後の確かめと置き換えの間の、ごくわずかな時間に入った変更は、消えることがあります。また、書き換えの途中でタスクのフォルダの名前が変わると、そのフォルダに `.<ノート名>.tmp-…` という一時ファイルが残ることがあります（ノートは元のままです）。
 - `tco goal edit`・`tco project edit`・コメントのプロジェクトノートへの書き写しは、まだこの確かめをしません。
 
 ## Commands

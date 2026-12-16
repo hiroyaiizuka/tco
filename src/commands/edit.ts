@@ -7,7 +7,8 @@ import {
 } from '../services/taskActionInput.js';
 import { PARENT_TASK_KEY } from '../services/goalConfig.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
-import { chooseParentTask, revalidateParentTaskChoice, verifyEditChildTask } from '../services/taskParent.js';
+import { assertObsidianEditTarget, chooseParentTask, revalidateParentTaskChoice } from '../services/taskParent.js';
+import type { FoundTask } from '../services/TaskMutationService.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
@@ -78,10 +79,13 @@ export async function editCommand(
   try {
     parseTaskSelector(taskId);
     const parsed = parseEditOptions(options);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const request = await resolveEditRequest(parsed, options, readStdin, services, resolvedTaskId, now);
+    const { taskId: resolvedTaskId, chosenBy } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    // Read once, before stdin, which may take long: a change to the note from here on is never written over.
+    const task = await services.taskMutationService.findTaskByTaskId(resolvedTaskId, chosenBy);
+    if (!task) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
+    const request = await resolveEditRequest(parsed, options, readStdin, services, task, now);
     assertNoSelfTaskAction(resolvedTaskId, request.actions);
-    const result = await services.taskEditService.edit(resolvedTaskId, request);
+    const result = await services.taskEditService.edit(task, request);
     const warning = await autoRunWarning(services, result, now);
     if (options.json) {
       console.log(formatOutput({ success: true, action: 'edit', ...result, ...(warning ? { warning } : {}) }, true));
@@ -230,7 +234,7 @@ async function resolveEditRequest(
   options: EditOptions,
   readStdin: () => Promise<string>,
   services: ServiceContainer,
-  resolvedTaskId: string,
+  task: FoundTask,
   now: Date,
 ): Promise<EditRequest> {
   const { request } = parsed;
@@ -239,15 +243,15 @@ async function resolveEditRequest(
   }
   if (parsed.parentSelector !== undefined) {
     request.parent = await chooseParentTask(services, parsed.parentSelector, {
-      childTaskId: resolvedTaskId,
+      child: task,
       now,
     });
   } else if (options.noParent) {
-    await verifyEditChildTask(services, resolvedTaskId);
+    assertObsidianEditTarget(task.read.content, task.taskId);
   }
   if (parsed.pendingActions !== undefined) {
     request.actions = await resolvePendingTaskActions(services, parsed.pendingActions, {
-      excludeTaskId: resolvedTaskId,
+      excludeTaskId: task.taskId,
       now,
     });
   }
@@ -267,20 +271,16 @@ async function resolveEditRequest(
   }
 
   const readFromStdin = options.bodyFile === '-' || options.promptFile === '-';
+  // What follows looks at the vault as it is now, so the task must still be the one read.
+  if (readFromStdin) await services.vault.assertUnchanged(task.filePath, task.read);
   if (readFromStdin && request.goal) {
     request.goal = await chooseTaskGoalAgain(services.goalService, request.goal);
   }
   if (readFromStdin && request.parent) {
-    if (request.parent.parent) {
-      request.parent = await revalidateParentTaskChoice(services, request.parent, {
-        childTaskId: resolvedTaskId,
-      });
-    } else {
-      await verifyEditChildTask(services, resolvedTaskId);
-    }
+    request.parent = await revalidateParentTaskChoice(services, request.parent, { child: task });
   }
   if (readFromStdin && request.actions?.some(action => action.type === 'run_ai_task')) {
-    await revalidateResolvedTaskActions(services, request.actions, { excludeTaskId: resolvedTaskId });
+    await revalidateResolvedTaskActions(services, request.actions, { excludeTaskId: task.taskId });
   }
   return request;
 }

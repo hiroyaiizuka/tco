@@ -17,9 +17,13 @@ const onDisk = {
   readFileWithSnapshot: jest.fn(async () => READ),
   assertUnchanged: jest.fn(async () => undefined),
   fileExists: jest.fn(() => false),
+  writeFileIfUnchanged: jest.fn(async () => undefined),
 };
+const movedTo = (date: string): string => `---\ntarget_date: '${date}'\n---\n`;
 
 describe('TaskMutationService', () => {
+  beforeEach(() => onDisk.writeFileIfUnchanged.mockClear());
+
   describe('moveToDate', () => {
     it('should no-op for same-day move and avoid hidden routine tombstones', async () => {
       const vault = {
@@ -33,7 +37,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const dayStateService = {
         updateDay: jest.fn().mockResolvedValue(createMockDayState()),
@@ -50,7 +53,7 @@ describe('TaskMutationService', () => {
       await service.moveToDate('tc-task-00000000-0000-0000-0000-000000000001', '2026-02-26', '2026-02-26');
 
       expect(frontmatterService.parseString).toHaveBeenCalledTimes(1);
-      expect(frontmatterService.updateFrontmatter).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
       expect(dayStateService.updateDay).not.toHaveBeenCalled();
       expect(dayStateService.loadDay).not.toHaveBeenCalled();
     });
@@ -68,7 +71,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         '2026-02-26': {
@@ -99,7 +101,7 @@ describe('TaskMutationService', () => {
 
       await service.moveToDate('tc-task-00000000-0000-0000-0000-000000000001', '2026-02-27', '2026-02-26');
 
-      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: '2026-02-26' }, READ);
+      expect(vault.writeFileIfUnchanged).toHaveBeenCalledWith(taskPath, movedTo('2026-02-26'), READ);
       expect(stateByDate['2026-02-27'].hiddenRoutines.some(h => h.path === taskPath)).toBe(true);
 
       const restoredEntry = stateByDate['2026-02-26'].hiddenRoutines.find(h => h.path === taskPath);
@@ -126,7 +128,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         '2026-02-26': {
@@ -180,7 +181,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: {
@@ -233,7 +233,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const dayStateService = {
         updateDay: jest.fn(),
@@ -248,7 +247,7 @@ describe('TaskMutationService', () => {
       );
 
       await expect(service.moveToDate(taskId, '2026-02-26', '2026-02-27')).rejects.toThrow('broken daystate');
-      expect(frontmatterService.updateFrontmatter).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('should keep source routine visible when destination DayState update fails', async () => {
@@ -267,7 +266,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: true },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: createMockDayState(),
@@ -296,7 +294,7 @@ describe('TaskMutationService', () => {
 
       await expect(service.moveToDate(taskId, fromDate, toDate)).rejects.toThrow('dest daystate broken');
       expect(stateByDate[fromDate].hiddenRoutines).toHaveLength(0);
-      expect(frontmatterService.updateFrontmatter).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('should keep duplicated instances in source when destination transfer fails', async () => {
@@ -320,7 +318,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: {
@@ -353,7 +350,7 @@ describe('TaskMutationService', () => {
       await expect(service.moveToDate(taskId, fromDate, toDate)).rejects.toThrow('dest write failed');
       expect(stateByDate[fromDate].duplicatedInstances).toHaveLength(1);
       expect(stateByDate[fromDate].duplicatedInstances[0].instanceId).toBe(dup.instanceId);
-      expect(frontmatterService.updateFrontmatter).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('should preserve deleted duplicated instance tombstones when moving date', async () => {
@@ -377,7 +374,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: {
@@ -438,7 +434,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
-        updateFrontmatter: jest.fn(),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: createMockDayState(),
@@ -476,7 +471,7 @@ describe('TaskMutationService', () => {
       const restoredEntry = stateByDate[toDate].deletedInstances.find(d => d.taskId === taskId);
       expect(restoredEntry).toBeDefined();
       expect((restoredEntry?.restoredAt ?? 0)).toBeGreaterThan(restoredEntry?.deletedAt ?? 0);
-      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: toDate }, READ);
+      expect(vault.writeFileIfUnchanged).toHaveBeenCalledWith(taskPath, movedTo(toDate), READ);
     });
 
     it('should rollback DayState updates when frontmatter update fails', async () => {
@@ -492,6 +487,7 @@ describe('TaskMutationService', () => {
       const vault = {
         ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
+        writeFileIfUnchanged: jest.fn().mockRejectedValue(new Error('frontmatter write failed')),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
@@ -500,7 +496,6 @@ describe('TaskMutationService', () => {
         parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: true },
         }),
-        updateFrontmatter: jest.fn().mockRejectedValue(new Error('frontmatter write failed')),
       };
       const stateByDate: Record<string, DayState> = {
         [fromDate]: {
@@ -602,7 +597,7 @@ describe('TaskMutationService', () => {
 
       await service.deleteTask(taskId, '2026-02-26', true);
 
-      expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath);
+      expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath, READ);
       expect(dayStateService.updateDay).toHaveBeenCalledTimes(1);
       expect(vault.moveToTrash.mock.invocationCallOrder[0]).toBeLessThan(
         dayStateService.updateDay.mock.invocationCallOrder[0],
@@ -639,7 +634,7 @@ describe('TaskMutationService', () => {
       );
 
       await expect(service.deleteTask(taskId, '2026-02-26', true)).rejects.toThrow('daystate write failed');
-      expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath);
+      expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath, READ);
       expect(vault.restoreFromTrash).toHaveBeenCalledWith(trashedPath, taskPath);
       expect(dayStateService.updateDay.mock.invocationCallOrder[0]).toBeLessThan(
         vault.restoreFromTrash.mock.invocationCallOrder[0],

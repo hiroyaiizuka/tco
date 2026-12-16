@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { VaultFileSnapshot, VaultService } from './VaultService.js';
+import type { NoteRead, VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { isAiTask } from '../utils/aiTask.js';
@@ -162,9 +162,9 @@ export class AiLinkService {
     private readonly pathService: PathService,
   ) {}
 
-  /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. */
-  async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType): Promise<AiLinkResult> {
-    const notes = await this.taskNotes(taskId);
+  /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. `chosenBy` as in findTaskByTaskId. */
+  async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType, chosenBy?: NoteRead): Promise<AiLinkResult> {
+    const notes = await this.taskNotes(taskId, { chosenBy });
     const note = this.aiNote(notes, taskId);
     const others = notes.filter(other => other !== note);
     const requested: AiTaskLink = { enabled: true, taskTitle, matchType };
@@ -186,8 +186,8 @@ export class AiLinkService {
    * Removes the whole `obsidian_sync` entry, whatever it holds; a note without one is left as it is.
    * `previous` is the link the plugin read from it before, if any.
    */
-  async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
-    const note = this.aiNote(await this.taskNotes(taskId, true), taskId);
+  async unlink(taskId: string, chosenBy?: NoteRead): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
+    const note = this.aiNote(await this.taskNotes(taskId, { untilFound: true, chosenBy }), taskId);
     const { changed } = await this.write(note, undefined);
     const previous = readAiTaskLink(note.frontmatter);
     const warning = changed && previous?.enabled ? unlinkWarning(note) : undefined;
@@ -223,7 +223,7 @@ export class AiLinkService {
    * The notes in the task folder, in folder order (one that cannot be read is skipped), each read
    * once: the first with `taskId` keeps the version read for the write. `untilFound` stops at that note.
    */
-  private async taskNotes(taskId: string, untilFound = false): Promise<TaskNote[]> {
+  private async taskNotes(taskId: string, { untilFound = false, chosenBy }: { untilFound?: boolean; chosenBy?: NoteRead }): Promise<TaskNote[]> {
     const notes: TaskNote[] = [];
     let found = false;
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
@@ -237,6 +237,7 @@ export class AiLinkService {
         if (untilFound) break;
       }
     }
+    if (chosenBy) await this.vault.assertUnchanged(chosenBy.filePath, chosenBy.read);
     return notes;
   }
 }

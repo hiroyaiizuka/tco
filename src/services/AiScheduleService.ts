@@ -1,4 +1,4 @@
-import { noteChanged, type VaultService } from './VaultService.js';
+import type { NoteRead, VaultService } from './VaultService.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import { formatDate, formatTimeHMS } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -6,7 +6,6 @@ import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink } from '../utils/aiTaskRead.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
-import { isMissing } from '../utils/unreadable.js';
 
 export interface AiScheduleResult {
   taskId: string;
@@ -34,22 +33,18 @@ export class AiScheduleService {
     private readonly taskLoaderService: TaskLoaderService,
   ) {}
 
-  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). */
-  async schedule(taskId: string, time: string | undefined, now: Date = new Date()): Promise<AiScheduleResult> {
+  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). `chosenBy` as in findTaskByTaskId. */
+  async schedule(taskId: string, time: string | undefined, now: Date = new Date(), chosenBy?: NoteRead): Promise<AiScheduleResult> {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
-    const day = await this.taskLoaderService.loadDay(date, now);
-    // The note and its rows today, as `tco show` reads them.
+    const day = await this.taskLoaderService.loadDay(date, now, { versions: true });
+    if (chosenBy) await this.vault.assertUnchanged(chosenBy.filePath, chosenBy.read);
+    // The note and its rows today, as `tco show` reads them; the version the day was loaded from is written over.
     const found = taskWithRows(day, taskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    const { rows, task: { filePath } } = found;
-    // One version of the note is judged and written over: loading the day took a while, and keeps none.
-    const again = await this.taskLoaderService.readTask(filePath).catch((err: unknown) => {
-      if (isMissing(err)) return null;
-      throw err;
-    });
-    if (again?.task?.taskId !== taskId) throw noteChanged(filePath);
-    const { read, task } = again;
+    const { rows, task } = found;
+    const { filePath } = task;
+    const read = task.read!;
     const title = displayTitle(task);
 
     if (!isAiTask(task.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);

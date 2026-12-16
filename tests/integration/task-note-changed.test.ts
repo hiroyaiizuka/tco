@@ -29,22 +29,27 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
     beforeEach(() => note(`target_date: '${DAY}'`, 'ai_task: true'));
 
-    it.each([
-      ['linked to a human task', (text: string) => withLine(text, LINK), { code: 'conflict', error: expect.stringContaining('is linked to a human task') }],
-      ['made a human task', (text: string) => text.replace('ai_task: true\n', ''), { code: 'ai_task', error: '下書き is not an AI task.' }],
-      ['given to another task', (text: string) => text.replace(ID, 'tc-task-other'), { code: 'conflict', reason: 'note_changed', error: CHANGED }],
-    ])('refuses a note %s after the day was loaded', async (_what, change, refusal) => {
-      const expected = change(textOf());
-      after('readFile', NOTE, () => edit(change));
+    const changed = { exitCode: 1, body: { success: false, code: 'conflict', reason: 'note_changed', error: CHANGED } };
+    // tco reads the note by a stat, a read and a stat; from then on it judges and writes that version.
+    const loaded = (act: () => void): unknown => after('stat', NOTE, act, 2);
 
-      expect(await schedule()).toEqual({ exitCode: 1, body: { success: false, ...refusal } });
+    it.each([
+      ['linked to a human task', (text: string) => withLine(text, LINK)],
+      ['made a human task', (text: string) => text.replace('ai_task: true\n', '')],
+      ['given to another task', (text: string) => text.replace(ID, 'tc-task-other')],
+      ['scheduled at another time', (text: string) => withLine(text, 'scheduled_time: \'12:56\'')],
+    ])('refuses a note %s after the day was loaded', async (_what, change) => {
+      const expected = change(textOf());
+      loaded(() => edit(change));
+
+      expect(await schedule()).toEqual(changed);
       expect(textOf()).toBe(expected);
     });
 
     it('does not bring back a note removed after the day was loaded', async () => {
-      after('readFile', NOTE, () => unlinkSync(box.path(NOTE)));
+      loaded(() => unlinkSync(box.path(NOTE)));
 
-      expect(await schedule()).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', reason: 'note_changed', error: CHANGED } });
+      expect(await schedule()).toEqual(changed);
       expect(box.exists(NOTE)).toBe(false);
     });
   });

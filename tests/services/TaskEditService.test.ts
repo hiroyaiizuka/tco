@@ -38,8 +38,11 @@ function setUp(raw: string) {
       if (content !== read.content) await vault.writeFile(path, content);
     },
   };
-  const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } } : null)) };
-  const service = new TaskEditService(vault as never, mutation as never, { listAll: jest.fn(async () => []) } as never, {} as never);
+  const own = new TaskEditService(vault as never, { listAll: jest.fn(async () => []) } as never, {} as never);
+  const service = {
+    edit: (taskId: string, request: EditRequest) =>
+      own.edit({ taskId, filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } }, request),
+  };
   return { service, vault, read: () => files.get(PATH)! };
 }
 
@@ -183,11 +186,5 @@ describe('TaskEditService.edit', () => {
 
     await expect(service.edit(TASK_ID, { project: null })).rejects.toThrow('nothing was written');
     expect(vault.writeFile).not.toHaveBeenCalled();
-  });
-
-  it('fails for an unknown taskId', async () => {
-    const { service } = setUp(PLUGIN_NOTE);
-
-    await expect(service.edit('tc-task-missing', { title: 'X' })).rejects.toThrow('Task not found: tc-task-missing');
   });
 });

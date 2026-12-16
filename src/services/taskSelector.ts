@@ -3,6 +3,7 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
+import type { NoteRead } from './VaultService.js';
 import { formatDate } from '../utils/date.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -51,6 +52,8 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
+  /** The task's note as read to choose it by `title:` or `running`: a command writes a note only while this one is as read. */
+  chosenBy?: NoteRead;
 }
 
 const TITLE_PREFIX = 'title:';
@@ -137,7 +140,9 @@ async function resolveRunning(
     );
   }
 
-  const entries = await Promise.all(records.map(record => describeRunningRecord(services, record)));
+  const described = await Promise.all(records.map(record => describeRunningRecord(services, record)));
+  const entries = described.map(({ candidate }) => candidate);
+  const chosenBy = described[0].note;
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
@@ -151,6 +156,7 @@ async function resolveRunning(
         taskId: unique[0].taskId,
         runningDate: unique[0].date,
         runningInstanceId: unique[0].instanceId,
+        chosenBy,
       };
     }
     throw new TcoError(
@@ -178,10 +184,9 @@ async function resolveRunning(
 async function describeRunningRecord(
   services: TaskSelectorServices,
   record: RunningTaskRecord,
-): Promise<TaskCandidate> {
-  const fm = await services.frontmatterService.parseFrontmatter(record.taskPath)
-    .then(note => note.data)
-    .catch(() => null);
+): Promise<{ candidate: TaskCandidate; note?: NoteRead }> {
+  const own = await services.frontmatterService.parseFrontmatter(record.taskPath).catch(() => null);
+  const fm = own?.data;
 
   const fmTaskId = typeof fm?.taskId === 'string' && isValidTaskId(fm.taskId) ? fm.taskId : undefined;
   const recTaskId = typeof record.taskId === 'string' && isValidTaskId(record.taskId) ? record.taskId : undefined;
@@ -196,22 +201,26 @@ async function describeRunningRecord(
 
   let title = record.taskTitle;
   let filePath = record.taskPath;
+  let read = own?.read;
   if (fm) {
     title = displayTitle({ frontmatter: fm, name: record.taskTitle });
   } else {
     const moved = await services.taskMutationService.findTaskByTaskId(taskId).catch(() => null);
     if (moved) {
       title = displayTitle({ frontmatter: moved.frontmatter, name: taskNoteName(moved.filePath) });
-      filePath = moved.filePath;
+      ({ filePath, read } = moved);
     }
   }
 
   return {
-    taskId,
-    title,
-    filePath,
-    ...(record.instanceId ? { instanceId: record.instanceId } : {}),
-    date: record.date,
+    candidate: {
+      taskId,
+      title,
+      filePath,
+      ...(record.instanceId ? { instanceId: record.instanceId } : {}),
+      date: record.date,
+    },
+    ...(read ? { note: { filePath, read } } : {}),
   };
 }
 
@@ -222,7 +231,13 @@ async function resolveTitle(
 ): Promise<ResolvedTaskSelector> {
   const now = options.now ?? new Date();
   const dateKey = options.dateKey ?? formatDate(now);
-  const day = await services.taskLoaderService.loadDay(dateKey, now);
+  const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true });
+
+  // The version goes with the task's first note, the one a command finds by the taskId and writes.
+  const chosen = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
+    const note = day.tasks.find(task => task.taskId === taskId);
+    return { taskId, ...(note?.read ? { chosenBy: { filePath: note.filePath, read: note.read } } : {}) };
+  };
 
   // Stage 1: match tasks listed on the target date's board, deduplicated by taskId
   const onDay = new Map<string, TaskCandidate>();
@@ -237,7 +252,7 @@ async function resolveTitle(
   }
   if (onDay.size === 1) {
     const [only] = onDay.values();
-    return { taskId: only.taskId };
+    return chosen(only);
   }
   if (onDay.size > 1) {
     const candidates = [...onDay.values()];
@@ -260,7 +275,7 @@ async function resolveTitle(
   }
   if (allNotes.size === 1) {
     const [only] = allNotes.values();
-    return { taskId: only.taskId };
+    return chosen(only);
   }
   if (allNotes.size > 1) {
     const candidates = [...allNotes.values()];

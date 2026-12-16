@@ -28,10 +28,22 @@ export function undoDaySave(now: DayState, { before, after }: DaySave): DayState
 type Entries = Record<string, unknown>;
 
 function undoInList(now: unknown[], before: unknown[], after: unknown[]): unknown[] {
+  if (isDeepStrictEqual(now, after)) return before;
   const isIn = (list: unknown[], entry: unknown): boolean => list.some(other => isDeepStrictEqual(other, entry));
   if (after.some(entry => !isIn(before, entry) && !isIn(now, entry))) throw new Error('another writer changed what tco saved there');
-  const tookOff = before.filter(entry => !isIn(after, entry) && !isIn(now, entry));
-  return [...now.filter(entry => isIn(before, entry) || !isIn(after, entry)), ...tookOff];
+  const next = now.filter(entry => isIn(before, entry) || !isIn(after, entry));
+  // An entry the save took off goes back behind the one it stood behind.
+  let place = 0;
+  for (const entry of before) {
+    if (!isIn(after, entry) && !isIn(now, entry)) {
+      next.splice(place, 0, entry);
+      place += 1;
+    } else {
+      const at = next.findIndex(other => isDeepStrictEqual(other, entry));
+      if (at >= 0) place = at + 1;
+    }
+  }
+  return next;
 }
 
 function undoInMap(now: Entries, before: Entries, after: Entries): Entries {

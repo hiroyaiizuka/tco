@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
-import type { TaskMutationService } from './TaskMutationService.js';
+import type { FoundTask } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
 import { PARENT_TASK_KEY } from './goalConfig.js';
@@ -166,19 +166,17 @@ function bodyHead(body: string): string[] {
 export class TaskEditService {
   constructor(
     private readonly vault: VaultService,
-    private readonly taskMutationService: TaskMutationService,
     private readonly runningTaskService: RunningTaskService,
     private readonly goalService: GoalService,
   ) {}
 
-  /** Writes only when something changes. */
-  async edit(taskId: string, request: EditRequest): Promise<EditResult> {
+  /** Edits the version of the note the command found. Writes only when something changes. */
+  async edit(task: FoundTask, request: EditRequest): Promise<EditResult> {
+    const { taskId } = task;
     assertNoSelfTaskAction(taskId, request.actions);
     if (request.parent?.parent && request.parent.parent.taskId === taskId) {
       throw new TcoError('conflict', 'A task cannot be its own parent.');
     }
-    const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const parentFiles = request.parent?.parent ? vaultFilesWith(request.parent.vaultFiles, task.filePath) : undefined;
     const canonicalChildPath = parentFiles ? canonicalVaultPath(task.filePath, parentFiles) : task.filePath;
     const canonicalParentPath = request.parent?.parent && parentFiles

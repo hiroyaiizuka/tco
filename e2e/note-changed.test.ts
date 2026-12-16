@@ -146,21 +146,26 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
   }, 60_000);
 
   it.each(COMMANDS)('%s never turns to another note of the same task once it has read the first', (_name, text, args) => {
-    const { looks } = run(text, args, '0');
-    const second = text.replace('# 下書き', '# 二枚目');
+    const pair = ['下書き.md', '下書き 写し.md'];
+    const pathOf = (name: string): string => sandbox.path('TaskChute', 'Task', name);
+    const moved = (): string => sandbox.path('moved.md');
+    const withBoth = (cut: string, target: string): ReturnType<typeof run> => {
+      fresh();
+      for (const name of pair) writeFileSync(pathOf(name), text);
+      return run(text, args, cut, 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"))', '', pathOf(target));
+    };
+    // The one of the two tco writes: the first in the folder's order, or the one a title or a row names.
+    withBoth('0', pair[0]);
+    const [first] = pair.filter(name => readFileSync(pathOf(name), 'utf8') !== text);
+    const [other] = pair.filter(name => name !== first);
+    const { looks } = withBoth('0', first);
+
     const outcomes: unknown[] = [];
     for (let nth = 2; nth <= looks; nth += 1) {
-      fresh();
-      const copy = sandbox.path('TaskChute', 'Task', '下書き 写し.md');
-      writeFileSync(copy, second);
-      writeFileSync(sandbox.path(...NOTE), text);
-      // tco takes the first in the folder's own order.
-      const [first, other] = readdirSync(sandbox.path('TaskChute', 'Task')).filter(name => name.startsWith('下書き')).map(name => sandbox.path('TaskChute', 'Task', name));
-      writeFileSync(first, text);
-      writeFileSync(other, second);
-      const { status, body } = run(text, args, String(nth), 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"))', '', first);
-      outcomes.push([status, body.code, body.reason, readFileSync(other, 'utf8') === second, readFileSync(sandbox.path('moved.md'), 'utf8') === text]);
+      const { status, body } = withBoth(String(nth), first);
+      outcomes.push([status, body.code, body.reason, readFileSync(pathOf(other), 'utf8') === text, readFileSync(moved(), 'utf8') === text]);
     }
+    expect(outcomes.length).toBeGreaterThan(0);
     expect(outcomes).toEqual(outcomes.map(() => [1, 'conflict', 'note_changed', true, true]));
   }, 60_000);
 

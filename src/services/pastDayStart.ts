@@ -64,9 +64,10 @@ export class PastDayStart {
       `nothing was written. Look at "tco list ${date}" and the note before you start the task again.`, { details: byNote ? NOTE_CHANGED : undefined });
   }
 
-  /** The move of the checked note to `day`. Fails, with nothing written, on a note that tco cannot edit or may not write. */
+  /** The move of the checked note to `day`. Fails, with nothing written, on a note that changed, or that tco cannot edit or may not write. */
   async planMove({ task, read }: CheckedTask, day: string): Promise<PlannedMove> {
     const text = setFrontmatterKeys(read.content, [['target_date', day]]);
+    await this.vault.assertUnchanged(task.filePath, read);
     if (text !== read.content) await this.vault.assertWritable(task.filePath);
     return { read, text };
   }
