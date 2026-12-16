@@ -129,9 +129,12 @@ export class TaskExecutionService {
   private async startDuplicate(
     taskId: string, boardDate: string, now: Date, instanceId: string, timerOnly: boolean,
   ): Promise<StartResult> {
-    const { instances } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
-    const rows = instances.filter(inst => inst.task.taskId === taskId);
-    const target = rows.find(inst => inst.instanceId === instanceId);
+    const findRow = async (strictLog: boolean): Promise<TaskInstance | undefined> =>
+      (await this.taskLoaderService.loadDay(boardDate, now, { strictLog })).instances
+        .find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
+    // A row that runs already is answered without the log; whether to start one goes by it.
+    const shown = await findRow(false);
+    const target = shown?.state === 'running' ? shown : await findRow(true);
     if (!target) {
       throw new TcoError('not_found', `Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
     }

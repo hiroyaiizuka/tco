@@ -47,11 +47,13 @@ describe('a command that would choose by an execution log it cannot read (LEV-55
     expect(await box.start(DAILY, NOW)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
   });
 
+  const duplicateDaily = (): Promise<void> => box.writeJson(`${LOG}/2026-02-state.json`, {
+    days: { [DAY]: { duplicatedInstances: [{ instanceId: DUPLICATE, originalPath: DAILY_PATH, originalTaskId: DAILY, slotKey: 'none' }] } },
+    metadata: { version: '1.0', lastUpdated: '2026-02-26T00:00:00.000Z' },
+  });
+
   it('does not start a duplicate that is done', async () => {
-    await box.writeJson(`${LOG}/2026-02-state.json`, {
-      days: { [DAY]: { duplicatedInstances: [{ instanceId: DUPLICATE, originalPath: DAILY_PATH, originalTaskId: DAILY, slotKey: 'none' }] } },
-      metadata: { version: '1.0', lastUpdated: '2026-02-26T00:00:00.000Z' },
-    });
+    await duplicateDaily();
     const start = (): Promise<CommandRun> => box.start(DAILY, NOW, undefined, DUPLICATE);
 
     expect(await whileCut(DAY, [run({ instanceId: DUPLICATE })], start)).toEqual(refused(DAY));
@@ -98,9 +100,10 @@ describe('a command that would choose by an execution log it cannot read (LEV-55
     }
   });
 
-  it('answers a timer that runs already without the log', async () => {
-    await box.start(DAILY, at(DAY, '10:00:00'));
+  it.each([['the task', undefined], ['a duplicate', DUPLICATE]])('answers a timer of %s that runs already without the log', async (_case, instanceId) => {
+    await duplicateDaily();
+    await box.start(DAILY, at(DAY, '10:00:00'), undefined, instanceId);
 
-    expect(await whileCut(DAY, [], () => box.start(DAILY, NOW))).toMatchObject({ exitCode: undefined, body: { alreadyRunning: true } });
+    expect(await whileCut(DAY, [], () => box.start(DAILY, NOW, undefined, instanceId))).toMatchObject({ exitCode: undefined, body: { alreadyRunning: true } });
   });
 });
