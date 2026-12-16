@@ -4,6 +4,8 @@ AI タスクの起動・停止・タブクローズ・予約・連動・実行�
 
 `tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
+`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal log` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
+
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
 
 ## `tco ai start` - AI タスクを今すぐ始める
@@ -359,7 +361,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - **鍵や個人情報を要約に書かない**でください。報告は Vault の中の普通のファイルで、同期やバックアップにそのまま乗ります。
 - 引数が環境変数より優先です。空・空白だけの環境変数は、無いのと同じに扱います。タスクか実行がどちらにも無ければ、推測せずに `invalid_argument` です。引数でタスクを指した時に `TCO_RUN_ID` を使うのは、そのタスクが `TCO_TASK_ID` と同じ時だけで、ほかのタスクには `--run` が要ります。`TCO_RUN_ID` だけがあって `TCO_TASK_ID` が無い時は、`<taskId>` と `--run` の両方を渡します。自分の実行でない物を手で指して報告する時は、環境変数があっても、`<taskId>` と `--run` の両方を書いてください（`--run` だけだと `TCO_TASK_ID` のタスクの実行として扱います）。`taskId` の無いノートの実行は報告できません（`title:<表示名>` で指しても `not_found`）。
 - 報告で受ける `runId` は、`ai-run-` で始まり、続きが小文字の英数字・`-`・`_` だけ、全体で 128 字までの物です。
-- 要約は前後の空白を除き、改行を LF にそろえて残します。要約は 2,000 字まで、`--artifact` は 1 件 2,000 字で 50 件までです。空の物と上限を超えた物は、切らずに `invalid_argument` で断ります。`--artifact` は文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。引用符を忘れた要約や、1 つの `--artifact` に並べた 2 つ目のように、引数が余った時と、`--summary`・`--outcome`・`--run` を 2 回渡した時も `invalid_argument` で、報告は残りません。`--version` や `-V` で始まる文は、空白で区切って渡してもその文字のまま残ります。値の全部が `--json`・`--dry-run`・`--vault` か、`--vault=` で始まる時は、空白で区切ると全体のオプション（`--vault=…` なら別の Vault の指定）と見分けられないので、`invalid_argument` で断り、どの Vault にも報告を残しません。`--summary=…`・`--artifact=…` の形なら、どの文やパスもその文字のまま残ります。
+- 要約は前後の空白を除き、改行を LF にそろえて残します。要約は 2,000 字まで、`--artifact` は 1 件 2,000 字で 50 件までです。空の物と上限を超えた物は、切らずに `invalid_argument` で断ります。`--artifact` は文字として渡した順に残すだけで、開いたり、あるか確かめたりはしません。引用符を忘れた要約や、1 つの `--artifact` に並べた 2 つ目のように、引数が余った時と、`--summary`・`--outcome`・`--run` を 2 回渡した時も `invalid_argument` で、報告は残りません。`--version` や `-V` で始まる文は、空白で区切って渡してもその文字のまま残ります。値の全部が `--json`・`--dry-run`・`--vault` か、`--vault=` で始まる時は、空白で区切ると全体のオプション（`--vault=…` なら別の Vault の指定）と見分けられないので、`invalid_argument` で断り、どの Vault にも報告を残しません。`--summary=…`・`--artifact=…` の形なら、どの文やパスもその文字のまま残ります。値が `--` の時は `--summary=--` と書き、試し打ちの `--dry-run` は `tco --dry-run ai report …` のようにコマンドの前に置きます（空白で区切った `--` の後ろでは `--dry-run` が効きません。たいていは `invalid_argument` ですが、`--summary -- --artifact --dry-run` では `--dry-run` が `--artifact` の値になり、報告が本当に残ります）。
 - 書く先は、実行ログと同じフォルダの `<runId>.report.json` です。新しく書く時は、書き終えた一時ファイルの名前を変えて置くので、書きかけが報告として読まれることはありません。
 - **2 回目の報告**：`outcome`・要約・`artifacts` が同じなら、何も書かずに成功します（`changed: false`、`reportedAt` は最初の時刻。`TCO_READONLY=1` でも同じ）。違えば `report_conflict` で、最初の報告が残ります。実行が止められた後や、新しい実行が始まった後に打ち直しても同じです。
 - **最初の報告を守れる範囲**は、同じ Vault のフォルダで動く tco どうしです。同時に打っても、残るのは先の 1 つです。同期などが、tco が書く瞬間に同じ実行の報告を同じ名前で置いた時だけは、後の方が残ることがあります。
@@ -661,7 +663,7 @@ tco goal log "講座で見せる" "確認済み" --dry-run --json
 - `<内容>` は前後空白を除き、途中の改行（と改行前後の空白）を半角空白 1 つに正規化します。空文字・NUL バイト・タブ／改行以外の制御文字は `code: "invalid_argument"` で exit 1。
 - ノート本文の最後の見出し（frontmatter 内の `#` コメントとコードフェンス内は除く）が `目的` / `purpose` / `達成ライン` / `success line` のいずれかで終わっている時だけ、先に `## メモ`（英語見出しのノートは `## Notes`）を補ってから追記します（`addedNotesHeading: true`）。これにより、後から `tco goal edit --purpose` / `--success-line` で書き換えても記録が消えません。`## メモ` / その他見出し / 見出し無しのノートには見出しを足しません。
 - `--task <taskId>` を付けると、プラグインの最短リンク規則（`shortestLinktext`）でタスクノートへの wikilink を作り、行末に全角括弧で `（[[<linktext>]]）`（frontmatter `title` がファイル名と異なる場合や同名ノート重複でパス付きになった場合は `（[[<linktext>|<表示名>]]）`）を添えます。タスクファイル名に `#` 等がありリンクが解決できない場合は何も書かず `code: "conflict"` で exit 1。
-- 書き込み直前にファイルが別プロセスで変更・削除されていた場合は `code: "conflict"` で拒否し、他の変更を上書きしません。
+- 書き込み直前にファイルが別プロセスで変更・削除されていた場合は `code: "conflict"`・`reason: "note_changed"` で拒否し、他の変更を上書きしません。
 - ゴール機能オフ・`goalsFolder` 未設定時は何も書かず `code: "goal_feature_off"` で exit 1。`--dry-run` と `TCO_READONLY=1` に従います。
 
 **JSON出力例（`tco goal log "講座で見せる" "初稿を作成した" --task tc-task-abc12345 --json`）：**

@@ -88,9 +88,29 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
 | `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report`・`--ai` 無し AI オプション編集 |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 |
-| `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合等） |
+| `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合、読んだ後にほかの誰かが変えたノート等） |
 | `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
 | `internal_error` | 読み取り専用コマンドによる想定外の書き込み計画、その他未分類の内部エラー |
+
+#### ノートが途中で変わった時（`reason: "note_changed"`）
+
+`tco edit`・`tco remind`・`tco routinize`・`tco move --date`・`tco ai link`・`tco ai unlink`・`tco ai schedule`・過去の日からの `tco start`・`tco goal log` は、ノートを、読んだ時のままの時だけ書きます。読んでから書くまでの間に、Obsidian・同期・別の tco がそのノートを変えていたら、その変更を残し、書かずに exit 1 で終わります。
+
+```json
+{
+  "success": false,
+  "error": "TaskChute/Task/朝のレビュー.md changed on disk while tco was updating it, so tco left it as it is. Look at what it holds now before you run the command again.",
+  "code": "conflict",
+  "reason": "note_changed"
+}
+```
+
+- tco は自動では書き直しません。ノートの今の中身を見て、それでもよければ同じコマンドを打ち直します。
+- `tco move --date` は、日の状態を書き始める前にも確かめます。日の状態を書いている間にノートが変わった時は、日の状態を戻し、エラーに `Nothing was moved` と出します。戻せなかった時は `part of it may still be there` と日付が出るので、`tco list <その日>` で確かめます。
+- 過去の日からの `tco start` は、足したタイマーを取り消します（[`tco start`](#tco-start---タスクを開始)）。
+- `reason` の無い `conflict` は、ほかの理由です。
+- 確かめるのは書き換える直前までです。最後の確かめと置き換えの間の、ごくわずかな時間に入った変更は、消えることがあります。
+- `tco goal edit`・`tco project edit`・コメントのプロジェクトノートへの書き写しは、まだこの確かめをしません。
 
 ## Commands
 
@@ -794,7 +814,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
   - ノートを書けなかった時は、足したタイマーだけを取り消して exit 1 です。ほかのタイマーや、その間に始め直されたタイマーは残します。
   - 足したタイマーがもう無く、同じタスクの別のタイマーがある時は、エラーに「a timer of … that this start did not add is there」と出ます。tco はそのタイマーに触れません。別の開始の正しいタイマーのことも、途中で止まった開始が残した物のこともあるので、`tco list <今日>` で確かめます。
   - タイマーを取り消せたか確かめられない時は `io_error` で、エラーに元の原因と、確かめられなかった理由、「A timer of … may still be running」、タスクとノートのパスが出ます。`tco list <今日>` で `running` でも、すぐに `tco reset` を打ちません。別の開始の正しいタイマーのことがあります。要らない計測だと確かめられた時（ほかに始めた物が無いなど）だけ、`tco reset <taskId> --date <今日>` で取り消します（「今日」は、エラーに出る日付）。
-- 過去の日のタスクを選んでからタイマーを保存するまでの間に、ほかの誰か（別の tco・Obsidian・同期）の変更で、その日のそのタスクでなくなっていた時は、何も書かずに `conflict` で止まります。AI タスクになっていた時は、下の AI タスクの断り方です。まだその日のタスクなら、変わった後の内容のまま始めます。タイマーを保存した後でノートが変わっていた時は、相手の内容を残し、足したタイマーを取り消して `conflict` です。どちらも `tco list <その日>` で確かめてから打ち直します。ノートを読み直せなかった時は、何も書かずに `io_error` です。
+- 過去の日のタスクを選んでからタイマーを保存するまでの間に、ほかの誰か（別の tco・Obsidian・同期）の変更で、その日のそのタスクでなくなっていた時は、何も書かずに `conflict` で止まります。AI タスクになっていた時は、下の AI タスクの断り方です。まだその日のタスクなら、変わった後の内容のまま始めます。タイマーを保存した後でノートが変わっていた時は、相手の内容を残し、足したタイマーを取り消して `conflict` です。ノートの変更が原因の時は、どちらも [`reason: "note_changed"`](#ノートが途中で変わった時reason-note_changed) が付きます。どちらも `tco list <その日>` で確かめてから打ち直します。ノートを読み直せなかった時は、何も書かずに `io_error` です。
 - 過去の日からの開始が、タイマーの保存とノートの書き込みの間で強制終了されると（`kill -9`・電源断など）、タイマーだけが残り、ノートは元の日のままです。`tco list <元の日>` にタスクが残り、`tco list <今日>` では `running` です。もう一度 `tco start` を打っても `alreadyRunning: true` が返るだけで、二重には計測しません（ノートも動かしません）。次のどちらかで直します。
   - 計測を続ける：`tco move <taskId> --from <元の日> --date <今日>`。先に `tco stop` で止めた後でも、同じコマンドで元の日から外せます。`--from <元の日>` は省きません。省くと打った日からの移動になり、開始した日のうちなら、成功と返して何も動かしません。
   - 始める前に戻す：`tco reset <taskId>`。その後で、同じ `tco start <taskId> --date <元の日>` を打てます。
