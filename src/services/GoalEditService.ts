@@ -3,14 +3,15 @@
  * success-line sections, and sibling order. Frontmatter is updated line by line
  * (utils/noteText.ts) so unrelated keys and comments stay intact byte for byte.
  * Sibling reordering mirrors the plugin's GoalRepository.move, only writing
- * siblings whose `order` actually changes, and rolls back all modified files on
- * a mid-write failure.
+ * siblings whose `order` actually changes. Every note is written only over the
+ * version it was chosen by, and rolled back on a mid-write failure (noteEdits.ts).
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import { TcoError } from '../utils/tcoError.js';
 import type { GoalNote, GoalService } from './GoalService.js';
 import { buildGoalParentLink } from './GoalCreateService.js';
+import { afterUndo, NoteReads, NoteWrites, type NoteEdit } from './noteEdits.js';
 import {
   GOAL_CYCLE_ERROR_MESSAGE,
   GOAL_DUE_KEY,
@@ -48,18 +49,11 @@ export interface GoalEditRequest {
   order?: number;
 }
 
-export interface GoalFileEdit {
-  path: string;
-  current: string;
-  next: string;
-}
-
 /** Every goal edit decided whole before anything on disk is touched. */
 export interface GoalEditPlan {
   goalPath: string;
-  rawTarget: string;
-  nextTarget: string;
-  siblingEdits: GoalFileEdit[];
+  /** The goal, then the siblings to renumber. */
+  edits: NoteEdit[];
   changed: boolean;
   changedFields: GoalEditField[];
   rewrittenSiblings: string[];
@@ -105,7 +99,8 @@ export class GoalEditService {
     }
     this.vault.resolve(goalsFolder);
 
-    const loaded = await this.goalService.loadGoalNotes();
+    const notes = new NoteReads(this.vault);
+    const loaded = await this.goalService.loadGoalNotes(notes.readText);
     const goal = findGoal(loaded, query);
 
     let parentGoal: GoalNote | null = null;
@@ -118,7 +113,8 @@ export class GoalEditService {
       parentLink = buildGoalParentLink(parentGoal.path, goal.path, goalsFolder, loaded.vaultFiles);
     }
 
-    const rawTarget = await this.vault.readFile(goal.path);
+    const target = await notes.read(goal.path);
+    const rawTarget = target.content;
     const editsFrontmatter = request.parent !== undefined ||
       request.status !== undefined ||
       request.due !== undefined ||
@@ -146,7 +142,7 @@ export class GoalEditService {
       }
     }
 
-    const siblingEdits: GoalFileEdit[] = [];
+    const siblingEdits: NoteEdit[] = [];
     if (request.order !== undefined) {
       const targetParentPath = request.parent === null
         ? null
@@ -172,10 +168,10 @@ export class GoalEditService {
           continue;
         }
         if (sibling.order === desiredOrder) continue;
-        const current = await this.vault.readFile(sibling.path);
-        const next = setFrontmatterKeys(current, [[GOAL_ORDER_KEY, desiredOrder]]);
-        if (next !== current) {
-          siblingEdits.push({ path: sibling.path, current, next });
+        const read = await notes.read(sibling.path);
+        const next = setFrontmatterKeys(read.content, [[GOAL_ORDER_KEY, desiredOrder]]);
+        if (next !== read.content) {
+          siblingEdits.push({ path: sibling.path, read, next });
         }
       }
     }
@@ -227,9 +223,7 @@ export class GoalEditService {
     const changed = nextTarget !== rawTarget || siblingEdits.length > 0;
     return {
       goalPath: goal.path,
-      rawTarget,
-      nextTarget,
-      siblingEdits,
+      edits: [{ path: goal.path, read: target, next: nextTarget }, ...siblingEdits],
       changed,
       changedFields,
       rewrittenSiblings: siblingEdits.map(edit => edit.path),
@@ -237,33 +231,23 @@ export class GoalEditService {
   }
 
   /**
-   * Writes the target goal and any renumbered siblings. Writes nothing when
-   * `plan.changed` is false. Restores previously written files on mid-write failure.
+   * Writes the target goal and any renumbered siblings, once all of them are found to be as they were read: also
+   * the target with nothing to write, which may not be as asked any more. A note refused later undoes the others.
    */
-  async write(plan: GoalEditPlan): Promise<void> {
-    if (!plan.changed) return;
-    const writes: GoalFileEdit[] = [];
-    if (plan.nextTarget !== plan.rawTarget) {
-      writes.push({ path: plan.goalPath, current: plan.rawTarget, next: plan.nextTarget });
-    }
-    writes.push(...plan.siblingEdits);
-
-    const written: GoalFileEdit[] = [];
-    try {
-      for (const edit of writes) {
-        await this.vault.writeFile(edit.path, edit.next);
-        written.push(edit);
+  async write({ edits }: GoalEditPlan): Promise<void> {
+    for (const { path, read } of edits) await this.vault.assertUnchanged(path, read);
+    const notes = new NoteWrites(this.vault);
+    const toWrite = edits.filter(({ read, next }) => next !== read.content);
+    for (const [index, edit] of toWrite.entries()) {
+      try {
+        await notes.write(edit);
+      } catch (err) {
+        if (index === 0) throw err;
+        const left = await notes.takeBack();
+        throw afterUndo(err, left.length === 0, left.length === 0
+          ? 'All previously updated goal notes were restored.'
+          : `Could not restore these updated goal notes: ${left.join(', ')}. Look at them as they are now: what tco wrote may still be there.`);
       }
-    } catch (err) {
-      if (written.length === 0) throw err;
-      const failedRestore: string[] = [];
-      for (const edit of written.reverse()) {
-        await this.vault.writeFile(edit.path, edit.current).catch(() => failedRestore.push(edit.path));
-      }
-      const msg = err instanceof Error ? err.message : String(err);
-      throw new TcoError('io_error', failedRestore.length === 0
-        ? `${msg} All previously updated goal notes were restored.`
-        : `${msg} Could not restore these updated goal notes: ${failedRestore.join(', ')}`);
     }
   }
 }

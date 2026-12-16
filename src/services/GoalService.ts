@@ -139,9 +139,9 @@ export class GoalService {
   /**
    * Loads all goal notes from `goalsFolder`, resolves `parent_goal` links,
    * breaks cycles by placing cycle members at the root with warnings, and sorts
-   * by the plugin's `compareGoals`.
+   * by the plugin's `compareGoals`. `readText` reads each goal note, for a command that keeps the version read.
    */
-  async loadGoalNotes(): Promise<GoalNotesResult> {
+  async loadGoalNotes(readText?: (path: string) => Promise<string>): Promise<GoalNotesResult> {
     const goalsFolder = this.getGoalsFolder();
     if (!this.isEnabled()) {
       return { goalFeature: 'off', goalsFolder, goals: [], warnings: [], vaultFiles: [], linkedParents: new Map() };
@@ -194,7 +194,7 @@ export class GoalService {
           path: filePath,
           message: `Failed to parse frontmatter: ${err instanceof Error ? err.message : String(err)}`,
         });
-      });
+      }, readText);
       const entry: RawGoalEntry = {
         path: filePath,
         name: goalName(taskNoteName(filePath), prefix),
@@ -424,9 +424,10 @@ export class GoalService {
   private async readFrontmatter(
     filePath: string,
     onError?: (err: unknown) => void,
+    readText = (path: string): Promise<string> => this.vault.readFile(path),
   ): Promise<Record<string, unknown> | null> {
     try {
-      const raw = await this.vault.readFile(filePath);
+      const raw = await readText(filePath);
       return this.frontmatterService.noteFromText(raw).frontmatter;
     } catch (err) {
       onError?.(err);

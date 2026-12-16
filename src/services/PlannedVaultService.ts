@@ -148,10 +148,11 @@ export class PlannedVaultService extends VaultService {
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
-  ): Promise<void> {
+  ): Promise<VaultFileSnapshot> {
     await this.assertUnchanged(vaultRelativePath, expected);
-    if (content === expected?.content) return;
+    if (content === expected?.content) return expected;
     await this.writeFile(vaultRelativePath, content);
+    return this.readFileWithSnapshot(vaultRelativePath);
   }
 
   /** As on disk, where a file planned so far is the version planned: its text only, for it has no modification time. */

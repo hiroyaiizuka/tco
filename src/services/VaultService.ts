@@ -310,13 +310,17 @@ export class VaultService {
    * modified or deleted since the snapshot was taken. `null` expects no file (a
    * link to nothing is none, as in writeFile): one there by now is the same conflict.
    * The same text as read is checked too, but not written: the file keeps its modification time.
+   * Returns the version that is there then, to write over or take back later.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
-  ): Promise<void> {
-    if (content === expected?.content) return this.assertUnchanged(vaultRelativePath, expected);
+  ): Promise<VaultFileSnapshot> {
+    if (content === expected?.content) {
+      await this.assertUnchanged(vaultRelativePath, expected);
+      return expected;
+    }
     const absPath = this.resolve(vaultRelativePath);
     let targetPath = absPath;
     let existing: Stats | undefined;
@@ -338,10 +342,13 @@ export class VaultService {
         await chmod(tmpPath, existing.mode & 0o7777);
         await carryBirthTime(tmpPath, existing);
       }
+      // The rename keeps the time; NaN, as in readNote, where there is none to be had.
+      const mtimeMs = await stat(tmpPath).then(info => info.mtimeMs, () => NaN);
       await this.statAsExpected(vaultRelativePath, targetPath, expected);
       // The folder or the note may be a link, which can lead elsewhere by now.
       if (expected !== null && realpathSync(absPath) !== targetPath) throw noteChanged(vaultRelativePath);
       await rename(tmpPath, targetPath);
+      return { content, mtimeMs, sha256: sha256Hex(content) };
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
       if (expected !== null && isMissing(err) && !(existsSync(absPath) && existsSync(targetPath))) throw noteChanged(vaultRelativePath);
