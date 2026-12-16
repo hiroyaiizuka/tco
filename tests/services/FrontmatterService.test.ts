@@ -108,9 +108,13 @@ describe('FrontmatterService writes', () => {
   function setUp(raw?: string) {
     const files = new Map<string, string>(raw === undefined ? [] : [[PATH, raw]]);
     const vault = {
-      writeFileIfUnchanged: jest.fn(async (path: string, content: string) => {
+      writeFile: jest.fn(async (path: string, content: string) => {
         files.set(path, content);
       }),
+      // Writes nothing over the same text, as the real one.
+      writeFileIfUnchanged: async (path: string, content: string, read: { content: string }): Promise<void> => {
+        if (content !== read.content) await vault.writeFile(path, content);
+      },
       createFile: jest.fn(async (path: string, content: string) => {
         if (files.has(path)) return false;
         files.set(path, content);
@@ -189,10 +193,10 @@ describe('FrontmatterService writes', () => {
     await update({ tags: undefined, 開始時刻: undefined });
     expect(read()).toBe(PLUGIN_NOTE.replace('開始時刻: 10:30\n', '').replace('tags:\n  - task\n', ''));
 
-    vault.writeFileIfUnchanged.mockClear();
+    vault.writeFile.mockClear();
     // Already holding the value as written (an unquoted date, a quoted one), or already absent.
     await update({ target_date: '2026-02-26', routine_start: '2026-01-05', reminder_time: undefined });
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
   });
 
   it('keeps CRLF line ends, and a sequence it writes takes them too', async () => {
@@ -207,7 +211,7 @@ describe('FrontmatterService writes', () => {
     const { update, vault, read } = setUp('# plain\n');
 
     await update({ reminder_time: undefined });
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
 
     await update({ target_date: '2026-03-01' });
     expect(read()).toBe('---\ntarget_date: \'2026-03-01\'\n---\n# plain\n');
@@ -225,7 +229,7 @@ describe('FrontmatterService writes', () => {
     const { update, vault } = setUp(raw);
 
     await expect(update({ target_date: undefined })).rejects.toThrow('nothing was written');
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
   });
 
   it('createFile writes the frontmatter as tco add always has, and ends the body with a newline', async () => {

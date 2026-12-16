@@ -293,7 +293,7 @@ export class TaskEditService {
             : !isDeepStrictEqual(before[key], after[key])));
     if (body !== note.body) changed.push('body');
     const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
-    if (next !== raw) await this.vault.writeFileIfUnchanged(task.filePath, next, task.read);
+    await this.vault.writeFileIfUnchanged(task.filePath, next, task.read);
 
     return {
       taskId,

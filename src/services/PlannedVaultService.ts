@@ -146,6 +146,7 @@ export class PlannedVaultService extends VaultService {
     expected: VaultFileSnapshot | null,
   ): Promise<void> {
     await this.assertUnchanged(vaultRelativePath, expected);
+    if (content === expected?.content) return;
     await this.writeFile(vaultRelativePath, content);
   }
 

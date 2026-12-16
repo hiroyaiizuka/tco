@@ -215,9 +215,8 @@ export class AiLinkService {
       throw new TcoError('io_error', `tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
-    const changed = next !== read.content;
-    if (changed) await this.vault.writeFileIfUnchanged(note.filePath, next, read);
-    return { changed, linked };
+    await this.vault.writeFileIfUnchanged(note.filePath, next, read);
+    return { changed: next !== read.content, linked };
   }
 
   /**

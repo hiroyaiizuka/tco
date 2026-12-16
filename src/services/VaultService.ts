@@ -294,12 +294,14 @@ export class VaultService {
    * still match `expected`. Throws `TcoError('conflict', ...)` if the file was
    * modified or deleted since the snapshot was taken. `null` expects no file (a
    * link to nothing is none, as in writeFile): one there by now is the same conflict.
+   * The same text as read is checked too, but not written: the file keeps its modification time.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
   ): Promise<void> {
+    if (content === expected?.content) return this.assertUnchanged(vaultRelativePath, expected);
     const absPath = this.resolve(vaultRelativePath);
     let targetPath = absPath;
     let existing: Stats | undefined;
@@ -324,6 +326,7 @@ export class VaultService {
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
+      if (expected !== null && !existsSync(targetPath)) throw noteChanged(vaultRelativePath);
       throw err;
     }
   }

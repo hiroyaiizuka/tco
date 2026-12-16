@@ -307,10 +307,17 @@ export class TaskMutationService {
     }
   }
 
-  /** Put back each day that nobody but the move changed since. Returns the days left as they are, each with the reason. */
+  /**
+   * Put back the days that nobody but the move changed since, the day it left first: what the move carried over must not
+   * go from the day it moved to while the day it left has not got it back. Returns the days not put back, with the reason.
+   */
   private async putDaysBack(saved: Map<string, SavedDay>): Promise<string[]> {
     const left: string[] = [];
-    for (const [dateKey, { before, after, onlyOurs }] of saved) {
+    for (const [dateKey, { before, after, onlyOurs }] of [...saved].reverse()) {
+      if (left.length > 0) {
+        left.push(`${dateKey} (left as moved, so that nothing is on neither day)`);
+        continue;
+      }
       try {
         await this.dayStateService.updateDay(dateKey, state => {
           if (!onlyOurs || !isDeepStrictEqual(state, after)) throw new Error('another writer changed that day meanwhile');

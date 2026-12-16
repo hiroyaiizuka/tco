@@ -30,9 +30,13 @@ const PLUGIN_NOTE = [
 function setUp(raw: string) {
   const files = new Map([[PATH, raw]]);
   const vault = {
-    writeFileIfUnchanged: jest.fn(async (path: string, content: string) => {
+    writeFile: jest.fn(async (path: string, content: string) => {
       files.set(path, content);
     }),
+    // Writes nothing over the same text, as the real one.
+    writeFileIfUnchanged: async (path: string, content: string, read: { content: string }): Promise<void> => {
+      if (content !== read.content) await vault.writeFile(path, content);
+    },
   };
   const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } } : null)) };
   const service = new TaskEditService(vault as never, mutation as never, { listAll: jest.fn(async () => []) } as never, {} as never);
@@ -105,7 +109,7 @@ describe('TaskEditService.edit', () => {
     const { service, vault, read } = setUp(PLUGIN_NOTE.replace('project_path: Projects/Old.md\n', ''));
 
     expect(await service.edit(TASK_ID, { project: 'Old' })).toMatchObject({ changed: [] });
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
 
     const stale = setUp(PLUGIN_NOTE);
     expect(await stale.service.edit(TASK_ID, { project: 'Old' })).toMatchObject({ changed: ['project_path'] });
@@ -129,7 +133,7 @@ describe('TaskEditService.edit', () => {
 
     const result = await service.edit(TASK_ID, { title: 'Same', scheduledTime: '10:30', estimatedMinutes: null, body: '\n# Edit me\nline 2\nline 3\nline 4\n' });
 
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
     expect(result.changed).toEqual([]);
     expect(result.after).toEqual(result.before);
   });
@@ -157,10 +161,10 @@ describe('TaskEditService.edit', () => {
     const { service, vault } = setUp(legacy);
 
     await expect(service.edit(TASK_ID, { estimatedMinutes: null, body: 'plain\n' })).rejects.toThrow('no longer treat the note as a task');
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
     // Either marker left is enough.
     await service.edit(TASK_ID, { estimatedMinutes: null });
-    expect(vault.writeFileIfUnchanged).toHaveBeenCalledTimes(1);
+    expect(vault.writeFile).toHaveBeenCalledTimes(1);
   });
 
   it('refuses rather than writes when the line edit would touch another key', async () => {
@@ -169,7 +173,7 @@ describe('TaskEditService.edit', () => {
     const { service, vault } = setUp(odd);
 
     await expect(service.edit(TASK_ID, { title: 'New' })).rejects.toThrow('nothing was written');
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
   });
 
   it('refuses a field it cannot reach on its own line, instead of reporting a change it did not make', async () => {
@@ -178,7 +182,7 @@ describe('TaskEditService.edit', () => {
     const { service, vault } = setUp(merged);
 
     await expect(service.edit(TASK_ID, { project: null })).rejects.toThrow('nothing was written');
-    expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+    expect(vault.writeFile).not.toHaveBeenCalled();
   });
 
   it('fails for an unknown taskId', async () => {

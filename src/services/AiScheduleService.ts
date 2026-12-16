@@ -77,9 +77,8 @@ export class AiScheduleService {
     const updates: Array<[string, unknown]> = [['scheduled_time', scheduledTime]];
     if (!routine && task.targetDate !== date) updates.push(['target_date', date]);
     const next = setFrontmatterKeys(read.content, updates);
-    const changed = next !== read.content;
-    if (changed) await this.vault.writeFileIfUnchanged(filePath, next, read);
+    await this.vault.writeFileIfUnchanged(filePath, next, read);
 
-    return { taskId, title, filePath, date, scheduledTime, changed, routine };
+    return { taskId, title, filePath, date, scheduledTime, changed: next !== read.content, routine };
   }
 }

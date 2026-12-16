@@ -65,8 +65,7 @@ export class FrontmatterService {
     updates: Record<string, unknown>,
     read: VaultFileSnapshot,
   ): Promise<void> {
-    const next = setFrontmatterKeys(read.content, Object.entries(updates));
-    if (next !== read.content) await this.vault.writeFileIfUnchanged(vaultRelativePath, next, read);
+    await this.vault.writeFileIfUnchanged(vaultRelativePath, setFrontmatterKeys(read.content, Object.entries(updates)), read);
   }
 
   /**
