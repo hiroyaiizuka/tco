@@ -38,7 +38,7 @@ export class AiScheduleService {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
     const day = await this.taskLoaderService.loadDay(date, now, { versions: true });
-    // The note and its rows today, as `tco show` reads them; written over is the version first read.
+    // The note and its rows today, as `tco show` reads them. Written over is the version chosen, or else the one loaded here.
     const found = taskWithRows(day, taskId, chosen?.filePath);
     if (chosen && found?.task.read?.sha256 !== chosen.read.sha256) throw noteChanged(chosen.filePath);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
