@@ -67,6 +67,7 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       success: false, code: 'conflict', reason: 'note_changed', error: `${CHANGED} ${what}`,
     } });
     const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
+    const row = (instanceId: string, originalPath = NOTE): unknown => ({ instanceId, originalPath });
 
     it('puts back the day it left when the day it moved to cannot be, and names that one only', async () => {
       const { body: { instanceId } } = await cli(box, 'duplicate', ID, '--date', DAY);
@@ -140,6 +141,47 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
       expect(await move()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: 'EIO: i/o error, writeFile' } });
       expect(textOf()).not.toContain('target_date');
+    });
+
+    it('saves no day for a note whose new date cannot be written without touching the rest', async () => {
+      await box.duplicate(ID, at(DAY, '09:00:00'));
+      edit(text => withLine(text, `target_date: &date '${DAY}'\nalias: *date`));
+      const before = [textOf(), textOf(STATE)];
+      const undo = failing('writeFile', STATE, 6);
+
+      expect(await move()).toEqual({ exitCode: 1, body: {
+        success: false, code: 'io_error', error: 'tco could not change these fields without touching the rest of the frontmatter; nothing was written.',
+      } });
+      expect(undo.ran).toBe(false);
+      expect([textOf(), textOf(STATE)]).toEqual(before);
+    });
+
+    it('never says that nothing was written when a day could not be put back', async () => {
+      await box.duplicate(ID, at(DAY, '09:00:00'));
+      failing('writeFile', NOTE);
+      failing('writeFile', STATE, 6);
+
+      expect(await move()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error',
+        error: 'EIO: i/o error, writeFile (tco had begun the move, and part of it may still be there: ' +
+          `tco could not put the state of ${DAY} and ${NEXT} back. EIO: i/o error, writeFile)` } });
+      expect(movedOff()).toHaveLength(1);
+    });
+
+    it.each([
+      ['something else of that day', (day: Month['days'][string]) => Object.assign(day, { orders: { new: 123 } }), ['mine', 'second']],
+      ['a row of their own', (day: Month['days'][string]) => day.duplicatedInstances.push(row('theirs')), ['mine', 'second', 'theirs']],
+    ])('puts the rows back in their order when another writer saved %s', async (_what, save, order) => {
+      const month: Month = { days: { [DAY]: { hiddenRoutines: [], slotOverrides: {}, duplicatedInstances: [row('mine'), row('second', 'TaskChute/Task/別の.md')] } } };
+      await box.write(STATE, JSON.stringify(month));
+      after('writeFile', NOTE, () => {
+        edit(text => `${text}from Obsidian\n`);
+        const now = JSON.parse(textOf(STATE)) as Month;
+        save(now.days[DAY]);
+        writeFileSync(box.path(STATE), JSON.stringify(now), 'utf-8');
+      });
+
+      expect(await move()).toEqual(refused('Nothing was moved.'));
+      expect(daysOf()[DAY].duplicatedInstances.map(entry => (entry as { instanceId: string }).instanceId)).toEqual(order);
     });
 
     it('gives the write\'s own error, with the days put back, when the note cannot be written', async () => {

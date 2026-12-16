@@ -1,22 +1,31 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { DAY_MS, dayOf } from './heldTco';
-import { Sandbox } from './tco';
+import { runTco, Sandbox } from './tco';
 
 /**
  * Loaded into tco before dist/tco.js. Another writer adds OTHER to NOTE, in place as Obsidian does: right after tco's
  * look number CUT at the note (a stat or a read) came back, or, with CUT=temp, right after tco wrote the temp file that
- * is to replace it. LOOKS gets a line for each look before that temp file: the ones after it are the last comparison.
+ * is to replace it, or, with CUT=stdin, when tco turns to its stdin. LOOKS gets a line for each look before that temp
+ * file: the ones after it are the last comparison. ACT, when given, is what the other writer does instead.
  */
 const PRELOAD = `
 const fsp = require('node:fs/promises');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readFile, stat, writeFile } = fsp;
-const { NOTE, CUT, OTHER, LOOKS } = process.env;
+const { NOTE, CUT, OTHER, LOOKS, ACT } = process.env;
 let looks = 0;
 let written = false;
-const other = () => fs.appendFileSync(NOTE, OTHER);
+const other = () => (ACT ? new Function('fs', 'path', 'NOTE', ACT)(fs, path, NOTE) : fs.appendFileSync(NOTE, OTHER));
+if (CUT === 'stdin') {
+  const { get } = Object.getOwnPropertyDescriptor(process, 'stdin');
+  Object.defineProperty(process, 'stdin', { get() {
+    Object.defineProperty(process, 'stdin', { get });
+    other();
+    return process.stdin;
+  }, configurable: true });
+}
 const looking = real => async (file, ...rest) => {
   const seen = await real(file, ...rest);
   if (path.basename(String(file)) !== path.basename(NOTE) || written) return seen;
@@ -49,8 +58,11 @@ const AI = note('ai_task: true', 'ai_task_host: claude');
 const LINKED = note('ai_task: true', 'obsidian_sync:', '  enabled: true', '  taskTitle: 朝会', '  matchType: exact');
 
 /** Every command that writes a task's note: how it is run, the note it starts from, and what it writes there. */
-const COMMANDS: Array<[name: string, text: string, args: string[], writes: RegExp]> = [
+type Case = [name: string, text: string, args: string[], writes: RegExp];
+const COMMANDS: Case[] = [
   ['edit', DATED, ['edit', ID, '--title', '新しい名前'], /^title: 新しい名前$/mu],
+  ['edit --no-parent', DATED, ['edit', ID, '--no-parent', '--title', '新しい名前'], /^title: 新しい名前$/mu],
+  ['edit title:<name>', DATED, ['edit', 'title:下書き', '--title', '新しい名前'], /^title: 新しい名前$/mu],
   ['remind --time', DATED, ['remind', ID, '--time', '09:15'], /^reminder_time: '09:15'$/mu],
   ['remind --clear', DATED, ['remind', ID, '--clear'], /^---\n(?![^]*reminder_time)/u],
   ['routinize', DATED, ['routinize', ID, '--type', 'daily'], /^isRoutine: true$/mu],
@@ -77,14 +89,16 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     ['Task', 'Log'].flatMap(folder => readdirSync(sandbox.path('TaskChute', folder))).filter(name => name.startsWith('.'));
 
   /** Run the command on `text` with the other writer at `cut` ('0': never). */
-  const run = (text: string, args: string[], cut: string): { status: number | null; body: Record<string, unknown>; looks: number } => {
+  const run = (
+    text: string, args: string[], cut: string, act = '', input = '', notePath = sandbox.path(...NOTE),
+  ): { status: number | null; body: Record<string, unknown>; looks: number } => {
     const preload = join(sandbox.root, 'preload.cjs');
     const looks = join(sandbox.root, 'looks');
     writeFileSync(preload, PRELOAD);
     writeFileSync(looks, '');
-    writeFileSync(sandbox.path(...NOTE), text);
-    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: sandbox.path(...NOTE), CUT: cut, OTHER, LOOKS: looks };
-    const result = sandbox.runWithEnv(env, ...args, '--json');
+    writeFileSync(notePath, text);
+    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: notePath, CUT: cut, OTHER, LOOKS: looks, ACT: act };
+    const result = runTco(sandbox, [...args, '--json'], input, env);
     return { status: result.status, body: JSON.parse(result.stdout) as Record<string, unknown>, looks: readFileSync(looks, 'utf8').split('\n').length - 1 };
   };
   const fresh = (): void => {
@@ -108,7 +122,7 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     expect(hidden()).toEqual([]);
   });
 
-  it.each(COMMANDS)('%s keeps the other writer\'s text, whichever look at the note it comes after', (_name, text, args, writes) => {
+  it.each(COMMANDS)('%s keeps the other writer\'s text, whichever look at the note it comes after', (name, text, args, writes) => {
     const { looks } = run(text, args, '0');
     const outcomes: string[] = [];
     for (let nth = 1; nth <= looks; nth += 1) {
@@ -124,9 +138,106 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
       expect(hidden()).toEqual([]);
       outcomes.push(status === 0 ? 'written on the new text' : 'refused');
     }
-    // First, tco has read no text yet; last, it has the text it will write.
-    expect([outcomes[0], outcomes.at(-1)]).toEqual(['written on the new text', 'refused']);
+    // The first two looks are of the read that finds the note, which tco repeats on a change within it. From then on
+    // it has the version it writes over, whatever it reads besides; start judges the note again after its list.
+    const found = name.startsWith('start') ? outcomes.findIndex(outcome => outcome === 'refused') : 2;
+    expect(found).toBeGreaterThan(0);
+    expect(outcomes).toEqual(outcomes.map((_, at) => (at < found ? 'written on the new text' : 'refused')));
   }, 60_000);
+
+  it.each(COMMANDS)('%s never turns to another note of the same task once it has read the first', (_name, text, args) => {
+    const { looks } = run(text, args, '0');
+    const second = text.replace('# 下書き', '# 二枚目');
+    const outcomes: unknown[] = [];
+    for (let nth = 2; nth <= looks; nth += 1) {
+      fresh();
+      const copy = sandbox.path('TaskChute', 'Task', '下書き 写し.md');
+      writeFileSync(copy, second);
+      writeFileSync(sandbox.path(...NOTE), text);
+      // tco takes the first in the folder's own order.
+      const [first, other] = readdirSync(sandbox.path('TaskChute', 'Task')).filter(name => name.startsWith('下書き')).map(name => sandbox.path('TaskChute', 'Task', name));
+      writeFileSync(first, text);
+      writeFileSync(other, second);
+      const { status, body } = run(text, args, String(nth), 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"))', '', first);
+      outcomes.push([status, body.code, body.reason, readFileSync(other, 'utf8') === second, readFileSync(sandbox.path('moved.md'), 'utf8') === text]);
+    }
+    expect(outcomes).toEqual(outcomes.map(() => [1, 'conflict', 'note_changed', true, true]));
+  }, 60_000);
+
+  it.each([
+    ['edit --body-file -', ['edit', ID, '--body-file', '-']],
+    ['edit --no-parent --body-file -', ['edit', ID, '--no-parent', '--body-file', '-']],
+    ['edit title:<name> --body-file -', ['edit', 'title:下書き', '--body-file', '-']],
+  ])('%s keeps what another writer added while tco waited for its stdin', (_name, args) => {
+    expect(run(DATED, args, '0', '', 'new body\n')).toMatchObject({ status: 0, body: { success: true, changed: ['body'] } });
+    fresh();
+
+    expect(run(DATED, args, 'stdin', '', 'new body\n')).toMatchObject({ status: 1, body: refused });
+    expect(textOf()).toBe(DATED + OTHER);
+  });
+
+  it('remind keeps a time another writer set in the place of the one tco read', () => {
+    const { looks } = run(DATED, ['remind', 'title:下書き', '--time', '09:15'], '0');
+    for (let nth = 3; nth <= looks; nth += 1) {
+      fresh();
+      const act = 'fs.writeFileSync(NOTE, fs.readFileSync(NOTE, "utf8").replace("08:00", "12:34"))';
+      expect(run(DATED, ['remind', 'title:下書き', '--time', '09:15'], String(nth), act)).toMatchObject({ status: 1, body: refused });
+      expect(textOf()).toBe(DATED.replace('08:00', '12:34'));
+    }
+  });
+
+  it('remind running writes only while the note the timer names is as it was read', () => {
+    const timer = { date: TODAY, taskTitle: '下書き', taskPath: NOTE.join('/'), startTime: new Date(NOW).toISOString(), instanceId: 'own', taskId: ID };
+    const args = ['remind', 'running', '--time', '09:15'];
+    const started = (cut: string): ReturnType<typeof run> => {
+      fresh();
+      mkdirSync(sandbox.path('TaskChute', 'Log'), { recursive: true });
+      writeFileSync(log('running-task.json'), JSON.stringify([timer]));
+      return run(DATED, args, cut);
+    };
+    const { looks, status } = started('0');
+    expect(status).toBe(0);
+    for (let nth = 3; nth <= looks; nth += 1) {
+      expect(started(String(nth))).toMatchObject({ status: 1, body: refused });
+      expect(textOf()).toBe(DATED + OTHER);
+    }
+  });
+
+  it('writes through a linked task folder, and nothing once the link leads elsewhere', () => {
+    const args = ['remind', ID, '--time', '09:15'];
+    const linked = (cut: string): ReturnType<typeof run> => {
+      fresh();
+      const tasks = sandbox.path('TaskChute', 'Task');
+      for (const folder of ['original', 'replacement']) mkdirSync(sandbox.path(folder));
+      writeFileSync(sandbox.path('replacement', NOTE[2]), DATED + OTHER);
+      rmSync(tasks, { recursive: true });
+      symlinkSync(sandbox.path('original'), tasks, 'junction');
+      const act = `const tasks = path.dirname(NOTE); fs.unlinkSync(tasks); fs.symlinkSync(${JSON.stringify(sandbox.path('replacement'))}, tasks, 'junction')`;
+      return run(DATED, args, cut, act);
+    };
+    const original = (): string => readFileSync(sandbox.path('original', NOTE[2]), 'utf8');
+
+    expect(linked('0')).toMatchObject({ status: 0, body: { success: true } });
+    expect(original()).toContain('reminder_time: \'09:15\'');
+    expect(linked('temp')).toMatchObject({ status: 1, body: refused });
+    expect([original(), textOf()]).toEqual([DATED, DATED + OTHER]);
+    expect(['original', 'replacement'].map(folder => readdirSync(sandbox.path(folder)))).toEqual([[NOTE[2]], [NOTE[2]]]);
+  });
+
+  it('delete --permanent trashes only the note it found, as it found it', () => {
+    const args = ['delete', ID, '--permanent', '--date', TODAY];
+    const trash = (): string[] => (existsSync(sandbox.path('.trash')) ? readdirSync(sandbox.path('.trash')) : []);
+    const { looks, status } = run(DATED, args, '0');
+    expect([status, trash()]).toEqual([0, [NOTE[2]]]);
+    for (let nth = 3; nth < looks; nth += 1) {
+      fresh();
+      expect(run(DATED, args, String(nth), 'fs.writeFileSync(NOTE, fs.readFileSync(NOTE, "utf8").replace(/^taskId: .*$/mu, "taskId: tc-task-other"))'))
+        .toMatchObject({ status: 1, body: refused });
+      expect(textOf()).toContain('taskId: tc-task-other');
+      expect([trash(), existsSync(log(`${TODAY.slice(0, 7)}-state.json`))]).toEqual([[], false]);
+    }
+    expect(looks).toBeGreaterThan(3);
+  });
 
   describe('what move and start write besides the note', () => {
     const days = (): Record<string, { hiddenRoutines: unknown[]; slotOverrides: Record<string, string> }> =>

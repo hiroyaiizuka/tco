@@ -35,6 +35,18 @@ describe('undoDaySave', () => {
     }));
   });
 
+  it.each([
+    ['nothing of the list', [], ['a', 'b', 'c', 'd']],
+    ['an entry at its end', ['x'], ['a', 'b', 'c', 'd', 'x']],
+  ])('puts entries back where they stood when others added %s', (_what, theirs, order) => {
+    const rows = (...ids: string[]): Partial<DayState> => ({ duplicatedInstances: ids.map(duplicate) });
+    const now = day({ ...rows('b', 'd', ...theirs), orders: { new: 123 } });
+
+    const undone = undoDaySave(now, { dateKey: '2026-02-26', before: day(rows('a', 'b', 'c', 'd')), after: day(rows('b', 'd')) });
+
+    expect(undone).toEqual(day({ ...rows(...order), orders: { new: 123 } }));
+  });
+
   it('fails when others changed an entry the save added', () => {
     expect(() => undoDaySave(day({ ...after, deletedInstances: [deleted('a', 3), deleted('b')] }), save))
       .toThrow('another writer changed what tco saved there');
