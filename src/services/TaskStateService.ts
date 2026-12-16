@@ -3,7 +3,7 @@ import type {
 } from '../types/index.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
-import { canBeOf } from './notesOfRecords.js';
+import { isAnothersPlace } from './notesOfRecords.js';
 import { tasksOfRuns, type UndecidedRun } from './runsOfTasks.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
@@ -243,7 +243,8 @@ export function restoreDuplicatedInstances(
       continue;
     }
 
-    const file = tasks.find(task => task.filePath === originalPath && canBeOf({ taskId: entry.originalTaskId }, task));
+    const isTaken = isAnothersPlace(originalPath, entry.originalTaskId, tasks);
+    const file = tasks.find(task => (isTaken ? task.taskId === entry.originalTaskId : task.filePath === originalPath));
     const base: TaskData = file
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };

@@ -4,6 +4,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
+import { isAnothersPlace } from './notesOfRecords.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { SectionConfigService } from './SectionConfigService.js';
@@ -130,9 +131,11 @@ export class TaskExecutionService {
   private async startDuplicate(
     taskId: string, boardDate: string, now: Date, instanceId: string, timerOnly: boolean,
   ): Promise<StartResult> {
-    const findRow = async (strictLog: boolean): Promise<TaskInstance | undefined> =>
-      (await this.taskLoaderService.loadDay(boardDate, now, { strictLog })).instances
-        .find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
+    const findRow = async (strictLog: boolean): Promise<TaskInstance & { hasNoPlace: boolean } | undefined> => {
+      const { instances, tasks } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog });
+      const row = instances.find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
+      return row && { ...row, hasNoPlace: isAnothersPlace(row.task.filePath, taskId, tasks) };
+    };
     // Whether to start a row goes by the log; one that runs already is answered without it.
     const target = await findRow(true).catch(async (err: unknown) => {
       const shown = await findRow(false);
@@ -152,6 +155,9 @@ export class TaskExecutionService {
     }
     if (boardDate !== formatDate(now)) {
       throw new TcoError('invalid_argument', `${instanceId} is a row of ${boardDate}; a duplicate starts on its own day only. Duplicate the task on today's list instead.`);
+    }
+    if (target.hasNoPlace) {
+      throw new TcoError('not_found', `Task not found: ${taskId}. Another task's note is now at the path of ${instanceId} (${target.task.filePath}).`);
     }
     return this.startRow(target, taskId, instanceId, false, now, timerOnly);
   }

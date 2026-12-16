@@ -10,6 +10,11 @@ export function canBeOf(record: { readonly taskId?: unknown }, note: Pick<TaskDa
   return !recorded || !note.taskId || recorded === note.taskId;
 }
 
+/** Whether another task's note is now at a path this task was saved with: the plugin goes by that path. */
+export function isAnothersPlace(path: string, taskId: string | undefined, notes: readonly TaskData[]): boolean {
+  return notes.some(note => note.filePath === path && !canBeOf({ taskId }, note));
+}
+
 /**
  * The one note each record is of, in the records' order; undefined when no note is. It is the note at the record's
  * path, unless other notes have the record's taskId and this one does not (renamed since, and its old path taken): then

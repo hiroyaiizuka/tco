@@ -126,7 +126,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 
 全コマンドに `--json`（JSON で出す）・`--vault <path>`（使う Vault を指す）・`--dry-run`（書かずに、書く予定を出す）があります。環境変数 `TCO_READONLY=1` を立てると、書くコマンドは何も書かずに止まります（[書かずに試す](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#書かずに試す--dry-run-と-tco_readonly1)）。コマンド名から、使い方と出力例に飛べます。
 
-`<taskId>`（または `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて **`running`**（実行中のタスクが 1 件のとき解決）と **`title:<表示名>`**（対象日のボード行 → 全タスクノートの 2 段で完全一致解決）を受け付けます（[タスクの指し方とエラーコード](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#タスクの指し方とエラーコード)）。
+`<taskId>`（または `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて **`running`**（実行中のタスクが 1 件のとき解決）と **`title:<表示名>`**（全部のタスクノートと対象日の一覧から、表示名が完全に同じタスクを探す。2 つ以上あれば `ambiguous` で止まる）を受け付けます（[タスクの指し方とエラーコード](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands.md#タスクの指し方とエラーコード)）。
 
 `--json` で失敗した時は `{ "success": false, "error": "...", "code": "<種類>" }`（候補がある曖昧一致時は `candidates` 付き）を返して exit 1 になります。`code` は次の 9 種類です：`not_found`・`ambiguous`・`readonly`・`invalid_argument`・`ai_task`・`goal_feature_off`・`conflict`・`io_error`・`internal_error`。
 

@@ -227,6 +227,16 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await logged()).toEqual({ 11: 'comment 11' });
     });
 
+    it('starts a duplicate under its own task, renamed since, and not under the new task at its place', async () => {
+      await put({ path: 'Mtg.md', id: A });
+      await putDay({ duplicatedInstances: [{ instanceId: 'dup-b', originalPath: T('Mtg.md'), originalTaskId: B, slotKey: 'none', timestamp: 1, createdMillis: 1 }] });
+      expect(await code(() => box.start(B, NOW, undefined, 'dup-b'))).toBe('not_found');
+
+      await put({ path: 'moved.md', id: B });
+      expect((await box.start(B, NOW, undefined, 'dup-b')).body).toMatchObject({ success: true, taskId: B });
+      expect(await box.readJson(`${LOG}/running-task.json`)).toMatchObject([{ taskId: B, taskPath: T('moved.md'), instanceId: 'dup-b' }]);
+    });
+
     it('keeps a duplicate of a deleted task from the new task at its place', async () => {
       await put({ path: 'Mtg.md', id: A });
       await putDay({ duplicatedInstances: [{ instanceId: 'dup-b', originalPath: T('Mtg.md'), originalTaskId: B, slotKey: 'none', timestamp: 1, createdMillis: 1 }] });
@@ -290,7 +300,8 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await code(() => box.duplicate(B, NOW))).toBe('not_found');
 
       await put({ path: 'moved.md', id: B, date: '2026-03-01' });
-      const { instanceId } = (await box.duplicate(B, NOW)).body;
+      const { instanceId, title } = (await box.duplicate(B, NOW)).body;
+      expect(title).toBe('moved');
 
       const { days } = await box.readJson<{ days: Record<string, { duplicatedInstances: unknown[] }> }>(`${LOG}/2026-03-state.json`);
       expect(days[DAY].duplicatedInstances).toMatchObject([{ instanceId, originalPath: T('moved.md'), originalTaskId: B }]);
@@ -320,13 +331,17 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await code(() => box.aiSchedule(B, NOW, '21:30'))).toBe('ambiguous');
     });
 
-    it('warns that a task made an AI task may run today, though a deleted task at its place did', async () => {
-      await put({ path: 'Mtg.md', id: A, fields: ['scheduled_time: "21:00"'] });
+    it('does not schedule an AI task, nor say that it will run, where a deleted task ran today: the plugin goes by the path', async () => {
+      await put({ path: 'Mtg.md', id: A, fields: AI });
       await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
+      const { code: refusedWith, error } = await refusal(() => box.aiSchedule(A, NOW, '21:00'));
+      expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('Another task ran today at the path Mtg has now')]);
 
+      await put({ path: 'Mtg.md', id: A, fields: ['scheduled_time: "21:00"'] });
       const { stdout } = await box.text(services => editCommand(services, A, { json: true, ai: true, host: 'claude' }, () => Promise.resolve(''), NOW));
-
-      expect(JSON.parse(stdout)).toMatchObject({ success: true, warning: expect.stringContaining('will start the AI run at 21:00') as string });
+      const { success, warning } = JSON.parse(stdout) as Entry;
+      expect(success).toBe(true);
+      expect(warning ?? '').not.toContain('will start the AI run');
     });
 
     it('gives the run to the task, not to a file of its name that is no task', async () => {
