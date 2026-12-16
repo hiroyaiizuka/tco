@@ -49,7 +49,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
 
-次の 2 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります。
+次の 2 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります（`tco log` も同じ `error` を出します。読むだけなので、少し待って打ち直し、まだ止まるなら `error` を本人に伝えます）。
 
 - `title:<表示名>` で指した全部のコマンド。読むだけの物も、`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。同じ名前のタスクがほかに無いかを確かめられないためです。
 - `tco review`・`tco start`・`tco reset`（どう指した時も）。もう終えた実行かを確かめられないためです。
