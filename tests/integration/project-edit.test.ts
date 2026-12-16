@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { projectEditCommand } from '../../src/commands/projectEdit';
-import { VaultService } from '../../src/services/VaultService';
+import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
 import { ExecutionSandbox } from './execution-sandbox';
 
 const SETTINGS = '.obsidian/plugins/taskchute-plus/data.json';
@@ -431,7 +431,7 @@ describe('tco project edit (LEV-471)', () => {
   describe('rollback on partial write failures', () => {
     it('removes the new room if writing the project note fails during create-room', async () => {
       await box.write(LAUNCH, '---\nstatus: todo\n---\n');
-      const spy = jest.spyOn(VaultService.prototype, 'writeFile').mockRejectedValueOnce(new Error('disk full'));
+      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockRejectedValueOnce(new Error('disk full'));
 
       const failed = await tco('project', 'edit', 'Launch', '--instructions', 'ルール');
       spy.mockRestore();
@@ -464,10 +464,10 @@ describe('tco project edit (LEV-471)', () => {
     it('restores AGENTS.md if writing the project note fails during update-existing', async () => {
       await box.write(LAUNCH, `---\nstatus: todo\nai_instructions: "[[${ROOMS}/Project - Launch/AGENTS]]"\n---\n`);
       await box.write(`${ROOMS}/Project - Launch/AGENTS.md`, 'Before\n');
-      const realWrite = VaultService.prototype.writeFile;
-      const spy = jest.spyOn(VaultService.prototype, 'writeFile').mockImplementation(async function (this: VaultService, p: string, c: string) {
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, p: string, c: string, expected: VaultFileSnapshot | null) {
         if (p === LAUNCH) throw new Error('project write failed');
-        return realWrite.call(this, p, c);
+        return realWrite.call(this, p, c, expected);
       });
 
       const failed = await tco('project', 'edit', 'Launch', '--status', 'done', '--instructions', 'After');

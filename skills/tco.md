@@ -41,18 +41,27 @@ tco move tc-task-xxx --date tomorrow --json
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
-| `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
+| `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
+- `tco comment`・`tco stop --comment`・`tco review --comment` を実際に打った時は、下の「コメントを書き写せなかった時」に従います（この 3 つの `--dry-run` は、ノートが変わっていても計画を出します）。ほかのコマンドは、次のとおりにします。
 - 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
-- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json` です。
+- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json`、プロジェクトは `tco project show <プロジェクト> --json` です。
 - 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
 - `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
 - 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
+
+#### コメントを書き写せなかった時
+
+コメントは保存済みです。書き写す先のプロジェクトのノートが変わり続けたので、そのノートだけが前のままです。
+
+- 打ち直しません。`tco comment` は 2 件になります。
+- **`tco stop --comment` は、`conflict` でも、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。残っているのは、プロジェクトのノートにコメントを手で足すことだけです。
+- プロジェクトのノートに書き写しが無いこと（`tco review` なら、前のコメントが残っているかもしれないこと）を、本人に伝えます。コメントは、`tco comment` は `error` に出る `tco list <日付> --json`、`tco review` は `tco log <日付> --json` で見られます。`tco stop` は、付けたコメントをそのまま伝えます。
 
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 

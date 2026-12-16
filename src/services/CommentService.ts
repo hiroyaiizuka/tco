@@ -89,6 +89,8 @@ export class CommentService {
       taskTitle: resolveTaskDisplayTitle(row.task, record.taskTitle),
       at: comment.at,
       text: comment.text,
+      saved: 'The comment is saved with the task: do not run the command again, or the task has it twice. ' +
+        `The note does not have it. Copy it there by hand; "tco list ${record.date} --json" shows it.`,
     });
     return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: synced.warnings };
   }
@@ -145,6 +147,8 @@ export class CommentService {
           ),
           previousText,
           nextText: review.executionComment,
+          saved: 'The review is saved in the execution log: do not run the command again, which would not put the note right. ' +
+            `The note may still have the comment from before. Change it by hand; "tco log ${dateKey} --json" shows the comment as it is saved.`,
         });
         warnings = synced.warnings;
       }

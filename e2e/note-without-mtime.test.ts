@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { dayOf } from './heldTco';
 import { runTco, Sandbox } from './tco';
 
@@ -31,7 +31,7 @@ const TEXT = ['---', `taskId: ${ID}`, 'tags:', '  - task', `target_date: '${TODA
 const CHANGED = { success: false, code: 'conflict', reason: 'note_changed' };
 const FAILED = { success: false, code: 'io_error' };
 
-describe('a task note whose text tco can read, but not its modification time (CLI E2E, LEV-535)', () => {
+describe('a note whose text tco can read, but not its modification time (CLI E2E, LEV-535)', () => {
   let sandbox: Sandbox;
 
   beforeEach(() => {
@@ -46,10 +46,10 @@ describe('a task note whose text tco can read, but not its modification time (CL
 
   afterEach(() => sandbox.dispose());
 
-  const run = (stats: string, args: string[]): { status: number | null; body: Record<string, unknown> } => {
+  const run = (stats: string, args: string[], note = NOTE, more: Record<string, string> = {}): { status: number | null; body: Record<string, unknown> } => {
     const preload = join(sandbox.root, 'preload.cjs');
     writeFileSync(preload, PRELOAD);
-    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE, STATS: stats };
+    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: note, STATS: stats, ...more };
     const result = runTco(sandbox, [...args, '--json'], '', env);
     return { status: result.status, body: JSON.parse(result.stdout) as Record<string, unknown> };
   };
@@ -99,5 +99,63 @@ describe('a task note whose text tco can read, but not its modification time (CL
   // Found by its taskId the note is read once, so every stat after the first is the check before the write.
   describe.each(['EIO ok', 'EIO NaN'])('a note read without its modification time, the stats being %s', stats => {
     it.each(WRITES)('%s writes nothing over it', (_name, args) => refuses(stats, ID, args, CHANGED));
+  });
+
+  it.each([
+    ['comment', [], ['comment', ID, 'メモ']],
+    ['stop --comment', [], ['stop', ID, '--comment', 'メモ', '--focus', '4', '--energy', '2']],
+    ['review --comment', ['stop', ID], ['review', ID, '--comment', 'メモ']],
+  ])('%s only plans the copy of the comment into such a project note under --dry-run and TCO_READONLY', (_name, before, args) => {
+    const project = 'Project - 記録.md';
+    mkdirSync(sandbox.path('TaskChute', 'Projects'), { recursive: true });
+    writeFileSync(sandbox.path('TaskChute', 'Projects', project), '## ログ\n');
+    writeFileSync(sandbox.path('TaskChute', 'Task', NOTE), TEXT.replace('tags:', 'project: "[[Project - 記録]]"\ntags:'));
+    if (before.length > 0) expect(run('ok', before).status).toBe(0);
+    const left = files();
+    const plannedWrites = expect.arrayContaining([expect.objectContaining({ op: 'write', path: expect.stringMatching(/Project - 記録\.md$/u) })]);
+
+    for (const stats of ['NaN', 'EIO', 'ok NaN']) {
+      expect({ stats, ...run(stats, [...args, '--dry-run'], project) })
+        .toMatchObject({ stats, status: 0, body: { success: true, dryRun: true, plannedWrites } });
+      expect({ stats, ...run(stats, args, project, { TCO_READONLY: '1' }) })
+        .toMatchObject({ stats, status: 1, body: { success: false, code: 'readonly', plannedWrites } });
+    }
+    expect(files()).toEqual(left);
+  }, 30_000);
+
+  describe('a goal, project or AI instructions note', () => {
+    const GOALS = 'TaskChute/Goals';
+    const ROOM = 'TaskChute/AI/Projects/Project - Room';
+    const VAULT: Record<string, string> = {
+      '.obsidian/plugins/taskchute-plus/data.json': JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder: GOALS }),
+      [`${GOALS}/Goal - A.md`]: '---\nstatus: todo\norder: 1\n---\n',
+      [`${GOALS}/Goal - B.md`]: '---\nstatus: todo\norder: 2\n---\n',
+      'TaskChute/Projects/Project - Room.md': `---\nstatus: todo\nai_instructions: "[[${ROOM}/AGENTS]]"\n---\n`,
+      [`${ROOM}/AGENTS.md`]: 'old rules\n',
+      'TaskChute/Projects/Project - Legacy.md': '---\nstatus: todo\nai_instructions: "[[Old instructions]]"\n---\n',
+      'Notes/Old instructions.md': '---\ntaskchute_kind: project-instructions\n---\nold rules\n',
+    };
+    beforeEach(() => {
+      for (const [path, text] of Object.entries(VAULT)) {
+        mkdirSync(dirname(sandbox.path(path)), { recursive: true });
+        writeFileSync(sandbox.path(path), text);
+      }
+    });
+
+    it.each<[name: string, note: string, args: string[]]>([
+      ['goal edit', 'Goal - B.md', ['goal', 'edit', 'B', '--status', 'done']],
+      ['goal edit --order, a sibling', 'Goal - A.md', ['goal', 'edit', 'B', '--order', '1']],
+      ['project edit', 'Project - Room.md', ['project', 'edit', 'Room', '--status', 'done']],
+      ['project edit --instructions', 'AGENTS.md', ['project', 'edit', 'Room', '--instructions', 'new rules']],
+      ['project edit --instructions from an old note', 'Old instructions.md', ['project', 'edit', 'Legacy', '--instructions', 'new rules']],
+    ])('%s writes nothing at all', (_name, note, args) => {
+      const before = files();
+      for (const [stats, failure] of [['EIO', FAILED], ['NaN', CHANGED], ['EIO ok', CHANGED], ['EIO NaN', CHANGED]] as const) {
+        for (const more of [[], ['--dry-run']]) {
+          expect({ stats, more, ...run(stats, [...args, ...more], note) }).toMatchObject({ stats, more, status: 1, body: failure });
+          expect(files()).toEqual(before);
+        }
+      }
+    }, 30_000);
   });
 });

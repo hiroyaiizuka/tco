@@ -1,5 +1,5 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open, utimes } from 'node:fs/promises';
-import { constants, existsSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, lstat, open, utimes } from 'node:fs/promises';
+import { constants, existsSync, readdirSync, realpathSync, statSync, type BigIntStats, type Stats } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor, permissionDenied } from '../utils/writable.js';
@@ -34,6 +34,10 @@ export const NOTE_CHANGED = { reason: 'note_changed' };
 export function noteChanged(vaultRelativePath: string): TcoError {
   return new TcoError('conflict', `${vaultRelativePath} was changed, moved or removed while tco was updating it, so tco did not write it. ` +
     'Look at the note as it is now before you run the command again.', { details: NOTE_CHANGED });
+}
+
+export function isNoteChanged(err: unknown): boolean {
+  return err instanceof TcoError && err.details === NOTE_CHANGED;
 }
 
 /** The file is not as `expected` any more: another version, or one where none (`null`) was. */
@@ -113,12 +117,20 @@ export interface ListOptions {
   strict?: boolean;
 }
 
-/** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
-async function writeExclusive(absPath: string, content: string): Promise<void> {
+/** The device and inode of a file, which tell it from any other that is at its path later. */
+type FileIdentity = Pick<BigIntStats, 'dev' | 'ino'>;
+
+/**
+ * Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. Returns which file it
+ * wrote, as its open handle has it (not its path, where another may be by now); undefined where there is none to be had.
+ */
+async function writeExclusive(absPath: string, content: string): Promise<FileIdentity | undefined> {
   const handle = await open(absPath, 'wx');
   try {
     await handle.writeFile(content, 'utf-8');
+    const made = await handle.stat({ bigint: true }).catch(() => undefined);
     await handle.close();
+    return made;
   } catch (err) {
     await handle.close().catch(() => undefined);
     await unlink(absPath).catch(() => undefined);
@@ -131,6 +143,10 @@ async function writeExclusive(absPath: string, content: string): Promise<void> {
  * All paths are vault-relative (forward-slash separated).
  */
 export class VaultService {
+  /** Whether writes are only planned (PlannedVaultService), so that none replaces anything. */
+  readonly planned: boolean = false;
+  /** The files createFile made, by absolute path, for removeMadeFile. */
+  private readonly made = new Map<string, FileIdentity>();
   private readonly vaultPath: string;
   private readonly vaultRealPath: string;
   private readonly enforceRealpathBoundary: boolean;
@@ -242,13 +258,14 @@ export class VaultService {
     await this.ensureDir(absPath);
     const tmpPath = tempPathFor(absPath);
     try {
-      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      let made = await writeExclusive(tmpPath, content);
       try {
         await link(tmpPath, absPath);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
-        await writeExclusive(absPath, content);
+        made = await writeExclusive(absPath, content);
       }
+      if (made) this.made.set(absPath, made);
       return true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
@@ -310,13 +327,17 @@ export class VaultService {
    * modified or deleted since the snapshot was taken. `null` expects no file (a
    * link to nothing is none, as in writeFile): one there by now is the same conflict.
    * The same text as read is checked too, but not written: the file keeps its modification time.
+   * Returns the version that is there then, to write over or take back later.
    */
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
-  ): Promise<void> {
-    if (content === expected?.content) return this.assertUnchanged(vaultRelativePath, expected);
+  ): Promise<VaultFileSnapshot> {
+    if (content === expected?.content) {
+      await this.assertUnchanged(vaultRelativePath, expected);
+      return expected;
+    }
     const absPath = this.resolve(vaultRelativePath);
     let targetPath = absPath;
     let existing: Stats | undefined;
@@ -338,10 +359,13 @@ export class VaultService {
         await chmod(tmpPath, existing.mode & 0o7777);
         await carryBirthTime(tmpPath, existing);
       }
+      // The rename keeps the time; NaN, as in readNote, where there is none to be had.
+      const mtimeMs = await stat(tmpPath).then(info => info.mtimeMs, () => NaN);
       await this.statAsExpected(vaultRelativePath, targetPath, expected);
       // The folder or the note may be a link, which can lead elsewhere by now.
       if (expected !== null && realpathSync(absPath) !== targetPath) throw noteChanged(vaultRelativePath);
       await rename(tmpPath, targetPath);
+      return { content, mtimeMs, sha256: sha256Hex(content) };
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
       if (expected !== null && isMissing(err) && !(existsSync(absPath) && existsSync(targetPath))) throw noteChanged(vaultRelativePath);
@@ -396,11 +420,14 @@ export class VaultService {
    * case-insensitive disk).
    */
   isSameFile(a: string, b: string): boolean {
-    const absA = this.resolve(a);
-    const absB = this.resolve(b);
-    if (absA === absB) return true;
-    const realA = realPathOrNull(absA);
-    return realA !== null && realA === realPathOrNull(absB);
+    if (this.resolve(a) === this.resolve(b)) return true;
+    const realA = this.realPath(a);
+    return realA !== null && realA === this.realPath(b);
+  }
+
+  /** The absolute path of the file a vault path reaches now, however the path is spelled; null when nothing is there. */
+  realPath(vaultRelativePath: string): string | null {
+    return realPathOrNull(this.resolve(vaultRelativePath));
   }
 
   /**
@@ -635,9 +662,17 @@ export class VaultService {
     }
   }
 
-  /** Removes a file this run made (to undo a command that failed partway); never anything else. */
-  async removeMadeFile(vaultRelativePath: string): Promise<void> {
-    await unlink(this.resolve(vaultRelativePath));
+  /**
+   * Removes a file this run made (to undo a command that failed partway), only while it is as made: that file, not a
+   * link to one, with `content`. Another at its path, or one that cannot be told (an inode of 0), stays and throws.
+   */
+  async removeMadeFile(vaultRelativePath: string, content: string): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    const made = this.made.get(absPath);
+    const isAsWritten = (await readFile(absPath)).equals(Buffer.from(content, 'utf-8'));
+    const now = await lstat(absPath, { bigint: true });
+    if (!isAsWritten || !made?.ino || now.ino !== made.ino || now.dev !== made.dev) throw noteChanged(vaultRelativePath);
+    await unlink(absPath);
   }
 
   /** Removes a folder this run made, only while it is empty. */

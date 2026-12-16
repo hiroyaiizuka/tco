@@ -17,6 +17,7 @@ const NON_WRITING = new Set([
   'resolveFolder',
   'getVaultName',
   'toVaultRelative',
+  'realPath',
   'canWrite',
   'canAppend',
   'getAvailableTrashPath',

@@ -13,13 +13,14 @@ import {
   type ProjectNoteSyncService,
   type ProjectNoteSyncWarning,
 } from './ProjectNoteSyncService.js';
+import { isNoteChanged } from './VaultService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
-import { AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
+import { AI_TASK_STOP_WARNING, AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -231,10 +232,12 @@ export class TaskExecutionService {
     // the timer: if writing either fails (e.g. EACCES on the project note), the
     // timer stays in running-task.json so a retry of `tco stop` rewrites the
     // same instanceId (an upsert) and completes the sync instead of failing as
-    // not running.
+    // not running. A project note that kept changing is told only once the timer
+    // is out: the comment is saved, and a retry would log the run a second time.
     await this.executionLogService.appendUpsert(deviceId, startDateKey, payload, now);
 
     let warnings: ProjectNoteSyncWarning[] = [];
+    let notCopied: unknown;
     if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
       const synced = await this.projectNoteSyncService.syncExecutionComment({
         taskPath: note.taskPath,
@@ -246,12 +249,25 @@ export class TaskExecutionService {
         ),
         previousText: undefined,
         nextText: review.executionComment,
+        saved: 'The run is saved in the execution log with its comment and any levels, and its timer is stopped: do not run the command again. ' +
+          `Only the project note does not have the comment: add it there by hand.${aiTask ? ` ${AI_TASK_STOP_WARNING}` : ''}`,
+      }).catch((err: unknown) => {
+        if (!isNoteChanged(err)) throw err;
+        notCopied = err;
+        return { warnings };
       });
       warnings = synced.warnings;
     }
 
-    await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
-    await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
+    try {
+      await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
+      await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
+    } catch (err) {
+      if (!notCopied) throw err;
+      const { code, message, details } = classifyError(err);
+      throw new TcoError(code, `${message} The project note does not have the comment, for it kept changing while tco was copying it there.`, { details });
+    }
+    if (notCopied) throw notCopied;
 
     return {
       taskId,

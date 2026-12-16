@@ -8,6 +8,7 @@ import {
   type GoalRef,
   type GoalService,
   type GoalWarning,
+  type ReadText,
 } from './GoalService.js';
 import {
   DEFAULT_PROJECT_TITLE_PREFIX,
@@ -93,6 +94,7 @@ interface VaultIndex {
   goals: GoalNotesResult;
   vaultFiles: readonly string[];
   noteNames: ReadonlyMap<string, number>;
+  readText: ReadText;
 }
 
 interface ProjectSet extends VaultIndex {
@@ -135,13 +137,14 @@ export class ProjectService {
   /**
    * One project named by its vault path, note name, or display name, without
    * scanning task notes. Throws ProjectLookupError when none matches or several do.
+   * `readText` reads the goal, project and instructions notes, for a command that keeps the version read.
    */
-  async findProject(query: string): Promise<{
+  async findProject(query: string, readText?: ReadText): Promise<{
     project: LoadedProject;
     vaultFiles: readonly string[];
     projectPaths: ReadonlySet<string>;
   }> {
-    const set = await this.loadProjects();
+    const set = await this.loadProjects(readText);
     const missingFolder = set.setupWarnings.find(warning => warning.code === 'projects-folder-missing');
     return {
       project: findProject(set.projects, query, missingFolder?.message),
@@ -205,22 +208,22 @@ export class ProjectService {
     };
   }
 
-  private async vaultIndex(goals: GoalNotesResult): Promise<VaultIndex> {
+  private async vaultIndex(goals: GoalNotesResult, readText: ReadText = path => this.vault.readFile(path)): Promise<VaultIndex> {
     // loadGoalNotes lists the vault only while goals are on and their folder exists.
     const vaultFiles = goals.vaultFiles.length > 0 ? goals.vaultFiles : (await this.vault.listMarkdownFiles('')).sort();
-    return { goals, vaultFiles, noteNames: countNoteNames(vaultFiles) };
+    return { goals, vaultFiles, noteNames: countNoteNames(vaultFiles), readText };
   }
 
-  private async loadProjects(): Promise<ProjectSet> {
+  private async loadProjects(readText?: ReadText): Promise<ProjectSet> {
     const projectsFolder = this.pathService.getProjectFolderPath();
-    const goals = await this.goalService.loadGoalNotes();
+    const goals = await this.goalService.loadGoalNotes(readText);
     const setupWarnings: Array<ProjectWarning | GoalWarning> = [
       ...(this.vault.getFolderState(projectsFolder).exists
         ? []
         : [{ code: 'projects-folder-missing' as const, path: projectsFolder, message: `Projects folder "${projectsFolder}" does not exist` }]),
       ...goals.warnings.filter(warning => GOAL_SETUP_WARNINGS.has(warning.code)),
     ];
-    const index = await this.vaultIndex(goals);
+    const index = await this.vaultIndex(goals, readText);
 
     const projects: LoadedProject[] = [];
     for (const path of inVaultSpelling(await this.vault.listMarkdownFiles(projectsFolder), index.vaultFiles)) {
@@ -232,12 +235,12 @@ export class ProjectService {
   }
 
   /** Null for an instructions note, which no project list shows. */
-  private async loadProject(path: string, { goals, vaultFiles, noteNames }: VaultIndex): Promise<LoadedProject | null> {
+  private async loadProject(path: string, { goals, vaultFiles, noteNames, readText }: VaultIndex): Promise<LoadedProject | null> {
     const warnings: ProjectWarning[] = [];
     let frontmatter: Record<string, unknown> = {};
     let body = '';
     try {
-      ({ frontmatter, body } = this.frontmatterService.noteFromText(await this.vault.readFile(path)));
+      ({ frontmatter, body } = this.frontmatterService.noteFromText(await readText(path)));
     } catch (err) {
       warnings.push({ code: 'invalid-frontmatter', path, message: `Failed to read the note: ${errorText(err)}` });
     }
@@ -249,7 +252,7 @@ export class ProjectService {
       name: projectName(taskNoteName(path), frontmatter, prefix),
       status: readProjectStatus(frontmatter),
       goal: this.linkedGoal(path, frontmatter, goals, vaultFiles, warnings),
-      instructions: await this.readInstructions(path, frontmatter, vaultFiles, warnings),
+      instructions: await this.readInstructions(path, frontmatter, vaultFiles, warnings, readText),
       linkValue: projectLinkValue(path, noteNames),
       frontmatter,
       body,
@@ -286,6 +289,7 @@ export class ProjectService {
     frontmatter: Record<string, unknown>,
     vaultFiles: readonly string[],
     warnings: ProjectWarning[],
+    readText: ReadText,
   ): Promise<ProjectInstructions | null> {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
@@ -295,7 +299,7 @@ export class ProjectService {
       return null;
     }
     try {
-      const body = instructionsText(await this.vault.readFile(target));
+      const body = instructionsText(await readText(target));
       return body ? { path: target, body } : null;
     } catch (err) {
       warnings.push({ code: 'instructions-not-found', path, message: `ai_instructions "${target}" could not be read: ${errorText(err)}` });

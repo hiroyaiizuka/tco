@@ -12,7 +12,9 @@ const NOTE = `${FOLDER}/${NAME}`;
 
 const WRITES: Array<[name: string, write: (vault: VaultService, content: string) => Promise<void>]> = [
   ['writeFile', (vault, content) => vault.writeFile(NOTE, content)],
-  ['writeFileIfUnchanged', async (vault, content) => vault.writeFileIfUnchanged(NOTE, content, await vault.readFileWithSnapshot(NOTE))],
+  ['writeFileIfUnchanged', async (vault, content) => {
+    await vault.writeFileIfUnchanged(NOTE, content, await vault.readFileWithSnapshot(NOTE));
+  }],
 ];
 
 /** LEV-520: the plugin and tco list a task without target_date on the day its file was made. */

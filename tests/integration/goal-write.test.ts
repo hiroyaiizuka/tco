@@ -1,7 +1,7 @@
 import { runCli } from '../../src/cli';
 import { goalAddCommand } from '../../src/commands/goalAdd';
 import { goalEditCommand } from '../../src/commands/goalEdit';
-import { VaultService } from '../../src/services/VaultService';
+import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
 import { ExecutionSandbox } from './execution-sandbox';
 
 const SETTINGS = '.obsidian/plugins/taskchute-plus/data.json';
@@ -446,7 +446,7 @@ describe('tco goal add / edit (LEV-470)', () => {
       await box.write(pPath, '---\nstatus: todo\norder: 4\n---\n');
 
       // Move C to position 2 among root siblings: A stays order: 1 (untouched!), C -> 2, B -> 3, P stays 4 (untouched!).
-      const writeSpy = jest.spyOn(VaultService.prototype, 'writeFile');
+      const writeSpy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged');
       const moved = await tco('goal', 'edit', 'C', '--order', '2');
       const writtenPaths = writeSpy.mock.calls.map(call => call[0]);
       writeSpy.mockRestore();
@@ -518,10 +518,10 @@ describe('tco goal add / edit (LEV-470)', () => {
       await box.write(bPath, origB);
       await box.write(cPath, origC);
 
-      const realWrite = VaultService.prototype.writeFile;
-      const spy = jest.spyOn(VaultService.prototype, 'writeFile').mockImplementation(async function (this: VaultService, p: string, content: string) {
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, p: string, content: string, expected: VaultFileSnapshot | null) {
         if (p === bPath && content.includes('order: 3')) throw new Error('sibling write failed');
-        return realWrite.call(this, p, content);
+        return realWrite.call(this, p, content, expected);
       });
 
       const failed = await tco('goal', 'edit', 'C', '--order', '1');

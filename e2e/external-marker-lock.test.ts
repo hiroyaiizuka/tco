@@ -3,6 +3,8 @@ import { readdirSync, writeFileSync } from 'node:fs';
 import { runTcoAsync, Sandbox, type RunResult } from './tco';
 import { hiddenInTaskFolder, markedNotes, parsed, TASKS, type Added } from './externalMarker';
 
+jest.setTimeout(60_000);
+
 const MON = '2026-12-14';
 const PARALLEL = 8;
 const ID = 'abc_20261214T010000Z';

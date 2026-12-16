@@ -17,6 +17,7 @@ function notFound(absPath: string): NodeJS.ErrnoException {
  * it would for real. Nothing on disk changes, not even a folder.
  */
 export class PlannedVaultService extends VaultService {
+  override readonly planned = true;
   /** Absolute path to the content a planned write left, or null for a file planned away. */
   private readonly overlay = new Map<string, string | null>();
   /** Absolute paths of the folders planned (ensureVaultDir). */
@@ -148,10 +149,11 @@ export class PlannedVaultService extends VaultService {
     vaultRelativePath: string,
     content: string,
     expected: VaultFileSnapshot | null,
-  ): Promise<void> {
+  ): Promise<VaultFileSnapshot> {
     await this.assertUnchanged(vaultRelativePath, expected);
-    if (content === expected?.content) return;
+    if (content === expected?.content) return expected;
     await this.writeFile(vaultRelativePath, content);
+    return this.readFileWithSnapshot(vaultRelativePath);
   }
 
   /** As on disk, where a file planned so far is the version planned: its text only, for it has no modification time. */
