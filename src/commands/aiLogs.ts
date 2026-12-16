@@ -85,9 +85,15 @@ export async function aiLogsCommand(
     const listed = matched.slice(0, limit);
     // With --task every run listed is that note's, so its taskId is the one given.
     // Which report is whose is told by the log alone: a name two notes have is no one's, also under --task. There, not
-    // to know costs the reports, not the list; and so does another task, whose note took the path since it was found.
+    // to know costs the reports, not the list, of the logs without a task_id; and so does another task, whose note took
+    // the path since it was found.
     const told = services.aiRunLogService.taskIdsOf(listed);
-    const owners = await (taskId === undefined ? told : told.then(ids => ids.map(id => (id === taskId ? id : null)), () => listed.map(() => null)));
+    const owners = await (taskId === undefined
+      ? told
+      : told.then(
+          ids => ids.map(id => (id === taskId ? id : null)),
+          () => listed.map(({ claim }) => (claim.by === 'taskId' ? claim.taskId : null)),
+        ));
     const taskIds = taskId === undefined ? owners : listed.map(() => taskId);
     const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
     if (warning !== undefined) console.error(warning);

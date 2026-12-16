@@ -1,6 +1,7 @@
 import { mkdir, rename } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { aiLogsCommand } from '../../src/commands/aiLogs';
+import { AiRunLogService } from '../../src/services/AiRunLogService';
 import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, at } from './execution-sandbox';
 
@@ -213,6 +214,22 @@ describe('a run log with a task_id (LEV-564)', () => {
     await box.write(broken, '---\ntask_id: [tc-task-digest\n---\n');
     expect(await stderrOf(TASK)).toBe(`Warning: skipped 2 AI run logs whose frontmatter cannot be read or has no started_at date: ${undated}, ${broken}`);
     expect(await stderrOf()).toContain('Warning: skipped 5 AI run logs ');
+  });
+
+  it('keeps its report, beside a log without one that loses its, when the task notes cannot be listed once the logs were read', async () => {
+    await box.write(TASK_PATH, note(TASK));
+    await box.write(OLDER_LOG, logOf({ run: OLDER }));
+    await box.write(NEWEST_LOG, logOf({ id: TASK, run: NEWEST, start: '01:00:00' }));
+    for (const run of [OLDER, NEWEST]) await box.write(`${LOGS}/${run}.report.json`, reportOf(run));
+    const real = AiRunLogService.prototype.taskIdsOf;
+    jest.spyOn(AiRunLogService.prototype, 'taskIdsOf').mockImplementationOnce(function (this: AiRunLogService, entries) {
+      jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockRejectedValueOnce(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+      return real.call(this, entries);
+    });
+
+    expect((await logs({ task: TASK })).runs).toEqual([
+      expect.objectContaining({ runId: NEWEST, taskId: TASK, ...REPORTED }), expect.objectContaining({ runId: OLDER, taskId: TASK, ...NONE }),
+    ]);
   });
 
   it('is the run of both notes that have its taskId', async () => {
