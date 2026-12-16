@@ -148,6 +148,7 @@ describe('cli --json error output', () => {
   it.each([
     // The text after a --, a value that only starts like a global option, and the words of no command of tco.
     [['add', '--no-such', '--json', '--', '--time', '--dry-run'], 'unknown option \'--no-such\''],
+    [['add', '--no-such', '--time', '--', '--time', '--json'], 'unknown option \'--no-such\''],
     [['add', 'x', '--time', '--json=x', '--no-such', '--json'], 'unknown option \'--no-such\''],
     [['add', 'x', '--time=--dry-run', '--no-such', '--json'], 'unknown option \'--no-such\''],
     [['no-such', '--slot', '--json'], 'unknown command \'no-such\''],

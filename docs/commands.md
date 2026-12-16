@@ -42,6 +42,8 @@ tco init /path/to/your/obsidian-vault
 | `--dry-run` | 書くコマンドを、読みは全部行って書く直前で止める。書く予定のファイルを出す（[書かずに試す](#書かずに試す--dry-run-と-tco_readonly1)） |
 | `-h, --help` | ヘルプを表示 |
 
+`--vault`・`--json`・`--dry-run` は、コマンドの前にも後ろにも書けます（`tco list --json`）。ただし、値が要るオプションのすぐ後ろには書けません。`tco list --slot --json none` や `tco edit <taskId> --body "--dry-run"` は、何も読み書きせずに `invalid_argument` で断ります。同じ文字を値として渡すには、`--body=--dry-run` のように `=` でつなぎます。
+
 `tco --version`（`-V`）は版を出します。コマンドの名前より前に書いてください。コマンドの後ろに書くと、`-V` で始まる文と同じく、オプションの値ならそのまま値になり、位置の引数なら知らないオプションとして断ります（`invalid_argument`。値にするには `--` の後ろに置きます）。引数を取らないコマンド（`tco doctor` など）の後ろにそれだけを書いた時と、`tco goal --version` のようにサブコマンドの名前がまだ無い時は、版を出します。
 
 ### 書かずに試す：`--dry-run` と `TCO_READONLY=1`
