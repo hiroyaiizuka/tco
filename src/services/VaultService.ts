@@ -21,7 +21,18 @@ export function sha256Hex(content: string): string {
   return createHash('sha256').update(content, 'utf-8').digest('hex');
 }
 
-function casConflict(vaultRelativePath: string): TcoError {
+/** What `--json` adds to the failure of a command whose note another writer changed meanwhile. */
+export const NOTE_CHANGED = { reason: 'note_changed' };
+
+/** The note is not the version tco read any more, so tco did not write it. Says nothing of what else a command wrote. */
+export function noteChanged(vaultRelativePath: string): TcoError {
+  return new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it, so tco left it as it is. ` +
+    'Look at what it holds now before you run the command again.', { details: NOTE_CHANGED });
+}
+
+/** The file is not as `expected` any more: another version, or one where none (`null`) was. */
+export function changedOnDisk(vaultRelativePath: string, expected: VaultFileSnapshot | null): TcoError {
+  if (expected !== null) return noteChanged(vaultRelativePath);
   return new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it; retry the command.`);
 }
 
@@ -295,32 +306,11 @@ export class VaultService {
       if (expected === null) await this.ensureDir(absPath);
       else targetPath = realpathSync(absPath);
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw changedOnDisk(vaultRelativePath, expected);
       throw err;
     }
 
-    /** The stat of the file that is there, as expected; undefined when none is, as expected. */
-    const assertMatches = async (): Promise<Stats | undefined> => {
-      if (expected === null) {
-        if (existsSync(absPath)) throw casConflict(vaultRelativePath);
-        return undefined;
-      }
-      let currentStat;
-      let currentContent: string;
-      try {
-        currentStat = await stat(targetPath);
-        currentContent = await readFile(targetPath, 'utf-8');
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw casConflict(vaultRelativePath);
-        throw err;
-      }
-      if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
-        throw casConflict(vaultRelativePath);
-      }
-      return currentStat;
-    };
-
-    const existing = await assertMatches();
+    const existing = await this.statAsExpected(vaultRelativePath, targetPath, expected);
     if (existing) await access(targetPath, constants.W_OK);
 
     const tmpPath = tempPathFor(targetPath);
@@ -330,12 +320,38 @@ export class VaultService {
         await chmod(tmpPath, existing.mode & 0o7777);
         await carryBirthTime(tmpPath, existing);
       }
-      await assertMatches();
+      await this.statAsExpected(vaultRelativePath, targetPath, expected);
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
       throw err;
     }
+  }
+
+  /** Fail, as writeFileIfUnchanged would, on a file that is not the version `expected` any more. Writes nothing. */
+  async assertUnchanged(vaultRelativePath: string, expected: VaultFileSnapshot | null): Promise<void> {
+    await this.statAsExpected(vaultRelativePath, this.resolve(vaultRelativePath), expected);
+  }
+
+  /** The stat of the file that is there, as expected; undefined when none is, as expected. */
+  private async statAsExpected(vaultRelativePath: string, targetPath: string, expected: VaultFileSnapshot | null): Promise<Stats | undefined> {
+    if (expected === null) {
+      if (existsSync(targetPath)) throw changedOnDisk(vaultRelativePath, expected);
+      return undefined;
+    }
+    let currentStat;
+    let currentContent: string;
+    try {
+      currentStat = await stat(targetPath);
+      currentContent = await readFile(targetPath, 'utf-8');
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw changedOnDisk(vaultRelativePath, expected);
+      throw err;
+    }
+    if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
+      throw changedOnDisk(vaultRelativePath, expected);
+    }
+    return currentStat;
   }
 
   /**

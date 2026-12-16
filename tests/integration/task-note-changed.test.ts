@@ -1,0 +1,106 @@
+import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
+import { cli } from './externalHarness';
+import { after, failing, fileAt, withLine } from './pastDayStart';
+
+const DAY = '2026-02-26';
+const NEXT = '2026-02-27';
+const STATE = `${LOG}/2026-02-state.json`;
+const NOTE = 'TaskChute/Task/下書き.md';
+const ID = 'tc-task-changed-001';
+const CHANGED = `${NOTE} changed on disk while tco was updating it, so tco left it as it is. ` +
+  'Look at what it holds now before you run the command again.';
+
+/** What e2e/note-changed.test.ts cannot reach: steps that fail, and what a command judges by. */
+describe('a task note another writer changes between tco\'s own steps (LEV-535)', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(() => box.setUp());
+  afterEach(() => box.tearDown());
+
+  const textOf = (path = NOTE): string => readFileSync(box.path(path), 'utf-8');
+  const edit = (change: (text: string) => string): void => writeFileSync(box.path(NOTE), change(textOf()), 'utf-8');
+  const note = (...frontmatter: string[]): Promise<void> =>
+    box.write(NOTE, ['---', `taskId: ${ID}`, 'tags: [task]', ...frontmatter, '---', '', 'body', ''].join('\n'));
+
+  describe('ai schedule', () => {
+    const schedule = (): Promise<CommandRun> => box.aiSchedule(ID, at(DAY, '09:00:00'), '10:15');
+    const LINK = 'obsidian_sync: { enabled: true, taskTitle: 朝会, matchType: exact }';
+
+    beforeEach(() => note(`target_date: '${DAY}'`, 'ai_task: true'));
+
+    it.each([
+      ['linked to a human task', (text: string) => withLine(text, LINK), { code: 'conflict', error: expect.stringContaining('is linked to a human task') }],
+      ['made a human task', (text: string) => text.replace('ai_task: true\n', ''), { code: 'ai_task', error: '下書き is not an AI task.' }],
+      ['given to another task', (text: string) => text.replace(ID, 'tc-task-other'), { code: 'conflict', reason: 'note_changed', error: CHANGED }],
+    ])('refuses a note %s after the day was loaded', async (_what, change, refusal) => {
+      const expected = change(textOf());
+      after('readFile', NOTE, () => edit(change));
+
+      expect(await schedule()).toEqual({ exitCode: 1, body: { success: false, ...refusal } });
+      expect(textOf()).toBe(expected);
+    });
+
+    it('does not bring back a note removed after the day was loaded', async () => {
+      after('readFile', NOTE, () => unlinkSync(box.path(NOTE)));
+
+      expect(await schedule()).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', reason: 'note_changed', error: CHANGED } });
+      expect(box.exists(NOTE)).toBe(false);
+    });
+  });
+
+  describe('move', () => {
+    const move = (): Promise<CommandRun> => cli(box, 'move', ID, '--from', DAY, '--date', NEXT);
+    /** The moves of the task off the day, as its state holds them. */
+    const movedOff = (): unknown[] => {
+      const { days } = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: Array<{ path: string }> }> };
+      return days[DAY].hiddenRoutines.filter(({ path }) => path === NOTE);
+    };
+
+    beforeEach(() => note('isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\''));
+
+    it('says what is left of the move when it cannot put the days back either', async () => {
+      // The move saves the days three times before the note; putting them back is the fourth.
+      failing('writeFile', STATE, 4);
+      after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
+
+      expect(await move()).toEqual({ exitCode: 1, body: {
+        success: false, code: 'conflict', reason: 'note_changed',
+        error: `${CHANGED} (tco had begun the move, and part of it may still be there: ` +
+          `tco could not put the state of ${NEXT} and ${DAY} back. EIO: i/o error, writeFile)`,
+      } });
+      expect(movedOff()).toHaveLength(1);
+      expect(textOf()).toMatch(/body\nfrom Obsidian\n$/u);
+    });
+
+    it('gives the write\'s own error, with the days put back, when the note cannot be written', async () => {
+      failing('writeFile', NOTE);
+
+      expect(await move()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: 'EIO: i/o error, writeFile' } });
+      expect(movedOff()).toEqual([]);
+    });
+  });
+
+  it('delete --permanent leaves a note put at its path meanwhile, and the one it trashed, when the day cannot be saved', async () => {
+    await note();
+    const trashed = textOf();
+    after('rename', NOTE, () => writeFileSync(box.path(NOTE), 'saved again by Obsidian\n', 'utf-8'));
+    failing('writeFile', STATE);
+
+    expect(await box.delete(ID, DAY, true)).toEqual({ exitCode: 1, body: {
+      success: false, code: 'io_error',
+      error: 'Failed to update DayState after moving task to trash: EIO: i/o error, writeFile. Rollback failed while restoring file: ' +
+        `another writer put a file at ${NOTE} meanwhile, so tco left it there and the note in .trash/下書き.md`,
+    } });
+    expect([textOf(), textOf('.trash/下書き.md')]).toEqual(['saved again by Obsidian\n', trashed]);
+  });
+
+  it('leaves the file of a note that already holds what the command writes', async () => {
+    await note('reminder_time: \'09:15\'');
+    const before = fileAt(box, NOTE);
+
+    expect((await cli(box, 'remind', ID, '--time', '09:15')).body).toMatchObject({ success: true, reminderTime: '09:15' });
+
+    expect(fileAt(box, NOTE)).toEqual(before);
+  });
+});

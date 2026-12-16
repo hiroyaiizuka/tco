@@ -1,4 +1,4 @@
-import type { VaultService } from './VaultService.js';
+import { noteChanged, type VaultService } from './VaultService.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import { formatDate, formatTimeHMS } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -6,6 +6,7 @@ import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink } from '../utils/aiTaskRead.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing } from '../utils/unreadable.js';
 
 export interface AiScheduleResult {
   taskId: string;
@@ -41,7 +42,14 @@ export class AiScheduleService {
     // The note and its rows today, as `tco show` reads them.
     const found = taskWithRows(day, taskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    const { task, rows } = found;
+    const { rows, task: { filePath } } = found;
+    // One version of the note is judged and written over: loading the day took a while, and keeps none.
+    const again = await this.taskLoaderService.readTask(filePath).catch((err: unknown) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    if (again?.task?.taskId !== taskId) throw noteChanged(filePath);
+    const { read, task } = again;
     const title = displayTitle(task);
 
     if (!isAiTask(task.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);
@@ -68,10 +76,10 @@ export class AiScheduleService {
 
     const updates: Array<[string, unknown]> = [['scheduled_time', scheduledTime]];
     if (!routine && task.targetDate !== date) updates.push(['target_date', date]);
-    const raw = await this.vault.readFile(task.filePath);
-    const next = setFrontmatterKeys(raw, updates);
-    if (next !== raw) await this.vault.writeFile(task.filePath, next);
+    const next = setFrontmatterKeys(read.content, updates);
+    const changed = next !== read.content;
+    if (changed) await this.vault.writeFileIfUnchanged(filePath, next, read);
 
-    return { taskId, title, filePath: task.filePath, date, scheduledTime, changed: next !== raw, routine };
+    return { taskId, title, filePath, date, scheduledTime, changed, routine };
   }
 }

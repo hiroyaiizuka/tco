@@ -56,7 +56,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict', reason: 'note_changed' } });
       expect(fileAt(box, task.notePath)).toEqual(edited);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(hiddenInTaskFolder(box)).toEqual([]);
@@ -70,7 +70,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task, { from });
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, from), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, from), code: 'conflict', reason: 'note_changed' } });
       expect(targetDates(task)).toEqual([]);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
@@ -83,7 +83,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict', reason: 'note_changed' } });
       expect(textOf(task)).toBe(text);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
@@ -94,7 +94,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: notThatDaysTask(task, task.madeDay), code: 'conflict', reason: 'note_changed' } });
       expect(box.exists(task.notePath)).toBe(false);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
@@ -216,7 +216,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict', reason: 'note_changed' } });
       expect(fileAt(box, task.notePath)).toEqual(edited);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(hiddenInTaskFolder(box)).toEqual([]);
@@ -229,7 +229,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict', reason: 'note_changed' } });
       expect(textOf(task)).toContain('reminder_time: \'13:45\'');
       expect(targetDates(task)).toEqual([]);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
@@ -242,7 +242,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict', reason: 'note_changed' } });
       expect(textOf(task)).toBe(text);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
@@ -253,7 +253,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict' } });
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict', reason: 'note_changed' } });
       expect(box.exists(task.notePath)).toBe(false);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(hiddenInTaskFolder(box)).toEqual([]);
@@ -300,7 +300,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       const run = await startPast(task);
 
-      expect(run.body).toMatchObject({ success: false, code: 'conflict' });
+      expect(run.body).toMatchObject({ success: false, code: 'conflict', reason: 'note_changed' });
       expect(timers(box)).toEqual([otherTimer(task.today)]);
       expect(box.exists(renamed)).toBe(true);
       expect(box.exists(task.notePath)).toBe(false);

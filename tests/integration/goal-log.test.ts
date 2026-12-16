@@ -211,8 +211,9 @@ describe('tco goal log (LEV-486)', () => {
     expect(failed.exitCode).toBe(1);
     expect(failed.body).toEqual({
       success: false,
-      error: `${goalPath} changed on disk while tco was updating it; retry the command.`,
+      error: `${goalPath} changed on disk while tco was updating it, so tco left it as it is. Look at what it holds now before you run the command again.`,
       code: 'conflict',
+      reason: 'note_changed',
     });
     expect(await box.readText(goalPath)).toContain('- 2026-12-12 Obsidian edit\n');
     expect(await box.readText(goalPath)).not.toContain('tco edit');

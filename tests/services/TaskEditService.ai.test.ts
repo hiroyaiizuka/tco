@@ -38,12 +38,11 @@ const HUMAN_NOTE = ['---', 'target_date: "2026-02-26"', `taskId: ${TASK_ID}`, 't
 function setUp(raw: string, running: Array<Record<string, unknown>> = []) {
   const files = new Map([[PATH, raw]]);
   const vault = {
-    readFile: jest.fn(async (path: string) => files.get(path)!),
-    writeFile: jest.fn(async (path: string, content: string) => {
+    writeFileIfUnchanged: jest.fn(async (path: string, content: string) => {
       files.set(path, content);
     }),
   };
-  const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {} } : null)) };
+  const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } } : null)) };
   const runningTasks = { listAll: jest.fn(async () => running) };
   const service = new TaskEditService(vault as never, mutation as never, runningTasks as never, {} as never);
   const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(TASK_ID, { ...more, ai });
@@ -111,7 +110,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
 
       const result = await edit(set({ host: 'claude', args: ['--model', 'sonnet'], cwd: '~/work' }));
 
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
       expect(result.changed).toEqual([]);
     });
 
@@ -123,8 +122,8 @@ describe('TaskEditService.edit, AI-task settings', () => {
       // ai_task: "true" (a string) is a human task to the plugin.
       const stringly = setUp(AI_NOTE.replace('ai_task: true', 'ai_task: "true"'));
       await expect(stringly.edit(set({ cwd: null }))).rejects.toThrow('add --ai');
-      expect(vault.writeFile).not.toHaveBeenCalled();
-      expect(stringly.vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
+      expect(stringly.vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
   });
 
@@ -199,7 +198,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
 
       await expect(edit(set({ prompt: 'x' }))).rejects.toThrow('prompt markers are incomplete');
       await expect(edit(set({ prompt: 'x', host: 'codex' }), { title: 'T' })).rejects.toThrow('nothing was written');
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('refuses a prompt with a marker line, which the next edit could not replace whole', async () => {
@@ -207,7 +206,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
 
       await expect(edit(set({ prompt: `a\n${END}\nb` }))).rejects.toThrow('must not contain a line that is a prompt marker');
       await expect(edit(set({ prompt: `${START}\r\nb` }))).rejects.toThrow('nothing was written');
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('refuses when the markers sit outside the Prompt section, where the plugin would not read the prompt', async () => {
@@ -216,7 +215,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
 
       await expect(edit(set({ prompt: 'NEW' }))).rejects.toThrow('prompt markers are not both inside its "## Prompt" section');
       await expect(edit(set({ prompt: '' }))).rejects.toThrow('Nothing was written');
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('refuses a note with two end markers (a prompt line tco add or the plugin wrote as is), saying how to fix it', async () => {
@@ -224,7 +223,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(twice);
 
       await expect(edit(set({ prompt: 'new' }))).rejects.toThrow(`more than one ${END} line`);
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('refuses an empty prompt when a start marker quoted above the Prompt section would take the heading with it', async () => {
@@ -232,7 +231,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(quoted);
 
       await expect(edit(set({ prompt: '' }))).rejects.toThrow('not both inside its "## Prompt" section');
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('writes the prompt when another section quotes an end marker, which the plugin does not read', async () => {
@@ -248,7 +247,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(AI_NOTE);
 
       await expect(edit(set({ prompt: 'foo\r' }))).rejects.toThrow('must not have a line ending in a lone carriage return');
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('writes nothing the second time', async () => {
@@ -257,7 +256,7 @@ describe('TaskEditService.edit, AI-task settings', () => {
       await edit(set({ prompt: '# A\nB' }));
       const again = await edit(set({ prompt: '# A\nB' }));
 
-      expect(vault.writeFile).toHaveBeenCalledTimes(1);
+      expect(vault.writeFileIfUnchanged).toHaveBeenCalledTimes(1);
       expect(again.changed).toEqual([]);
     });
 
@@ -329,22 +328,22 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(AI_NOTE);
 
       expect((await edit(set({}, true))).changed).toEqual([]);
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
       expect((await edit(set({ host: 'codex' }, true))).changed).toEqual(['ai_task_host']);
     });
 
     it('refuses a running task, and a human task with broken markers, writing nothing', async () => {
       const running = setUp(HUMAN_NOTE, [{ taskId: TASK_ID, taskPath: PATH, date: '2026-02-26' }]);
       await expect(running.edit(set({}, true))).rejects.toThrow(`Task ${TASK_ID} is running; stop it before changing its type`);
-      expect(running.vault.writeFile).not.toHaveBeenCalled();
+      expect(running.vault.writeFileIfUnchanged).not.toHaveBeenCalled();
 
       const broken = setUp(HUMAN_NOTE.replace('# digest\n', `# digest\n${START}\n`));
       await expect(broken.edit(set({}, true))).rejects.toThrow('prompt markers are incomplete');
-      expect(broken.vault.writeFile).not.toHaveBeenCalled();
+      expect(broken.vault.writeFileIfUnchanged).not.toHaveBeenCalled();
 
       const headless = setUp(HUMAN_NOTE.replace('# digest\n', `# digest\n${START}\nfoo\n${END}\n`));
       await expect(headless.edit(set({}, true))).rejects.toThrow('not both inside its "## Prompt" section');
-      expect(headless.vault.writeFile).not.toHaveBeenCalled();
+      expect(headless.vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
   });
 
@@ -366,18 +365,18 @@ describe('TaskEditService.edit, AI-task settings', () => {
       const { edit, vault } = setUp(HUMAN_NOTE);
 
       expect((await edit({ kind: 'to-human' })).changed).toEqual([]);
-      expect(vault.writeFile).not.toHaveBeenCalled();
+      expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
     });
 
     it('refuses a running task (by taskId, or by path for a record without one), writing nothing', async () => {
       for (const record of [{ taskId: TASK_ID, taskPath: 'elsewhere.md' }, { taskPath: PATH }]) {
         const { edit, vault } = setUp(AI_NOTE, [{ date: '2026-02-25', ...record }]);
         await expect(edit({ kind: 'to-human' })).rejects.toThrow('is running');
-        expect(vault.writeFile).not.toHaveBeenCalled();
+        expect(vault.writeFileIfUnchanged).not.toHaveBeenCalled();
       }
       const other = setUp(AI_NOTE, [{ taskId: 'tc-task-other', taskPath: 'other.md' }]);
       await other.edit({ kind: 'to-human' });
-      expect(other.vault.writeFile).toHaveBeenCalledTimes(1);
+      expect(other.vault.writeFileIfUnchanged).toHaveBeenCalledTimes(1);
     });
 
     it('is undone by --ai: the frontmatter comes back as the plugin reads it and the body is untouched', async () => {

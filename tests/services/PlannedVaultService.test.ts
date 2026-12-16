@@ -31,6 +31,8 @@ const NON_WRITING = new Set([
   'birthtimeMs',
   // Lists files of any kind for `tco project talk`, which only reads (nothing is planned while it runs).
   'listFiles',
+  // Private; the comparison writeFileIfUnchanged and assertUnchanged share (it only reads).
+  'statAsExpected',
   // Private; the folder walk listMarkdownFiles and listFiles share (it only reads).
   'walkFiles',
   // Compares the real paths of two files already on disk; project edit asks it while planning, before any write.

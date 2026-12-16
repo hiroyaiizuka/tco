@@ -107,6 +107,20 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual([]);
   });
 
+  it('gives reason note_changed for a version that is gone, and none for a file put where none was', async () => {
+    const rel = 'TaskChute/Goals/Goal - New.md';
+    await vault.writeFileIfUnchanged(rel, 'first', null);
+    const snap = await vault.readFileWithSnapshot(rel);
+    await expect(vault.assertUnchanged(rel, snap)).resolves.toBeUndefined();
+    await writeFile(join(vaultRoot, rel), 'second', 'utf-8');
+
+    for (const stale of [vault.assertUnchanged(rel, snap), vault.writeFileIfUnchanged(rel, 'third', snap)]) {
+      await expect(stale).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    }
+    await expect(vault.writeFileIfUnchanged(rel, 'third', null)).rejects.toMatchObject({ code: 'conflict', details: undefined });
+    expect(await readFile(join(vaultRoot, rel), 'utf-8')).toBe('second');
+  });
+
   it('detects concurrent modification right before rename and removes the temp file', async () => {
     const rel = 'TaskChute/Goals/Goal - LateRace.md';
     const abs = join(vaultRoot, rel);

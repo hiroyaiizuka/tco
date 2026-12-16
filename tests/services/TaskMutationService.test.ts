@@ -11,17 +11,26 @@ function createMockDayState(): DayState {
   };
 }
 
+/** The note as found, which nobody else changes. */
+const READ = { content: '', mtimeMs: 1, sha256: 'read' };
+const onDisk = {
+  readFileWithSnapshot: jest.fn(async () => READ),
+  assertUnchanged: jest.fn(async () => undefined),
+  fileExists: jest.fn(() => false),
+};
+
 describe('TaskMutationService', () => {
   describe('moveToDate', () => {
     it('should no-op for same-day move and avoid hidden routine tombstones', async () => {
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue(['TaskChute/Task/routine.md']),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
         updateFrontmatter: jest.fn(),
@@ -40,7 +49,7 @@ describe('TaskMutationService', () => {
 
       await service.moveToDate('tc-task-00000000-0000-0000-0000-000000000001', '2026-02-26', '2026-02-26');
 
-      expect(frontmatterService.parseFrontmatter).toHaveBeenCalledTimes(1);
+      expect(frontmatterService.parseString).toHaveBeenCalledTimes(1);
       expect(frontmatterService.updateFrontmatter).not.toHaveBeenCalled();
       expect(dayStateService.updateDay).not.toHaveBeenCalled();
       expect(dayStateService.loadDay).not.toHaveBeenCalled();
@@ -49,13 +58,14 @@ describe('TaskMutationService', () => {
     it('should restore hidden routine entries on destination date when moved back', async () => {
       const taskPath = 'TaskChute/Task/routine.md';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
         updateFrontmatter: jest.fn(),
@@ -89,7 +99,7 @@ describe('TaskMutationService', () => {
 
       await service.moveToDate('tc-task-00000000-0000-0000-0000-000000000001', '2026-02-27', '2026-02-26');
 
-      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: '2026-02-26' });
+      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: '2026-02-26' }, READ);
       expect(stateByDate['2026-02-27'].hiddenRoutines.some(h => h.path === taskPath)).toBe(true);
 
       const restoredEntry = stateByDate['2026-02-26'].hiddenRoutines.find(h => h.path === taskPath);
@@ -106,13 +116,14 @@ describe('TaskMutationService', () => {
         originalTaskId: 'tc-task-00000000-0000-0000-0000-000000000001',
       };
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId: 'tc-task-00000000-0000-0000-0000-000000000001', isRoutine: true },
         }),
         updateFrontmatter: jest.fn(),
@@ -159,13 +170,14 @@ describe('TaskMutationService', () => {
       const toDate = '2026-02-27';
 
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
         updateFrontmatter: jest.fn(),
@@ -211,13 +223,14 @@ describe('TaskMutationService', () => {
       const taskId = 'tc-task-00000000-0000-0000-0000-000000000001';
 
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
         updateFrontmatter: jest.fn(),
@@ -244,13 +257,14 @@ describe('TaskMutationService', () => {
       const fromDate = '2026-02-26';
       const toDate = '2026-02-27';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: true },
         }),
         updateFrontmatter: jest.fn(),
@@ -296,13 +310,14 @@ describe('TaskMutationService', () => {
         originalTaskId: taskId,
       };
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
         updateFrontmatter: jest.fn(),
@@ -352,13 +367,14 @@ describe('TaskMutationService', () => {
         originalTaskId: taskId,
       };
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
         updateFrontmatter: jest.fn(),
@@ -412,13 +428,14 @@ describe('TaskMutationService', () => {
       const fromDate = '2026-02-26';
       const toDate = '2026-02-27';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
         updateFrontmatter: jest.fn(),
@@ -459,7 +476,7 @@ describe('TaskMutationService', () => {
       const restoredEntry = stateByDate[toDate].deletedInstances.find(d => d.taskId === taskId);
       expect(restoredEntry).toBeDefined();
       expect((restoredEntry?.restoredAt ?? 0)).toBeGreaterThan(restoredEntry?.deletedAt ?? 0);
-      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: toDate });
+      expect(frontmatterService.updateFrontmatter).toHaveBeenCalledWith(taskPath, { target_date: toDate }, READ);
     });
 
     it('should rollback DayState updates when frontmatter update fails', async () => {
@@ -473,13 +490,14 @@ describe('TaskMutationService', () => {
         originalTaskId: taskId,
       };
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
       };
       const pathService = {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: true },
         }),
         updateFrontmatter: jest.fn().mockRejectedValue(new Error('frontmatter write failed')),
@@ -528,6 +546,7 @@ describe('TaskMutationService', () => {
       const taskPath = 'TaskChute/Task/task.md';
       const taskId = 'tc-task-00000000-0000-0000-0000-000000000001';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
         moveToTrash: jest.fn().mockRejectedValue(new Error('trash move failed')),
       };
@@ -535,7 +554,7 @@ describe('TaskMutationService', () => {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
       };
@@ -558,6 +577,7 @@ describe('TaskMutationService', () => {
       const taskPath = 'TaskChute/Task/task.md';
       const taskId = 'tc-task-00000000-0000-0000-0000-000000000001';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
         moveToTrash: jest.fn().mockResolvedValue(undefined),
       };
@@ -565,7 +585,7 @@ describe('TaskMutationService', () => {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
       };
@@ -594,6 +614,7 @@ describe('TaskMutationService', () => {
       const taskId = 'tc-task-00000000-0000-0000-0000-000000000001';
       const trashedPath = '.trash/task.md';
       const vault = {
+        ...onDisk,
         listMarkdownFiles: jest.fn().mockResolvedValue([taskPath]),
         moveToTrash: jest.fn().mockResolvedValue(trashedPath),
         restoreFromTrash: jest.fn().mockResolvedValue(undefined),
@@ -602,7 +623,7 @@ describe('TaskMutationService', () => {
         getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task'),
       };
       const frontmatterService = {
-        parseFrontmatter: jest.fn().mockResolvedValue({
+        parseString: jest.fn().mockReturnValue({
           data: { taskId, isRoutine: false },
         }),
       };
@@ -644,7 +665,7 @@ describe('TaskMutationService', () => {
     it('should accept legacy format taskId in moveToDate validation', async () => {
       const vault = { listMarkdownFiles: jest.fn().mockResolvedValue([]) };
       const pathService = { getTaskFolderPath: jest.fn().mockReturnValue('TaskChute/Task') };
-      const frontmatterService = { parseFrontmatter: jest.fn() };
+      const frontmatterService = { parseString: jest.fn() };
       const dayStateService = {};
 
       const service = new TaskMutationService(

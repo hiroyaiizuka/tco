@@ -32,7 +32,7 @@ export async function remindCommand(
     if (options.clear) {
       await services.frontmatterService.updateFrontmatter(task.filePath, {
         reminder_time: undefined,
-      });
+      }, task.read);
 
       if (options.json) {
         console.log(formatOutput({ success: true, taskId: resolvedTaskId, action: 'clear_reminder', filePath: task.filePath }, true));
@@ -50,7 +50,7 @@ export async function remindCommand(
 
     await services.frontmatterService.updateFrontmatter(task.filePath, {
       reminder_time: normalized,
-    });
+    }, task.read);
 
     if (options.json) {
       console.log(formatOutput({

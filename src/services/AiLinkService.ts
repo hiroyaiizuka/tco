@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { VaultService } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { isAiTask } from '../utils/aiTask.js';
@@ -40,8 +40,8 @@ interface TaskNote {
   title: string;
   /** The plugin's isTaskFile: it lists the note as a task. */
   isTask: boolean;
-  /** The note's text, kept only for the note a command writes. */
-  raw?: string;
+  /** The version read, kept only for the note a command writes. */
+  read?: VaultFileSnapshot;
 }
 
 const SYNC_KEY = 'obsidian_sync';
@@ -207,34 +207,34 @@ export class AiLinkService {
    * read back as the plugin reads it (readAiTaskLink), so one the plugin would not take is never written.
    */
   private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
-    const raw = note.raw!;
-    const parts = splitNote(raw);
+    const read = note.read!;
+    const parts = splitNote(read.content);
     const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
     if (value !== undefined && !isDeepStrictEqual(linked, value)) {
       throw new TcoError('io_error', `tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
-    const changed = next !== raw;
-    if (changed) await this.vault.writeFile(note.filePath, next);
+    const changed = next !== read.content;
+    if (changed) await this.vault.writeFileIfUnchanged(note.filePath, next, read);
     return { changed, linked };
   }
 
   /**
    * The notes in the task folder, in folder order (one that cannot be read is skipped), each read
-   * once: the first with `taskId` keeps its text for the write. `untilFound` stops at that note.
+   * once: the first with `taskId` keeps the version read for the write. `untilFound` stops at that note.
    */
   private async taskNotes(taskId: string, untilFound = false): Promise<TaskNote[]> {
     const notes: TaskNote[] = [];
     let found = false;
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      const raw = await this.vault.readFile(filePath).catch(() => null);
-      if (raw === null) continue;
-      const note = readNote(filePath, raw);
+      const read = await this.vault.readFileWithSnapshot(filePath).catch(() => null);
+      if (read === null) continue;
+      const note = readNote(filePath, read.content);
       notes.push(note);
       if (!found && note.frontmatter.taskId === taskId) {
         found = true;
-        note.raw = raw;
+        note.read = read;
         if (untilFound) break;
       }
     }

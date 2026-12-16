@@ -222,6 +222,7 @@ describe('tco start while others write the timers (LEV-521)', () => {
             `the timer it had started is no longer in ${RUNNING}. ` +
             `Look at "tco list ${task.madeDay}" and start the task again.`,
           code: 'conflict',
+          reason: 'note_changed',
         },
       });
       expect(timers(box)).toEqual([otherTimer(task.today)]);
@@ -242,6 +243,7 @@ describe('tco start while others write the timers (LEV-521)', () => {
             `(the timer it had started is no longer in ${RUNNING}, but a timer of ${task.taskId} that this start did not add is there. ` +
             `tco left that timer as it is, and did not move ${task.notePath}. See "tco list ${task.today}".)`,
           code: 'conflict',
+          reason: 'note_changed',
         },
       });
       expect(timers(box)).toEqual([theirs]);

@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import type { VaultService } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import { readGrayMatter } from '../utils/grayMatter.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
@@ -58,15 +58,15 @@ export class FrontmatterService {
    * Re-serializing the whole block (gray-matter) turned an unquoted date the
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
-   * Writes nothing when every key already holds its value.
+   * Writes nothing when every key already holds its value, and fails when the note is not the version `read` any more.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
+    read: VaultFileSnapshot,
   ): Promise<void> {
-    const raw = await this.vault.readFile(vaultRelativePath);
-    const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
+    const next = setFrontmatterKeys(read.content, Object.entries(updates));
+    if (next !== read.content) await this.vault.writeFileIfUnchanged(vaultRelativePath, next, read);
   }
 
   /**

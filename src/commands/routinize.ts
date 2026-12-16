@@ -205,7 +205,7 @@ export async function routinizeCommand(
     }
     if (options.end) updates.routine_end = options.end;
 
-    await services.frontmatterService.updateFrontmatter(task.filePath, updates);
+    await services.frontmatterService.updateFrontmatter(task.filePath, updates, task.read);
 
     if (options.json) {
       console.log(formatOutput({

@@ -188,7 +188,7 @@ export class TaskEditService {
       throw new TcoError('conflict', 'A task cannot be its own parent.');
     }
 
-    const raw = await this.vault.readFile(task.filePath);
+    const raw = task.read.content;
     if (request.parent !== undefined) {
       assertObsidianEditTarget(raw, taskId);
     }
@@ -293,7 +293,7 @@ export class TaskEditService {
             : !isDeepStrictEqual(before[key], after[key])));
     if (body !== note.body) changed.push('body');
     const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
-    if (next !== raw) await this.vault.writeFile(task.filePath, next);
+    if (next !== raw) await this.vault.writeFileIfUnchanged(task.filePath, next, task.read);
 
     return {
       taskId,

@@ -5,26 +5,28 @@ import { Sandbox } from './tco';
 
 /**
  * Loaded into tco before dist/tco.js. Another writer adds OTHER to NOTE, in place as Obsidian does: right after tco's
- * read number CUT of the note came back, or, with CUT=temp, right after tco wrote the temp file that is to replace it.
- * READS gets a line for each read before that temp file: the reads after it are the last comparison, right before the rename.
+ * look number CUT at the note (a stat or a read) came back, or, with CUT=temp, right after tco wrote the temp file that
+ * is to replace it. LOOKS gets a line for each look before that temp file: the ones after it are the last comparison.
  */
 const PRELOAD = `
 const fsp = require('node:fs/promises');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readFile, writeFile } = fsp;
-const { NOTE, CUT, OTHER, READS } = process.env;
-let reads = 0;
+const { readFile, stat, writeFile } = fsp;
+const { NOTE, CUT, OTHER, LOOKS } = process.env;
+let looks = 0;
 let written = false;
 const other = () => fs.appendFileSync(NOTE, OTHER);
-fsp.readFile = async (file, ...rest) => {
-  const text = await readFile(file, ...rest);
-  if (path.basename(String(file)) !== path.basename(NOTE) || written) return text;
-  reads += 1;
-  fs.appendFileSync(READS, 'read\\n');
-  if (String(reads) === CUT) other();
-  return text;
+const looking = real => async (file, ...rest) => {
+  const seen = await real(file, ...rest);
+  if (path.basename(String(file)) !== path.basename(NOTE) || written) return seen;
+  looks += 1;
+  fs.appendFileSync(LOOKS, 'look\\n');
+  if (String(looks) === CUT) other();
+  return seen;
 };
+fsp.readFile = looking(readFile);
+fsp.stat = looking(stat);
 fsp.writeFile = async (file, ...rest) => {
   await writeFile(file, ...rest);
   if (!path.basename(String(file)).startsWith('.' + path.basename(NOTE) + '.tmp-')) return;
@@ -75,15 +77,15 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     ['Task', 'Log'].flatMap(folder => readdirSync(sandbox.path('TaskChute', folder))).filter(name => name.startsWith('.'));
 
   /** Run the command on `text` with the other writer at `cut` ('0': never). */
-  const run = (text: string, args: string[], cut: string): { status: number | null; body: Record<string, unknown>; reads: number } => {
+  const run = (text: string, args: string[], cut: string): { status: number | null; body: Record<string, unknown>; looks: number } => {
     const preload = join(sandbox.root, 'preload.cjs');
-    const reads = join(sandbox.root, 'reads');
+    const looks = join(sandbox.root, 'looks');
     writeFileSync(preload, PRELOAD);
-    writeFileSync(reads, '');
+    writeFileSync(looks, '');
     writeFileSync(sandbox.path(...NOTE), text);
-    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: sandbox.path(...NOTE), CUT: cut, OTHER, READS: reads };
+    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: sandbox.path(...NOTE), CUT: cut, OTHER, LOOKS: looks };
     const result = sandbox.runWithEnv(env, ...args, '--json');
-    return { status: result.status, body: JSON.parse(result.stdout) as Record<string, unknown>, reads: readFileSync(reads, 'utf8').split('\n').length - 1 };
+    return { status: result.status, body: JSON.parse(result.stdout) as Record<string, unknown>, looks: readFileSync(looks, 'utf8').split('\n').length - 1 };
   };
   const fresh = (): void => {
     sandbox.dispose();
@@ -106,10 +108,10 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     expect(hidden()).toEqual([]);
   });
 
-  it.each(COMMANDS)('%s keeps the other writer\'s text, whichever read of the note it comes after', (_name, text, args, writes) => {
-    const { reads } = run(text, args, '0');
+  it.each(COMMANDS)('%s keeps the other writer\'s text, whichever look at the note it comes after', (_name, text, args, writes) => {
+    const { looks } = run(text, args, '0');
     const outcomes: string[] = [];
-    for (let nth = 1; nth <= reads; nth += 1) {
+    for (let nth = 1; nth <= looks; nth += 1) {
       fresh();
       const { status, body } = run(text, args, String(nth));
       if (status === 0) {
@@ -122,8 +124,8 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
       expect(hidden()).toEqual([]);
       outcomes.push(status === 0 ? 'written on the new text' : 'refused');
     }
-    // At the latest, the read the text to write is made from.
-    expect(outcomes.slice(-1)).toEqual(['refused']);
+    // First, tco has read no text yet; last, it has the text it will write.
+    expect([outcomes[0], outcomes.at(-1)]).toEqual(['written on the new text', 'refused']);
   }, 60_000);
 
   describe('what move and start write besides the note', () => {
@@ -135,7 +137,7 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     it('move puts the days back as they were, and says so', () => {
       const { body } = run(ROUTINE, moveArgs, 'temp');
 
-      expect(body.error).toContain(`its changes to the state of ${TODAY} and ${YESTERDAY} were put back`);
+      expect(body.error).toContain(`Nothing was moved: tco put the state of ${TODAY} and ${YESTERDAY} back as it was.`);
       const today = days()[TODAY];
       expect([today.hiddenRoutines, today.slotOverrides]).toEqual([[], {}]);
       for (const day of [YESTERDAY, TODAY]) {
@@ -145,7 +147,8 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     });
 
     it('move writes nothing at all when the note changed before it began', () => {
-      const { body } = run(ROUTINE, moveArgs, '1');
+      // tco finds the note by a stat, a read and a stat.
+      const { body } = run(ROUTINE, moveArgs, '3');
 
       expect(body).toEqual(refused);
       expect(existsSync(log(`${TODAY.slice(0, 7)}-state.json`))).toBe(false);
