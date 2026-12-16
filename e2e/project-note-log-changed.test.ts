@@ -32,12 +32,12 @@ describe('a project note another writer changes while tco is copying a comment i
   };
   afterEach(() => box.dispose());
 
-  const run = (args: string[], cut: string, act = ''): { status: number | null; body: Record<string, unknown>; looks: number } => {
+  const run = (args: string[], cut: string, act = '', more: Record<string, string> = {}): { status: number | null; body: Record<string, unknown>; looks: number } => {
     const preload = join(box.root, 'preload.cjs');
     const looks = join(box.root, 'looks');
     writeFileSync(preload, PRELOAD);
     writeFileSync(looks, '');
-    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: box.path(PROJECT), CUT: cut, OTHER, LOOKS: looks, ACT: act };
+    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: box.path(PROJECT), CUT: cut, OTHER, LOOKS: looks, ACT: act, ...more };
     const { status, stdout } = box.runWithEnv(env, ...args, '--json');
     return { status, body: JSON.parse(stdout) as Record<string, unknown>, looks: readFileSync(looks, 'utf8').split('\n').length - 1 };
   };
@@ -81,6 +81,19 @@ describe('a project note another writer changes while tco is copying a comment i
     expect(copies()).toEqual(savedAnd(saved));
     expect(readdirSync(box.path('TaskChute/Projects')).filter(name => name.startsWith('.'))).toEqual([]);
   }, 60_000);
+
+  it.each(COMMANDS)('%s only plans the copy under --dry-run and TCO_READONLY, however often the note changes', (_name, _saved, before, args) => {
+    prepare(before);
+    const plannedWrites = expect.arrayContaining([expect.objectContaining({ op: 'write', path: expect.stringMatching(/Project - Log\.md$/u) })]);
+
+    const dryRun = run([...args(taskId), '--dry-run'], 'every');
+    const readonly = run(args(taskId), 'every', '', { TCO_READONLY: '1' });
+
+    expect(dryRun).toMatchObject({ status: 0, body: { success: true, dryRun: true, plannedWrites } });
+    expect(readonly).toMatchObject({ status: 1, body: { success: false, code: 'readonly', error: 'TCO_READONLY is set; refusing to write', plannedWrites } });
+    expect(text()).toBe(BEFORE + OTHER.repeat(dryRun.looks + readonly.looks));
+    expect(copies()).toEqual({});
+  }, 30_000);
 
   describe.each(COMMANDS)('%s, tried again', (_name, saved, before, args) => {
     beforeEach(() => prepare(before));

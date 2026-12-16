@@ -46,10 +46,10 @@ describe('a note whose text tco can read, but not its modification time (CLI E2E
 
   afterEach(() => sandbox.dispose());
 
-  const run = (stats: string, args: string[], note = NOTE): { status: number | null; body: Record<string, unknown> } => {
+  const run = (stats: string, args: string[], note = NOTE, more: Record<string, string> = {}): { status: number | null; body: Record<string, unknown> } => {
     const preload = join(sandbox.root, 'preload.cjs');
     writeFileSync(preload, PRELOAD);
-    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: note, STATS: stats };
+    const env = { NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, NOTE: note, STATS: stats, ...more };
     const result = runTco(sandbox, [...args, '--json'], '', env);
     return { status: result.status, body: JSON.parse(result.stdout) as Record<string, unknown> };
   };
@@ -100,6 +100,28 @@ describe('a note whose text tco can read, but not its modification time (CLI E2E
   describe.each(['EIO ok', 'EIO NaN'])('a note read without its modification time, the stats being %s', stats => {
     it.each(WRITES)('%s writes nothing over it', (_name, args) => refuses(stats, ID, args, CHANGED));
   });
+
+  it.each([
+    ['comment', [], ['comment', ID, 'メモ']],
+    ['stop --comment', [], ['stop', ID, '--comment', 'メモ', '--focus', '4', '--energy', '2']],
+    ['review --comment', ['stop', ID], ['review', ID, '--comment', 'メモ']],
+  ])('%s only plans the copy of the comment into such a project note under --dry-run and TCO_READONLY', (_name, before, args) => {
+    const project = 'Project - 記録.md';
+    mkdirSync(sandbox.path('TaskChute', 'Projects'), { recursive: true });
+    writeFileSync(sandbox.path('TaskChute', 'Projects', project), '## ログ\n');
+    writeFileSync(sandbox.path('TaskChute', 'Task', NOTE), TEXT.replace('tags:', 'project: "[[Project - 記録]]"\ntags:'));
+    if (before.length > 0) expect(run('ok', before).status).toBe(0);
+    const left = files();
+    const plannedWrites = expect.arrayContaining([expect.objectContaining({ op: 'write', path: expect.stringMatching(/Project - 記録\.md$/u) })]);
+
+    for (const stats of ['NaN', 'EIO', 'ok NaN']) {
+      expect({ stats, ...run(stats, [...args, '--dry-run'], project) })
+        .toMatchObject({ stats, status: 0, body: { success: true, dryRun: true, plannedWrites } });
+      expect({ stats, ...run(stats, args, project, { TCO_READONLY: '1' }) })
+        .toMatchObject({ stats, status: 1, body: { success: false, code: 'readonly', plannedWrites } });
+    }
+    expect(files()).toEqual(left);
+  }, 30_000);
 
   describe('a goal, project or AI instructions note', () => {
     const GOALS = 'TaskChute/Goals';

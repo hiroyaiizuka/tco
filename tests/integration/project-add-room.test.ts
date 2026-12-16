@@ -133,6 +133,22 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect(await tree()).toEqual(before);
   });
 
+  it('keeps a file of the room another writer changed when it undoes, and names it', async () => {
+    const createFile = VaultService.prototype.createFile;
+    const agents = `${ROOMS}/Project - Launch/AGENTS.md`;
+    jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path, content) {
+      if (!path.endsWith('Project - Launch.md')) return createFile.call(this, path, content);
+      await box.write(agents, 'TEAM');
+      return false;
+    });
+
+    const failed = await tco('project', 'add', 'Launch');
+
+    expect(failed.body).toMatchObject({ code: 'io_error', error: expect.stringContaining(agents) });
+    expect(await box.readText(agents)).toBe('TEAM');
+    expect(await tree(`${ROOMS}/Project - Launch`)).toEqual([`${agents} "TEAM"`]);
+  });
+
   it('leaves a folder another writer made while it ran when it undoes', async () => {
     // Seen missing when checked, there by the time tco makes them.
     const prototype = VaultService.prototype as unknown as { missingFolders(this: VaultService, dir: string): string[] };
@@ -165,7 +181,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
 
     const room = `${ROOMS}/Project - Launch`;
     expect(failed.body.error).toBe(`${room}/MEMORY.md appeared while the project was being made; run the command again. ` +
-      'What this run made could not all be removed; remove these by hand before running it again: ' +
+      'What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ' +
       `${room}/CLAUDE.md, ${room}/AGENTS.md, ${room}, ${ROOMS}, TaskChute/AI`);
     expect((await stat(join(box.vault, room, 'AGENTS.md'))).isFile()).toBe(true);
   });

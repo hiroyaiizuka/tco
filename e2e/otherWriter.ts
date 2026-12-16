@@ -1,7 +1,7 @@
 /**
  * Loaded into tco before dist/tco.js. Another writer adds OTHER to NOTE, in place as Obsidian does: right after tco's
  * look number CUT at the note (a stat or a read) came back, or, with CUT=temp, right after tco wrote the temp file that
- * is to replace it, or, with CUT=stdin, when tco turns to its stdin. LOOKS gets a line for each look before that temp
+ * is to replace it, or, with CUT=every, after every look, or, with CUT=stdin, when tco turns to its stdin. LOOKS gets a line for each look before that temp
  * file: the ones after it are the last comparison. ACT, when given, is what the other writer does instead. With
  * CUT=list<n> the note is away only while tco lists its folder the nth time.
  */
@@ -27,7 +27,7 @@ const looking = real => async (file, ...rest) => {
   if (path.basename(String(file)) !== path.basename(NOTE) || written) return seen;
   looks += 1;
   fs.appendFileSync(LOOKS, 'look\\n');
-  if (String(looks) === CUT) other();
+  if (CUT === 'every' || String(looks) === CUT) other();
   return seen;
 };
 let lists = 0;

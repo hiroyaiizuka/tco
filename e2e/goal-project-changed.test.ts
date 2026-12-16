@@ -336,6 +336,93 @@ describe('a goal, project or AI instructions note another writer changes while t
     });
   });
 
+  describe.each([
+    ['a new room', 'Plain', ['project', 'edit', 'Plain', '--instructions', 'new rules'], 'new rules\n'],
+    ['a new room for old instructions', 'Legacy', MIGRATE, 'new rules\n'],
+  ])('%s that is taken back', (_what, name, args, mine) => {
+    const room = `${ROOMS}/Project - ${name}`;
+    const inRoom = (act: string): string => `const room = path.join(process.env.TCO_VAULT_PATH, ${JSON.stringify(room)}); ${act} fs.appendFileSync(NOTE, OTHER_TEXT);`
+      .replace('OTHER_TEXT', JSON.stringify(OTHER));
+
+    it('keeps the file another writer changed, and says to look at it', () => {
+      const before = files();
+
+      const { status, body } = run(project(name), args, 'temp', inRoom('fs.appendFileSync(path.join(room, "AGENTS.md"), "TEAM\\n");'));
+
+      expect({ status, body }).toEqual({ status: 1, body: failed(project(name), 'Look at what is there now', `${room}/AGENTS.md`) });
+      expect(body.error).not.toMatch(/by hand|Nothing this run made is left/u);
+      const { [`${room}/AGENTS.md`]: agents, ...rest } = files();
+      expect(agents.endsWith(`${mine}TEAM\n`)).toBe(true);
+      expect(rest).toEqual({ ...before, [project(name)]: VAULT[project(name)] + OTHER });
+    });
+
+    it('keeps the file another writer wrote over with a text of their own, and the one they added', () => {
+      const before = files();
+
+      const { status, body } = run(project(name), args, 'temp', inRoom(
+        'fs.writeFileSync(path.join(room, "CLAUDE.md"), "theirs"); fs.writeFileSync(path.join(room, "sources", "Extra.md"), "extra");'));
+
+      expect({ status, body }).toEqual({ status: 1, body: failed('Look at what is there now', `${room}/CLAUDE.md`, `${room}/sources`) });
+      expect(files()).toEqual({
+        ...before, [project(name)]: VAULT[project(name)] + OTHER, [`${room}/CLAUDE.md`]: 'theirs', [`${room}/sources/Extra.md`]: 'extra',
+      });
+    });
+  });
+
+  describe('an instructions note tco reads for more than one reason is read once', () => {
+    const settings = (goalsFolder: string): void =>
+      writeFileSync(sandbox.path('.obsidian/plugins/taskchute-plus/data.json'), JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder }));
+    const EDIT_ROOM = ['project', 'edit', 'Room', '--instructions', 'new rules'];
+    const linked = (): void => {
+      symlinkSync(sandbox.path(ROOMS), sandbox.path('goalsLink'), 'junction');
+      writeFileSync(sandbox.path(project('AAA')), '---\nai_instructions: "[[goalsLink/Project - Room/AGENTS]]"\n---\n');
+    };
+    /** The vault's files, each under its real path only: some versions of Node list what is behind the link too. */
+    const realFiles = (): Record<string, string> => Object.fromEntries(Object.entries(files()).filter(([path]) => !path.startsWith('goalsLink/')));
+    const mixed = (): void => writeFileSync(sandbox.path(project('Mix')), '---\nai_instructions: "[[Goal - B]]"\n---\n');
+
+    it.each<[what: string, note: string, args: string[], prepare: () => void]>([
+      ['under another name, through a link', AGENTS, EDIT_ROOM, linked],
+      ['under another name, and as a goal', AGENTS, EDIT_ROOM, () => {
+        linked();
+        settings('goalsLink');
+      }],
+      ['as a goal, in the folder of the rooms', AGENTS, EDIT_ROOM, () => settings(ROOMS)],
+      ['as the goal the project is given', goal('B'), ['project', 'edit', 'Mix', '--goal', 'B', '--instructions', 'new rules'], mixed],
+    ])('%s: whichever look at it another writer comes after, what they wrote stays', (_what, note, args, prepareVault) => {
+      prepareVault();
+      const looks = looksAt(note, args);
+      expect(files()[note]).toContain('new rules');
+      expect(looks).toBeGreaterThan(2);
+      for (const cut of [...Array.from({ length: looks }, (_, at) => String(at + 1)), 'temp']) {
+        fresh();
+        prepareVault();
+        const before = realFiles();
+        const { status, body } = run(note, args, cut);
+        expect({ cut, status, body, files: realFiles() }).toEqual({ cut, status: 1, body: refused(note), files: { ...before, [note]: VAULT[note] + OTHER } });
+      }
+    }, 60_000);
+
+    it('from the choice made after stdin on, not the one before it', () => {
+      const args = ['project', 'edit', 'Mix', '--goal', 'B', '--instructions-file', '-'];
+      mixed();
+      expect(run(goal('B'), args, 'stdin', 'fs.writeFileSync(NOTE, "---\\nstatus: hold\\n---\\nbody\\n")', 'from stdin\n')).toMatchObject({ status: 0, body: { success: true } });
+      expect(files()[goal('B')]).toBe('---\nstatus: hold\n---\n\nfrom stdin\n');
+
+      fresh();
+      mixed();
+      const { looks } = run(goal('B'), args, '0', '', 'from stdin\n');
+      // The first two are of the goal as it was chosen before stdin.
+      expect(looks).toBeGreaterThan(4);
+      for (let nth = 3; nth <= looks; nth += 1) {
+        fresh();
+        mixed();
+        const { status, body } = run(goal('B'), args, String(nth), '', 'from stdin\n');
+        expect({ nth, status, body, note: files()[goal('B')] }).toEqual({ nth, status: 1, body: refused(goal('B')), note: VAULT[goal('B')] + OTHER });
+      }
+    }, 60_000);
+  });
+
   it('project edit reads its stdin before the notes, so a note that changes meanwhile is the one it edits', () => {
     const args = ['project', 'edit', 'Room', '--status', 'done', '--instructions-file', '-'];
 
