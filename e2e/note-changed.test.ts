@@ -7,13 +7,14 @@ import { runTco, Sandbox } from './tco';
  * Loaded into tco before dist/tco.js. Another writer adds OTHER to NOTE, in place as Obsidian does: right after tco's
  * look number CUT at the note (a stat or a read) came back, or, with CUT=temp, right after tco wrote the temp file that
  * is to replace it, or, with CUT=stdin, when tco turns to its stdin. LOOKS gets a line for each look before that temp
- * file: the ones after it are the last comparison. ACT, when given, is what the other writer does instead.
+ * file: the ones after it are the last comparison. ACT, when given, is what the other writer does instead. With
+ * CUT=list<n> the note is away only while tco lists its folder the nth time.
  */
 const PRELOAD = `
 const fsp = require('node:fs/promises');
 const fs = require('node:fs');
 const path = require('node:path');
-const { readFile, stat, writeFile } = fsp;
+const { readdir, readFile, stat, writeFile } = fsp;
 const { NOTE, CUT, OTHER, LOOKS, ACT } = process.env;
 let looks = 0;
 let written = false;
@@ -33,6 +34,16 @@ const looking = real => async (file, ...rest) => {
   fs.appendFileSync(LOOKS, 'look\\n');
   if (String(looks) === CUT) other();
   return seen;
+};
+let lists = 0;
+fsp.readdir = async (folder, ...rest) => {
+  if (path.basename(String(folder)) !== path.basename(path.dirname(NOTE)) || 'list' + (lists += 1) !== CUT) return readdir(folder, ...rest);
+  fs.renameSync(NOTE, NOTE + '.away');
+  try {
+    return await readdir(folder, ...rest);
+  } finally {
+    fs.renameSync(NOTE + '.away', NOTE);
+  }
 };
 fsp.readFile = looking(readFile);
 fsp.stat = looking(stat);
@@ -72,6 +83,12 @@ const COMMANDS: Case[] = [
   ['ai schedule', AI, ['ai', 'schedule', ID, '--at', '23:59'], /^scheduled_time: '?"?23:59/mu],
   ['start --date <a past day>', DATED, ['start', ID, '--date', YESTERDAY], new RegExp(`^target_date: '${TODAY}'$`, 'mu')],
 ];
+/** It writes nothing in the note, which goes to the trash. */
+const DELETE: Case = ['delete --permanent', DATED, ['delete', ID, '--permanent', '--date', YESTERDAY], /(?!)/u];
+/** The commands that write the note they were pointed at, pointed at it without its taskId. */
+const SELECTED = ['title:下書き', 'running'].flatMap(selector => [...COMMANDS, DELETE]
+  .filter(([name, , args]) => args.includes(ID) && !name.startsWith('start'))
+  .map(([name, text, args, writes]): Case => [`${name}, by ${selector}`, text, args.map(arg => (arg === ID ? selector : arg)), writes]));
 
 describe('a task note another writer changes while tco is writing it (CLI E2E, LEV-535)', () => {
   let sandbox: Sandbox;
@@ -85,6 +102,16 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
   const NOTE = ['TaskChute', 'Task', '下書き.md'];
   const textOf = (): string => readFileSync(sandbox.path(...NOTE), 'utf8');
   const log = (name: string): string => sandbox.path('TaskChute', 'Log', name);
+  const inTasks = (name: string): string => sandbox.path('TaskChute', 'Task', name);
+  /** A file's text, or null when there is none. */
+  const textAt = (path: string): string | null => (existsSync(path) ? readFileSync(path, 'utf8') : null);
+  /** The only timer is the one of the note with that name. */
+  const timerOf = (name: string): void => {
+    mkdirSync(sandbox.path('TaskChute', 'Log'), { recursive: true });
+    writeFileSync(log('running-task.json'), JSON.stringify([{
+      date: YESTERDAY, taskTitle: '下書き', taskPath: `TaskChute/Task/${name}`, startTime: new Date(NOW).toISOString(), instanceId: 'own', taskId: ID,
+    }]));
+  };
   const hidden = (): string[] =>
     ['Task', 'Log'].flatMap(folder => readdirSync(sandbox.path('TaskChute', folder))).filter(name => name.startsWith('.'));
 
@@ -138,36 +165,89 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
       expect(hidden()).toEqual([]);
       outcomes.push(status === 0 ? 'written on the new text' : 'refused');
     }
-    // The first two looks are of the read that finds the note, which tco repeats on a change within it. From then on
-    // it has the version it writes over, whatever it reads besides; start judges the note again after its list.
-    const found = name.startsWith('start') ? outcomes.findIndex(outcome => outcome === 'refused') : 2;
-    expect(found).toBeGreaterThan(0);
+    // The first look is at the note's modification time, which goes with the text read next: tco writes over no other
+    // version, whatever it reads besides. Only start judges the note again after its list.
+    const found = name.startsWith('start') ? outcomes.findIndex(outcome => outcome === 'refused') : 0;
+    expect([found > 0, outcomes.length > found]).toEqual([name.startsWith('start'), true]);
     expect(outcomes).toEqual(outcomes.map((_, at) => (at < found ? 'written on the new text' : 'refused')));
   }, 60_000);
 
-  it.each(COMMANDS)('%s never turns to another note of the same task once it has read the first', (_name, text, args) => {
-    const pair = ['下書き.md', '下書き 写し.md'];
-    const pathOf = (name: string): string => sandbox.path('TaskChute', 'Task', name);
-    const moved = (): string => sandbox.path('moved.md');
-    const withBoth = (cut: string, target: string): ReturnType<typeof run> => {
-      fresh();
-      for (const name of pair) writeFileSync(pathOf(name), text);
-      return run(text, args, cut, 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"))', '', pathOf(target));
-    };
-    // The one of the two tco writes: the first in the folder's order, or the one a title or a row names.
-    withBoth('0', pair[0]);
-    const [first] = pair.filter(name => readFileSync(pathOf(name), 'utf8') !== text);
-    const [other] = pair.filter(name => name !== first);
-    const { looks } = withBoth('0', first);
+  describe.each([
+    ['moved away', null],
+    ['moved away, with another task\'s note in its place', note().replace(ID, 'tc-task-replaced')],
+  ])('the note %s', (_what, inPlace) => {
+    const MOVE = 'fs.renameSync(NOTE, path.join(NOTE, "../../../moved.md"));';
+    const act = inPlace === null ? MOVE : `${MOVE} fs.writeFileSync(NOTE, ${JSON.stringify(inPlace)});`;
 
-    const outcomes: unknown[] = [];
-    for (let nth = 2; nth <= looks; nth += 1) {
-      const { status, body } = withBoth(String(nth), first);
-      outcomes.push([status, body.code, body.reason, readFileSync(pathOf(other), 'utf8') === text, readFileSync(moved(), 'utf8') === text]);
-    }
-    expect(outcomes.length).toBeGreaterThan(0);
-    expect(outcomes).toEqual(outcomes.map(() => [1, 'conflict', 'note_changed', true, true]));
-  }, 60_000);
+    it.each([...COMMANDS, DELETE])('%s never turns to another note of the same task once it has read the first', (_name, text, args) => {
+      const pair = ['下書き.md', '下書き 写し.md'];
+      const withBoth = (cut: string, target: string): ReturnType<typeof run> => {
+        fresh();
+        for (const name of pair) writeFileSync(inTasks(name), text);
+        return run(text, args, cut, act, '', inTasks(target));
+      };
+      // The one of the two tco writes: the first in the folder's order, or the one a title or a row names.
+      withBoth('0', pair[0]);
+      const [first] = pair.filter(name => textAt(inTasks(name)) !== text);
+      const [other] = pair.filter(name => name !== first);
+      const { looks } = withBoth('0', first);
+
+      const outcomes: unknown[] = [];
+      for (let nth = 2; nth <= looks; nth += 1) {
+        const { status, body } = withBoth(String(nth), first);
+        outcomes.push([status, body.code, body.reason, ...[inTasks(first), inTasks(other), sandbox.path('moved.md')].map(textAt)]);
+      }
+      expect(outcomes.length).toBeGreaterThan(0);
+      expect(outcomes).toEqual(outcomes.map(() => [1, 'conflict', 'note_changed', inPlace, text, text]));
+    }, 60_000);
+  });
+
+  describe('the note a title or a timer chose', () => {
+    const done = (text: string, writes: RegExp): void => {
+      if (textAt(inTasks('下書き.md')) === null) expect(textAt(sandbox.path('.trash', '下書き.md'))).toBe(text);
+      else expect(textOf()).toMatch(writes);
+    };
+
+    it.each(SELECTED)('%s: a copy of it made since, first in the folder\'s order, stays as it is', (_name, text, args, writes) => {
+      const copy = `${text}a copy made meanwhile\n`;
+      timerOf('下書き.md');
+
+      const { status, body } = run(text, args, '2', `fs.writeFileSync(path.join(path.dirname(NOTE), 'AA.md'), ${JSON.stringify(copy)})`);
+
+      expect([status, body.success, textAt(inTasks('AA.md'))]).toEqual([0, true, copy]);
+      done(text, writes);
+    });
+
+    it.each(SELECTED)('%s: another note of the task stays as it is when the chosen one is away for a moment', (name, text, args, writes) => {
+      // The list a title is looked up in is the first one of the folder.
+      const since = name.endsWith('running') ? 1 : 2;
+      const outcomes = [since, since + 1].map(nth => {
+        fresh();
+        timerOf('下書き.md');
+        writeFileSync(inTasks('後の写し.md'), text);
+        const { status, body } = run(text, args, `list${nth}`);
+        expect(textAt(inTasks('後の写し.md'))).toBe(text);
+        if (status === 0) {
+          done(text, writes);
+          return 'written';
+        }
+        expect({ status, body, text: textOf() }).toEqual({ status: 1, body: refused, text });
+        return 'refused';
+      });
+      // Only these list the folder again, for the notes besides the one they write.
+      expect(outcomes).toEqual([name.startsWith('ai ') ? 'refused' : 'written', 'written']);
+    });
+
+    it.each(SELECTED.filter(([name]) => name.endsWith('running')))('%s: is the one the timer names, not the first of its taskId', (_name, text, args, writes) => {
+      writeFileSync(inTasks('AA.md'), text);
+      timerOf('下書き.md');
+
+      const { status, body } = run(text, args, '0');
+
+      expect([status, body.success, textAt(inTasks('AA.md'))]).toEqual([0, true, text]);
+      done(text, writes);
+    });
+  });
 
   it.each([
     ['edit --body-file -', ['edit', ID, '--body-file', '-']],
@@ -183,7 +263,7 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
 
   it('remind keeps a time another writer set in the place of the one tco read', () => {
     const { looks } = run(DATED, ['remind', 'title:下書き', '--time', '09:15'], '0');
-    for (let nth = 3; nth <= looks; nth += 1) {
+    for (let nth = 1; nth <= looks; nth += 1) {
       fresh();
       const act = 'fs.writeFileSync(NOTE, fs.readFileSync(NOTE, "utf8").replace("08:00", "12:34"))';
       expect(run(DATED, ['remind', 'title:下書き', '--time', '09:15'], String(nth), act)).toMatchObject({ status: 1, body: refused });
@@ -192,17 +272,15 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
   });
 
   it('remind running writes only while the note the timer names is as it was read', () => {
-    const timer = { date: TODAY, taskTitle: '下書き', taskPath: NOTE.join('/'), startTime: new Date(NOW).toISOString(), instanceId: 'own', taskId: ID };
     const args = ['remind', 'running', '--time', '09:15'];
     const started = (cut: string): ReturnType<typeof run> => {
       fresh();
-      mkdirSync(sandbox.path('TaskChute', 'Log'), { recursive: true });
-      writeFileSync(log('running-task.json'), JSON.stringify([timer]));
+      timerOf(NOTE[2]);
       return run(DATED, args, cut);
     };
     const { looks, status } = started('0');
     expect(status).toBe(0);
-    for (let nth = 3; nth <= looks; nth += 1) {
+    for (let nth = 1; nth <= looks; nth += 1) {
       expect(started(String(nth))).toMatchObject({ status: 1, body: refused });
       expect(textOf()).toBe(DATED + OTHER);
     }
@@ -234,14 +312,14 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     const trash = (): string[] => (existsSync(sandbox.path('.trash')) ? readdirSync(sandbox.path('.trash')) : []);
     const { looks, status } = run(DATED, args, '0');
     expect([status, trash()]).toEqual([0, [NOTE[2]]]);
-    for (let nth = 3; nth < looks; nth += 1) {
+    for (let nth = 2; nth < looks; nth += 1) {
       fresh();
       expect(run(DATED, args, String(nth), 'fs.writeFileSync(NOTE, fs.readFileSync(NOTE, "utf8").replace(/^taskId: .*$/mu, "taskId: tc-task-other"))'))
         .toMatchObject({ status: 1, body: refused });
       expect(textOf()).toContain('taskId: tc-task-other');
       expect([trash(), existsSync(log(`${TODAY.slice(0, 7)}-state.json`))]).toEqual([[], false]);
     }
-    expect(looks).toBeGreaterThan(3);
+    expect(looks).toBeGreaterThan(2);
   });
 
   describe('what move and start write besides the note', () => {
@@ -263,8 +341,8 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     });
 
     it('move writes nothing at all when the note changed before it began', () => {
-      // tco finds the note by a stat, a read and a stat.
-      const { body } = run(ROUTINE, moveArgs, '3');
+      // tco finds the note by a stat and a read.
+      const { body } = run(ROUTINE, moveArgs, '2');
 
       expect(body).toEqual(refused);
       expect(existsSync(log(`${TODAY.slice(0, 7)}-state.json`))).toBe(false);

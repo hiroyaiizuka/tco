@@ -147,6 +147,26 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual(['Goal - LateRace.md']);
   });
 
+  it('fails to read a file that goes right after its text was read', async () => {
+    const rel = 'TaskChute/Goals/Goal - Read.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+    const realReadFile = fsPromises.readFile;
+    const spy = jest.spyOn(fsPromises, 'readFile').mockImplementationOnce(async (...args) => {
+      const text = await realReadFile(...args);
+      await unlink(join(vaultRoot, rel));
+      return text;
+    });
+
+    try {
+      await expect(vault.readFileWithSnapshot(rel)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('gives the same conflict when the file is removed right after it was found unchanged', async () => {
     const rel = 'TaskChute/Goals/Goal - Removed.md';
     await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');

@@ -30,8 +30,8 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
     beforeEach(() => note(`target_date: '${DAY}'`, 'ai_task: true'));
 
     const changed = { exitCode: 1, body: { success: false, code: 'conflict', reason: 'note_changed', error: CHANGED } };
-    // tco reads the note by a stat, a read and a stat; from then on it judges and writes that version.
-    const loaded = (act: () => void): unknown => after('stat', NOTE, act, 2);
+    // tco reads the note once, with the day; from then on it judges and writes that version.
+    const loaded = (act: () => void): unknown => after('readFile', NOTE, act);
 
     it.each([
       ['linked to a human task', (text: string) => withLine(text, LINK)],
