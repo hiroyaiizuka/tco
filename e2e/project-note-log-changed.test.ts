@@ -147,4 +147,23 @@ describe('a project note another writer changes while tco is copying a comment i
     const logged = box.json<{ executions: Array<{ executionComment: string | null }> }>(...named(body, 'log'));
     expect(logged.body.executions.map(entry => entry.executionComment)).toEqual([COMMENT]);
   }, 30_000);
+
+  it.each([[[]], [['--instance']]])('tco stop names the command that stops the timer, and the comment and levels stay (%j)', given => {
+    prepare([]);
+    const running = box.json<{ tasks: Array<{ taskId: string; instanceId: string }> }>('list').body.tasks.find(row => row.taskId === taskId)!;
+    const instance = given.flatMap(option => [option, running.instanceId]);
+    const { body } = run(['stop', taskId, '--comment', COMMENT, '--focus', '4', '--energy', '3', ...instance], 'temp');
+    const note = text();
+    const timers = (): unknown[] => JSON.parse(text('TaskChute/Log/running-task.json')) as unknown[];
+    expect(timers()).toHaveLength(1);
+
+    const [, stop] = String(body.error).match(/"tco (stop [^"]+)", without --comment/u) ?? [];
+    expect(stop.split(' ').slice(4)).toEqual(instance);
+    const saved = { executionComment: COMMENT, focusLevel: 4, energyLevel: 3 };
+    expect(box.json(...stop.split(' '))).toMatchObject({ status: 0, body: { success: true, ...saved } });
+
+    expect(timers()).toEqual([]);
+    expect(box.json<{ executions: unknown[] }>(...named(body, 'log')).body.executions).toEqual([expect.objectContaining(saved)]);
+    expect(text()).toBe(note);
+  }, 30_000);
 });
