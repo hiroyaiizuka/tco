@@ -140,7 +140,8 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     twoNotes(HUMAN);
     timerOn(FIRST);
 
-    expect(box.json('duplicate', 'running')).toMatchObject({ status: 0, body: { success: true, title: 'Z' } });
+    // The day of the notes, so that midnight may pass before the command runs.
+    expect(box.json('duplicate', 'running', '--date', TODAY)).toMatchObject({ status: 0, body: { success: true, title: 'Z' } });
     const month = JSON.parse(read(`TaskChute/Log/${TODAY.slice(0, 7)}-state.json`)) as { days: Record<string, { duplicatedInstances: Json[] }> };
     expect(month.days[TODAY].duplicatedInstances).toEqual([expect.objectContaining({ originalPath: FIRST })]);
   });
