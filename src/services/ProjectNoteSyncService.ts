@@ -152,7 +152,7 @@ export class ProjectNoteSyncService {
       } catch (err) {
         if (!isNoteChanged(err)) throw err;
         if (left > 1) continue;
-        throw new TcoError('conflict', `${path} kept changing while tco was copying the comment into it, so the comment is not in that note. ${saved}`, { details: NOTE_CHANGED });
+        throw new TcoError('conflict', `${path} kept changing while tco was copying the comment into it, so tco did not write it. ${saved}`, { details: NOTE_CHANGED });
       }
     }
   }
