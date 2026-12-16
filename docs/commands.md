@@ -833,7 +833,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて足せなかった時は、何も書かずに `conflict` です。そのまま打ち直せます。
 - `start`・`stop`・`reset` などのエラーに `Failed to parse …running-task.json` と `Fix or remove the file`、または `must contain a JSON array` が出ても、ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います。`tco list` は exit 0 のままで、実行中と出ないことがあります）。`stop`・`reset` は、実行の記録を書いた後や外した後でこのエラーになることがあるので、打ち直さずに、`kept changing` の `conflict` の時と同じに確かめます（下の `tco stop`）。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
-- 開始する日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（過去の日からの開始では、今日の実行ログも見ます）。もう終えた実行かを確かめられず、始めて止めると、その記録を上書きするためです。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。もう実行中のタスクには、実行ログを読めなくても `alreadyRunning: true` を返します（Obsidian が `taskId` を付けずに記録した、前の日からのタイマーだけは `io_error`）。
+- 開始する日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（過去の日からの開始では、今日の実行ログも見ます）。もう終えた実行かを確かめられず、始めて止めると、その記録を上書きするためです。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。もう実行中のタスクには、実行ログを読めなくても `alreadyRunning: true` を返します（Obsidian が `taskId` を付けずに記録したタイマーだけは `io_error`）。
 - 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
 - `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 - 過去の日から開始する時は、タイマーを先に保存し、保存できた時だけノートを今日へ動かします（`target_date` を今日にします）。予定日の無いタスク・予定日のあるタスク・ルーチンのどれも同じです。

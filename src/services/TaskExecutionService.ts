@@ -132,9 +132,12 @@ export class TaskExecutionService {
     const findRow = async (strictLog: boolean): Promise<TaskInstance | undefined> =>
       (await this.taskLoaderService.loadDay(boardDate, now, { strictLog })).instances
         .find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
-    // A row that runs already is answered without the log; whether to start one goes by it.
-    const shown = await findRow(false);
-    const target = shown?.state === 'running' ? shown : await findRow(true);
+    // Whether to start a row goes by the log; one that runs already is answered without it.
+    const target = await findRow(true).catch(async (err: unknown) => {
+      const shown = await findRow(false);
+      if (shown?.state === 'running') return shown;
+      throw err;
+    });
     if (!target) {
       throw new TcoError('not_found', `Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
     }
