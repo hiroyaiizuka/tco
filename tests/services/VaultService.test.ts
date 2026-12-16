@@ -290,8 +290,12 @@ describe('VaultService', () => {
       const TEXT = '@AGENTS.md\n';
 
       it.each([['linked into place', true], ['written in place, where there are no hard links', false]])('removes the file it made, %s', async (_how, links) => {
-        if (!links) jest.spyOn(fsPromises, 'link').mockRejectedValueOnce(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }));
-        await vault.createFile(FILE, TEXT);
+        const linkSpy = links ? null : jest.spyOn(fsPromises, 'link').mockRejectedValueOnce(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }));
+        try {
+          await vault.createFile(FILE, TEXT);
+        } finally {
+          linkSpy?.mockRestore();
+        }
 
         await vault.removeMadeFile(FILE, TEXT);
 
@@ -302,18 +306,20 @@ describe('VaultService', () => {
         const target = join(vaultRoot, FILE);
         const realOpen = fsPromises.open;
         const realLink = fsPromises.link;
-        const theirs = async (): Promise<void> => {
+        const ways: string[] = [];
+        const theirs = async (way: string): Promise<void> => {
+          ways.push(way);
           await fsPromises.rename(target, `${target}.moved`);
           await writeFile(target, TEXT, 'utf-8');
         };
         const linkSpy = jest.spyOn(fsPromises, 'link').mockImplementation(async (from, to) => {
           if (!links) throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' });
           await realLink(from, to);
-          await theirs();
+          await theirs('linked');
         });
         const openSpy = jest.spyOn(fsPromises, 'open').mockImplementation(async (path, ...rest) => {
           const handle = await realOpen(path, ...rest);
-          if (path === target) await theirs();
+          if (path === target) await theirs('written');
           return handle;
         });
         try {
@@ -322,6 +328,7 @@ describe('VaultService', () => {
           linkSpy.mockRestore();
           openSpy.mockRestore();
         }
+        expect(ways).toEqual([links ? 'linked' : 'written']);
 
         await expect(vault.removeMadeFile(FILE, TEXT)).rejects.toThrow('was changed, moved or removed');
 

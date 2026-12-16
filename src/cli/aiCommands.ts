@@ -124,7 +124,7 @@ export function registerAiCommands(
   // tco ai report [taskId] [--run <runId>] --outcome <outcome> --summary <text> [--artifact <path|URL>]...
   const aiReport = ai
     .command('report')
-    .description('Report once how the work of an AI run ended, for tco show and tco ai logs to read. ' +
+    .description('Report once how the work of an AI run ended, for tco show, tco today and tco ai logs to read. ' +
       'The same report again changes nothing; another one is refused')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (default: TCO_TASK_ID)')
     // A word commander would drop (a summary without its quotes) is a piece of a report that cannot be made again.

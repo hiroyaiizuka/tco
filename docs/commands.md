@@ -124,7 +124,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 ### `tco today` - 今日の全体像
 
-今日のタスク（効くゴール → プロジェクト別の組み分け）、各ゴールの達成ライン要約、実行中のタスク、今日予約されている AI タスクと最新実行結果、前日のやり残し候補タスクを 1 回でまとめて返します。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+今日のタスク（効くゴール → プロジェクト別の組み分け）、各ゴールの達成ライン要約、実行中のタスク、今日予約されている AI タスクと一番新しい実行（ログと AI の報告）、前日のやり残し候補タスクを 1 回でまとめて返します。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
 
 ```bash
 # 今日の全体像を人向け表示で出す
@@ -137,7 +137,11 @@ tco today --json
 - 今日のタスク行は `tco list --json` と同じフィールド（外の予定の目印 `externalSource`・`externalId` も）・同じ並び順（各プロジェクト組の中）で返ります。
 - ゴール機能がオンのときは効くゴール（タスク自身の `goal`、無ければプロジェクトの `goal`）ごとに `compareGoals` 順で並び、ゴールなしの組が末尾に付きます。各ゴールの `purpose` / `successLine` は 160 文字超のとき先頭 160 文字＋`…` に短縮されます。
 - ゴール機能がオフ（`goalFeatureEnabled` がオフ）の Vault でもエラーにせず exit 0（`goalFeature: "off"`）でプロジェクト単位にまとめて返します（人向け表示ではゴール見出しを省きます）。
-- `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と最新実行ログ（`lastRun`）を時刻順に返します。
+- `scheduledAiTasks` は今日が対象日で `obsidian_sync` 連動でない予約済み AI タスク（予定時刻あり・有効）と、その一番新しい実行（`lastRun`。無ければ `null`）を時刻順に返します。
+  - `lastRun` の項目・値・読めない報告の警告は、[`tco show`](#tco-show---タスク-1-つの全容) の `lastAiRun` と同じです。`runId`・`outcome`・`summary`・`artifacts` は [`tco ai report`](commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) の報告で、無ければ `null`・`null`・`[]` です（`runId` はログの `run_id`）。
+  - `status` は AI のプロセスの終わり方で、仕事の結果ではありません。ターミナルで動いた AI が仕事を終えた後にタブを閉じると、`status` は `stopped` になります。仕事の結果は `outcome` で見ます。`outcome` が `null` なら、`status` が何でも、仕事が終わったかは分かりません。
+  - 人向けの表示では、報告がある時だけ、`last: stopped at …` の下に `reported   succeeded: <要約>` の行を出します。
+  - 実行ログのフォルダを読めない時（同じ名前のファイルがある時など）は、stderr に警告を 1 行出し、`lastRun` を `null` にします（exit 0）。ただし、ログのフォルダか、その中の月のフォルダを読む権限が無い時は、ログより先に Vault 全体のノートを一覧する所で止まるので、`tco today` 全体が `code: "io_error"` で失敗します（exit 1）。
 - `yesterdayUnfinished` は、前日 1 日分のやり残しです。`tco list <前日>` にノート自身の行（`isDuplicate` が `false`）が `idle` で出ている、ルーチンでないタスクを返します。日の決め方は `tco list` と同じなので、`target_date` が前日のタスクに加えて、`target_date` が無く前日に作ったタスクも入ります。次のタスクは入りません。
   - 前日か今日の完了ログがあるタスクと、今タイマーが動いているタスク。ただし今日の完了ログは、ログとノートの `taskId` が違えば別のタスクの物と見ます（今日終えて消したタスクと同じ名前で、前日の日付のタスクを作り直した時など）。このため、同期した 2 台が同じノートに別々の `taskId` を付けると、今日終えたタスクが今日の行と `yesterdayUnfinished` の両方に出ることがあります。
   - 今日の一覧に未完了の行があるタスク（今日の一覧に複製した、など）。今日の行は `groups` にあります。
@@ -221,7 +225,11 @@ tco today --json
         "exitCode": 0,
         "costUsd": 0.05,
         "numTurns": 3,
-        "error": null
+        "error": null,
+        "runId": "ai-run-1796806800000-1",
+        "outcome": "succeeded",
+        "summary": "受信箱の 12 件を 3 つに分けた",
+        "artifacts": []
       }
     }
   ],

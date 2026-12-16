@@ -601,6 +601,10 @@ describe('tco today (LEV-473)', () => {
           costUsd: 0.12,
           numTurns: 4,
           error: null,
+          runId: null,
+          outcome: null,
+          summary: null,
+          artifacts: [],
         },
       },
     ]);
@@ -717,21 +721,23 @@ describe('tco today (LEV-473)', () => {
     ]);
   });
 
-  it('warns on stderr and sets lastRun to null when the AI logs path cannot be read as a folder', async () => {
+  it('warns in one line on stderr and sets the lastRun of each task to null when the AI logs path cannot be read as a folder', async () => {
     await enableGoals();
-    await sandbox.write('TaskChute/Task/AI巡回.md', [
-      '---',
-      'taskId: tc-task-ai-perm',
-      'title: AI 巡回',
-      `target_date: ${TODAY}`,
-      'scheduled_time: "10:00"',
-      'ai_task: true',
-      'tags:',
-      '  - task',
-      '---',
-      '',
-    ].join('\n'));
-    // A regular file where TaskChute/AI/Logs folder should be triggers ENOTDIR in AiRunLogService.latestRun
+    for (const [name, taskId] of [['AI巡回', 'tc-task-ai-perm'], ['AI点検', 'tc-task-ai-perm-2']]) {
+      await sandbox.write(`TaskChute/Task/${name}.md`, [
+        '---',
+        `taskId: ${taskId}`,
+        `title: ${name}`,
+        `target_date: ${TODAY}`,
+        'scheduled_time: "10:00"',
+        'ai_task: true',
+        'tags:',
+        '  - task',
+        '---',
+        '',
+      ].join('\n'));
+    }
+    // A regular file where TaskChute/AI/Logs folder should be triggers ENOTDIR in AiRunLogService.latestEntry
     await sandbox.write('TaskChute/AI/Logs', 'not a folder');
     const errorSpy = jest.mocked(console.error);
     errorSpy.mockClear();
@@ -739,9 +745,8 @@ describe('tco today (LEV-473)', () => {
 
     expect(exitCode).toBeUndefined();
     expect(body.success).toBe(true);
-    expect(body.scheduledAiTasks).toHaveLength(1);
-    expect(body.scheduledAiTasks[0].lastRun).toBeNull();
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('cannot read the AI run logs'));
+    expect(body.scheduledAiTasks.map((task: { lastRun: unknown }) => task.lastRun)).toEqual([null, null]);
+    expect(errorSpy.mock.calls).toEqual([[expect.stringMatching(/^Warning: cannot read the AI run logs in [^\n]*$/)]]);
   });
 
   it('deduplicates scheduled AI tasks that share the same taskId across duplicate note files', async () => {

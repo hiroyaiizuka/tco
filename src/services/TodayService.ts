@@ -4,7 +4,7 @@ import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
-import type { AiRunLogService, AiRunSummary } from './AiRunLogService.js';
+import type { LastAiRun, LastAiRunService } from './LastAiRunService.js';
 import type { GoalNote, GoalService, GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectService, ProjectWarning } from './ProjectService.js';
 import type { GoalStatus } from './goalConfig.js';
@@ -68,7 +68,8 @@ export interface TodayScheduledAiTask {
   scheduledTime: string;
   aiHost: string;
   state: 'idle' | 'running' | 'done';
-  lastRun: AiRunSummary | null;
+  /** Its `status` is how the process ended; `outcome`, when there is one, is what became of the work. */
+  lastRun: LastAiRun | null;
 }
 
 export interface TodayUnfinishedTask {
@@ -97,8 +98,8 @@ export interface TodayOverview {
 }
 
 export interface TodayOptions {
-  /** Called once if reading AI run logs fails; the command still returns with `lastRun: null`. */
-  onAiLogError?: (message: string) => void;
+  /** Called for each warning about the AI runs (LastAiRunService); the command still returns. */
+  onAiRunWarning?: (message: string) => void;
 }
 
 type LoadedDay = Awaited<ReturnType<TaskLoaderService['loadDay']>>;
@@ -144,7 +145,7 @@ export class TodayService {
     private readonly dayStateService: DayStateService,
     private readonly executionLogService: ExecutionLogService,
     private readonly runningTaskService: RunningTaskService,
-    private readonly aiRunLogService: AiRunLogService,
+    private readonly lastAiRunService: LastAiRunService,
     private readonly goalService: GoalService,
     private readonly projectService: ProjectService,
   ) {}
@@ -173,7 +174,7 @@ export class TodayService {
       day.dayState,
       todayKey,
       now,
-      options.onAiLogError,
+      options.onAiRunWarning,
     );
     const yesterdayUnfinished = await this.buildYesterdayUnfinished(day, runningRecords, yesterdayKey, now);
 
@@ -302,12 +303,11 @@ export class TodayService {
     dayState: DayState,
     todayKey: string,
     now: Date,
-    onAiLogError?: (message: string) => void,
+    onAiRunWarning?: (message: string) => void,
   ): Promise<TodayScheduledAiTask[]> {
     const notePaths = new Set(tasks.map(task => task.filePath));
     const seen = new Set<string>();
-    let warnedAiLogs = false;
-    const scheduled: TodayScheduledAiTask[] = [];
+    const found: Array<{ task: TaskData; row: Omit<TodayScheduledAiTask, 'lastRun'> }> = [];
 
     for (const task of tasks) {
       if (!isAiTask(task.frontmatter)) continue;
@@ -332,28 +332,23 @@ export class TodayService {
           ? 'done'
           : 'idle';
 
-      let lastRun: AiRunSummary | null = null;
-      try {
-        lastRun = await this.aiRunLogService.latestRun({ filePath: task.filePath, name: task.name });
-      } catch (err) {
-        if (!warnedAiLogs) {
-          warnedAiLogs = true;
-          const msg = err instanceof Error ? err.message : String(err);
-          onAiLogError?.(`Warning: cannot read the AI run logs in ${this.aiRunLogService.logsPath}, so lastRun is null: ${msg}`);
-        }
-      }
-
-      scheduled.push({
-        taskId: task.taskId ?? null,
-        name: task.name,
-        title: displayTitle(task),
-        filePath: task.filePath,
-        scheduledTime,
-        aiHost: aiTaskHost(task.frontmatter),
-        state,
-        lastRun,
+      found.push({
+        task,
+        row: {
+          taskId: task.taskId ?? null,
+          name: task.name,
+          title: displayTitle(task),
+          filePath: task.filePath,
+          scheduledTime,
+          aiHost: aiTaskHost(task.frontmatter),
+          state,
+        },
       });
     }
+
+    const { runs, warnings } = await this.lastAiRunService.lastRunsOf(found.map(({ task }) => task), 'lastRun');
+    for (const warning of warnings) onAiRunWarning?.(warning);
+    const scheduled = found.map(({ row }, i): TodayScheduledAiTask => ({ ...row, lastRun: runs[i] }));
 
     scheduled.sort((a, b) =>
       compareOptionalTime(a.scheduledTime, b.scheduledTime) ||

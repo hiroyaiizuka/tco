@@ -9,6 +9,7 @@ import { listCommand } from '../../src/commands/list';
 import { commentCommand } from '../../src/commands/comment';
 import { reviewCommand } from '../../src/commands/review';
 import { showCommand } from '../../src/commands/show';
+import { todayCommand } from '../../src/commands/today';
 import { resetCommand } from '../../src/commands/reset';
 import { restoreCommand } from '../../src/commands/restore';
 import { deleteCommand } from '../../src/commands/delete';
@@ -156,6 +157,10 @@ export class ExecutionSandbox {
 
   show(taskId: string, now: Date, date?: string): Promise<CommandRun> {
     return this.capture(services => showCommand(services, taskId, { json: true, date }, now));
+  }
+
+  today(now: Date): Promise<CommandRun> {
+    return this.capture(services => todayCommand(services, { json: true }, now));
   }
 
   /** What `tco show` prints without --json. */

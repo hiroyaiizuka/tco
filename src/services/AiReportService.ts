@@ -43,7 +43,7 @@ export interface LoggedRunRef {
   taskId: string | null;
 }
 
-/** What `tco show` and `tco ai logs` add to a run. */
+/** What `tco show`, `tco today` and `tco ai logs` add to a run. */
 export interface AiRunReportFields {
   runId: string | null;
   outcome: AiReportOutcome | null;

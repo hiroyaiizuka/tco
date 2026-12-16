@@ -248,4 +248,39 @@ describe('tco today E2E (LEV-473)', () => {
     expect(human.stdout).not.toContain('Goal:');
     expect(human.stdout).toContain('Project: Solo (todo)');
   });
+
+  it('gives what the AI reported beside a log that says stopped, as tco show does, and only warns of a report it cannot read (LEV-553)', () => {
+    const { today, month } = todayAndYesterday();
+    const taskId = 'tc-task-e2e-reported';
+    const runId = 'ai-run-1772067600000-1';
+    const logPath = `TaskChute/AI/Logs/${month}/${today.replaceAll('-', '')}-090000-digest.md`;
+    const reportPath = `TaskChute/AI/Logs/${runId}.report.json`;
+    writeVaultFile('TaskChute/Task/digest.md',
+      ['---', `taskId: ${taskId}`, `target_date: ${today}`, 'scheduled_time: "18:00"', 'ai_task: true', 'tags:', '  - task', '---', ''].join('\n'));
+
+    const read = () => {
+      const [todayRun, showRun] = [sandbox.run('today', '--json'), sandbox.run('show', taskId, '--json')];
+      expect([todayRun.status, showRun.status]).toEqual([0, 0]);
+      const { scheduledAiTasks: [{ lastRun }] } = JSON.parse(todayRun.stdout) as { scheduledAiTasks: Array<{ lastRun: unknown }> };
+      expect(lastRun).toEqual((JSON.parse(showRun.stdout) as { lastAiRun: unknown }).lastAiRun);
+      expect(todayRun.stderr).toBe(showRun.stderr);
+      return { lastRun, stderr: todayRun.stderr };
+    };
+
+    // The AI reports while it runs; the plugin writes the log once the tab is closed.
+    expect(sandbox.run('ai', 'report', taskId, '--run', runId, '--outcome', 'succeeded', '--summary', '3 件を要約した', '--artifact', 'out/a.md').status).toBe(0);
+    writeVaultFile(logPath, ['---', 'task_path: TaskChute/Task/digest.md', 'task_name: digest', 'host: claude', 'status: stopped', 'mode: terminal',
+      `run_id: ${runId}`, `started_at: "${today}T00:00:00.000Z"`, 'exit_code: 143', '---', ''].join('\n'));
+
+    const log = { logPath, status: 'stopped', mode: 'terminal', startedAt: `${today}T00:00:00.000Z`, endedAt: null, exitCode: 143, costUsd: null, numTurns: null, error: null };
+    expect(read()).toEqual({ lastRun: { ...log, runId, outcome: 'succeeded', summary: '3 件を要約した', artifacts: ['out/a.md'] }, stderr: '' });
+    expect(sandbox.run('today').stdout).toMatch(/ {2}last: stopped at [^\n]*\n {9}reported {3}succeeded: 3 件を要約した\n/);
+
+    writeVaultFile(reportPath, '{');
+    const torn = read();
+    expect(torn.lastRun).toEqual({ ...log, runId, outcome: null, summary: null, artifacts: [] });
+    expect(torn.stderr).toMatch(/^Warning: left out of their runs 1 AI run report\(s\): [^\n]*\n$/);
+    expect(torn.stderr).toContain(reportPath);
+    expect(sandbox.run('today').stdout).not.toContain('reported ');
+  });
 });
