@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { OTHER, PRELOAD } from './otherWriter';
 import { runTco, Sandbox } from './tco';
@@ -366,6 +366,35 @@ describe('a goal, project or AI instructions note another writer changes while t
       expect(files()).toEqual({
         ...before, [project(name)]: VAULT[project(name)] + OTHER, [`${room}/CLAUDE.md`]: 'theirs', [`${room}/sources/Extra.md`]: 'extra',
       });
+    });
+
+    // Another room starts with the same CLAUDE.md, MEMORY.md and sources/, so the text alone does not say whose file it is.
+    it('keeps the link to a file of the same text that another writer put in the place of a file of the room', () => {
+      const CLAUDE = `${ROOMS}/Project - Room/CLAUDE.md`;
+      writeFileSync(sandbox.path(CLAUDE), '@AGENTS.md\n');
+      const before = files();
+
+      const { status, body } = run(project(name), args, 'temp', inRoom(
+        `const claude = path.join(room, "CLAUDE.md"); fs.renameSync(claude, path.join(process.env.TCO_VAULT_PATH, "Moved.md")); fs.symlinkSync(path.join("..", "Project - Room", "CLAUDE.md"), claude);`));
+
+      expect({ status, body }).toEqual({ status: 1, body: failed(project(name), 'Look at what is there now', `${room}/CLAUDE.md`) });
+      expect(lstatSync(sandbox.path(room, 'CLAUDE.md')).isSymbolicLink()).toBe(true);
+      expect(files()).toEqual({
+        ...before, [project(name)]: VAULT[project(name)] + OTHER, 'Moved.md': '@AGENTS.md\n', [`${room}/CLAUDE.md`]: '@AGENTS.md\n',
+      });
+    });
+
+    it('keeps the files of another room of the same texts that another writer put in its place', () => {
+      const before = files();
+
+      const { status, body } = run(project(name), args, 'temp', inRoom(
+        'fs.renameSync(room, path.join(process.env.TCO_VAULT_PATH, "Moved")); fs.cpSync(path.join(process.env.TCO_VAULT_PATH, "Moved"), room, { recursive: true });'));
+
+      expect({ status, body }).toEqual({ status: 1, body: failed(project(name), 'Look at what is there now', `${room}/MEMORY.md`, `${room}/CLAUDE.md`, `${room}/AGENTS.md`) });
+      const made = { 'AGENTS.md': files()['Moved/AGENTS.md'], 'CLAUDE.md': '@AGENTS.md\n', 'MEMORY.md': '' };
+      expect(made['AGENTS.md'].endsWith(mine)).toBe(true);
+      const under = (folder: string): Record<string, string> => Object.fromEntries(Object.entries(made).map(([file, text]) => [`${folder}/${file}`, text]));
+      expect(files()).toEqual({ ...before, [project(name)]: VAULT[project(name)] + OTHER, ...under('Moved'), ...under(room) });
     });
   });
 

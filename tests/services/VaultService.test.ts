@@ -284,6 +284,75 @@ describe('VaultService', () => {
       expect(await readFile(target, 'utf-8')).toBe('{"days":{"2026-12-01":{"comments":[1]}}}');
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-12-state.json']);
     });
+
+    describe('and removeMadeFile to undo it', () => {
+      const FILE = 'TaskChute/Log/CLAUDE.md';
+      const TEXT = '@AGENTS.md\n';
+
+      it.each([['linked into place', true], ['written in place, where there are no hard links', false]])('removes the file it made, %s', async (_how, links) => {
+        if (!links) jest.spyOn(fsPromises, 'link').mockRejectedValueOnce(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }));
+        await vault.createFile(FILE, TEXT);
+
+        await vault.removeMadeFile(FILE, TEXT);
+
+        expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+      });
+
+      it.each([['linked into place', true], ['written in place', false]])('keeps a file of the same text another writer put there while tco made its own, %s', async (_how, links) => {
+        const target = join(vaultRoot, FILE);
+        const realOpen = fsPromises.open;
+        const realLink = fsPromises.link;
+        const theirs = async (): Promise<void> => {
+          await fsPromises.rename(target, `${target}.moved`);
+          await writeFile(target, TEXT, 'utf-8');
+        };
+        const linkSpy = jest.spyOn(fsPromises, 'link').mockImplementation(async (from, to) => {
+          if (!links) throw Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' });
+          await realLink(from, to);
+          await theirs();
+        });
+        const openSpy = jest.spyOn(fsPromises, 'open').mockImplementation(async (path, ...rest) => {
+          const handle = await realOpen(path, ...rest);
+          if (path === target) await theirs();
+          return handle;
+        });
+        try {
+          await vault.createFile(FILE, TEXT);
+        } finally {
+          linkSpy.mockRestore();
+          openSpy.mockRestore();
+        }
+
+        await expect(vault.removeMadeFile(FILE, TEXT)).rejects.toThrow('was changed, moved or removed');
+
+        expect(await readFile(target, 'utf-8')).toBe(TEXT);
+      });
+
+      it('keeps a file it did not make, and one whose file system gives no number to tell it by', async () => {
+        await writeFile(join(vaultRoot, FILE), TEXT, 'utf-8');
+        await expect(vault.removeMadeFile(FILE, TEXT)).rejects.toThrow('was changed, moved or removed');
+
+        const realOpen = fsPromises.open;
+        const realLstat = fsPromises.lstat;
+        const unnumbered = (info: object): never => Object.assign(info, { dev: 0n, ino: 0n }) as never;
+        const spies = [
+          jest.spyOn(fsPromises, 'open').mockImplementation(async (path, ...rest) => {
+            const handle = await realOpen(path, ...rest);
+            const look = handle.stat.bind(handle);
+            handle.stat = (async () => unnumbered(await look({ bigint: true }))) as never;
+            return handle;
+          }),
+          jest.spyOn(fsPromises, 'lstat').mockImplementation((async (path: string) => unnumbered(await realLstat(path, { bigint: true }))) as never),
+        ];
+        try {
+          await vault.createFile('TaskChute/Log/Other.md', TEXT);
+          await expect(vault.removeMadeFile('TaskChute/Log/Other.md', TEXT)).rejects.toThrow('was changed, moved or removed');
+        } finally {
+          for (const spy of spies) spy.mockRestore();
+        }
+        expect((await readdir(join(vaultRoot, 'TaskChute', 'Log'))).sort()).toEqual(['CLAUDE.md', 'Other.md']);
+      });
+    });
   });
 
   describe('writeFile', () => {
