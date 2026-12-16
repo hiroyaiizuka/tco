@@ -5,6 +5,7 @@ import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
+import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -382,7 +383,8 @@ export class TaskExecutionService {
 
   /** A task moved from a past day must not already have run or be running on today's board. */
   private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
-    const { instances, executions } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
+    const { instances, executions, undecided } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
+    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey));
     const rows = instances.filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
@@ -394,7 +396,8 @@ export class TaskExecutionService {
 
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
-    const { instances } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
+    const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
+    refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now)));
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
@@ -477,6 +480,9 @@ function ownTimer(records: RunningTaskRecord[], taskId: string, task?: TaskData)
   return records.find(record => record.taskId === taskId) ??
     (task && records.find(record => !record.taskId && record.taskPath === task.filePath));
 }
+
+const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string): string =>
+  `If it is of ${taskId}, that one is already done. ${runOnceMore(taskId, boardDate, todayKey)}`;
 
 /**
  * How to run a task again the day it already ran: the plugin's "Duplicate

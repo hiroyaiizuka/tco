@@ -1,3 +1,4 @@
+import { refuseUndecidedRun } from './runsOfTasks.js';
 import { noteChanged, type NoteRead, type VaultService } from './VaultService.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import { formatDate, formatTimeHMS } from '../utils/date.js';
@@ -51,6 +52,7 @@ export class AiScheduleService {
     if (readAiTaskLink(task.frontmatter)?.enabled) {
       throw new TcoError('conflict', `${title} is linked to a human task (obsidian_sync); the plugin starts it when that task starts, not by schedule.`);
     }
+    refuseUndecidedRun(day.undecided, taskId, date, `If it is of ${taskId}, the plugin does not start that one again today. Start it in Obsidian.`);
     if (rows.some(row => row.state !== 'idle')) {
       throw new TcoError('conflict', `${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
     }

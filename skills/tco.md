@@ -36,7 +36,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |
 | `not_found` | 対象タスク・ゴール・プロジェクト・ファイル・Vault 等が見つからない | `tco list --json` / `tco goal list --json` / `tco project list --json` / `tco doctor --json` で実在を確かめる |
-| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定） |
+| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定）。`error` が `The run of` で始まる時は、候補の `taskId` で打ち直さず、下の「終えた実行が、どのタスクの物か決められない時」に従う |
 | `readonly` | `TCO_READONLY=1` で書き込みが拒否された（`plannedWrites` 付き） | 書き込みを諦め、読み取りだけで進めるか本人に確認する |
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
@@ -69,6 +69,15 @@ tco move tc-task-xxx --date tomorrow --json
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（実行ログを読めない間も、たいてい見られます。フォルダの権限が無くて `tco today` も `io_error` の時は、次の「比べられない」と同じに扱います）、打ち直す前にもう一度見ます。
   - 最初に打った時の中身が分からず、比べられない。
 - 同じ `error` が出る間は、`tco list`・`tco today`・`tco log` に終えた実行が無くても、「終えていない」と決めません。
+
+### 終えた実行が、どのタスクの物か決められない時（`error` が `The run of` で始まる `ambiguous`）
+
+`tco review`・`tco reset`・`tco start`・`tco ai schedule` で出ます。`taskId` も場所も残っていない古い記録があり、同じ名前のタスクが 2 つ以上あるので、どのタスクが終えた物か分かりません。何も書かずに止まっています。
+
+- 候補の `taskId` で打ち直しません。どれで打っても同じ理由で止まります。`tco list --json` の行に出ている `taskId` も、見せるために付けただけなので、その実行の持ち主の印にはなりません。
+- `error` にある実行の時刻と、候補ごとの場所・予定日を本人に見せて、どのタスクの物かを聞きます。その記録を直す・取り消すのは、本人に Obsidian の画面でしてもらいます。
+- そのタスクのほかの実行を直したい時は、一覧の JSON でその行の `instanceId` を見て、`--instance` に渡します。
+- `tco start` で、本人がまだ終えていないと言った時だけ、`error` に出る 2 行（`tco duplicate` と `tco start --instance`）を打ちます。
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 

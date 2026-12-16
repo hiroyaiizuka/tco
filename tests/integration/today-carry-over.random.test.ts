@@ -134,13 +134,13 @@ describe('tco today yesterdayUnfinished against tco list, over made-up tasks (LE
     const ownRow = new Set(ownRows.map(row => row.filePath));
     const loneDuplicates = new Set(open.map(row => row.filePath).filter(path => !ownRow.has(path)));
     // Finished, and the done row then taken off that day's list (a finished duplicate's, yesterday): the run stays in the
-    // log. One of today with another taskId than the note's is of the task that had the path before.
+    // log. One with another taskId than the note's is of the task that had the path before.
     const ran = (date: string, row: Record<string, unknown>): Array<{ taskId?: string }> =>
       log.taskExecutions[date].filter(run => run.taskPath === row.filePath);
     const ofFormerTask = (run: { taskId?: string }, row: Record<string, unknown>): boolean =>
       Boolean(run.taskId) && Boolean(row.taskId) && run.taskId !== row.taskId;
     const finished = new Set(ownRows
-      .filter(row => ran(YESTERDAY, row).length > 0 || ran(TODAY, row).some(run => !ofFormerTask(run, row)))
+      .filter(row => [YESTERDAY, TODAY].some(date => ran(date, row).some(run => !ofFormerTask(run, row))))
       .map(row => row.filePath));
     const atFormerPath = ownRows.filter(row => ran(TODAY, row).some(run => ofFormerTask(run, row)) && !finished.has(row.filePath));
     const explain = (paths: unknown[]): string[] => paths.map(path => `${String(path)}: ${madeOf.get(String(path))}`);

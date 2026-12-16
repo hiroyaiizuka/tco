@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
 import type { TaskLogEntry } from '../types/index.js';
 import { dayLog, isExecutionLogEntryCompleted, monthDays, type DailySummary, type DayLog } from '../services/DailyLogService.js';
-import { executionTitle, resolveDurationSec, reviewOf } from '../services/TaskStateService.js';
+import { resolveDurationSec, reviewOf } from '../services/TaskStateService.js';
+import { executionTitle } from '../utils/taskTitle.js';
 import { formatDate, resolveDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { formatOutput } from '../utils/output.js';

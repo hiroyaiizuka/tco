@@ -78,6 +78,8 @@ export interface TaskData {
    * birth time, or why a lookup that must read everything could not read it. Never printed.
    */
   fileCreated?: FileCreated;
+  /** A file without a taskId that is no task to the plugin and on no day in `tco list`: only there in the task folder. Never printed. */
+  notATask?: true;
   /** The version of the note these values were read from, when the load was asked for it (loadDay). Never printed. */
   read?: VaultFileSnapshot;
   [key: string]: unknown;

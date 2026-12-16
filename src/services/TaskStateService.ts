@@ -3,28 +3,20 @@ import type {
 } from '../types/index.js';
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
+import { canBeOf } from './notesOfRecords.js';
+import { tasksOfRuns, type UndecidedRun } from './runsOfTasks.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { isFiniteNumber, toFiveScale } from '../utils/number.js';
 import { calculateCrossDayDuration, formatTimeHMS, timeToSeconds } from '../utils/date.js';
+import { titleFromPath } from '../utils/taskTitle.js';
 
 /**
  * How `tco list` decides each row's state, ported from the plugin's board load:
  * done rows from the execution log (TaskLoaderService.loadTodayExecutions /
- * createTaskFromExecutions), then running timers on top
+ * createTaskFromExecutions; where tco differs: docs/architecture.md, LEV-584), then running timers on top
  * (RunningTasksService.restoreForDate).
  */
-
-function titleFromPath(path: string | undefined): string | undefined {
-  const filename = path?.split('/').pop();
-  if (!filename) return undefined;
-  return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
-}
-
-/** The task's title as an execution recorded it: taskTitle, legacy taskName, or the note's file name. */
-export function executionTitle(entry: TaskLogEntry): string | undefined {
-  return text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(text(entry.taskPath));
-}
 
 /** Execution length in seconds: durationSec when the log has it, else stop − start across midnight. */
 export function resolveDurationSec(entry: TaskLogEntry): number | undefined {
@@ -57,9 +49,9 @@ export function isInstanceVisible(instanceId: string, path: string, taskId: stri
 }
 
 /**
- * One done row per execution. Executions are grouped by title as the plugin
- * does; a task file with at least one visible done row is listed only through
- * those rows (no idle row), which is what `processedPaths` returns.
+ * One done row per visible execution, under the task it is of (runsOfTasks.ts). A note with one is listed only through
+ * those rows (no idle row), which is what `processedPaths` returns. `undecided` holds the runs of those rows whose
+ * task the log does not tell: a command that writes by them asks refuseUndecidedRun first.
  */
 export function buildDoneInstances(
   executions: TaskLogEntry[],
@@ -67,57 +59,32 @@ export function buildDoneInstances(
   dateKey: string,
   dayState: DayState,
   sectionConfig: SectionConfigService,
-): { instances: TaskInstance[]; processedPaths: Set<string> } {
+): { instances: TaskInstance[]; processedPaths: Set<string>; undecided: UndecidedRun[] } {
   const instances: TaskInstance[] = [];
   const processedPaths = new Set<string>();
-  const normalized = executions.map(entry => {
-    const taskPath = text(entry.taskPath);
+  const undecided: UndecidedRun[] = [];
+
+  for (const { entry, task, note, mayBeOf } of tasksOfRuns(executions, tasks)) {
+    const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
+    if (!isInstanceVisible(instanceId, task.filePath, task.taskId, dayState)) continue;
     const rawSlot = text(entry.slotKey);
-    return {
-      entry,
-      taskPath,
-      taskTitle: executionTitle(entry) ?? 'Untitled task',
+    instances.push({
+      task,
+      instanceId,
+      state: 'done',
       slotKey: rawSlot && sectionConfig.isValidSlotKey(rawSlot)
         ? rawSlot
         : sectionConfig.calculateSlotKeyFromTime(text(entry.startTime)) ?? 'none',
-    };
-  });
-
-  const seenTitles = new Set<string>();
-  for (const { taskTitle, taskPath } of normalized) {
-    if (seenTitles.has(taskTitle)) continue;
-    seenTitles.add(taskTitle);
-
-    const file = tasks.find(task => (taskPath && task.filePath === taskPath) || task.name === taskTitle);
-    const group = normalized.filter(execution => execution.taskTitle === taskTitle);
-    const task: TaskData = file ?? {
-      filePath: group[0].taskPath ?? `${taskTitle}.md`,
-      frontmatter: {},
-      name: taskTitle,
-      taskId: text(group[0].entry.taskId),
-    };
-
-    let created = 0;
-    for (const execution of group) {
-      const instanceId = text(execution.entry.instanceId) ??
-        generateInstanceId(task.taskId || task.filePath, dateKey);
-      if (!isInstanceVisible(instanceId, task.filePath, task.taskId, dayState)) continue;
-      instances.push({
-        task,
-        instanceId,
-        state: 'done',
-        slotKey: execution.slotKey,
-        date: dateKey,
-        startTime: text(execution.entry.startTime),
-        stopTime: text(execution.entry.stopTime),
-        durationSec: resolveDurationSec(execution.entry),
-        ...reviewOf(execution.entry),
-      });
-      created += 1;
-    }
-    if (created > 0 && file) processedPaths.add(file.filePath);
+      date: dateKey,
+      startTime: text(entry.startTime),
+      stopTime: text(entry.stopTime),
+      durationSec: resolveDurationSec(entry),
+      ...reviewOf(entry),
+    });
+    if (note) processedPaths.add(note.filePath);
+    if (mayBeOf) undecided.push({ entry, instanceId, mayBeOf });
   }
-  return { instances, processedPaths };
+  return { instances, processedPaths, undecided };
 }
 
 /** Plugin RunningTasksService.restoreForDate › isHiddenRecord. */
@@ -274,7 +241,7 @@ export function restoreDuplicatedInstances(
       continue;
     }
 
-    const file = tasks.find(task => task.filePath === originalPath);
+    const file = tasks.find(task => task.filePath === originalPath && canBeOf({ taskId: entry.originalTaskId }, task));
     const base: TaskData = file
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };

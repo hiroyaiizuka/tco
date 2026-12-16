@@ -6,6 +6,7 @@ import {
   revalidateResolvedTaskActions, type PendingTaskAction, type TaskActionToken,
 } from '../services/taskActionInput.js';
 import { PARENT_TASK_KEY } from '../services/goalConfig.js';
+import { canBeOf } from '../services/notesOfRecords.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { assertObsidianEditTarget, chooseParentTask, revalidateParentTaskChoice } from '../services/taskParent.js';
 import type { FoundTask } from '../services/TaskMutationService.js';
@@ -113,7 +114,7 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
   let rows: Array<{ state: string }>;
   try {
     rows = (await services.taskLoaderService.loadTasksForDate(formatDate(now), now))
-      .filter(instance => instance.task.filePath === result.filePath);
+      .filter(({ task }) => task.filePath === result.filePath && canBeOf({ taskId: result.taskId }, task));
   } catch {
     // The note is already written: say what may happen rather than report a failure.
     return `tco could not read today's board; if this task is on today and its scheduled_time ${time} has passed, ` +

@@ -83,7 +83,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `code` | 主な発生条件 |
 | --- | --- |
 | `not_found` | タスク・ゴール・プロジェクト・スキル・レシピ・入力ファイル・Vault が見つからない、`running` が 0 件 |
-| `ambiguous` | `running` / `title:` / ゴール / プロジェクトが 2 件以上一致（`candidates` 付き）、複数タイマー／複製で `--instance` 指定が必要 |
+| `ambiguous` | `running` / `title:` / ゴール / プロジェクトが 2 件以上一致（`candidates` 付き）、複数タイマー／複製で `--instance` 指定が必要、[終えた実行が、どのタスクの物か決められない](#終えた実行がどのタスクの物か決められない時)（`candidates` 付き） |
 | `readonly` | `TCO_READONLY=1` により書き込みを拒否（`plannedWrites` 付き） |
 | `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
 | `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report`・`--ai` 無し AI オプション編集 |
@@ -205,6 +205,31 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 - ファイルがまだ無い時（新しい Vault・月の初め）は、エラーではありません。記録が無い日として扱います。`title:` で選ぶ時に見るのは、`--date`・`--from` の日、無ければ今日の月だけで、ほかの月のファイルが読めなくても選べます（過去の日からの `start` は、選んだ後に今日の月も見ます）。
 - `review`・`start`・`reset` のほかのコマンドは、`taskId` か `running` で指せば、実行ログを読めない間も動きます。目印の付いたタスクが既にある `tco add --source` は、親や開始時アクションを見ずに `alreadyExists: true` を返すので、`--parent title:…` を付けていても止まりません。
 
+#### 終えた実行が、どのタスクの物か決められない時
+
+`list`・`today`・`show`・`review`・`reset`・`start`・`ai schedule` は、実行ログの 1 件ごとに、どのタスクの物かを同じ決め方で見ます。記録に `taskId` があれば `taskId` だけで、無ければ記録の場所（`taskPath`）で決めます。同じ名前や同じ場所でも、`taskId` が違うタスクの物とは見ません。
+
+`taskId` が無く、場所も無い（または、その場所にノートがもう無い）古い記録は、名前で決めます。その名前のタスクが 2 つ以上あると決められません。一覧は、そのうちの 1 つの行に出します（Obsidian の画面と同じ行です）。`tco review`・`tco reset`・`tco start`・`tco ai schedule` は、その名前のどのタスクを指しても、何も書かずに `ambiguous` で exit 1 です。ほかの名前のタスクは止まりません。
+
+```json
+{
+  "success": false,
+  "error": "The run of \"定例\" on 2026-03-10 (10:00:00-10:30:00) is logged without a taskId and without a path, so tco cannot tell which of these tasks it is of, and wrote nothing: \"定例\" (tc-task-aaaa1111, TaskChute/Task/定例.md, planned for 2026-03-10), \"定例\" (tc-task-bbbb2222, TaskChute/Task/会議/定例.md, planned for 2026-03-10). Reset it in Obsidian. --instance names another run of the task.",
+  "code": "ambiguous",
+  "candidates": [
+    { "taskId": "tc-task-aaaa1111", "title": "定例", "filePath": "TaskChute/Task/定例.md" },
+    { "taskId": "tc-task-bbbb2222", "title": "定例", "filePath": "TaskChute/Task/会議/定例.md" }
+  ]
+}
+```
+
+- 候補の `taskId` で打ち直しても、同じ理由で断ります。その実行を直すのは、Obsidian の画面で行います。
+- そのタスクのほかの実行は、`--instance <instanceId>`（`tco list --json` の行にあります）で名指しすれば、`review`・`reset` できます。
+- `start` で、まだ終えていないと分かっている時は、エラーに出る 2 行（`tco duplicate` と `tco start --instance`）で複製を始めます。
+- `taskId` の無いノートは `error` にだけ出て、`candidates` には入りません。
+
+---
+
 ## Commands
 
 ### `tco today` - 今日の全体像
@@ -228,11 +253,11 @@ tco today --json
   - 人向けの表示では、報告がある時だけ、`last: stopped at …` の下に `reported   succeeded: <要約>` の行を出します。
   - 実行ログのフォルダを読めない時（同じ名前のファイルがある時など）は、stderr に警告を 1 行出し、`lastRun` を `null` にします（exit 0）。ただし、ログのフォルダか、その中の月のフォルダを読む権限が無い時は、ログより先に Vault 全体のノートを一覧する所で止まるので、`tco today` 全体が `code: "io_error"` で失敗します（exit 1）。
 - `yesterdayUnfinished` は、前日 1 日分のやり残しです。`tco list <前日>` にノート自身の行（`isDuplicate` が `false`）が `idle` で出ている、ルーチンでないタスクを返します。日の決め方は `tco list` と同じなので、`target_date` が前日のタスクに加えて、`target_date` が無く前日に作ったタスクも入ります。次のタスクは入りません。
-  - 前日か今日の完了ログがあるタスクと、今タイマーが動いているタスク。ただし今日の完了ログは、ログとノートの `taskId` が違えば別のタスクの物と見ます（今日終えて消したタスクと同じ名前で、前日の日付のタスクを作り直した時など）。このため、同期した 2 台が同じノートに別々の `taskId` を付けると、今日終えたタスクが今日の行と `yesterdayUnfinished` の両方に出ることがあります。
+  - 前日か今日の完了ログがあるタスクと、今タイマーが動いているタスク。ただし、ログとノートの `taskId` が違えば別のタスクの物と見ます（終えて消したタスクと同じ名前で、前日の日付のタスクを作り直した時など）。このため、同期した 2 台が同じノートに別々の `taskId` を付けると、前日か今日に終えたタスクが `yesterdayUnfinished` にも出ることがあります。
   - 今日の一覧に未完了の行があるタスク（今日の一覧に複製した、など）。今日の行は `groups` にあります。
   - 前日の一覧に、複製だけが未完了で残っているタスク。`tco list <前日>` には出ますが、`yesterdayUnfinished` には出ません。
 - 終えた後に一覧から完了の行を消したタスクも、`yesterdayUnfinished` には出ません（`tco delete` は完了ログを残すためです）。今日終えて今日の行を消したタスクは、ノート自身の日（`target_date`、無ければ作った日）が前日のままなら、前日の一覧には `idle` で出ています。
-- 終えたかどうかは、完了ログ 1 件ごとに、どのノートの物かを 1 つに決めて見ます。ログのパスにあるノートです。ただし、ログの `taskId` を持つノートが別の場所にだけある時（移動・改名の後など）は、そのノートです。表示名では探しません。`tco list` は、表示名が同じノートが 2 つある時や、終えた後にノートを改名した時に、完了の行を別のノートに付けたり付け損ねたりすることがあり（[LEV-517](https://linear.app/leversco/issue/LEV-517)）、その時は `yesterdayUnfinished` と答えが違います。
+- 終えたかどうかは、完了ログ 1 件ごとに、どのノートの物かを 1 つに決めて見ます。ログのパスにあるノートです。ただし、ログの `taskId` を持つノートが別の場所にだけある時（移動・改名の後など）は、そのノートです。表示名では探しません。`tco list` は、終えた後にノートを改名すると、終えた行をそのノートに付けられず、未実行の行も出します（[LEV-517](https://linear.app/leversco/issue/LEV-517)）。`taskId` も場所も無い古い記録は名前で付けます。この 2 つの時は `yesterdayUnfinished` と答えが違います。
 - 完了ログは前日と今日の分だけを見ます。もっと前に終えた `target_date` の無いタスクでも、ノートの作成時刻が前日に変わると（前日に Linux か Windows で `tco edit` をした時など。「`tco list`」の節）、`tco list <前日>` に `idle` で出て、`yesterdayUnfinished` にも入ります。
 - `yesterdayUnfinished` の `targetDate` は、やり残した日です。いつも `yesterdayDate` と同じ日付が入ります。ノートに `target_date` が無いタスクにも入るので、ノートに予定日がある印にはなりません。ノートの予定日は `tco show <taskId> --json` の `targetDate`（無ければ `null`）で確かめます。
 
@@ -909,7 +934,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - `start`・`stop`・`reset` などのエラーに `Failed to parse …running-task.json` と `Fix or remove the file`、または `must contain a JSON array` が出ても、ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います。`tco list` は exit 0 のままで、実行中と出ないことがあります）。`stop`・`reset` は、実行の記録を書いた後や外した後でこのエラーになることがあるので、打ち直さずに、`kept changing` の `conflict` の時と同じに確かめます（下の `tco stop`）。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
 - 開始する日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（過去の日からの開始では、今日の実行ログも見ます）。もう終えた実行かを確かめられず、始めて止めると、その記録を上書きするためです。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。もう実行中のタスクには、`taskId` か `running` で指せば、実行ログを読めなくても `alreadyRunning: true` を返します（`title:` は、どのタスクかを確かめられないので `io_error` です）。前の日から動いている複製は、`--instance` と一緒に `--date <その日>` を付けた時です（付けないと `io_error`。実行ログを読める時も、付けないと `not_found` です）。`taskId` の無いタイマー（古いプラグインの形）は、読めない間は `io_error` です。
-- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない時は、`ambiguous` で同じ 2 行を案内します（[終えた実行が、どのタスクの物か決められない時](#終えた実行がどのタスクの物か決められない時)）。
 - `--instance` を付けなければ、タスクそのものの行（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 - 過去の日から開始する時は、タイマーを先に保存し、保存できた時だけノートを今日へ動かします（`target_date` を今日にします）。予定日の無いタスク・予定日のあるタスク・ルーチンのどれも同じです。
   - タイマーを保存できなかった時（`TaskChute/Log/running-task.json` に書けないなど）は exit 1 です。ノートには触れないので、一覧も目印の照合の答えも、開始の前と同じです。
@@ -1049,7 +1074,7 @@ tco review tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-
 
 - `--comment`・`--focus`・`--energy` のどれか 1 つは必須。指定した物だけ書き換え、指定しない物は今の値を保ちます。`--comment ""` でコメントを空にできます。
 - 0〜5 の整数以外（`6`・`-1`・`1.5` など）は exit 1 で、何も書きません。
-- その日に終えた実行が無ければ exit 1。対象は `tco list` に done で出る実行だけです（Obsidian で消した・隠した実行には付けません）。
+- その日に終えた実行が無ければ exit 1。対象は `tco list` に done で出る実行だけです（Obsidian で消した・隠した実行には付けません）。同じ名前の別のタスクが終えた実行には付けません。どのタスクの物か決められない時は `ambiguous` です（[終えた実行が、どのタスクの物か決められない時](#終えた実行がどのタスクの物か決められない時)）。
 - その日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（[実行ログを読めない時](#実行ログを読めない時)）。
 - 実行ログには自分の inbox に 1 行足すだけで、プラグインが次に読み込んだときに取り込みます。
 - `--comment` を渡したとき、タスクにプロジェクト（`project_path` または `project`）がつながっていれば、プロジェクトノートの `## ログ` 節にもプラグインと同じ形で書き写します（以前の実行後コメントがあればその場で置換、同じ内容なら書き込みなし、`--comment ""` なら該当エントリと空になったタスク行・日付ブロックを削除し、`## ログ` 見出しが無いノートには空の見出しを作りません）。`--focus`・`--energy` だけのときはプロジェクトノートに触りません。リンク先が見つからない、または旧指示ノートのときはコマンドを失敗させず、`warnings`（人向けは `Warning:` の行）に `project-not-found` を出します。
@@ -1085,7 +1110,7 @@ tco reset tc-task-abc12345 --date 2026-02-26 --instance tc-task-abc12345::2026-0
 
 - 実行中なら `running-task.json` の記録を外し、終えた実行なら自分の inbox に `op: "delete"` の 1 行を足します。プラグインは次に読み込んだとき、その実行を実行ログから外します。
 - 実行中と終えた実行が 1 つずつあれば両方を戻します。終えた実行（または実行中）が 2 つ以上あれば `--instance` が必要で、無ければ exit 1 で候補の instanceId を出します。
-- 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。
+- 未実行しか無ければ何もせず exit 0（`was: "idle"`）。何度打っても同じです。同じ名前の別のタスクが終えた実行は戻しません。どのタスクの物か決められない時は `ambiguous` です（[終えた実行が、どのタスクの物か決められない時](#終えた実行がどのタスクの物か決められない時)）。
 - その日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（タイマーも外しません）。戻す実行を選べないためです。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。
 - その日に削除・非表示にされたタスクは戻さず exit 1（先に `tco restore`）。
 - その日は未実行で、ほかの日（日付をまたいだ実行中）に走っているときは exit 1 でその日付を案内します（`--date` で指定）。

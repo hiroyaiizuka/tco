@@ -5,6 +5,7 @@ import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
+import { refuseUndecidedRun } from './runsOfTasks.js';
 import { isInstanceVisible } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
@@ -53,7 +54,8 @@ export class TaskResetService {
 
   async reset(taskId: string, dateKey: string, now: Date, rawInstanceId?: string): Promise<ResetResult> {
     const instanceId = rawInstanceId?.trim();
-    const { instances, tasks, executions } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
+    const { instances, tasks, executions, undecided } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
+    refuseUndecidedRun(undecided, taskId, dateKey, 'Reset it in Obsidian. --instance names another run of the task.', instanceId);
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const taskPath = tasks.find(task => task.taskId === taskId)?.filePath;
     const targets = await this.pickTargets(taskId, dateKey, rows, taskPath, instanceId);

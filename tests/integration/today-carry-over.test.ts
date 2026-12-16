@@ -73,15 +73,16 @@ const FINISHED_THEN_DELETED: Case[] = [
   { id: 'finished-then-deleted', fields: [DATED], doneOn: TODAY, deletedOn: TODAY, yesterday: ['idle'], today: [], carried: false },
 ];
 
-/**
- * tco list gives the run to another note, or to none (LEV-517): to the first of two notes with one title, though the
- * second was done, and to no note once the one done is renamed. The carry-over goes by the log.
- */
+/** Two notes with one title, the second of them done. */
+const ONE_TITLE: Case[] = [
+  { id: '週報', fields: [DATED], yesterday: ['idle'], today: [], carried: true },
+  { id: '週報2', title: '週報', fields: [DATED], doneOn: YESTERDAY, yesterday: ['done'], today: [], carried: false },
+  { id: '月報', fields: [DATED], yesterday: ['idle'], today: [], carried: true },
+  { id: '月報2', title: '月報', fields: [DATED], doneOn: TODAY, yesterday: ['idle'], today: ['done'], carried: false },
+];
+
+/** tco list gives the run to no note once the one done is renamed (LEV-517). The carry-over goes by the log. */
 const LIST_MISSES_RUN: Case[] = [
-  { id: '週報', fields: [DATED], yesterday: ['done'], today: [], carried: true },
-  { id: '週報2', title: '週報', fields: [DATED], doneOn: YESTERDAY, yesterday: ['idle'], today: [], carried: false },
-  { id: '月報', fields: [DATED], yesterday: ['idle'], today: ['done'], carried: true },
-  { id: '月報2', title: '月報', fields: [DATED], doneOn: TODAY, yesterday: ['idle'], today: [], carried: false },
   { id: 'renamed', ranAs: 'old-name', fields: [DATED], doneOn: YESTERDAY, yesterday: ['done', 'idle'], today: [], carried: false },
 ];
 
@@ -157,14 +158,14 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
     expect(await seen(one)).toEqual({ yesterday: one.yesterday, today: one.today, carried: one.carried });
   });
 
-  it.each(LIST_MISSES_RUN)('$id, its run given to another note: list $yesterday, then $today, carried over $carried', async one => {
-    await putCases(LIST_MISSES_RUN);
+  it.each([...ONE_TITLE, ...LIST_MISSES_RUN])('$id beside others: list $yesterday, then $today, carried over $carried', async one => {
+    await putCases([...ONE_TITLE, ...LIST_MISSES_RUN]);
 
     expect(await seen(one)).toEqual({ yesterday: one.yesterday, today: one.today, carried: one.carried });
   });
 
-  it('differs from what tco list shows unfinished only by lone duplicates, finished rows taken off, and runs the list misplaces', async () => {
-    await putCases([...CASES, ...DUPLICATE_ONLY, ...FINISHED_THEN_DELETED, ...LIST_MISSES_RUN]);
+  it('differs from what tco list shows unfinished only by lone duplicates, finished rows taken off, and a renamed note', async () => {
+    await putCases([...CASES, ...DUPLICATE_ONLY, ...FINISHED_THEN_DELETED, ...ONE_TITLE, ...LIST_MISSES_RUN]);
 
     const yesterday = (await box.list(YESTERDAY)).filter(row => !row.isRoutine);
     const started = new Set(yesterday.filter(row => row.state !== 'idle').map(row => row.name));
@@ -177,12 +178,11 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       listOnly: [...open].filter(name => !carried.has(name)).sort(),
       carriedOnly: [...carried].filter(name => !open.has(name)).sort(),
     }).toEqual({
-      both: ['dated-open', 'undated-open', 'undated-open-and-duplicated-yesterday'],
+      both: ['dated-open', 'undated-open', 'undated-open-and-duplicated-yesterday', '月報', '週報'],
       listOnly: [
         'dated-older', 'dated-own-row-deleted', 'finished-then-deleted', 'renamed', 'undated-older', 'undated-own-row-deleted',
-        '月報2', '週報2',
       ],
-      carriedOnly: ['月報', '週報'],
+      carriedOnly: [],
     });
   });
 
@@ -233,14 +233,14 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       expect(await carriedNames()).toEqual([]);
     });
 
-    it('leaves out a note done yesterday whose taskId is not the one in the log, as two synced devices can give it two', async () => {
+    it('keeps a note at the path of a run of yesterday with another taskId, as the list shows both', async () => {
       await putNote('memo', ['taskId: tc-task-two', UNDATED]);
       expect(await carriedNames()).toEqual(['memo']);
 
       await putRun(YESTERDAY, 'memo', 'tc-task-one');
 
-      expect(await namesOn(YESTERDAY)).toEqual(['memo done']);
-      expect(await carriedNames()).toEqual([]);
+      expect(await namesOn(YESTERDAY)).toEqual(['memo done', 'memo idle']);
+      expect(await carriedNames()).toEqual(['memo']);
     });
 
     it.each<[run: string, runId: string | undefined, noteId: string | undefined, name: string, today: string[], carried: string[]]>([
@@ -248,7 +248,6 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       ['of the note, renamed since', 'tc-task-one', 'tc-task-one', 'renamed', ['memo done'], []],
       ['without a taskId', undefined, 'tc-task-one', 'memo', ['memo done'], []],
       ['at the path of a note without a taskId', 'tc-task-one', undefined, 'memo', ['memo done'], []],
-      // Two synced devices can give one note two taskIds, too: then this is the done one, on today's list as well.
       ['of another taskId at the path of the note', 'tc-task-one', 'tc-task-two', 'memo', ['memo done'], ['memo']],
     ])('goes by the taskId for a run of today %s', async (_run, runId, noteId, name, onToday, carried) => {
       for (const day of [DATED, UNDATED]) {

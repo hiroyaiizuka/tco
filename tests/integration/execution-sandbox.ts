@@ -228,6 +228,10 @@ export class ExecutionSandbox {
     await writeFile(this.path(relative), content, 'utf-8');
   }
 
+  async remove(relative: string): Promise<void> {
+    await rm(this.path(relative));
+  }
+
   async writeJson(relative: string, value: unknown): Promise<void> {
     await this.write(relative, JSON.stringify(value, null, 2));
   }
