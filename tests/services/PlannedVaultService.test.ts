@@ -17,8 +17,6 @@ const NON_WRITING = new Set([
   'resolveFolder',
   'getVaultName',
   'toVaultRelative',
-  // Reads through stat and readFile, which are overridden.
-  'readNote',
   // Only spells a path as a listing does; it looks at the disk to follow links and letter case.
   'pathIn',
   'canWrite',

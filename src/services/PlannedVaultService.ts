@@ -61,6 +61,10 @@ export class PlannedVaultService extends VaultService {
     return { content, mtimeMs: info.mtime, sha256: sha256Hex(content) };
   }
 
+  override async readNote(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    return this.overlay.has(this.resolve(vaultRelativePath)) ? this.readFileWithSnapshot(vaultRelativePath) : super.readNote(vaultRelativePath);
+  }
+
   override fileExists(vaultRelativePath: string): boolean {
     const absPath = this.resolve(vaultRelativePath);
     if (this.overlay.has(absPath)) return this.overlay.get(absPath) !== null;
