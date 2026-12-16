@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { VaultService } from './VaultService.js';
+import { noteChanged, type NoteRead, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { isAiTask } from '../utils/aiTask.js';
@@ -40,8 +40,8 @@ interface TaskNote {
   title: string;
   /** The plugin's isTaskFile: it lists the note as a task. */
   isTask: boolean;
-  /** The note's text, kept only for the note a command writes. */
-  raw?: string;
+  /** The version read. */
+  read: VaultFileSnapshot;
 }
 
 const SYNC_KEY = 'obsidian_sync';
@@ -52,15 +52,15 @@ function matchesLinkTitle(title: string, link: AiTaskLink): boolean {
   return link.matchType === 'exact' ? title === link.taskTitle : title.includes(link.taskTitle);
 }
 
-function readNote(filePath: string, raw: string): TaskNote {
+function toTaskNote({ filePath, read }: NoteRead): TaskNote {
   let frontmatter: Record<string, unknown> = {};
   try {
-    frontmatter = loadFrontmatter(splitNote(raw).lines);
+    frontmatter = loadFrontmatter(splitNote(read.content).lines);
   } catch {
     // No block, no closing line, or YAML Obsidian cannot read either: the note has no frontmatter.
   }
   const name = filePath.split('/').pop()!.replace(/\.md$/, '').normalize('NFC').trim();
-  return { filePath, frontmatter, title: displayTitle({ frontmatter, name }), isTask: isPluginTaskFile(raw, frontmatter) };
+  return { filePath, frontmatter, title: displayTitle({ frontmatter, name }), isTask: isPluginTaskFile(read.content, frontmatter), read };
 }
 
 /**
@@ -162,11 +162,9 @@ export class AiLinkService {
     private readonly pathService: PathService,
   ) {}
 
-  /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. */
-  async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType): Promise<AiLinkResult> {
-    const notes = await this.taskNotes(taskId);
-    const note = this.aiNote(notes, taskId);
-    const others = notes.filter(other => other !== note);
+  /** `taskTitle` is trimmed, NFC and not empty. Everything is read before anything is written. `chosen` as in TaskMutationService.moveToDate. */
+  async link(taskId: string, taskTitle: string, matchType: AiLinkMatchType, chosen?: NoteRead): Promise<AiLinkResult> {
+    const { note, others } = await this.aiNote(taskId, { chosen });
     const requested: AiTaskLink = { enabled: true, taskTitle, matchType };
     const matchedHumanTasks = others
       .filter(other => other.isTask && !isAiTask(other.frontmatter) && matchesLinkTitle(other.title, requested))
@@ -186,19 +184,12 @@ export class AiLinkService {
    * Removes the whole `obsidian_sync` entry, whatever it holds; a note without one is left as it is.
    * `previous` is the link the plugin read from it before, if any.
    */
-  async unlink(taskId: string): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
-    const note = this.aiNote(await this.taskNotes(taskId, true), taskId);
+  async unlink(taskId: string, chosen?: NoteRead): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
+    const { note } = await this.aiNote(taskId, { chosen, untilFound: true });
     const { changed } = await this.write(note, undefined);
     const previous = readAiTaskLink(note.frontmatter);
     const warning = changed && previous?.enabled ? unlinkWarning(note) : undefined;
     return { title: note.title, changed, previous, warnings: warning ? [warning] : [] };
-  }
-
-  private aiNote(notes: TaskNote[], taskId: string): TaskNote {
-    const note = notes.find(candidate => candidate.frontmatter.taskId === taskId);
-    if (!note) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    if (!isAiTask(note.frontmatter)) throw new TcoError('ai_task', `${note.title} is not an AI task.`);
-    return note;
   }
 
   /**
@@ -207,37 +198,40 @@ export class AiLinkService {
    * read back as the plugin reads it (readAiTaskLink), so one the plugin would not take is never written.
    */
   private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
-    const raw = note.raw!;
-    const parts = splitNote(raw);
+    const { read } = note;
+    const parts = splitNote(read.content);
     const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
     const linked = readAiTaskLink(after);
     if (value !== undefined && !isDeepStrictEqual(linked, value)) {
       throw new TcoError('io_error', `tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
-    const changed = next !== raw;
-    if (changed) await this.vault.writeFile(note.filePath, next);
-    return { changed, linked };
+    await this.vault.writeFileIfUnchanged(note.filePath, next, read);
+    return { changed: next !== read.content, linked };
   }
 
   /**
-   * The notes in the task folder, in folder order (one that cannot be read is skipped), each read
-   * once: the first with `taskId` keeps its text for the write. `untilFound` stops at that note.
+   * The AI task's note, `chosen` or the first with `taskId`, and the others in the task folder, in folder order (one
+   * that cannot be read is skipped), each read once. `untilFound` stops at the task's note.
    */
-  private async taskNotes(taskId: string, untilFound = false): Promise<TaskNote[]> {
-    const notes: TaskNote[] = [];
-    let found = false;
+  private async aiNote(
+    taskId: string, { chosen, untilFound = false }: { chosen?: NoteRead; untilFound?: boolean },
+  ): Promise<{ note: TaskNote; others: TaskNote[] }> {
+    const others: TaskNote[] = [];
+    let note: TaskNote | undefined;
     for (const filePath of await this.vault.listMarkdownFiles(this.pathService.getTaskFolderPath())) {
-      const raw = await this.vault.readFile(filePath).catch(() => null);
-      if (raw === null) continue;
-      const note = readNote(filePath, raw);
-      notes.push(note);
-      if (!found && note.frontmatter.taskId === taskId) {
-        found = true;
-        note.raw = raw;
-        if (untilFound) break;
+      const read = filePath === chosen?.filePath ? chosen.read : await this.vault.readNote(filePath).catch(() => null);
+      if (read === null) continue;
+      const candidate = toTaskNote({ filePath, read });
+      if (note || (chosen ? filePath !== chosen.filePath : candidate.frontmatter.taskId !== taskId)) {
+        others.push(candidate);
+        continue;
       }
+      note = candidate;
+      if (untilFound) break;
     }
-    return notes;
+    if (!note) throw chosen ? noteChanged(chosen.filePath) : new TcoError('not_found', `Task not found: ${taskId}`);
+    if (!isAiTask(note.frontmatter)) throw new TcoError('ai_task', `${note.title} is not an AI task.`);
+    return { note, others };
   }
 }

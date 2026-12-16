@@ -23,8 +23,8 @@ export async function remindCommand(
       throw new TcoError('invalid_argument', 'Specify --time <HH:mm> to set or --clear to remove a reminder.');
     }
 
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const task = await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const task = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!task) {
       throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     }
@@ -32,7 +32,7 @@ export async function remindCommand(
     if (options.clear) {
       await services.frontmatterService.updateFrontmatter(task.filePath, {
         reminder_time: undefined,
-      });
+      }, task.read);
 
       if (options.json) {
         console.log(formatOutput({ success: true, taskId: resolvedTaskId, action: 'clear_reminder', filePath: task.filePath }, true));
@@ -50,7 +50,7 @@ export async function remindCommand(
 
     await services.frontmatterService.updateFrontmatter(task.filePath, {
       reminder_time: normalized,
-    });
+    }, task.read);
 
     if (options.json) {
       console.log(formatOutput({

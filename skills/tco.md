@@ -31,7 +31,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### 失敗 JSON の `code`（9 種類）と次の手
 
-`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。
+`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。ただし `reason: "note_changed"` が付いていれば、どの文でも打ち直さず、先に下の「ノートが途中で変わった時」に従います。
 
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |
@@ -41,15 +41,24 @@ tco move tc-task-xxx --date tomorrow --json
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
-| `conflict` | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール、実行中にほかの誰かが変えたノート等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
+| `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
+| `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
+
+### ノートが途中で変わった時（`reason: "note_changed"`）
+
+- 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
+- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json` です。
+- 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
+- `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
+- 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
 
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
-- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）です。
+- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。
 - `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。
 
 ```sh

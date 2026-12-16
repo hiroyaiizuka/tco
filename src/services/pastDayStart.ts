@@ -2,7 +2,7 @@ import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.j
 import type { DayStateService } from './DayStateService.js';
 import type { FindRunning, RunningTaskService, TakenBack } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import type { VaultFileSnapshot, VaultService } from './VaultService.js';
+import { NOTE_CHANGED, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 import { isMissing } from '../utils/unreadable.js';
@@ -23,8 +23,9 @@ export interface PlannedMove {
 
 /**
  * What `tco start` does besides the timer for a task listed on a past day: `check` and `planMove` before the timer is
- * saved, `move` (the note's target_date to today) after. The note comes last because it cannot be put back as it was:
- * the plugin lists a task without target_date on the day its file was made, and any rewrite makes a new file.
+ * saved, `move` (the note's target_date to today) after. The note comes last because it cannot be put back as it was
+ * everywhere: the plugin lists a task without target_date on the day its file was made, and a rewrite makes a new file,
+ * which keeps that time on macOS only (VaultService's carryBirthTime).
  */
 export class PastDayStart {
   constructor(
@@ -40,14 +41,18 @@ export class PastDayStart {
    */
   async check(found: TaskInstance, taskId: string, now: Date): Promise<CheckedTask> {
     const { date, task: { filePath, isRoutine } } = found;
+    let byNote = false;
     try {
       // The day's state from the disk too, not as cached: tco delete takes a task off its day there.
       this.dayStateService.clearCache();
       const dayState = await this.dayStateService.loadDay(date);
+      byNote = true;
       const { task, read } = await this.taskLoaderService.readTask(filePath);
-      if (task?.taskId === taskId && task.isRoutine === isRoutine && this.taskLoaderService.isDueOn(task, date, now) &&
-        !this.taskLoaderService.isTakenOffOn(task, date, dayState)) {
-        return { task, slotKey: this.taskLoaderService.resolveSlotKey(task, dayState), read };
+      if (task?.taskId === taskId && task.isRoutine === isRoutine && this.taskLoaderService.isDueOn(task, date, now)) {
+        if (!this.taskLoaderService.isTakenOffOn(task, date, dayState)) {
+          return { task, slotKey: this.taskLoaderService.resolveSlotKey(task, dayState), read };
+        }
+        byNote = false;
       }
     } catch (err) {
       if (!isMissing(err)) {
@@ -56,7 +61,7 @@ export class PastDayStart {
       }
     }
     throw new TcoError('conflict', `${filePath} changed after tco found ${taskId} on ${date}, and is not that day's task as it was; ` +
-      `nothing was written. Look at "tco list ${date}" and start the task again.`);
+      `nothing was written. Look at "tco list ${date}" and the note before you start the task again.`, { details: byNote ? NOTE_CHANGED : undefined });
   }
 
   /** The move of the checked note to `day`. Fails, with nothing written, on a note that tco cannot edit or may not write. */
@@ -83,7 +88,8 @@ export class PastDayStart {
   private async takeTimerBack(err: unknown, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<unknown> {
     const { taskId, taskPath, date } = timer;
     const { dataPath } = this.runningTaskService;
-    const changed = err instanceof TcoError && err.code === 'conflict';
+    const { code, details } = classifyError(err);
+    const changed = code === 'conflict';
     const cause = changed ? `${taskPath} changed while tco was starting ${taskId}, so tco left it as it is` : reasonOf(err);
     // So that an open Obsidian shows the timer left, and nobody starts a second one there.
     const showTimerLeft = (day: string): Promise<unknown> => this.dayStateService.touchMonth(day.slice(0, 7), now).catch(() => undefined);
@@ -99,12 +105,12 @@ export class PastDayStart {
     }
     if (typeof outcome === 'object') {
       await showTimerLeft(outcome.other.date);
-      return new TcoError(classifyError(err).code, `${cause} (the timer it had started is no longer in ${dataPath}, but a timer of ${taskId} ` +
-        `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${outcome.other.date}".)`);
+      return new TcoError(code, `${cause} (the timer it had started is no longer in ${dataPath}, but a timer of ${taskId} ` +
+        `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${outcome.other.date}".)`, { details });
     }
     if (!changed) return err;
     const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';
-    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and start the task again.`);
+    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and the note before you start the task again.`, { details });
   }
 }
 

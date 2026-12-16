@@ -89,7 +89,9 @@ scheduled_time: "14:30"
         const raw = await copyVault.readFile('TaskChute/Task/daily-task.md');
         await copyVault.writeFile('TaskChute/Task/twin.md', raw);
 
-        await service.updateFrontmatter('TaskChute/Task/daily-task.md', { target_date: '2030-01-01' });
+        await service.updateFrontmatter(
+          'TaskChute/Task/daily-task.md', { target_date: '2030-01-01' }, await copyVault.readFileWithSnapshot('TaskChute/Task/daily-task.md'),
+        );
 
         const twin = await service.parseFrontmatter('TaskChute/Task/twin.md');
         expect(twin.data.target_date).toBe('2026-02-26');
@@ -106,17 +108,23 @@ describe('FrontmatterService writes', () => {
   function setUp(raw?: string) {
     const files = new Map<string, string>(raw === undefined ? [] : [[PATH, raw]]);
     const vault = {
-      readFile: jest.fn(async (path: string) => files.get(path)!),
       writeFile: jest.fn(async (path: string, content: string) => {
         files.set(path, content);
       }),
+      // Writes nothing over the same text, as the real one.
+      writeFileIfUnchanged: async (path: string, content: string, read: { content: string }): Promise<void> => {
+        if (content !== read.content) await vault.writeFile(path, content);
+      },
       createFile: jest.fn(async (path: string, content: string) => {
         if (files.has(path)) return false;
         files.set(path, content);
         return true;
       }),
     };
-    return { fms: new FrontmatterService(vault as never), vault, read: () => files.get(PATH)! };
+    const fms = new FrontmatterService(vault as never);
+    const update = (updates: Record<string, unknown>): Promise<void> =>
+      fms.updateFrontmatter(PATH, updates, { content: files.get(PATH)!, mtimeMs: 1, sha256: '' });
+    return { fms, update, vault, read: () => files.get(PATH)! };
   }
 
   // As the plugin (Obsidian's processFrontMatter) and a person leave a note.
@@ -138,17 +146,17 @@ describe('FrontmatterService writes', () => {
   ].join('\n');
 
   it('updateFrontmatter rewrites only the keys it is given and leaves every other byte as written', async () => {
-    const { fms, read } = setUp(PLUGIN_NOTE);
+    const { update, read } = setUp(PLUGIN_NOTE);
 
-    await fms.updateFrontmatter(PATH, { target_date: '2026-03-01' });
+    await update({ target_date: '2026-03-01' });
 
     expect(read()).toBe(PLUGIN_NOTE.replace('target_date: 2026-02-26\n', 'target_date: \'2026-03-01\'\n'));
   });
 
   it('writes strings, numbers, booleans and arrays as the gray-matter stringify before it did', async () => {
-    const { fms, read } = setUp('---\ntaskId: tc-task-1\n---\n');
+    const { update, read } = setUp('---\ntaskId: tc-task-1\n---\n');
 
-    await fms.updateFrontmatter(PATH, {
+    await update({
       reminder_time: '09:15',
       routine_start: '2026-03-02',
       routine_type: 'weekly',
@@ -180,32 +188,32 @@ describe('FrontmatterService writes', () => {
   });
 
   it('removes a key with undefined, a block sequence with its items, and writes nothing when nothing changes', async () => {
-    const { fms, vault, read } = setUp(PLUGIN_NOTE);
+    const { update, vault, read } = setUp(PLUGIN_NOTE);
 
-    await fms.updateFrontmatter(PATH, { tags: undefined, 開始時刻: undefined });
+    await update({ tags: undefined, 開始時刻: undefined });
     expect(read()).toBe(PLUGIN_NOTE.replace('開始時刻: 10:30\n', '').replace('tags:\n  - task\n', ''));
 
     vault.writeFile.mockClear();
     // Already holding the value as written (an unquoted date, a quoted one), or already absent.
-    await fms.updateFrontmatter(PATH, { target_date: '2026-02-26', routine_start: '2026-01-05', reminder_time: undefined });
+    await update({ target_date: '2026-02-26', routine_start: '2026-01-05', reminder_time: undefined });
     expect(vault.writeFile).not.toHaveBeenCalled();
   });
 
   it('keeps CRLF line ends, and a sequence it writes takes them too', async () => {
-    const { fms, read } = setUp('---\r\ntaskId: tc-task-1\r\n---\r\nbody\r\n');
+    const { update, read } = setUp('---\r\ntaskId: tc-task-1\r\n---\r\nbody\r\n');
 
-    await fms.updateFrontmatter(PATH, { weekdays: [0, 6] });
+    await update({ weekdays: [0, 6] });
 
     expect(read()).toBe('---\r\ntaskId: tc-task-1\r\nweekdays:\r\n  - 0\r\n  - 6\r\n---\r\nbody\r\n');
   });
 
   it('puts a frontmatter block in front of a note that has none, and leaves it alone when there is nothing to add', async () => {
-    const { fms, vault, read } = setUp('# plain\n');
+    const { update, vault, read } = setUp('# plain\n');
 
-    await fms.updateFrontmatter(PATH, { reminder_time: undefined });
+    await update({ reminder_time: undefined });
     expect(vault.writeFile).not.toHaveBeenCalled();
 
-    await fms.updateFrontmatter(PATH, { target_date: '2026-03-01' });
+    await update({ target_date: '2026-03-01' });
     expect(read()).toBe('---\ntarget_date: \'2026-03-01\'\n---\n# plain\n');
   });
 
@@ -218,9 +226,9 @@ describe('FrontmatterService writes', () => {
 
   it('refuses, without writing, a key it cannot reach on its own line', async () => {
     const raw = '---\nbase: &b\n  target_date: 2026-02-26\n<<: *b\n---\n';
-    const { fms, vault } = setUp(raw);
+    const { update, vault } = setUp(raw);
 
-    await expect(fms.updateFrontmatter(PATH, { target_date: undefined })).rejects.toThrow('nothing was written');
+    await expect(update({ target_date: undefined })).rejects.toThrow('nothing was written');
     expect(vault.writeFile).not.toHaveBeenCalled();
   });
 

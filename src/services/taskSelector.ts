@@ -2,7 +2,7 @@ import type { RunningTaskRecord } from '../types/index.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import type { TaskMutationService } from './TaskMutationService.js';
+import type { FoundTask, TaskMutationService } from './TaskMutationService.js';
 import { formatDate } from '../utils/date.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -51,6 +51,8 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
+  /** The task's note as read to choose it by `title:`: the one a command writes, never looked for again by taskId. */
+  chosen?: FoundTask;
 }
 
 const TITLE_PREFIX = 'title:';
@@ -222,7 +224,13 @@ async function resolveTitle(
 ): Promise<ResolvedTaskSelector> {
   const now = options.now ?? new Date();
   const dateKey = options.dateKey ?? formatDate(now);
-  const day = await services.taskLoaderService.loadDay(dateKey, now);
+  const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true });
+
+  // The task's first note, as a command given its taskId finds: not always the one whose title matched.
+  const resolved = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
+    const note = day.tasks.find(task => task.taskId === taskId);
+    return { taskId, ...(note?.read ? { chosen: { taskId, filePath: note.filePath, frontmatter: note.frontmatter, read: note.read } } : {}) };
+  };
 
   // Stage 1: match tasks listed on the target date's board, deduplicated by taskId
   const onDay = new Map<string, TaskCandidate>();
@@ -237,7 +245,7 @@ async function resolveTitle(
   }
   if (onDay.size === 1) {
     const [only] = onDay.values();
-    return { taskId: only.taskId };
+    return resolved(only);
   }
   if (onDay.size > 1) {
     const candidates = [...onDay.values()];
@@ -260,7 +268,7 @@ async function resolveTitle(
   }
   if (allNotes.size === 1) {
     const [only] = allNotes.values();
-    return { taskId: only.taskId };
+    return resolved(only);
   }
   if (allNotes.size > 1) {
     const candidates = [...allNotes.values()];

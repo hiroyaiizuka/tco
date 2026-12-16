@@ -1,4 +1,4 @@
-import type { VaultService } from './VaultService.js';
+import { noteChanged, type NoteRead, type VaultService } from './VaultService.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import { formatDate, formatTimeHMS } from '../utils/date.js';
 import { displayTitle } from '../utils/taskTitle.js';
@@ -33,15 +33,18 @@ export class AiScheduleService {
     private readonly taskLoaderService: TaskLoaderService,
   ) {}
 
-  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). */
-  async schedule(taskId: string, time: string | undefined, now: Date = new Date()): Promise<AiScheduleResult> {
+  /** `time` is a valid HH:mm; without it, the current minute (refused for a routine). `chosen` as in TaskMutationService.moveToDate. */
+  async schedule(taskId: string, time: string | undefined, now: Date = new Date(), chosen?: NoteRead): Promise<AiScheduleResult> {
     const date = formatDate(now);
     const scheduledTime = time ?? formatTimeHMS(now).slice(0, 5);
-    const day = await this.taskLoaderService.loadDay(date, now);
-    // The note and its rows today, as `tco show` reads them.
-    const found = taskWithRows(day, taskId);
+    const day = await this.taskLoaderService.loadDay(date, now, { versions: true });
+    // The note and its rows today, as `tco show` reads them. Written over is the version chosen, or else the one loaded here.
+    const found = taskWithRows(day, taskId, chosen?.filePath);
+    if (chosen && found?.task.read?.sha256 !== chosen.read.sha256) throw noteChanged(chosen.filePath);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    const { task, rows } = found;
+    const { rows, task } = found;
+    const { filePath } = task;
+    const read = chosen?.read ?? task.read!;
     const title = displayTitle(task);
 
     if (!isAiTask(task.frontmatter)) throw new TcoError('ai_task', `${title} is not an AI task.`);
@@ -68,10 +71,9 @@ export class AiScheduleService {
 
     const updates: Array<[string, unknown]> = [['scheduled_time', scheduledTime]];
     if (!routine && task.targetDate !== date) updates.push(['target_date', date]);
-    const raw = await this.vault.readFile(task.filePath);
-    const next = setFrontmatterKeys(raw, updates);
-    if (next !== raw) await this.vault.writeFile(task.filePath, next);
+    const next = setFrontmatterKeys(read.content, updates);
+    await this.vault.writeFileIfUnchanged(filePath, next, read);
 
-    return { taskId, title, filePath: task.filePath, date, scheduledTime, changed: next !== raw, routine };
+    return { taskId, title, filePath, date, scheduledTime, changed: next !== read.content, routine };
   }
 }

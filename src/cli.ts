@@ -163,7 +163,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   );
   const taskRestoreService = new TaskRestoreService(taskMutationService, dayStateService);
   const goalService = new GoalService(vault, pathService, frontmatterService, settingsService);
-  const taskEditService = new TaskEditService(vault, taskMutationService, runningTaskService, goalService);
+  const taskEditService = new TaskEditService(vault, runningTaskService, goalService);
   const projectService = new ProjectService(vault, pathService, frontmatterService, settingsService, goalService);
   const projectEditService = new ProjectEditService(vault, pathService, frontmatterService, projectService);
 

@@ -1,5 +1,5 @@
 import yaml from 'js-yaml';
-import type { VaultService } from './VaultService.js';
+import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import { readGrayMatter } from '../utils/grayMatter.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
@@ -13,13 +13,14 @@ import { TcoError } from '../utils/tcoError.js';
 export class FrontmatterService {
   constructor(private readonly vault: VaultService) {}
 
-  /** Parse frontmatter from a vault-relative markdown file */
+  /** Parse frontmatter from a vault-relative markdown file; `read` is the version read. */
   async parseFrontmatter(vaultRelativePath: string): Promise<{
     data: Record<string, unknown>;
     content: string;
+    read: VaultFileSnapshot;
   }> {
-    const raw = await this.vault.readFile(vaultRelativePath);
-    return this.parseString(raw);
+    const read = await this.vault.readNote(vaultRelativePath);
+    return { ...this.parseString(read.content), read };
   }
 
   /** Parse frontmatter from a raw string */
@@ -58,15 +59,14 @@ export class FrontmatterService {
    * Re-serializing the whole block (gray-matter) turned an unquoted date the
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
-   * Writes nothing when every key already holds its value.
+   * Writes nothing when every key already holds its value, and fails when the note is not the version `read` any more.
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
+    read: VaultFileSnapshot,
   ): Promise<void> {
-    const raw = await this.vault.readFile(vaultRelativePath);
-    const next = setFrontmatterKeys(raw, Object.entries(updates));
-    if (next !== raw) await this.vault.writeFile(vaultRelativePath, next);
+    await this.vault.writeFileIfUnchanged(vaultRelativePath, setFrontmatterKeys(read.content, Object.entries(updates)), read);
   }
 
   /**

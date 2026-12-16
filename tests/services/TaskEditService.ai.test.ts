@@ -38,15 +38,18 @@ const HUMAN_NOTE = ['---', 'target_date: "2026-02-26"', `taskId: ${TASK_ID}`, 't
 function setUp(raw: string, running: Array<Record<string, unknown>> = []) {
   const files = new Map([[PATH, raw]]);
   const vault = {
-    readFile: jest.fn(async (path: string) => files.get(path)!),
     writeFile: jest.fn(async (path: string, content: string) => {
       files.set(path, content);
     }),
+    // Writes nothing over the same text, as the real one.
+    writeFileIfUnchanged: async (path: string, content: string, read: { content: string }): Promise<void> => {
+      if (content !== read.content) await vault.writeFile(path, content);
+    },
   };
-  const mutation = { findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? { filePath: PATH, frontmatter: {} } : null)) };
   const runningTasks = { listAll: jest.fn(async () => running) };
-  const service = new TaskEditService(vault as never, mutation as never, runningTasks as never, {} as never);
-  const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(TASK_ID, { ...more, ai });
+  const service = new TaskEditService(vault as never, runningTasks as never, {} as never);
+  const edit = (ai: AiEdit, more: EditRequest = {}) => service.edit(
+    { taskId: TASK_ID, filePath: PATH, frontmatter: {}, read: { content: files.get(PATH)!, mtimeMs: 1, sha256: '' } }, { ...more, ai });
   return { edit, vault, read: () => files.get(PATH)! };
 }
 

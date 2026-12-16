@@ -1,9 +1,8 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
+import { changedOnDisk, sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
-import { TcoError } from '../utils/tcoError.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
   const err: NodeJS.ErrnoException = new Error(`ENOENT: no such file or directory, '${absPath}'`);
@@ -60,6 +59,10 @@ export class PlannedVaultService extends VaultService {
     const content = await this.readFile(vaultRelativePath);
     const info = await this.stat(vaultRelativePath);
     return { content, mtimeMs: info.mtime, sha256: sha256Hex(content) };
+  }
+
+  override async readNote(vaultRelativePath: string): Promise<VaultFileSnapshot> {
+    return this.overlay.has(this.resolve(vaultRelativePath)) ? this.readFileWithSnapshot(vaultRelativePath) : super.readNote(vaultRelativePath);
   }
 
   override fileExists(vaultRelativePath: string): boolean {
@@ -146,31 +149,17 @@ export class PlannedVaultService extends VaultService {
     content: string,
     expected: VaultFileSnapshot | null,
   ): Promise<void> {
-    const absPath = this.resolve(vaultRelativePath);
-    const conflict = (): TcoError =>
-      new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it; retry the command.`);
-    if (expected === null) {
-      if (this.fileExists(vaultRelativePath)) throw conflict();
-    } else if (this.overlay.has(absPath)) {
-      const current = this.overlay.get(absPath);
-      if (current === null || current === undefined || sha256Hex(current) !== expected.sha256) {
-        throw conflict();
-      }
-    } else {
-      let currentStat: { ctime: number; mtime: number; size: number };
-      let currentContent: string;
-      try {
-        currentStat = await super.stat(vaultRelativePath);
-        currentContent = await super.readFile(vaultRelativePath);
-      } catch (err) {
-        if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw conflict();
-        throw err;
-      }
-      if (currentStat.mtime !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
-        throw conflict();
-      }
-    }
+    await this.assertUnchanged(vaultRelativePath, expected);
+    if (content === expected?.content) return;
     await this.writeFile(vaultRelativePath, content);
+  }
+
+  /** As on disk, where a file planned so far is the version planned: its text only, for it has no modification time. */
+  override async assertUnchanged(vaultRelativePath: string, expected: VaultFileSnapshot | null): Promise<void> {
+    const absPath = this.resolve(vaultRelativePath);
+    if (!this.overlay.has(absPath)) return super.assertUnchanged(vaultRelativePath, expected);
+    const current = this.overlay.get(absPath) ?? null;
+    if (current === null ? expected !== null : sha256Hex(current) !== expected?.sha256) throw changedOnDisk(vaultRelativePath, expected);
   }
 
   override async appendFile(vaultRelativePath: string, content: string): Promise<void> {
@@ -210,7 +199,8 @@ export class PlannedVaultService extends VaultService {
     this.plannedFolders.delete(this.resolve(vaultRelativeDir));
   }
 
-  override async moveToTrash(vaultRelativePath: string): Promise<string> {
+  override async moveToTrash(vaultRelativePath: string, expected?: VaultFileSnapshot): Promise<string> {
+    if (expected) await this.assertUnchanged(vaultRelativePath, expected);
     const content = await this.readFile(vaultRelativePath);
     const trashPath = this.getAvailableTrashPath(vaultRelativePath.split('/').pop()!);
     await this.assertMovable(vaultRelativePath, trashPath);

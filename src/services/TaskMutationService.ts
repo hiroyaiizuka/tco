@@ -1,11 +1,20 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { DayState } from '../types/index.js';
-import type { VaultService } from './VaultService.js';
+import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
+import { setFrontmatterKeys } from '../utils/noteText.js';
+import { undoDaySave, type DaySave } from '../utils/undoDaySave.js';
+
+/** A task's note as a command found it: `read` is the version it goes by, and the only one it writes over. */
+export interface FoundTask extends NoteRead {
+  taskId: string;
+  frontmatter: Record<string, unknown>;
+}
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -30,16 +39,16 @@ export class TaskMutationService {
   }
 
   /** Find a task file by taskId, scanning TaskChute/Task/ folder */
-  async findTaskByTaskId(taskId: string): Promise<{ filePath: string; frontmatter: Record<string, unknown> } | null> {
+  async findTaskByTaskId(taskId: string): Promise<FoundTask | null> {
     this.validateTaskId(taskId);
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
 
     for (const filePath of mdFiles) {
       try {
-        const { data } = await this.frontmatterService.parseFrontmatter(filePath);
+        const { data, read } = await this.frontmatterService.parseFrontmatter(filePath);
         if (data.taskId === taskId) {
-          return { filePath, frontmatter: data };
+          return { taskId, filePath, frontmatter: data, read };
         }
       } catch {
         continue;
@@ -48,33 +57,39 @@ export class TaskMutationService {
     return null;
   }
 
-  /** Move task to a different date */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. */
   async moveToDate(
     taskId: string,
     fromDate: string,
     toDate: string,
+    chosen?: FoundTask,
   ): Promise<void> {
     this.validateTaskId(taskId);
-    const task = await this.findTaskByTaskId(taskId);
+    const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     if (fromDate === toDate) return;
 
-    const { filePath, frontmatter } = task;
+    const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
+    // Before any day is written: a note whose frontmatter tco cannot edit fails here.
+    const movedText = setFrontmatterKeys(read.content, [['target_date', toDate]]);
     const sourceState = await this.dayStateService.loadDay(fromDate);
-    const destinationState = await this.dayStateService.loadDay(toDate);
-    const rollbackSnapshots = new Map<string, DayState>([
-      [fromDate, cloneDayState(sourceState)],
-      [toDate, cloneDayState(destinationState)],
-    ]);
-    const touchedDates = new Set<string>();
+    const saves: DaySave[] = [];
     const updateDay = async (
       dateKey: string,
       mutator: (state: DayState) => DayState | void,
     ): Promise<DayState> => {
-      touchedDates.add(dateKey);
-      return this.dayStateService.updateDay(dateKey, mutator);
+      let before: DayState | undefined;
+      const after = await this.dayStateService.updateDay(dateKey, state => {
+        before = cloneDayState(state);
+        return mutator(state);
+      });
+      if (!isDeepStrictEqual(before, after)) saves.push({ dateKey, before: before!, after });
+      return after;
     };
+
+    // The days are written before the note: with a note that changed already, write neither.
+    await this.vault.assertUnchanged(filePath, read);
 
     const timestamp = Date.now();
     const destinationInstanceId = generateInstanceId(taskId, toDate);
@@ -193,13 +208,23 @@ export class TaskMutationService {
         });
       }
 
-      // Update frontmatter after DayState updates to avoid partial move on DayState failure.
-      await this.frontmatterService.updateFrontmatter(filePath, {
-        target_date: toDate,
-      });
+      // Write the note after DayState updates to avoid partial move on DayState failure.
+      await this.vault.writeFileIfUnchanged(filePath, movedText, read);
     } catch (error) {
-      await this.rollbackMoveDayState(touchedDates, rollbackSnapshots);
-      throw error;
+      const { code, message, details } = classifyError(error);
+      // The day it left first: what the move carried goes from the other day only once this one has it back.
+      for (const days of [[fromDate, toDate], [toDate]]) {
+        try {
+          for (const save of saves.filter(({ dateKey }) => dateKey === days[0]).reverse()) {
+            await this.dayStateService.updateDay(save.dateKey, now => undoDaySave(now, save));
+          }
+        } catch (undoError) {
+          throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
+            `tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message})`, { details });
+        }
+      }
+      if (code !== 'conflict') throw error;
+      throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
   }
 
@@ -221,24 +246,25 @@ export class TaskMutationService {
     });
   }
 
-  /** Delete a task (temporary or permanent) */
+  /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. */
   async deleteTask(
     taskId: string,
     dateKey: string,
     permanent: boolean,
+    chosen?: FoundTask,
   ): Promise<void> {
     this.validateTaskId(taskId);
-    const task = await this.findTaskByTaskId(taskId);
+    const task = (permanent && chosen) || await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
 
-    const { filePath, frontmatter } = task;
+    const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
     const instanceId = generateInstanceId(taskId, dateKey);
     let trashedPath: string | undefined;
 
     // Permanent deletion: move file to trash first so failed move does not leave stale tombstones.
     if (permanent) {
-      trashedPath = await this.vault.moveToTrash(filePath);
+      trashedPath = await this.vault.moveToTrash(filePath, read);
     }
 
     try {
@@ -269,6 +295,9 @@ export class TaskMutationService {
     } catch (error) {
       if (permanent && trashedPath) {
         try {
+          if (this.vault.fileExists(filePath)) {
+            throw new Error(`another writer put a file at ${filePath} meanwhile, so tco left it there and the note in ${trashedPath}`);
+          }
           await this.vault.restoreFromTrash(trashedPath, filePath);
         } catch (rollbackError) {
           const original = error instanceof Error ? error.message : String(error);
@@ -281,19 +310,6 @@ export class TaskMutationService {
         }
       }
       throw error;
-    }
-  }
-
-  private async rollbackMoveDayState(
-    touchedDates: Set<string>,
-    snapshots: Map<string, DayState>,
-  ): Promise<void> {
-    if (touchedDates.size === 0) return;
-
-    for (const dateKey of touchedDates) {
-      const snapshot = snapshots.get(dateKey);
-      if (!snapshot) continue;
-      await this.dayStateService.updateDay(dateKey, () => cloneDayState(snapshot));
     }
   }
 }

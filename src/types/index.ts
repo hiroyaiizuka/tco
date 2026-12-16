@@ -8,6 +8,7 @@
 // ============================================================================
 
 import type { FolderNameChoices } from '../services/folderNames.js';
+import type { VaultFileSnapshot } from '../services/VaultService.js';
 
 export type DateString = string; // YYYY-MM-DD
 export type TimeString = string; // HH:mm
@@ -77,6 +78,8 @@ export interface TaskData {
    * birth time, or why a lookup that must read everything could not read it. Never printed.
    */
   fileCreated?: FileCreated;
+  /** The version of the note these values were read from, when the load was asked for it (loadDay). Never printed. */
+  read?: VaultFileSnapshot;
   [key: string]: unknown;
 }
 

@@ -26,7 +26,7 @@ export async function moveCommand(
     }
 
     const fromDate = resolveDate(options.from, now);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, {
       dateKey: fromDate,
       explicitDate: options.from !== undefined,
       scope: 'task',
@@ -43,7 +43,7 @@ export async function moveCommand(
 
     if (options.date) {
       const toDate = resolveDate(options.date, now);
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }

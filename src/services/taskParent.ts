@@ -4,6 +4,7 @@
  */
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
+import type { FoundTask } from './TaskMutationService.js';
 import { inVaultSpelling } from './goalConfig.js';
 import { parseTaskSelector, resolveTaskSelector, type TaskSelectorServices } from './taskSelector.js';
 import {
@@ -58,8 +59,8 @@ export interface ParentResolveServices extends TaskSelectorServices {
 }
 
 export interface ChooseParentOptions {
-  /** Existing task being edited (`edit --parent`). */
-  childTaskId?: string;
+  /** Existing task being edited (`edit --parent`), as the command read it. */
+  child?: FoundTask;
   /** Existing or planned new task file path (`add --parent` passes the candidate/final path). */
   childFilePath?: string;
   /** True when `childFilePath` is a new note not yet on disk (`tco add --parent`). */
@@ -86,20 +87,6 @@ export async function listVaultAndTaskFiles(
   }
   const vaultFiles = [...merged].sort();
   return { vaultFiles, taskFiles };
-}
-
-/** Find and verify a child edit target note under Obsidian YAML 1.2 before reading stdin. */
-export async function verifyEditChildTask(
-  services: Pick<ParentResolveServices, 'vault' | 'taskMutationService'>,
-  childTaskId: string,
-): Promise<{ filePath: string; frontmatter: Record<string, unknown> }> {
-  const found = await services.taskMutationService.findTaskByTaskId(childTaskId);
-  if (!found) {
-    throw new TcoError('not_found', `Task not found: ${childTaskId}`);
-  }
-  const raw = await services.vault.readFile(found.filePath);
-  const frontmatter = assertObsidianEditTarget(raw, childTaskId);
-  return { filePath: found.filePath, frontmatter };
 }
 
 async function loadVerifiedParentTask(
@@ -167,11 +154,11 @@ async function verifyParentTaskId(
 ): Promise<ParentTaskChosen> {
   let childFilePath = options.childFilePath;
   let childFrontmatter: Record<string, unknown> | undefined;
-  if (options.childTaskId !== undefined) {
-    const child = await verifyEditChildTask(services, options.childTaskId);
-    if (childFilePath === undefined) childFilePath = child.filePath;
-    childFrontmatter = child.frontmatter;
-    if (parentTaskId === options.childTaskId) {
+  if (options.child) {
+    const { taskId, filePath, read } = options.child;
+    childFilePath ??= filePath;
+    childFrontmatter = assertObsidianEditTarget(read.content, taskId);
+    if (parentTaskId === taskId) {
       throw new TcoError('conflict', 'A task cannot be its own parent.');
     }
   }

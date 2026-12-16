@@ -30,13 +30,15 @@ export type TaskNote =
 /**
  * The first note with this taskId (as TaskMutationService.findTaskByTaskId picks it) and its rows
  * in a loaded day: the note's own, plus logged runs of this taskId whose note is gone or renamed.
- * A copy of the note that kept the taskId has rows of its own and is left out. null without a note.
+ * A copy of the note that kept the taskId has rows of its own and is left out. null without a note. `filePath` names
+ * the note when it was chosen already.
  */
 export function taskWithRows(
   day: { instances: TaskInstance[]; tasks: TaskData[] },
   taskId: string,
+  filePath?: string,
 ): { task: TaskData; rows: TaskInstance[] } | null {
-  const task = day.tasks.find(candidate => candidate.taskId === taskId);
+  const task = day.tasks.find(candidate => candidate.taskId === taskId && (filePath ?? candidate.filePath) === candidate.filePath);
   if (!task) return null;
   const notePaths = new Set(day.tasks.map(candidate => candidate.filePath));
   const rows = day.instances.filter(i =>
@@ -73,12 +75,15 @@ export class TaskLoaderService {
     return (await this.loadDay(dateKey, now)).instances;
   }
 
-  /** The day's instances, every task note in the folder (due that day or not), and the day's executions and state they were built from. */
-  async loadDay(dateKey: string, now: Date = new Date()): Promise<{
+  /**
+   * The day's instances, every task note in the folder (due that day or not), and the day's executions and state they
+   * were built from. With `versions`, each task note holds the version read (TaskData.read), for a command that writes one.
+   */
+  async loadDay(dateKey: string, now: Date = new Date(), { versions = false }: { versions?: boolean } = {}): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
   }> {
     const dayState = await this.dayStateService.loadDay(dateKey);
-    const tasks = await this.loadTaskNotes();
+    const tasks = await this.loadTaskNotes(versions);
 
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey);
@@ -105,8 +110,8 @@ export class TaskLoaderService {
   }
 
   /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */
-  async loadTaskNotes(): Promise<TaskData[]> {
-    return (await this.readTaskNotes()).flatMap(note => (note.kind === 'task' ? [note.task] : []));
+  async loadTaskNotes(versions = false): Promise<TaskData[]> {
+    return (await this.readTaskNotes({ versions })).flatMap(note => (note.kind === 'task' ? [note.task] : []));
   }
 
   /**
@@ -115,16 +120,18 @@ export class TaskLoaderService {
    * between the listing and the read is left out. With `strict` (tco add's lookup, which must see every note),
    * each read that decides where to look and what is there is whole or an UnreadableError: the plugin's settings
    * (SettingsService.assertRead), the choice of the task folder's spelling, and its listing (VaultService); and a note
-   * whose frontmatter holds bytes that are not UTF-8 is one tco could not read (readWholeNote).
+   * whose frontmatter holds bytes that are not UTF-8 is one tco could not read (readWholeNote). `versions` as in loadDay.
    */
-  async readTaskNotes({ strict = false }: { strict?: boolean } = {}): Promise<TaskNote[]> {
+  async readTaskNotes({ strict = false, versions = false }: { strict?: boolean; versions?: boolean } = {}): Promise<TaskNote[]> {
     if (strict) this.settingsService.assertRead();
     const taskFolderPath = this.pathService.getTaskFolderPath({ strict });
     const notes: TaskNote[] = [];
     for (const filePath of await this.vault.listMarkdownFiles(taskFolderPath, { strict })) {
       let raw: string;
+      let version: VaultFileSnapshot | undefined;
       try {
-        raw = strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath);
+        if (versions) version = await this.vault.readNote(filePath);
+        raw = version?.content ?? (strict ? await this.readWholeNote(filePath) : await this.vault.readFile(filePath));
       } catch (error) {
         if (!isMissing(error)) notes.push({ kind: 'unreadable', filePath, error });
         continue;
@@ -144,6 +151,7 @@ export class TaskLoaderService {
         ...read.task,
         ...(fileCreated ? { fileCreated } : {}),
         ...(marker.kind === 'marker' ? { externalMarker: marker.marker } : {}),
+        ...(version ? { read: version } : {}),
       };
       notes.push({ kind: 'task', filePath, marker, keys, task });
     }

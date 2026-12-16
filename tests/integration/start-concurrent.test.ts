@@ -64,6 +64,15 @@ describe('tco start while others write the timers (LEV-521)', () => {
       expect(timers(box)).toEqual([timerOfTask()]);
     });
 
+    it('starts one of its own when that timer went with the whole file right after tco read it', async () => {
+      after('readFile', RUNNING, () => save([timerOfTask()]), 2);
+      const gone = after('readFile', RUNNING, () => unlinkSync(box.path(RUNNING)), 3);
+
+      expect((await start()).body).toMatchObject({ success: true, alreadyRunning: false, startTime: '10:00:00' });
+      expect(gone.ran).toBe(true);
+      expect(timers(box)).toEqual([expect.objectContaining({ taskId: task.taskId, startTime: at(task.madeDay, '10:00:00').toISOString() })]);
+    });
+
     it('leaves the note of a past day where it is', async () => {
       savedMeanwhile([timerOfTask({ date: task.today, instanceId: `${task.taskId}::${task.today}` })]);
       const note = fileAt(box, task.notePath);
@@ -96,6 +105,16 @@ describe('tco start while others write the timers (LEV-521)', () => {
       expect(run.body).not.toHaveProperty('timerOnly');
       expect(timers(box)).toEqual([timerOfTask()]);
     });
+  });
+
+  it('writes nothing when it cannot tell whether the timers changed while it read them', async () => {
+    const before = [fileAt(box, RUNNING), fileAt(box, task.notePath)];
+    // The read to write over looks at the file before and after it.
+    const second = failing('stat', RUNNING, 2);
+
+    expect(await start()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: 'EIO: i/o error, stat' } });
+    expect(second.ran).toBe(true);
+    expect([fileAt(box, RUNNING), fileAt(box, task.notePath)]).toEqual(before);
   });
 
   describe('a duplicate\'s row', () => {
@@ -220,8 +239,9 @@ describe('tco start while others write the timers (LEV-521)', () => {
           success: false,
           error: `${task.notePath} changed while tco was starting ${task.taskId}, so tco left it as it is; ` +
             `the timer it had started is no longer in ${RUNNING}. ` +
-            `Look at "tco list ${task.madeDay}" and start the task again.`,
+            `Look at "tco list ${task.madeDay}" and the note before you start the task again.`,
           code: 'conflict',
+          reason: 'note_changed',
         },
       });
       expect(timers(box)).toEqual([otherTimer(task.today)]);
@@ -242,6 +262,7 @@ describe('tco start while others write the timers (LEV-521)', () => {
             `(the timer it had started is no longer in ${RUNNING}, but a timer of ${task.taskId} that this start did not add is there. ` +
             `tco left that timer as it is, and did not move ${task.notePath}. See "tco list ${task.today}".)`,
           code: 'conflict',
+          reason: 'note_changed',
         },
       });
       expect(timers(box)).toEqual([theirs]);

@@ -107,6 +107,20 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual([]);
   });
 
+  it('gives reason note_changed for a version that is gone, and none for a file put where none was', async () => {
+    const rel = 'TaskChute/Goals/Goal - New.md';
+    await vault.writeFileIfUnchanged(rel, 'first', null);
+    const snap = await vault.readFileWithSnapshot(rel);
+    await expect(vault.assertUnchanged(rel, snap)).resolves.toBeUndefined();
+    await writeFile(join(vaultRoot, rel), 'second', 'utf-8');
+
+    for (const stale of [() => vault.assertUnchanged(rel, snap), () => vault.writeFileIfUnchanged(rel, 'third', snap)]) {
+      await expect(stale()).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    }
+    await expect(vault.writeFileIfUnchanged(rel, 'third', null)).rejects.toMatchObject({ code: 'conflict', details: undefined });
+    expect(await readFile(join(vaultRoot, rel), 'utf-8')).toBe('second');
+  });
+
   it('detects concurrent modification right before rename and removes the temp file', async () => {
     const rel = 'TaskChute/Goals/Goal - LateRace.md';
     const abs = join(vaultRoot, rel);
@@ -133,6 +147,103 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual(['Goal - LateRace.md']);
   });
 
+  it('fails to read a file that goes right after its text was read', async () => {
+    const rel = 'TaskChute/Goals/Goal - Read.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+    const realReadFile = fsPromises.readFile;
+    const spy = jest.spyOn(fsPromises, 'readFile').mockImplementationOnce(async (...args) => {
+      const text = await realReadFile(...args);
+      await unlink(join(vaultRoot, rel));
+      return text;
+    });
+
+    try {
+      await expect(vault.readFileWithSnapshot(rel)).rejects.toMatchObject({ code: 'ENOENT' });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('gives the same conflict when the file is removed right after it was found unchanged', async () => {
+    const rel = 'TaskChute/Goals/Goal - Removed.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+    const realReadFile = fsPromises.readFile;
+    const spy = jest.spyOn(fsPromises, 'readFile').mockImplementationOnce(async (...args) => {
+      const text = await realReadFile(...args);
+      await unlink(join(vaultRoot, rel));
+      return text;
+    });
+
+    try {
+      await expect(vault.writeFileIfUnchanged(rel, 'v2', snap))
+        .rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual([]);
+  });
+
+  it('gives the same conflict when the folder is renamed while the new text is written', async () => {
+    const rel = 'TaskChute/Goals/Goal - Away.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+    const realAccess = fsPromises.access;
+    const spy = jest.spyOn(fsPromises, 'access').mockImplementationOnce(async (...args) => {
+      await realAccess(...args);
+      await fsPromises.rename(join(vaultRoot, 'TaskChute', 'Goals'), join(vaultRoot, 'TaskChute', 'Moved'));
+    });
+
+    try {
+      await expect(vault.writeFileIfUnchanged(rel, 'v2', snap))
+        .rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await readFile(join(vaultRoot, 'TaskChute', 'Moved', 'Goal - Away.md'), 'utf-8')).toBe('v1');
+  });
+
+  it('gives the same conflict when a file took the place of the folder', async () => {
+    const rel = 'TaskChute/Goals/Goal - Gone.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+    await rm(join(vaultRoot, 'TaskChute', 'Goals'), { recursive: true });
+    await writeFile(join(vaultRoot, 'TaskChute', 'Goals'), 'a file', 'utf-8');
+
+    for (const stale of [() => vault.assertUnchanged(rel, snap), () => vault.writeFileIfUnchanged(rel, 'v2', snap)]) {
+      await expect(stale()).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    }
+  });
+
+  it('writes nothing over the same text, and still fails on a file that changed', async () => {
+    const rel = 'TaskChute/Goals/Goal - Same.md';
+    const abs = join(vaultRoot, rel);
+    await writeFile(abs, 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+    const { ino, mtimeMs } = await stat(abs);
+    const plan = new WritePlan(false);
+
+    for (const service of [vault, new PlannedVaultService(vaultRoot, plan)]) {
+      await service.writeFileIfUnchanged(rel, 'v1', snap);
+    }
+    expect(await stat(abs)).toMatchObject({ ino, mtimeMs });
+    expect(plan.writes).toEqual([]);
+
+    await writeFile(abs, 'v2 from Obsidian', 'utf-8');
+    for (const service of [vault, new PlannedVaultService(vaultRoot, plan)]) {
+      await expect(service.writeFileIfUnchanged(rel, 'v1', snap)).rejects.toMatchObject({ code: 'conflict' });
+    }
+  });
+
   itUnlessRoot('refuses to overwrite a read-only file', async () => {
     const rel = 'TaskChute/Goals/Goal - Locked.md';
     const abs = join(vaultRoot, rel);
@@ -147,6 +258,20 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     } finally {
       await chmod(abs, 0o644);
     }
+  });
+
+  it('gives the same conflict when the note goes between the last check and the move to the trash', async () => {
+    const rel = 'TaskChute/Goals/Goal - Renamed.md';
+    const abs = join(vaultRoot, rel);
+    await writeFile(abs, 'before', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+    const check = vault.assertUnchanged.bind(vault);
+    jest.spyOn(vault, 'assertUnchanged').mockImplementationOnce(async (...args) => {
+      await check(...args);
+      await unlink(abs);
+    });
+
+    await expect(vault.moveToTrash(rel, snap)).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
   });
 
   it('rejects path traversal on both snapshot and CAS write', async () => {
