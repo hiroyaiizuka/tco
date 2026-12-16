@@ -95,7 +95,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 `tco duplicate`・`tco ai start`・`tco ai stop`・`tco ai close` は、比べた 2 つが同じでも、もう 1 枚の方に当たることがあります。`tco ai stop`・`tco ai close` は、`runId` が分かっていれば、先に上の `--run` で指します。それ以外は、打ち直す前に `tco list --json`（`tco duplicate` に `--date` を付けるなら `tco list <日付> --json`）も見ます。同じ `taskId` の `filePath` が 2 種類以上あれば、打ち直さずに、場所を全部本人に伝えて止まります。1 種類なら打ち直せます。
 
-それまでの実行の記録や、その日だけの変更（時間帯の移動・一時削除など）には古い `taskId` が残るので、どちらのノートの物でも、`taskId` を残した方の物として扱われることがあります。このことも伝えます。
+それまでの実行の記録（AI の実行と報告も）や、その日だけの変更（時間帯の移動・一時削除など）には古い `taskId` が残るので、どちらのノートの物でも、`taskId` を残した方の物として扱われることがあります。このことも伝えます。
 
 計測しているノートから `taskId` の行が消えている時も、同じ `taskId` のノートがもう 1 枚あります（`error` の `would take` の後の場所）。どちらが元かを本人に決めてもらい、先に計測を止めます。計測しているノートが元なら、開き直す前に、消えた `taskId` の行を戻し、もう 1 枚の方から消してもらいます。それから Obsidian を開き直してもらいます。計測しているノートがタスクのフォルダの外（`Archive/` など）にある時も同じ `error` ですが、開き直しても直りません。
 
@@ -258,7 +258,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
-残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書くのは 3.1.5 からです。3.1.4 以前では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
+残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。タスクのノートの名前や場所を変えた後も出ますが、プラグイン 3.1.6 以前が書いたログ（`task_id` が無い）の実行は出なくなります。TaskChute プラグインが実行ログに `run_id` を書くのは 3.1.5 からです。3.1.4 以前では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
 ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
 

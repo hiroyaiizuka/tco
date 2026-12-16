@@ -152,7 +152,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
   1. 計測を止めます（Obsidian の ■。人間タスクなら `tco stop running` でも、計測しているノートの記録として止まります）。止めずに次へ進むと、タイマーとノートの結び付きが切れます。新しい `taskId` が付いた後は、`tco stop running` が `is not a timer of` で失敗します（`tco stop <古い taskId>` なら止まります）。
   2. 複製した方のノートから `taskId` の行を消します。消す前に、その値を控えます（消す方を間違えても戻せます）。古い `taskchuteId` の行があれば、それも消します（残すと、プラグインが同じ ID をまた使います）。どちらが複製かは、tco には分かりません。計測しているノートが複製とも、先頭のノートが元とも限りません。この `taskId` で AI タスクを指す設定（`--action-ai`）は、残した方のノートを始めるようになります。
   3. Obsidian を開き直します。プラグインが起動の時に、ID の無いノートへ新しい `taskId` を付けます。
-- それまでの実行の記録や日の状態（時間帯の移動・一時削除など）には古い `taskId` が残ります。どちらのノートの物でも、`taskId` を残した方の物として扱われることがあります。
+- それまでの実行の記録（AI の実行と報告も）や日の状態（時間帯の移動・一時削除など）には古い `taskId` が残ります。どちらのノートの物でも、`taskId` を残した方の物として扱われることがあります。
 - 計測しているノートから `taskId` の行が消えている時も、同じ `taskId` のノートがもう 1 枚あります（エラーの `would take` の後の場所）。どちらが元かを決め、先に計測を止めます。計測しているノートが元なら、開き直す前に、消えた `taskId` の行を戻し、もう 1 枚の方から消します。それから Obsidian を開き直します。
 - 計測しているノートがタスクのフォルダの外（`Archive/` など）にある時は、Obsidian を開き直しても直りません。
 - ノートを読めない時は、エラーの終わりの理由（壊れた frontmatter・権限など）に合わせて、読めるように直します。
@@ -496,9 +496,9 @@ Body:
 - `routine` はルーチンの規則（`type`・`interval`・`start`・`end`・`enabled` と、種類に応じて `weekday`・`weekdaySet`・`week`・`monthWeekday`・`weekSet`・`monthWeekdaySet`・`monthDay`・`monthDaySet`）。使わないキーは出ません。ルーチンでなければ `null`。
 - `instances` は `--date`（既定は今日）の `tco list --json` の行のうち、このタスクの物（同じ形）。ノートの名前を変える前の実行も入ります。`shownOnDate` はその日の一覧に出るかどうか。
 - `ai` は AI タスク（`ai_task: true`）の時だけ出て、人間タスクは `null`。`{ host, args, cwd, recipe, prompt, promptMarkers, linked }` で、プラグインが読むのと同じ読み方です（`host` が無い・知らない値なら `claude`、`args` は文字列ならシェル風に区切った配列、`recipe` は Vault のパス、`prompt` は `## Prompt` 節のマーカーの間、`promptMarkers` はマーカーの間から読んだか、`linked` は `obsidian_sync` の `{ enabled, taskTitle, matchType }` で無い・壊れていれば `null`）。
-- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error, runId, outcome, summary, artifacts }`。後ろの 4 つは [`tco ai report`](commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) の報告で、読み方は `tco ai logs` と同じ）。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）とその報告（`reported`。ある時だけ）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
+- `lastAiRun` は `TaskChute/AI/Logs` にプラグインが残した実行ログのうち、このノートの一番新しい物（`{ logPath, status, mode, startedAt, endedAt, exitCode, costUsd, numTurns, error, runId, outcome, summary, artifacts }`。後ろの 4 つは [`tco ai report`](commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) の報告で、読み方は `tco ai logs` と同じ）。どのログがこのタスクの物かは [`tco ai logs --task`](commands-ai-goals.md#tco-ai-logs---ai-の実行ログを一覧する) と同じ決まりで、`task_id` のあるログなら、ノートの名前や場所を変えた後も出ます。無ければ・AI タスクでなければ `null`。人向けの表示では、AI タスクなら host・cwd・連動先・最新の実行（状態と時刻）とその報告（`reported`。ある時だけ）・プロンプトの先頭 5 行を出します。tco は AI を起動しません。
 - `externalSource`・`externalId` は `tco list` の行と同じ目印（無ければ `null`）。人向けの表示では、目印がある時だけ `source` 行（`gcal <ID>`）を出します。目印はこの 2 つで読みます。`frontmatter` の `external_id` は tco のほかのキーと同じ読み（YAML 1.1）なので、プラグインが引用符を外した `1_000` などは数に見えます。
-- 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。
+- 同じ taskId のノートが 2 つある時（Obsidian でノートを複製した時など）は、ほかのコマンドと同じく先に見つかった方を出します。ログの `task_id` では、どちらのノートの実行か見分けられないので、`lastAiRun`・`tco ai logs --task`・`tco today` の `lastRun` には、両方のノートの実行が出ます。ノートの `taskId` を書き換えても、`task_id` のある前の実行は前の ID の物のままです。そのため、重なりを直した後は、複製した方の前の実行が、前の ID を残した方のノートに出ます。前の実行を新しい ID で `tco ai report` すると、`run_task_mismatch` で断ります。
 - 無い taskId は `{ "success": false, "error": "Task not found: …" }` で exit 1。
 
 ---

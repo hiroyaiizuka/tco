@@ -145,7 +145,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
     it('stops at the newest month with a run and reads no older month', async () => {
       await writeLogs();
       const services = await box.services();
-      const read = jest.spyOn(services.vault, 'readFile');
+      const read = jest.spyOn(services.vault, 'readFrontmatterText');
 
       await services.aiRunLogService.latestEntry({ filePath: AI_PATH, name: 'ai-digest' });
 
@@ -153,7 +153,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       expect(read.mock.calls.length).toBeGreaterThan(0);
     });
 
-    it('reads only the logs named after the note as the plugin names them, a taken name\'s -2 included', async () => {
+    it('takes, of the logs without a task_id, only those named after the note as the plugin names them, a taken name\'s -2 included', async () => {
       const path = 'TaskChute/Task/AI #1  digest.md';
       await box.write(path, aiNote('tc-task-ai-named', [], ['# x']));
       await box.write(`${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,
@@ -163,15 +163,10 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       await box.write(`${LOGS}/2026-02/20260221-090000-AI-1-digest-old.md`,
         runLog({ task_path: path, status: 'stopped', started_at: '2026-02-21T00:00:00Z' }));
       const services = await box.services();
-      const read = jest.spyOn(services.vault, 'readFile');
 
       const entry = await services.aiRunLogService.latestEntry({ filePath: path, name: 'AI #1  digest' });
 
       expect(entry?.run).toMatchObject({ status: 'failed', logPath: `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md` });
-      expect(read.mock.calls.map(([read]) => read).sort()).toEqual([
-        `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md`,
-        `${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,
-      ]);
     });
 
     it('finds the runs of a note whose name is NFD on disk, as Obsidian names it in NFC', async () => {

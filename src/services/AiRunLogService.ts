@@ -1,6 +1,7 @@
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import { isRunOfNote, ownerOf, text, type AiRunOwner, type RunClaim, type RunNote } from './aiRunOwner.js';
 import { isFiniteNumber } from '../utils/number.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 
@@ -19,19 +20,10 @@ export interface AiRunSummary {
 }
 
 /** A run read for `tco ai logs`: its summary, and what its log says of the task, host and recipe. */
-export interface AiRunLogEntry {
+export interface AiRunLogEntry extends AiRunOwner {
   run: AiRunSummary;
-  /** The log's `run_id`, which ties a report to the run (aiRunReport.ts); null in the logs of a plugin that writes none. */
-  runId: string | null;
   /** started_at as epoch milliseconds. */
   at: number;
-  taskPath: string | null;
-  taskName: string | null;
-  /**
-   * The log's `task_path` is the empty string: a shell session the plugin
-   * opened (AiTaskManager.startShellSession, `host: shell`), no task's run.
-   */
-  taskless: boolean;
   host: string | null;
   recipePath: string | null;
 }
@@ -73,11 +65,6 @@ function logFileNameOf(logPath: string): string {
   return logPath.slice(logPath.lastIndexOf('/') + 1).normalize('NFC');
 }
 
-/** A string value, or null when it is not one or is empty. */
-function text(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null;
-}
-
 function finite(value: unknown): number | null {
   return isFiniteNumber(value) ? value : null;
 }
@@ -89,11 +76,23 @@ function startOf({ started_at: value }: Record<string, unknown>): { startedAt: s
   return startedAt === null || Number.isNaN(at) ? null : { startedAt, at };
 }
 
-export type AiRunOwner = Pick<AiRunLogEntry, 'runId' | 'taskPath' | 'taskName' | 'taskless'>;
+/** A log note once read: `claim` is null when its frontmatter does not parse, `entry` also when it has no `started_at` date. */
+interface ReadLog {
+  logPath: string;
+  claim: RunClaim | null;
+  entry: AiRunLogEntry | null;
+}
 
-/** Which run a log is, and whose. */
-export function ownerOf({ run_id: runId, task_path: taskPath, task_name: taskName }: Record<string, unknown>): AiRunOwner {
-  return { runId: text(runId), taskPath: text(taskPath), taskName: text(taskName), taskless: taskPath === '' };
+/**
+ * Picks the logs `tco show` and `tco ai logs --task` read for a note. A `task_id` settles it, whatever the log is named.
+ * A log without one is to be named after the note as well, which the plugin does when the run starts; what cannot be
+ * read of such a log counts as the note's by that name alone.
+ */
+function isLogOf(note: RunNote): (log: ReadLog) => boolean {
+  const named = logFileName(note.name.normalize('NFC'));
+  return ({ logPath, claim, entry }) => (claim?.by === 'taskId'
+    ? isRunOfNote(claim, note)
+    : named.test(logFileNameOf(logPath)) && (entry === null || isRunOfNote(entry.claim, note)));
 }
 
 /** The task notes by what a log names them with, in NFC: the path, or the name, which is null when two notes have it. */
@@ -136,6 +135,9 @@ export async function aiLogsInventory(vault: VaultService, logsPath: string): Pr
  * tco never writes them: the plugin does, when it runs an AI task.
  */
 export class AiRunLogService {
+  /** The months read so far, or being read. A log may be any task's, so `tco today` would read each once for every AI task. */
+  private readonly months = new Map<string, Promise<ReadLog[]>>();
+
   constructor(
     private readonly vault: VaultService,
     private readonly pathService: PathService,
@@ -147,17 +149,13 @@ export class AiRunLogService {
   }
 
   /**
-   * The run of this note that started last (isRunOfNote, newestFirst), read as
-   * `tco ai logs --task` reads a month. Months are read newest first, stopping
-   * at the first that has one. A log note whose frontmatter does not parse or
-   * has no `started_at` date is skipped.
+   * The run of this note that started last (newestFirst), of those `tco ai logs
+   * --task` lists. Months are read newest first, stopping at the first that has one.
    */
-  async latestEntry(task: { filePath: string; name: string }): Promise<AiRunLogEntry | null> {
+  async latestEntry(note: RunNote): Promise<AiRunLogEntry | null> {
     for (const month of await monthFolders(this.vault, this.logsPath)) {
-      const { runs } = await this.monthRuns(month, task.name);
-      const latest = runs
-        .filter(entry => isRunOfNote(entry, task))
-        .reduce<AiRunLogEntry | null>((newest, entry) => (newest && newestFirst(newest, entry) <= 0 ? newest : entry), null);
+      const { runs } = await this.monthRuns(month, note);
+      const latest = runs.reduce<AiRunLogEntry | null>((newest, entry) => (newest && newestFirst(newest, entry) <= 0 ? newest : entry), null);
       if (latest) return latest;
     }
     return null;
@@ -165,42 +163,42 @@ export class AiRunLogService {
 
   /**
    * The run logs right in one YYYY-MM folder, where the plugin writes them;
-   * with a task name, only those named after it: the plugin names a log after
-   * the note's name when the run started, which a log of this path shares. A
-   * note whose frontmatter does not parse or has no `started_at` date is in
-   * `skipped`, in file name order. An empty string reads as null.
+   * with a note, only that note's (isLogOf). A log whose frontmatter does not
+   * parse or has no `started_at` date is in `skipped`, in file name order.
    */
-  async monthRuns(month: string, taskName?: string): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
-    const named = taskName === undefined ? null : logFileName(taskName.normalize('NFC'));
-    const runs: AiRunLogEntry[] = [];
-    const skipped: string[] = [];
-    for (const logPath of await monthLogFiles(this.vault, this.logsPath, month)) {
-      if (named && !named.test(logFileNameOf(logPath))) continue;
-      const found = await this.readRun(logPath);
-      if (!found) {
-        skipped.push(logPath);
-        continue;
-      }
-      const { host, recipe_path: recipePath } = found.frontmatter;
-      runs.push({
-        run: found.run,
-        at: found.at,
-        ...ownerOf(found.frontmatter),
-        host: text(host),
-        recipePath: text(recipePath),
-      });
-    }
-    return { runs, skipped: skipped.sort() };
+  async monthRuns(month: string, note?: RunNote): Promise<{ runs: AiRunLogEntry[]; skipped: string[] }> {
+    const logs = await this.readMonth(month);
+    const wanted = note === undefined ? logs : logs.filter(isLogOf(note));
+    return {
+      runs: wanted.flatMap(({ entry }) => entry ?? []),
+      skipped: wanted.filter(({ entry }) => entry === null).map(({ logPath }) => logPath).sort(),
+    };
+  }
+
+  private readMonth(month: string): Promise<ReadLog[]> {
+    const known = this.months.get(month);
+    if (known) return known;
+    const read = (async () => {
+      const logs: ReadLog[] = [];
+      for (const logPath of await monthLogFiles(this.vault, this.logsPath, month)) logs.push(await this.readLog(logPath));
+      return logs;
+    })();
+    this.months.set(month, read);
+    // A failure is not kept: the next task to look in the month may be able to read it.
+    read.catch(() => this.months.delete(month));
+    return read;
   }
 
   /**
-   * The taskId of the note each run belongs to (isRunOfNote), or null: the note
-   * at its `task_path`, or, in a log without one, the only note named its
-   * `task_name`; and the log is named after that note, as --task reads it.
-   * Reads the frontmatter of those notes only.
+   * The taskId of the task each run is of, or null: the log's `task_id`, whether
+   * or not a note has it now. Without one, that of the note at its `task_path`,
+   * or, in a log without that too, of the only note named its `task_name`; and
+   * the log is named after that note, as --task reads it (isLogOf). Reads the
+   * frontmatter of those notes only.
    */
   async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
-    if (entries.length === 0) return [];
+    const told = entries.flatMap(({ claim }) => (claim.by === 'taskId' ? [claim.taskId] : []));
+    if (told.length === entries.length) return told;
     const { byPath, byName } = await indexTaskNotes(this.vault, this.pathService.getTaskFolderPath());
     const taskIds = new Map<string, Promise<string | null>>();
     const taskIdAt = (filePath: string): Promise<string | null> => {
@@ -210,26 +208,31 @@ export class AiRunLogService {
       taskIds.set(filePath, read);
       return read;
     };
-    return Promise.all(entries.map(entry => {
-      const filePath = entry.taskless
-        ? null
-        : entry.taskPath === null
-          ? (entry.taskName === null ? null : byName.get(entry.taskName.normalize('NFC')) ?? null)
-          : byPath.get(entry.taskPath.normalize('NFC')) ?? null;
-      // A log not named after the note is not its run in --task (monthRuns), so it has no taskId either.
-      return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logFileNameOf(entry.run.logPath)) ? null : taskIdAt(filePath);
+    const noteOf = (claim: Exclude<RunClaim, { by: 'taskId' }>): string | null => {
+      switch (claim.by) {
+        case 'nobody': return null;
+        case 'path': return byPath.get(claim.taskPath.normalize('NFC')) ?? null;
+        case 'name': return claim.taskName === null ? null : byName.get(claim.taskName.normalize('NFC')) ?? null;
+      }
+    };
+    return Promise.all(entries.map(({ claim, run }) => {
+      if (claim.by === 'taskId') return claim.taskId;
+      const filePath = noteOf(claim);
+      // A log not named after the note is not its run in --task (isLogOf), so it has no taskId either.
+      return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logFileNameOf(run.logPath)) ? null : taskIdAt(filePath);
     }));
   }
 
-  private async readRun(logPath: string): Promise<{ run: AiRunSummary; at: number; frontmatter: Record<string, unknown> } | null> {
+  private async readLog(logPath: string): Promise<ReadLog> {
     let frontmatter: Record<string, unknown>;
     try {
-      frontmatter = this.frontmatter.noteFromText(await this.vault.readFile(logPath)).frontmatter;
+      frontmatter = this.frontmatter.noteFromText(await this.vault.readFrontmatterText(logPath)).frontmatter;
     } catch {
-      return null;
+      return { logPath, claim: null, entry: null };
     }
+    const owner = ownerOf(frontmatter);
     const start = startOf(frontmatter);
-    if (!start) return null;
+    if (!start) return { logPath, claim: owner.claim, entry: null };
     const run: AiRunSummary = {
       logPath,
       status: text(frontmatter.status),
@@ -241,24 +244,9 @@ export class AiRunLogService {
       numTurns: finite(frontmatter.num_turns),
       error: text(frontmatter.error),
     };
-    return { run, at: start.at, frontmatter };
+    const entry = { run, at: start.at, ...owner, host: text(frontmatter.host), recipePath: text(frontmatter.recipe_path) };
+    return { logPath, claim: owner.claim, entry };
   }
-}
-
-/**
- * Whether a run is of this note, in `tco show`'s lastAiRun and `tco ai logs --task`:
- * its `task_path` is the note's path, or, in a log without a `task_path`, its
- * `task_name` is the note's name. A shell session (`task_path: ""`) is no note's.
- * Compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC
- * whatever the disk holds.
- */
-export function isRunOfNote(
-  entry: Pick<AiRunLogEntry, 'taskPath' | 'taskName' | 'taskless'>,
-  note: { filePath: string; name: string },
-): boolean {
-  if (entry.taskless) return false;
-  if (entry.taskPath !== null) return entry.taskPath.normalize('NFC') === note.filePath.normalize('NFC');
-  return entry.taskName !== null && entry.taskName.normalize('NFC') === note.name.normalize('NFC');
 }
 
 /** Log paths without .md, the plugin's collision numbers read as numbers (`…-x` < `…-x-2` < `…-x-10`), in one fixed locale. */
