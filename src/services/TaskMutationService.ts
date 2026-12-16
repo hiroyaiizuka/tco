@@ -8,10 +8,11 @@ import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
-/** A day that a move saved: as it was before the first save, and as the last one left it. */
+/** A day that a move saved: as it was before the first save, as the last one left it, and whether only the move changed it between. */
 interface SavedDay {
   before: DayState;
   after: DayState;
+  onlyOurs: boolean;
 }
 
 function cloneDayState(state: DayState): DayState {
@@ -75,12 +76,14 @@ export class TaskMutationService {
       dateKey: string,
       mutator: (state: DayState) => DayState | void,
     ): Promise<DayState> => {
-      let before: DayState | undefined;
+      const last = saved.get(dateKey);
+      let found: DayState | undefined;
       const after = await this.dayStateService.updateDay(dateKey, state => {
-        before = cloneDayState(state);
+        found = cloneDayState(state);
         return mutator(state);
       });
-      saved.set(dateKey, { before: saved.get(dateKey)?.before ?? before!, after });
+      const onlyOurs = !last || (last.onlyOurs && isDeepStrictEqual(found, last.after));
+      saved.set(dateKey, { before: last?.before ?? found!, after, onlyOurs });
       return after;
     };
 
@@ -304,13 +307,13 @@ export class TaskMutationService {
     }
   }
 
-  /** Put back each day that is still as the move saved it. Returns the days left as they are, each with the reason. */
+  /** Put back each day that nobody but the move changed since. Returns the days left as they are, each with the reason. */
   private async putDaysBack(saved: Map<string, SavedDay>): Promise<string[]> {
     const left: string[] = [];
-    for (const [dateKey, { before, after }] of saved) {
+    for (const [dateKey, { before, after, onlyOurs }] of saved) {
       try {
         await this.dayStateService.updateDay(dateKey, state => {
-          if (!isDeepStrictEqual(state, after)) throw new Error('another writer changed that day meanwhile');
+          if (!onlyOurs || !isDeepStrictEqual(state, after)) throw new Error('another writer changed that day meanwhile');
           return before;
         });
       } catch (error) {

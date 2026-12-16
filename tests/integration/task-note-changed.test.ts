@@ -51,10 +51,14 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
   describe('move', () => {
     const move = (): Promise<CommandRun> => cli(box, 'move', ID, '--from', DAY, '--date', NEXT);
+    type Month = { days: Record<string, { hiddenRoutines: Array<{ path: string }>; slotOverrides: Record<string, string> }> };
+    const daysOf = (): Month['days'] => (JSON.parse(textOf(STATE)) as Month).days;
     /** The moves of the task off the day, as its state holds them. */
-    const movedOff = (): unknown[] => {
-      const { days } = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: Array<{ path: string }> }> };
-      return days[DAY].hiddenRoutines.filter(({ path }) => path === NOTE);
+    const movedOff = (): unknown[] => daysOf()[DAY].hiddenRoutines.filter(({ path }) => path === NOTE);
+    const hide = (routine: { path: string }): void => {
+      const month = JSON.parse(textOf(STATE)) as Month;
+      month.days[DAY].hiddenRoutines.push(routine);
+      writeFileSync(box.path(STATE), JSON.stringify(month), 'utf-8');
     };
 
     beforeEach(() => note('isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\''));
@@ -78,14 +82,35 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
       after('writeFile', NOTE, () => {
         edit(text => `${text}from Obsidian\n`);
-        const month = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: unknown[] }> };
-        month.days[DAY].hiddenRoutines.push(other);
-        writeFileSync(box.path(STATE), JSON.stringify(month), 'utf-8');
+        hide(other);
       });
 
       expect(await move()).toEqual(left(`${DAY} (another writer changed that day meanwhile)`));
-      const { days } = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: unknown[] }> };
-      expect(days[DAY].hiddenRoutines).toContainEqual(other);
+      expect(daysOf()[DAY].hiddenRoutines).toContainEqual(other);
+    });
+
+    it('keeps what another writer saved for a day between two of the move\'s own saves of it', async () => {
+      const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
+      await cli(box, 'move', ID, '--slot', '8:00-12:00', '--date', DAY);
+      // With a slot the move saves the day it leaves twice: the third save of the month's file is the first of them.
+      after('rename', STATE, () => hide(other), 3);
+      after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
+
+      expect(await move()).toEqual(left(`${DAY} (another writer changed that day meanwhile)`));
+      expect(daysOf()[DAY].hiddenRoutines).toContainEqual(other);
+    });
+
+    it('puts back a day whose only slot it had taken off', async () => {
+      await cli(box, 'move', ID, '--slot', '8:00-12:00', '--date', DAY);
+      const before = daysOf()[DAY];
+      after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
+
+      expect(await move()).toEqual({ exitCode: 1, body: {
+        success: false, code: 'conflict', reason: 'note_changed',
+        error: `${CHANGED} Nothing was moved: tco put the state of ${NEXT} and ${DAY} back as it was.`,
+      } });
+      expect(before.slotOverrides).toEqual({ [ID]: '8:00-12:00' });
+      expect(daysOf()[DAY]).toEqual(before);
     });
 
     it('does not speak of a move begun when the first day could not be saved', async () => {

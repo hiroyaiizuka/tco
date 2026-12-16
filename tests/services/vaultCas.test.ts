@@ -114,8 +114,8 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     await expect(vault.assertUnchanged(rel, snap)).resolves.toBeUndefined();
     await writeFile(join(vaultRoot, rel), 'second', 'utf-8');
 
-    for (const stale of [vault.assertUnchanged(rel, snap), vault.writeFileIfUnchanged(rel, 'third', snap)]) {
-      await expect(stale).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    for (const stale of [() => vault.assertUnchanged(rel, snap), () => vault.writeFileIfUnchanged(rel, 'third', snap)]) {
+      await expect(stale()).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
     }
     await expect(vault.writeFileIfUnchanged(rel, 'third', null)).rejects.toMatchObject({ code: 'conflict', details: undefined });
     expect(await readFile(join(vaultRoot, rel), 'utf-8')).toBe('second');
