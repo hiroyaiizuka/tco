@@ -86,9 +86,9 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
-  - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。書く相手と、もとにする値は、1 回の読みから取る。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。
+  - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。`review`・`reset` の、書く相手ともとにする値は、1 回の読みから取る。`title:` でタスクを選ぶ読みは、その前にあり、緩いまま。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。
   - 「無い」は `isMissing`（`ENOENT`・`ENOTDIR`）だけ。`existsSync` は、中を探せないフォルダのファイルも「無い」と答える。そのため `tco log` も、Log のフォルダの中を探せない時に `io_error` になった（前は 0 件）。
-  - `list`・`today` は画面を出すための読みなので、読めなければ空のまま。`duplicate`・`ai schedule` も、書く値を実行ログから取らないので緩いまま。実行ログの値をもとに書くコマンドを足す時は `strictLog` を付ける。
+  - `list`・`today` は画面を出すための読みなので、読めなければ空のまま。`duplicate`・`ai schedule` も緩いままで、読めない間は、終えた記録の値は消さないが、`ai schedule` の「今日はもう動いた」の断りが効かない。実行ログの値をもとに書くコマンドを足す時は `strictLog` を付ける。
   - inbox の、JSON でない 1 行は飛ばす（プラグインと同じ数え方で、cursor がずれないように）。
 - 2026-12-16 タスクのノートは、読んだ版のままの時だけ書く（LEV-535。`conflict`・`reason: "note_changed"`・打ち直さないことは開発マスターの決定）。`edit`・`remind`・`routinize`・`move`・`ai link`・`ai unlink`・`ai schedule` は、読んでから書くまでの間に Obsidian・同期・別の tco が変えた所を、成功と言いながら消していた。
   - 今は `VaultService.readNote` で読み、その中身から作った文を、その版の上にだけ `writeFileIfUnchanged` で書く。照らす版は、コマンドが書く相手を決めた時に読んだ物で、書く所まで持っていく。書く直前に読み直した版に乗り換えると、決めた時の読みとの間の変更を見ないまま上書きする。そのため `TaskMutationService.findTaskByTaskId` は見つけた版（`read`）も返し、`FrontmatterService.updateFrontmatter` は自分では読まずに `read` を受け取る。

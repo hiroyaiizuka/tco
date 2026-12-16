@@ -50,8 +50,8 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `tco review`・`tco start`・`tco reset` は、何も書いていません。
 - `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
-- 同期や Obsidian の書きかけを読んだだけのことがあるので、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを打ち直します。待っても exit 1 のままなら、`error` を本人に見せます。
-- exit 1 の間は、`tco list`・`tco today` が「終えていない」と出しても、そう決めません。
+- 同期や Obsidian の書きかけを読んだだけのことがあるので、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
+- 同じ `error` が出る間は、`tco list`・`tco today`・`tco log` に終えた実行が無くても、「終えていない」と決めません。
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
