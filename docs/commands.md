@@ -66,7 +66,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 `<taskId>`（または `tco ai logs --task`）を受け取るコマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report` など）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
 
 - **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は断ります（[`running` が計測中のノートに当たらない時](#running-が計測中のノートに当たらない時)）。
-- **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。まず対象日（`--date` / `--from`、無ければ今日）のボード行から探し（同日に複製された同一 `taskId` の複数行は 1 タスクに重複排除）、0 件のときだけタスクフォルダ内の全タスクノートから探します（一時削除済みタスクの `restore` や別日タスクの `edit` も解決）。異なる `taskId` が 2 件以上一致すると `code: "ambiguous"`（`candidates` 付き）、0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。対象日の月の実行ログが、あるのに読めない・壊れている時は、読むだけのコマンドも `code: "io_error"` で exit 1 になります（[実行ログを読めない時](#実行ログを読めない時)）。
+- **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。タスクフォルダ内の全タスクノート（予定日が別の日の物も、一時削除した物も）と、対象日（`--date` / `--from`、無ければ今日）の一覧の行（ノートを消した、終えたタスクも）から探します。当たるタスクが 2 つ以上あると、対象日にあるのが 1 つだけでも、読むだけのコマンドでも、何も書かずに `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（[同じ名前のタスクが 2 つ以上ある時](#同じ名前のタスクが-2-つ以上ある時)）。同じ `taskId` の複数の行やノートは 1 つと数えます。0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。対象日の月の実行ログが、あるのに読めない・壊れている時は、読むだけのコマンドも `code: "io_error"` で exit 1 になります（[実行ログを読めない時](#実行ログを読めない時)）。
 
 ```bash
 # 実行中タスクをそのまま止める・メモを残す
@@ -91,6 +91,26 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合、読んだ後にほかの誰かが変えたノート、`running` が計測中のノートと別のノートに当たる時等） |
 | `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
 | `internal_error` | 読み取り専用コマンドによる想定外の書き込み計画、その他未分類の内部エラー |
+
+#### 同じ名前のタスクが 2 つ以上ある時
+
+`title:` は、予定日がいつの物でも、当たるタスクが 2 つ以上あると断ります。`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。
+
+```json
+{
+  "success": false,
+  "error": "Multiple tasks match title \"定例\": \"定例\" (tc-task-aaaa1111, TaskChute/Task/定例.md, planned for 2026-03-10), \"定例\" (tc-task-bbbb2222, TaskChute/Task/会議/定例.md, a routine). Specify a taskId.",
+  "code": "ambiguous",
+  "candidates": [
+    { "taskId": "tc-task-aaaa1111", "title": "定例", "filePath": "TaskChute/Task/定例.md" },
+    { "taskId": "tc-task-bbbb2222", "title": "定例", "filePath": "TaskChute/Task/会議/定例.md" }
+  ]
+}
+```
+
+- `error` には、当たったタスクが 1 つずつ、`taskId`・場所・予定日の順に出ます。予定日の所は、`planned for <日付>`、ルーチンなら `a routine`、予定日が無ければ `no planned day`（作った日が分かれば `made on <日付>` も）、ノートが無ければ `tco finds no note of it` です。
+- 場所と予定日でどれかを決めて、その `taskId` で指し直します。
+- `taskId` の無いノートも 1 つと数えますが、`error` に `no taskId`（tco が使えない値なら `a taskId tco cannot use`）と出るだけで、`candidates` には入りません。**`candidates` が 1 つだけでも、それが指したいタスクとは限りません。**
 
 #### ノートが途中で変わった時（`reason: "note_changed"`）
 
@@ -195,7 +215,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 - ファイルを消しません。終えた実行の記録がそこにあります。
 - 同期や Obsidian の書きかけを読んだだけのことがあります。`title:` で指した時は、少し待って、`title:` のまま打ち直します。何も書かずに止まっているので、二重にはなりません。前に見た `taskId` に替えて打ち直すと、同じ名前の別のタスクを指すことがあります。`taskId` で指すのは、その場で確かめた時だけにします。`title:` が止まる間の `tco list` は、終えた行が欠けているので、確かめるのに使えません。打ち直す前に、次の 2 つを確かめます（AI エージェントは、当たる時は打ち直さずに本人に聞きます）。
-  - 待つ間に日付が変わっていないか。`title:` は「今日」の一覧から探すので、同じ名前の別のタスクに決まることがあります。探す日を `--date`（`move` は `--from`）に `2026-12-17` の形で渡していた時は、変わりません。`tomorrow` などは、指す日が変わります。`move`・`add` の `--date` は、探す日ではありません。
+  - 待つ間に日付が変わっていないか。ノートを消したタスクは、「今日」の終えた行でしか見つかりません。日付が変わると候補から抜けて、同じ名前の別のタスクに決まることがあります。探す日を `--date`（`move` は `--from`）に `2026-12-17` の形で渡していた時は、変わりません。`tomorrow` などは、指す日が変わります。`move`・`add` の `--date` は、探す日ではありません。
   - 今ある値を置き換える・消すコマンド（`edit` の本文など）では、指すタスクと今の値が、最初に打った時と違わないか。`tco show title:… --json` で見ます（探す日を渡していたら、`show` の `--date` に同じ日を付けます。`--parent`・`--action-ai` の値で指していたら、書き換える方のタスクも見ます）。待つ間に書かれた本文を `tco edit --body` が置き換えたりするためです。違わなければ、出た `taskId` に替えず、`title:` のまま打ち直します。`reset`・`review` は、代わりに下の `tco log` で見ます。
 - `taskId` か `running` で指した `tco review`・`tco start`・`tco reset` は、少し待って、エラーに出た月の日付で `tco log <日付>` を打ち、読めたら、同じコマンドを打ち直します。
 - `tco reset` と `tco review` は、`title:` で指した時も、打ち直す前に、`tco log <日付> --json` で対象の実行を見ます。待つ間に終えた記録を `tco reset` がコメントごと外したり、待つ間に書かれたコメントを `tco review --comment` が置き換えたりするためです。最初に打った時から終えた実行が増えている時、付ける値がもう入っている時、最初に打った時と比べられない時は、打ち直す前に、消えてよいかを確かめます（AI エージェントは、打ち直さずに本人に聞きます）。
@@ -685,7 +705,7 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
 }
 ```
 
-`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。同じ名前のノートが既にあるとファイル名に ` (1)` などが付くので、作った時の `name`（渡した名前）と違うことがあります。既にあった時のキーは上のものだけ（2 つ以上あれば `warnings` も）で、作った時に付く `goal`・`parent`・`actions`・`isAiTask`・`ai` は出ません。ノートの今の値は `tco show <taskId> --json` で読みます。`taskId` の無いノート（手で作ったノートなど）では `taskId` が `null` です。その時は `filePath` を人に示し、`taskId` が付くまで（Obsidian を開くと、プラグインがタスクフォルダのノートに付けます）そのタスクを tco で直したり戻したりしません。`title:<名前>` で指すと、同じ名前の別のタスクを直すことがあるためです。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
+`name` は TaskChute に出る名前（`title` があればそれ、無ければファイル名）です。同じ名前のノートが既にあるとファイル名に ` (1)` などが付くので、作った時の `name`（渡した名前）と違うことがあります。既にあった時のキーは上のものだけ（2 つ以上あれば `warnings` も）で、作った時に付く `goal`・`parent`・`actions`・`isAiTask`・`ai` は出ません。ノートの今の値は `tco show <taskId> --json` で読みます。`taskId` の無いノート（手で作ったノートなど）では `taskId` が `null` です。その時は `filePath` を人に示し、`taskId` が付くまで（Obsidian を開くと、プラグインがタスクフォルダのノートに付けます）そのタスクを tco で直したり戻したりしません。`title:<名前>` で指しても直せず、`not_found` か、同じ名前の別のタスクがあれば `ambiguous` になります。この時の `candidates` は別のタスクなので、その `taskId` で指し直しません。人向けの表示は `Already exists: 定例会議` から始まり、`Source: gcal <ID>` 行が付きます。
 
 **サブタスクとして追加（`--parent`）：** プラグイン（v3.1.3）と同じ形式で frontmatter に `parent_task: "[[<linktext>]]"` を書きます（多段ネスト対応、ゴール機能がオフの Vault でも動作）。
 

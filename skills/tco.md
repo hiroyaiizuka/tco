@@ -36,7 +36,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |
 | `not_found` | 対象タスク・ゴール・プロジェクト・ファイル・Vault 等が見つからない | `tco list --json` / `tco goal list --json` / `tco project list --json` / `tco doctor --json` で実在を確かめる |
-| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定）。`error` が `The run of` で始まる時は、候補の `taskId` で打ち直さず、下の「終えた実行が、どのタスクの物か決められない時」に従う |
+| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `title:` で指した時は、下の「`title:` に当たるタスクが 2 つ以上ある時」に従う。ほかは、`candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定）。`error` が `The run of` で始まる時は、候補の `taskId` で打ち直さず、下の「終えた実行が、どのタスクの物か決められない時」に従う |
 | `readonly` | `TCO_READONLY=1` で書き込みが拒否された（`plannedWrites` 付き） | 書き込みを諦め、読み取りだけで進めるか本人に確認する |
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
@@ -58,7 +58,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
 - **`title:` で指していた時は、少し待って、`title:` のまま 1 回だけ打ち直します。まだ止まるなら、`error` を本人に伝えます。** 何も書かずに止まった後なので、書くコマンドでも二重にはなりません。打ち直す前に、次の 2 つを確かめます。
-  - 待つ間に日付が変わっていたら、打ち直さずに本人に聞きます。`title:` は「今日」の一覧から探すので、同じ名前の別のタスクに決まることがあります。探す日を `--date`（`tco move` は `--from`）に `2026-12-17` の形で渡していた時は、変わらないので打ち直せます。`tomorrow` などは、指す日が変わります。`tco move`・`tco add` の `--date` は、探す日ではありません。
+  - 待つ間に日付が変わっていたら、打ち直さずに本人に聞きます。ノートを消したタスクは、「今日」の終えた行でしか見つかりません。日付が変わると候補から抜けて、同じ名前の別のタスクに決まることがあります。探す日を `--date`（`tco move` は `--from`）に `2026-12-17` の形で渡していた時は、変わらないので打ち直せます。`tomorrow` などは、指す日が変わります。`tco move`・`tco add` の `--date` は、探す日ではありません。
   - 今ある値を置き換える・消すコマンド（`tco edit` の本文など、4 章の物）は、`tco show title:… --json` で、指すタスクと今の値を見ます（探す日を渡していたら、`show` の `--date` に同じ日を付けます。`--parent`・`--action-ai` の値で指していたら、書き換える方のタスクも見ます）。頼まれた時と違う・比べられない時は、打ち直さずに本人に聞きます。違わなければ、出た `taskId` に替えず、`title:` のまま打ち直します。`show` は読むだけなので、1 回に数えません。`show` でも同じ `error` が出たら、まだ止まっているので、本人に伝えます。`tco reset`・`tco review` は、代わりに下の `tco log` で見ます。
   - 前に見た `taskId` を思い出して打ち直しません。同じ名前の別のタスクのことがあります。`taskId` で指してよいのは、その場で本人に確かめた時か、終えた行が欠けていない一覧で確かめた時だけです。
   - `title:` が止まる間の `tco list` は、終えた行が欠けているので、1 つに見えても確かめたことになりません。同じ名前のタスクが 2 つあることに気づけないためです。この間に `taskId` を確かめられる相手は、本人だけです。
@@ -126,12 +126,20 @@ tco move tc-task-xxx --date tomorrow --json
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
 - `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
-- `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。対象日の月の実行ログが、あるのに読めない間は、どのコマンドでも `io_error` で止まります（上の「実行ログを読めない時」）。
+- `title:<表示名>`：全部のタスクノートと対象日の一覧の行から、表示名（frontmatter の `title`、無ければファイル名）が完全に同じタスクを探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同じタスクの複数の行は 1 つと数えます。当たるタスクが 2 つ以上あると、予定日が別の日でも、`tco show` でも、`ambiguous`（`candidates` 付き）で止まります（下の節）。0 件なら `not_found` です。対象日の月の実行ログが、あるのに読めない間は、どのコマンドでも `io_error` で止まります（上の「実行ログを読めない時」）。
 
 ```sh
 tco stop running --comment "完了" --json
 tco show "title:議事録を書く" --json
 ```
+
+### `title:` に当たるタスクが 2 つ以上ある時（`error` が `Multiple tasks match title` で始まる `ambiguous`）
+
+何も書かずに止まっています。`error` に、当たったタスクが 1 つずつ、`taskId`・場所・予定日（`planned for 2026-03-10`。ルーチンは `a routine`、無ければ `no planned day`）の順に出ます。
+
+- 候補の予定日と場所を見て、頼まれたタスクがどれか分かれば、その `taskId` で指し直します。分からなければ、候補の場所と予定日を本人に見せて聞きます。今日の物だから、先に出たから、という理由では決めません。
+- **`candidates` が 1 つだけでも、それに決めません。** `taskId` の無いノートがもう 1 つ当たっています。`candidates` には入らず、`error` に `no taskId` と出ます。`error` の場所を見て、分からなければ本人に聞きます。頼まれたのが `taskId` の無い方なら、`taskId` が付くまで（Obsidian を開くとプラグインが付けます）tco では直しません。
+- 実行ログを読めない時の `io_error` は、これとは別です。その時は同じ名前のタスクが全部見えていないので、`taskId` に替えずに、上の「実行ログを読めない時」に従います。
 
 ## 3. 試し方の安全弁
 

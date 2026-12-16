@@ -8,7 +8,7 @@ import { Sandbox, type RunResult } from './tco';
 type Json = Record<string, unknown>;
 type Answer = { status: number | null; body: Json };
 
-/** On the board only through the execution log: its own day is long past. */
+/** On the board only through the execution log: its own day is long past. Without its note, only the log tells of it. */
 const DONE = { id: 'tc-task-same-done', path: 'TaskChute/Task/Done.md' };
 /** On the board every day, under the same name. */
 const DUE = { id: 'tc-task-same-due', path: 'TaskChute/Task/Other/Due.md' };
@@ -77,14 +77,14 @@ describe('title:<name> while the execution log is there but cannot be read (CLI 
   const BROKEN = 'snapshot is broken';
   const cutShort = (): void => SNAPSHOTS.forEach(path => write(path, readFileSync(box.path(path), 'utf8').slice(0, -1)));
 
-  it.each(titleCommands(TITLE))('stops tco %s with nothing written, where the log would have told two tasks of that name', (_place, args) => {
+  it.each(titleCommands(TITLE))('stops tco %s with nothing written, where a log that can be read tells two tasks of that name', (_place, args) => {
     const readable = files();
     expect(answer(box.run(...args, '--json'))).toEqual({
       status: 1,
       body: {
         success: false,
         code: 'ambiguous',
-        error: expect.stringContaining('Multiple tasks match title "Same" on ') as string,
+        error: expect.stringContaining('Multiple tasks match title "Same": ') as string,
         candidates: expect.arrayContaining([DONE, DUE].map(({ id, path }) => ({ taskId: id, title: 'Same', filePath: path }))) as Json[],
       },
     });
@@ -158,6 +158,7 @@ describe('title:<name> while the execution log is there but cannot be read (CLI 
   });
 
   it('answers with the two tasks again once the log can be read, and writes the one left once there is no log', () => {
+    rmSync(box.path(DONE.path));
     const readable = SNAPSHOTS.map(path => readFileSync(box.path(path), 'utf8'));
     cutShort();
     expect(answer(box.run(...CHOSEN, '--json')).body.code).toBe('io_error');

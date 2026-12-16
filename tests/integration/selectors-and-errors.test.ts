@@ -305,13 +305,23 @@ describe('task selectors (running, title:) and error codes (LEV-475)', () => {
       });
     });
 
-    it('prefers Stage 1 match on target date even when another task with the same title exists on another day', async () => {
+    it('returns ambiguous when a task of another day has the title too, though one is on the board of the day', async () => {
       await box.write('TaskChute/Task/today-one.md', `---\ntarget_date: ${DAY}\ntaskId: tc-task-today-one\ntitle: 共通名\ntags:\n  - task\n---\n`);
       await box.write('TaskChute/Task/other-one.md', '---\ntarget_date: 2026-03-20\ntaskId: tc-task-other-one\ntitle: 共通名\ntags:\n  - task\n---\n');
 
       const res = await runJson(s => showCommand(s, 'title:共通名', { json: true, date: DAY }, at(DAY, '09:00:00')));
-      expect(res.exitCode).toBeUndefined();
-      expect(res.body).toMatchObject({ success: true, taskId: 'tc-task-today-one' });
+      expect(res.exitCode).toBe(1);
+      expect(res.body).toEqual({
+        success: false,
+        error: 'Multiple tasks match title "共通名": ' +
+          '"共通名" (tc-task-today-one, TaskChute/Task/today-one.md, planned for 2026-02-26), ' +
+          '"共通名" (tc-task-other-one, TaskChute/Task/other-one.md, planned for 2026-03-20). Specify a taskId.',
+        code: 'ambiguous',
+        candidates: [
+          { taskId: 'tc-task-today-one', title: '共通名', filePath: 'TaskChute/Task/today-one.md' },
+          { taskId: 'tc-task-other-one', title: '共通名', filePath: 'TaskChute/Task/other-one.md' },
+        ],
+      });
     });
 
     it('works with ai schedule, ai link, ai unlink, and ai logs --task', async () => {

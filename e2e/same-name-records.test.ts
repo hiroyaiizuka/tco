@@ -1,10 +1,12 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { PLAIN_ID, titleCommands } from '../tests/titleCommands';
 import { Sandbox } from './tco';
 
 const DAY = '2026-03-10';
 const A = { id: 'tc-task-aaaa-1', path: 'TaskChute/Task/aaa/Mtg.md' };
 const Z = { id: 'tc-task-zzzz-1', path: 'TaskChute/Task/zzz/Mtg.md' };
+const GOAL = 'TaskChute/Goals/Goal.md';
 
 type Json = Record<string, unknown>;
 
@@ -75,5 +77,35 @@ describe('two tasks of one name (CLI E2E, LEV-584)', () => {
     }
 
     expect(files()).toEqual(before);
+  });
+
+  describe('of two days, by title:<name>', () => {
+    beforeEach(() => {
+      write(A.path, note(A.id, '2020-01-01'));
+      write(Z.path, note(Z.id, '2020-02-02'));
+      write('TaskChute/Task/Plain.md', note(PLAIN_ID, '2020-01-01'));
+      write(GOAL, '---\nname: Goal\n---\n');
+      write('.obsidian/plugins/taskchute-plus/data.json', JSON.stringify({ goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' }));
+    });
+
+    it('is refused by every command and option that takes it, with nothing written', () => {
+      const before = files();
+
+      for (const [place, args] of titleCommands('title:Mtg')) {
+        expect({ place, ...box.json(...args) }).toEqual({ place, ...(ambiguous(A, Z) as Json) });
+      }
+
+      expect(files()).toEqual(before);
+    });
+
+    it('tells a person the place, the taskId and the planned day of each', () => {
+      const { status, stdout, stderr } = box.run('delete', 'title:Mtg', '--permanent');
+
+      expect({ status, stdout }).toEqual({ status: 1, stdout: '' });
+      expect(stderr).toBe(
+        `Error: Multiple tasks match title "Mtg": "Mtg" (${A.id}, ${A.path}, planned for 2020-01-01), ` +
+        `"Mtg" (${Z.id}, ${Z.path}, planned for 2020-02-02). Specify a taskId.\n`,
+      );
+    });
   });
 });
