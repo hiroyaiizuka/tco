@@ -1,4 +1,4 @@
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
 import { after, failing, fileAt, withLine } from './pastDayStart';
@@ -94,6 +94,17 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
         hiddenRoutines: [other], slotOverrides: { [ID]: '8:00-12:00' }, duplicatedInstances: [expect.objectContaining({ instanceId })],
       });
       expect(daysOf()[NEXT]).toMatchObject({ hiddenRoutines: [], slotOverrides: {}, duplicatedInstances: [] });
+    });
+
+    it('says what may be left when Obsidian renamed the note, and the path in the days with it', async () => {
+      const renamed = 'TaskChute/Task/改名.md';
+      after('writeFile', NOTE, () => {
+        renameSync(box.path(NOTE), box.path(renamed));
+        writeFileSync(box.path(STATE), textOf(STATE).replaceAll(NOTE, renamed), 'utf-8');
+      });
+
+      expect(await move()).toEqual(refused('(tco had begun the move, and part of it may still be there: ' +
+        `tco could not put the state of ${DAY} and ${NEXT} back. another writer changed what tco saved there)`));
     });
 
     it('fails when the note already had that date but changed while the days were saved', async () => {

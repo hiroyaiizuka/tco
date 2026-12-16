@@ -34,4 +34,9 @@ describe('undoDaySave', () => {
       slotOverrides: { a: 'none', b: '8:00-12:00' }, slotOverridesMeta: {}, orders: { a: 9, d: 4 }, comments: [],
     }));
   });
+
+  it('fails when others changed an entry the save added', () => {
+    expect(() => undoDaySave(day({ ...after, deletedInstances: [deleted('a', 3), deleted('b')] }), save))
+      .toThrow('another writer changed what tco saved there');
+  });
 });

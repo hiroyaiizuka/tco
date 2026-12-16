@@ -10,7 +10,8 @@ export interface DaySave {
 
 /**
  * The day as it is `now`, without that save: the entries it added, took off or changed in the day's lists and maps are
- * as before again, and what others saved since stays.
+ * as before again, and what others saved since stays. Throws when others changed an entry it added to a list (the plugin
+ * does, to a note's new name): it cannot be told from theirs.
  */
 export function undoDaySave(now: DayState, { before, after }: DaySave): DayState {
   if (isDeepStrictEqual(now, after)) return before;
@@ -28,6 +29,7 @@ type Entries = Record<string, unknown>;
 
 function undoInList(now: unknown[], before: unknown[], after: unknown[]): unknown[] {
   const isIn = (list: unknown[], entry: unknown): boolean => list.some(other => isDeepStrictEqual(other, entry));
+  if (after.some(entry => !isIn(before, entry) && !isIn(now, entry))) throw new Error('another writer changed what tco saved there');
   const tookOff = before.filter(entry => !isIn(after, entry) && !isIn(now, entry));
   return [...now.filter(entry => isIn(before, entry) || !isIn(after, entry)), ...tookOff];
 }
