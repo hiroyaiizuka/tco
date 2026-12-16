@@ -141,7 +141,9 @@ async function resolveRunning(
 
   const described = await Promise.all(records.map(record => describeRunningRecord(services, record)));
   const entries = described.map(({ candidate }) => candidate);
-  const [{ chosen }] = described;
+  // Timers of one task on two notes choose neither: it is the one its taskId finds.
+  const [{ chosen: first }] = described;
+  const chosen = described.every(other => other.chosen?.filePath === first?.filePath) ? first : undefined;
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
