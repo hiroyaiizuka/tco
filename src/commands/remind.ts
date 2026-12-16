@@ -23,7 +23,7 @@ export async function remindCommand(
       throw new TcoError('invalid_argument', 'Specify --time <HH:mm> to set or --clear to remove a reminder.');
     }
 
-    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, now });
     const task = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!task) {
       throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);

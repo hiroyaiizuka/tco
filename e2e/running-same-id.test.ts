@@ -19,8 +19,12 @@ const HUMAN: string[] = [];
 const AI = ['ai_task: true', 'ai_task_host: claude'];
 const LINKED = [...AI, 'obsidian_sync:', '  enabled: true', '  taskTitle: 朝会', '  matchType: exact'];
 
-/** Every command that is refused, and the frontmatter both notes have for it. */
-const REFUSED: Array<[name: string, frontmatter: string[], args: string[]]> = [
+const STOP_BY_RUN = ' If you know the runId, "tco ai stop --run <runId>" stops that AI run alone; leave out --timer, which goes by the taskId even then. ' +
+  'If you do not, stop it in Obsidian.';
+const CLOSE_BY_RUN = ' If you know the runId, "tco ai close --run <runId>" closes that tab alone. If you do not, close it in Obsidian.';
+
+/** Every command that is refused, the frontmatter both notes have for it, and what its error ends with. */
+const REFUSED: Array<[name: string, frontmatter: string[], args: string[], instead?: string]> = [
   ['edit --body', HUMAN, ['edit', 'running', '--body', '書き換えた本文']],
   ['edit --body-file -', HUMAN, ['edit', 'running', '--body-file', '-']],
   ['remind --time', HUMAN, ['remind', 'running', '--time', '09:15']],
@@ -35,6 +39,9 @@ const REFUSED: Array<[name: string, frontmatter: string[], args: string[]]> = [
   ['ai unlink', LINKED, ['ai', 'unlink', 'running']],
   ['ai schedule', AI, ['ai', 'schedule', 'running', '--at', '23:59']],
   ['ai start', AI, ['ai', 'start', 'running']],
+  ['ai stop', AI, ['ai', 'stop', 'running'], STOP_BY_RUN],
+  ['ai stop --timer', AI, ['ai', 'stop', 'running', '--timer'], STOP_BY_RUN],
+  ['ai close', AI, ['ai', 'close', 'running'], CLOSE_BY_RUN],
 ];
 
 /** Each test runs up to four tcos one after another. */
@@ -78,17 +85,18 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     args => box.run(...args, '--json', '--dry-run'),
     args => box.runWithEnv({ TCO_READONLY: '1' }, ...args, '--json'),
   ];
-  const SAME_ID = `2 notes have the same taskId, ${ID}: ${FIRST}, ${SECOND}. The running timer points at ${SECOND}, but tco would take ${FIRST}, ` +
-    'so it did nothing. Do not run the command again with the taskId or title:, which take that note too.';
-  const refused = { status: 1, body: { success: false, code: 'conflict', error: SAME_ID } };
+  const OTHER_NOTE = `The running timer points at ${SECOND}, but tco would take ${FIRST} by its taskId, so it did nothing. ` +
+    'Do not run the command again with the taskId or title:, which may take another note.';
+  const SAME_ID = `2 notes have the same taskId, ${ID}: ${FIRST}, ${SECOND}. ${OTHER_NOTE}`;
+  const refused = (error = SAME_ID): { status: number; body: Json } => ({ status: 1, body: { success: false, code: 'conflict', error } });
 
-  it.each(REFUSED)('%s running is refused and changes no file', (_name, frontmatter, args) => {
+  it.each(REFUSED)('%s running is refused and changes no file', (_name, frontmatter, args, instead = '') => {
     twoNotes(frontmatter);
     timerOn(SECOND);
     const before = files();
 
     for (const run of MODES) {
-      expect(answer(run(args))).toEqual(refused);
+      expect(answer(run(args))).toEqual(refused(SAME_ID + instead));
       expect(files()).toEqual(before);
     }
   });
@@ -128,8 +136,23 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     timerOn(FIRST, SECOND);
     const before = files();
 
-    expect(box.json('edit', 'running', '--body', 'CHANGED')).toEqual(refused);
+    expect(box.json('edit', 'running', '--body', 'CHANGED')).toEqual(refused());
     expect(files()).toEqual(before);
+  });
+
+  it('is refused when the note of the timer has lost its taskId, which leaves the other one alone with it', () => {
+    twoNotes(HUMAN);
+    write(SECOND, note('SECOND').replace(`taskId: ${ID}\n`, ''));
+    timerOn(SECOND);
+    const before = files();
+
+    for (const run of MODES) {
+      expect(answer(run(['delete', 'running', '--permanent']))).toEqual(refused(OTHER_NOTE));
+      expect(files()).toEqual(before);
+    }
+    // The timer still stops: the way to mend the notes starts with that.
+    expect(box.json('stop', 'running')).toMatchObject({ status: 0, body: { taskId: ID } });
+    expect(read(RUNNING)).toBe('[]');
   });
 
   it('shows, comments and stops as before', () => {
@@ -160,7 +183,7 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
       for (const run of MODES) {
         const { status, body } = answer(run(['delete', 'running', '--permanent']));
         expect({ status, code: body.code }).toEqual({ status: 1, code: 'io_error' });
-        expect(body.error).toContain(`${SECOND}, which the running timer points at`);
+        expect(body.error).toContain(`The running timer points at ${SECOND}, which tco could not read, so it did nothing`);
         expect(read(FIRST)).toBe(note('FIRST'));
       }
     });

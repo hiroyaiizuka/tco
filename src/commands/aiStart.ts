@@ -17,7 +17,7 @@ export async function aiStartCommand(
 ): Promise<void> {
   try {
     parseTaskSelector(taskId);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, now });
     const result = await services.aiControlService.start(resolvedTaskId);
 
     if (options.json) {

@@ -22,6 +22,7 @@ export async function deleteCommand(
       dateKey,
       explicitDate: options.date !== undefined,
       scope: 'task',
+      changesTask: true,
       now,
     });
     await services.taskMutationService.deleteTask(resolvedTaskId, dateKey, options.permanent, chosen);

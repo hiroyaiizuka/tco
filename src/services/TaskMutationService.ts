@@ -40,21 +40,31 @@ export class TaskMutationService {
 
   /** Find a task file by taskId, scanning TaskChute/Task/ folder */
   async findTaskByTaskId(taskId: string): Promise<FoundTask | null> {
+    return (await this.scanForTaskId(taskId, 1))[0] ?? null;
+  }
+
+  /** Every note with this taskId, in the order of the folder: findTaskByTaskId's comes first. One that cannot be read is left out. */
+  async findTasksByTaskId(taskId: string): Promise<FoundTask[]> {
+    return this.scanForTaskId(taskId);
+  }
+
+  /** The notes with this taskId, in the order of the folder, up to `limit` of them. */
+  private async scanForTaskId(taskId: string, limit = Infinity): Promise<FoundTask[]> {
     this.validateTaskId(taskId);
+    const found: FoundTask[] = [];
     const taskFolderPath = this.pathService.getTaskFolderPath();
     const mdFiles = await this.vault.listMarkdownFiles(taskFolderPath);
 
     for (const filePath of mdFiles) {
       try {
         const { data, read } = await this.frontmatterService.parseFrontmatter(filePath);
-        if (data.taskId === taskId) {
-          return { taskId, filePath, frontmatter: data, read };
-        }
+        if (data.taskId === taskId) found.push({ taskId, filePath, frontmatter: data, read });
       } catch {
         continue;
       }
+      if (found.length >= limit) break;
     }
-    return null;
+    return found;
   }
 
   /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. */

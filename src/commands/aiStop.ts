@@ -12,6 +12,10 @@ export interface AiStopCommandOptions {
   help?: string;
 }
 
+/** The plugin finds the note of a taskId, and the timer --timer stops, by itself: only a runId names one run. */
+const BY_RUN = 'If you know the runId, "tco ai stop --run <runId>" stops that AI run alone; leave out --timer, which goes by the taskId even then. ' +
+  'If you do not, stop it in Obsidian.';
+
 /** Stop an AI task's AI run (or its timer + AI run with --timer) via obsidian://taskchute. */
 export async function aiStopCommand(
   services: ServiceContainer,
@@ -33,7 +37,7 @@ export async function aiStopCommand(
     if (taskId !== undefined) parseTaskSelector(taskId);
     const validatedRunId = options.run !== undefined ? validateRunId(options.run) : undefined;
     const resolvedTaskId = taskId !== undefined
-      ? (await resolveTaskSelector(services, taskId, { scope: 'task', now })).taskId
+      ? (await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, instead: BY_RUN, now })).taskId
       : undefined;
 
     const result = await services.aiControlService.stop({

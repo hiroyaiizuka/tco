@@ -12,6 +12,8 @@ export interface AiCloseCommandOptions {
   help?: string;
 }
 
+const BY_RUN = 'If you know the runId, "tco ai close --run <runId>" closes that tab alone. If you do not, close it in Obsidian.';
+
 /** Close finished AI run tabs in Obsidian via obsidian://taskchute?op=close-ai-tabs. */
 export async function aiCloseCommand(
   services: ServiceContainer,
@@ -33,7 +35,7 @@ export async function aiCloseCommand(
     if (taskId !== undefined) parseTaskSelector(taskId);
     const validatedRunId = options.run !== undefined ? validateRunId(options.run) : undefined;
     const resolvedTaskId = taskId !== undefined
-      ? (await resolveTaskSelector(services, taskId, { scope: 'task', now })).taskId
+      ? (await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, instead: BY_RUN, now })).taskId
       : undefined;
 
     const result = await services.aiControlService.close({

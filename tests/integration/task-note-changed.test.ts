@@ -1,4 +1,7 @@
 import { readFileSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { editCommand } from '../../src/commands/edit';
+import { VaultService } from '../../src/services/VaultService';
+import { itOnMac, itWhereCaseIsIgnored } from '../birthTime';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
 import { after, failing, fileAt, withLine } from './pastDayStart';
@@ -63,19 +66,89 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       return cli(box, 'remind', 'running', '--time', '09:15');
     };
 
-    it('goes to the note its taskId finds, whichever of two notes of the task the timers name', async () => {
-      const pair = ['TaskChute/Task/a.md', 'TaskChute/Task/b.md'];
-      for (const path of pair) await box.write(path, text('body'));
-      const { body: { filePath } } = await cli(box, 'remind', ID, '--time', '08:00');
-      const other = pair.find(path => path !== filePath)!;
+    describe('with two notes of the task (LEV-555)', () => {
+      const [FIRST, SECOND] = ['TaskChute/Task/a.md', 'TaskChute/Task/b.md'];
+      const refused = { exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringMatching(/^2 notes have the same taskId, /u) as string } };
+      const bodies = (): string[] => [FIRST, SECOND].map(path => textOf(path));
 
-      for (const named of [[filePath as string], [other], pair, [...pair].reverse()]) {
-        expect(await remind(...named)).toMatchObject({ body: { success: true, filePath } });
-        await cli(box, 'remind', ID, '--clear');
-      }
-      await timers(other);
-      expect(await cli(box, 'delete', 'running', '--permanent')).toMatchObject({ body: { success: true } });
-      expect([box.exists(filePath as string), textOf(other)]).toEqual([false, text('body')]);
+      beforeEach(async () => {
+        for (const path of [FIRST, SECOND]) await box.write(path, text(path));
+      });
+
+      it.each([
+        ['one timer on the first', [FIRST]],
+        ['two timers on the first', [FIRST, FIRST]],
+        ['a timer that spells the path of the first another way', ['TaskChute/Task/./a.md']],
+      ])('writes the first for %s', async (_what, named) => {
+        expect(await remind(...named)).toMatchObject({ body: { success: true, filePath: FIRST } });
+        expect(bodies()).toEqual([expect.stringContaining('reminder_time: \'09:15\''), text(SECOND)]);
+      });
+
+      it.each([
+        ['one timer on the second', [SECOND]],
+        ['timers on both', [FIRST, SECOND]],
+        ['timers on both, the second first', [SECOND, FIRST]],
+        ['a timer on a note that is gone', ['TaskChute/Task/gone.md']],
+      ])('writes neither for %s', async (_what, named) => {
+        expect(await remind(...named)).toEqual(refused);
+        expect(bodies()).toEqual([text(FIRST), text(SECOND)]);
+      });
+
+      it('names every note that has the taskId', async () => {
+        await box.write('TaskChute/Task/c.md', text('c'));
+
+        expect((await remind(SECOND)).body.error).toMatch(new RegExp(`^3 notes have the same taskId, ${ID}: ${FIRST}, ${SECOND}, TaskChute/Task/c.md\\. `, 'u'));
+      });
+
+      it('goes by the timers of the day given', async () => {
+        const row = { taskTitle: 'a', taskId: ID, startTime: `${DAY}T00:00:00.000Z` };
+        await box.write(`${LOG}/running-task.json`, JSON.stringify([
+          { ...row, date: DAY, taskPath: FIRST, instanceId: 'a' }, { ...row, date: NEXT, taskPath: SECOND, instanceId: 'b' },
+        ]));
+
+        expect(await cli(box, 'delete', 'running', '--date', NEXT)).toEqual(refused);
+        expect(await cli(box, 'delete', 'running', '--date', DAY)).toMatchObject({ body: { success: true, date: DAY } });
+      });
+
+      it('refuses edit before it reads stdin', async () => {
+        await timers(SECOND);
+        const readStdin = jest.fn(() => Promise.resolve('new body'));
+        const edited = async (selector: string): Promise<number> => {
+          await editCommand(await box.services(), selector, { json: true, bodyFile: '-' }, readStdin);
+          return readStdin.mock.calls.length;
+        };
+
+        // process.exit does nothing here, so what follows the refusal would still run.
+        expect([await edited('running'), await edited(ID)]).toEqual([0, 1]);
+      });
+
+      const WRITES: Array<[name: string, args: string[]]> = [
+        ['edit', ['edit', 'running', '--title', '新しい名前']],
+        ['remind', ['remind', 'running', '--time', '09:15']],
+        ['routinize', ['routinize', 'running', '--type', 'daily']],
+        ['move', ['move', 'running', '--from', DAY, '--date', NEXT]],
+        ['delete --permanent', ['delete', 'running', '--permanent', '--date', DAY]],
+      ];
+
+      it.each(WRITES)('%s writes the note it checked, not one put in front of it after the check', async (_name, args) => {
+        unlinkSync(box.path(FIRST));
+        await timers(SECOND);
+        // The timer's note is read for its taskId, and then with the folder, for the notes that have it.
+        const put = after('readFile', SECOND, () => writeFileSync(box.path(FIRST), text(FIRST)), 2);
+
+        expect(await cli(box, ...args)).toMatchObject({ body: { success: true } });
+        expect([put.ran, textOf(FIRST)]).toEqual([true, text(FIRST)]);
+        expect(box.exists(SECOND) && textOf(SECOND)).not.toBe(text(SECOND));
+      });
+
+      it('writes neither when the other note is put there before the check', async () => {
+        unlinkSync(box.path(FIRST));
+        await timers(SECOND);
+        after('readFile', SECOND, () => writeFileSync(box.path(FIRST), text(FIRST)));
+
+        expect(await cli(box, 'remind', 'running', '--time', '09:15')).toEqual(refused);
+        expect(bodies()).toEqual([text(FIRST), text(SECOND)]);
+      });
     });
 
     it.each([
@@ -95,12 +168,72 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       expect([box.exists('.trash'), textOf(STATE)]).toEqual([false, days]);
     });
 
-    it.each(['TaskChute/Archive/前の.md', 'TaskChute/Task/.old/前の.md'])('writes the note in the task folder when the timer names %s', async outside => {
-      await box.write(NOTE, text('body'));
-      await box.write(outside, text('old'));
+    describe('with one note of the task (LEV-555)', () => {
+      const writesIt = async (named: string, filePath: string): Promise<void> => {
+        expect(await remind(named)).toMatchObject({ body: { success: true, filePath } });
+        expect(textOf(filePath)).toContain('reminder_time: \'09:15\'');
+      };
 
-      expect(await remind(outside)).toMatchObject({ body: { success: true, filePath: NOTE } });
-      expect(textOf(outside)).toBe(text('old'));
+      it.each(['TaskChute/Archive/前の.md', 'TaskChute/Task/.old/前の.md'])('leaves it when the timer is on %s, which is there and not in the list', async outside => {
+        await box.write(NOTE, text('body'));
+        await box.write(outside, text('old'));
+
+        expect(await remind(outside)).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', error:
+          `The running timer points at ${outside}, but tco would take ${NOTE} by its taskId, so it did nothing. ` +
+          'Do not run the command again with the taskId or title:, which may take another note.' } });
+        expect([NOTE, outside].map(path => textOf(path))).toEqual([text('body'), text('old')]);
+      });
+
+      it.each([
+        ['renamed', 'TaskChute/Task/前の名前.md'],
+        ['moved out of a folder that is gone', 'TaskChute/Task/gone/下書き.md'],
+        ['moved out of a folder that is a file now', 'TaskChute/Task/daily-task.md/下書き.md'],
+      ])('writes it when it was %s', async (_what, before) => {
+        await box.write(NOTE, text('body'));
+
+        await writesIt(before, NOTE);
+      });
+
+      /** One file under two paths: the one the timer has, and the one tco lists. Each first shows that the disk takes it so. */
+      const spelled = (named: string, listed: string): Promise<void> => {
+        expect(textOf(named)).toBe(text('body'));
+        return writesIt(named, listed);
+      };
+
+      itOnMac('writes it when the timer spells its name in other code points (NFC for NFD)', async () => {
+        const [composed, decomposed] = ['NFC', 'NFD'].map(form => 'TaskChute/Task/がぎぐ.md'.normalize(form));
+        expect(composed).not.toBe(decomposed);
+        await box.write(decomposed, text('body'));
+
+        await spelled(composed, decomposed);
+      });
+
+      itWhereCaseIsIgnored('writes it when the timer spells its name in another letter case', async () => {
+        await box.write('TaskChute/Task/Draft.md', text('body'));
+
+        await spelled('taskchute/task/DRAFT.md', 'TaskChute/Task/Draft.md');
+      });
+
+      it('writes it when the timer has the path behind a linked task folder', async () => {
+        const tasks = box.path('TaskChute/Task');
+        renameSync(tasks, box.path('Real'));
+        symlinkSync(box.path('Real'), tasks, 'junction');
+        await box.write('Real/下書き.md', text('body'));
+
+        await spelled('Real/下書き.md', NOTE);
+      });
+
+      it('writes it when the disk cannot tell whether it is the file of the timer, but with two notes neither', async () => {
+        await box.write(NOTE, text('body'));
+        jest.spyOn(VaultService.prototype, 'realPath').mockImplementation(() => {
+          throw Object.assign(new Error('EIO: i/o error, realpath'), { code: 'EIO' });
+        });
+        await box.write('TaskChute/Archive/前の.md', text('old'));
+        await writesIt('TaskChute/Archive/前の.md', NOTE);
+
+        await box.write('TaskChute/Task/もう一枚.md', text('two'));
+        expect(await remind('TaskChute/Archive/前の.md')).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+      });
     });
   });
 

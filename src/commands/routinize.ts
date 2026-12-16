@@ -61,7 +61,7 @@ export async function routinizeCommand(
       throw new TcoError('invalid_argument', `Invalid routine type: "${options.type}". Use: ${VALID_ROUTINE_TYPES.join(', ')}`);
     }
 
-    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
+    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, now });
     const task = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!task) {
       throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);

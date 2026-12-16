@@ -23,6 +23,7 @@ export async function duplicateCommand(
       dateKey,
       explicitDate: options.date !== undefined,
       scope: 'task',
+      changesTask: true,
       now,
     });
     const result = await services.taskDuplicateService.duplicate(resolvedTaskId, dateKey, now, {
