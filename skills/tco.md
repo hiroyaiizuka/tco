@@ -41,7 +41,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
-| `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco stop --comment` だけは違い、タイマーは止まり、実行の記録とコメントは保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
+| `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
