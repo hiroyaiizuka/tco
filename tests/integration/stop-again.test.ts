@@ -287,6 +287,13 @@ describe('tco stop for a run that an earlier stop logged already', () => {
       await stopsWith(null);
     });
 
+    inBothOrders('goes by the deviceId before the entryId, the lines %s', async (_order, reversed) => {
+      const added = [{ ...await takeOff('09:01:00'), deviceId: 'b', entryId: '1' }, { ...await upsert('09:01:00', OLD), deviceId: 'a', entryId: '2' }];
+      await byTco(reversed ? added.reverse() : added);
+
+      await stopsWith(null);
+    });
+
     inBothOrders('takes nothing once a delete and an upsert are equal in all but that, the lines %s', async (_order, reversed) => {
       const added = [{ ...await takeOff('09:01:00'), entryId: 'same' }, { ...await upsert('09:01:00', OLD), entryId: 'same' }];
       await byTco(reversed ? added.reverse() : added);
