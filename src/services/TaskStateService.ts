@@ -68,7 +68,7 @@ export function buildDoneInstances(
     const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
     const isVisibleFor = (one: TaskData): boolean => isInstanceVisible(instanceId, one.filePath, one.taskId, dayState);
     // The note it is shown under may be off the day, and the run of one that is not.
-    if (mayBeOf?.some(isVisibleFor)) undecided.push({ entry, instanceId, mayBeOf });
+    if (mayBeOf?.some(one => isVisibleFor(one.task))) undecided.push({ entry, instanceId, mayBeOf });
     if (!isVisibleFor(task)) continue;
     const rawSlot = text(entry.slotKey);
     instances.push({

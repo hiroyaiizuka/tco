@@ -307,6 +307,55 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(days[DAY].duplicatedInstances).toMatchObject([{ instanceId, originalPath: T('moved.md'), originalTaskId: B }]);
     });
 
+    describe('with one note left, when the log has a run of another task of the name', () => {
+      const ofB = run('09', 'Mtg', { id: B, path: 'zzz/Mtg.md' });
+      const commands = (id: string, instance?: string): Array<() => Promise<CommandRun>> => [
+        () => box.reset(id, NOW, { instance }), () => box.review(id, NOW, { comment: 'NEW', instance }),
+      ];
+      beforeEach(() => put({ path: 'aaa/Mtg.md', id: A, fields: AI }));
+
+      it.each<[what: string, entry: Entry]>([
+        ['without a taskId or a path', run('10', 'Mtg', {})],
+        ['without a taskId, at a path no note has any more', run('10', 'Mtg', { path: 'gone/Mtg.md' })],
+      ])('refuses for a run logged %s, naming the task that has no note only in the error', async (_what, entry) => {
+        await putRuns(ofB, entry);
+
+        expect(await rows()).toEqual([[A, 'aaa/Mtg.md', 'done'], [B, 'zzz/Mtg.md', 'done']]);
+        for (const command of [...commands(A), ...commands(A, 'run-10'), () => box.start(A, NOW, undefined, undefined, true), () => box.aiSchedule(A, NOW, '21:00')]) {
+          const { code: refusedWith, candidates, error } = await refusal(command);
+          expect([refusedWith, candidates]).toEqual(['ambiguous', [{ taskId: A, title: 'Mtg', filePath: T('aaa/Mtg.md') }]]);
+          expect(error).toContain(`"Mtg" (${A}, ${T('aaa/Mtg.md')}, planned for ${DAY}), "Mtg" (${B}, ${T('zzz/Mtg.md')}, tco finds no note of it)`);
+        }
+      });
+
+      it('refuses too when the other task has a note of another name now', async () => {
+        await put({ path: 'renamed.md', id: B });
+        await putRuns(ofB, run('10', 'Mtg', {}));
+
+        const { code: refusedWith, candidates } = await refusal(() => box.reset(A, NOW));
+        expect([refusedWith, candidates]).toEqual(['ambiguous', [
+          { taskId: A, title: 'Mtg', filePath: T('aaa/Mtg.md') }, { taskId: B, title: 'renamed', filePath: T('renamed.md') },
+        ]]);
+      });
+
+      it.each([[A, '11'], [B, '09']])('takes --instance for the run logged with the taskId %s', async (id, hour) => {
+        await putRuns(ofB, run('10', 'Mtg', {}), run('11', 'Mtg', { id: A, path: 'aaa/Mtg.md' }));
+
+        expect((await box.review(id, NOW, { comment: 'NEW', instance: `${id}::${DAY}` })).body).toMatchObject({ success: true });
+        expect(await logged()).toEqual({ '09': 'comment 09', '10': 'comment 10', '11': 'comment 11', [hour]: 'NEW' });
+        expect((await box.reset(id, NOW, { instance: `${id}::${DAY}` })).body).toMatchObject({ success: true, was: 'done' });
+        expect(Object.keys(await logged()).sort()).toEqual(['09', '10', '11'].filter(one => one !== hour));
+      });
+
+      it('goes by the name, as before, when the log has no other taskId', async () => {
+        await putRuns(run('10', 'Mtg', {}), run('11', 'Mtg', { id: A, path: 'aaa/Mtg.md' }));
+
+        expect((await box.review(A, NOW, { comment: 'NEW', instance: 'run-10' })).body).toMatchObject({ success: true });
+        expect((await box.reset(A, NOW, { instance: 'run-10' })).body).toMatchObject({ success: true, was: 'done' });
+        expect(await logged()).toEqual({ 11: 'comment 11' });
+      });
+    });
+
     it('names a note without a taskId in the error, and leaves it out of the candidates', async () => {
       await twoFolders({ id: undefined });
       await putRuns(run('10', 'Mtg', {}));

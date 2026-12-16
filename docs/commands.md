@@ -229,7 +229,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 `list`・`today`・`show`・`review`・`reset`・`start`・`ai schedule` は、実行ログの 1 件ごとに、どのタスクの物かを同じ決め方で見ます。記録に `taskId` があれば `taskId` だけで、無ければ記録の場所（`taskPath`）で決めます。同じ名前や同じ場所でも、`taskId` が違うタスクの物とは見ません。
 
-`taskId` が無く、場所も無い（または、その場所にノートがもう無い）古い記録は、名前で決めます。その名前のノートが 1 つだけなら、そのノートの物とします。2 つ以上のタスクのノートがあると決められません。一覧は、そのうちの 1 つの行に出します（Obsidian の画面と同じ行です）。`tco review`・`tco reset`・`tco start`・`tco ai schedule` は、その名前のどのタスクを指しても、何も書かずに `ambiguous` で exit 1 です。ほかの名前のタスクは止まりません。
+`taskId` が無く、場所も無い（または、その場所にノートがもう無い）古い記録は、名前で決めます。その名前のノートが 1 つだけなら、そのノートの物とします。2 つ以上のタスクのノートがある時と、ノートが 1 つでも、その日のログに同じ名前で別の `taskId` の記録がある時（終えた後にノートを消した・改名したタスク）は、決められません。一覧は、そのうちの 1 つの行に出します（Obsidian の画面と同じ行です）。`tco review`・`tco reset`・`tco start`・`tco ai schedule` は、その名前のどのタスクを指しても、何も書かずに `ambiguous` で exit 1 です。ほかの名前のタスクは止まりません。
 
 ```json
 {
@@ -246,7 +246,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 - 候補の `taskId` で打ち直しても、同じ理由で断ります。その実行を直すのは、Obsidian の画面で行います。
 - そのタスクのほかの実行は、`--instance <instanceId>`（`tco list --json` の行にあります）で名指しすれば、`review`・`reset` できます。
 - `start` で、まだ終えていないと分かっている時は、エラーに出る 2 行（`tco duplicate` と `tco start --instance`）で複製を始めます。
-- `taskId` の無いノートは `error` にだけ出て、`candidates` には入りません。
+- `taskId` の無いノートと、ノートがもう無いタスク（`tco finds no note of it`）は `error` にだけ出て、`candidates` には入りません。
 
 ---
 

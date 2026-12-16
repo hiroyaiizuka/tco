@@ -1,6 +1,6 @@
 import type { TaskData, TaskLogEntry } from '../types/index.js';
 import { canBeOf, notesOfRecords } from './notesOfRecords.js';
-import { candidateDetails, describeTasks } from './taskCandidates.js';
+import { candidateDetails, describeTasks, type NamedTask } from './taskCandidates.js';
 import { text } from '../utils/logKeys.js';
 import { displayTitle, executionTitle } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -12,15 +12,15 @@ export interface TaskRun {
   task: TaskData;
   /** The note the run is listed under. */
   note?: TaskData;
-  /** The log does not tell which of these notes, each another task, the run is of; `note` is only where the plugin shows it. */
-  mayBeOf?: TaskData[];
+  /** The log does not tell which of these tasks the run is of; `note` is only where the plugin shows it. */
+  mayBeOf?: NamedTask[];
 }
 
 /** A run on the day's list whose task the log does not tell, under the instanceId its row has. */
 export interface UndecidedRun {
   entry: TaskLogEntry;
   instanceId: string;
-  mayBeOf: TaskData[];
+  mayBeOf: NamedTask[];
 }
 
 interface Recorded {
@@ -48,7 +48,7 @@ const loggedTask = (taskPath: string | undefined, title: string, taskId: string 
  * The task of each execution, in the order `tco list` adds their rows: those of one title together, at its first. A
  * title only one task has that day is taken as one group, under the first note at the first run's path or of that
  * name. When several have it, each run goes by itself: by its taskId, else its path, and only without either
- * (or when no note is at the path) by the name, where several tasks of the name leave it undecided.
+ * (or when no note is at the path) by the name, where several tasks of the name, one of them a note's, leave it undecided.
  */
 export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly TaskData[]): TaskRun[] {
   const owners = notesOfRecords(executions, notes);
@@ -68,8 +68,16 @@ export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly
     // One note without a taskId and one taskId without a note: nothing says that they are two tasks.
     const isOneNote = named.some(note => !note.taskId) && [...tasks].some(task => !noted.has(task));
     if (tasks.size <= (isOneNote ? 2 : 1)) return runsOfOneTask(title, runs, notes);
-    const tasksNamed = [...new Map(named.filter(note => !note.notATask).reverse().map(note => [taskOfNote(note), note])).values()].reverse();
-    return runs.map(run => (taskOfRun(run) === undefined ? runByName(run, notes, tasksNamed) : runOfKnownTask(run)));
+    const owners = new Map<string, NamedTask>();
+    for (const note of named.filter(one => !one.notATask && !owners.has(taskOfNote(one)))) owners.set(taskOfNote(note), { task: note, title: displayTitle(note) });
+    // Without a note of the name no command reaches the run, so the tasks only the log has count beside one.
+    if (owners.size > 0) {
+      for (const run of runs) {
+        const task = taskOfRun(run);
+        if (task !== undefined && !owners.has(task) && !(run.owner && owners.has(taskOfNote(run.owner)))) owners.set(task, ownerOfRun(run));
+      }
+    }
+    return runs.map(run => (taskOfRun(run) === undefined ? runByName(run, notes, [...owners.values()]) : runOfKnownTask(run)));
   });
 }
 
@@ -87,11 +95,18 @@ function runOfKnownTask({ entry, title, taskId, taskPath, owner }: Recorded): Ta
   return { entry, task: note ?? loggedTask(taskPath, title, taskId), note };
 }
 
-function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskData[], tasksNamed: TaskData[]): TaskRun {
+/** The task of a run whose note has another name now, or is gone. */
+function ownerOfRun({ title, taskId, taskPath, owner }: Recorded): NamedTask {
+  return owner && (!taskId || owner.taskId === taskId)
+    ? { task: owner, title: displayTitle(owner) }
+    : { task: loggedTask(taskPath, title, taskId), title, gone: true };
+}
+
+function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
   const path = taskPath ?? pathInInstanceId(entry);
   const note = notes.find(candidate => candidate.filePath === path) ?? notes.find(candidate => candidate.name === title);
-  const mayBeOf = note && !tasksNamed.includes(note) ? [...tasksNamed, note] : tasksNamed;
-  return { entry, task: note ?? loggedTask(path, title, undefined), note, ...(tasksNamed.length > 1 ? { mayBeOf } : {}) };
+  const mayBeOf = note && !owners.some(({ task }) => task === note) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
+  return { entry, task: note ?? loggedTask(path, title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
 }
 
 /**
@@ -101,17 +116,16 @@ function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskDat
 export function refuseUndecidedRun(
   undecided: readonly UndecidedRun[], taskId: string, dateKey: string, instead: string, instanceId?: string,
 ): void {
-  const run = undecided.find(one => one.mayBeOf.some(note => note.taskId === taskId) && (instanceId ?? one.instanceId) === one.instanceId);
+  const run = undecided.find(one => one.mayBeOf.some(({ task }) => task.taskId === taskId) && (instanceId ?? one.instanceId) === one.instanceId);
   if (!run) return;
   const { entry, mayBeOf } = run;
   const times = `${text(entry.startTime) ?? '?'}-${text(entry.stopTime) ?? '?'}`;
   const place = text(entry.taskPath);
-  const tasks = mayBeOf.map(task => ({ task, title: displayTitle(task) }));
   throw new TcoError(
     'ambiguous',
     `The run of "${executionTitle(entry) ?? 'Untitled task'}" on ${dateKey} (${times}) is logged without a taskId and ` +
     `${place ? `no note is at its path any more (${place})` : 'without a path'}, so tco cannot tell which of these tasks it is of, and wrote nothing: ` +
-    `${describeTasks(tasks)}. ${instead}`,
-    { details: candidateDetails(tasks) },
+    `${describeTasks(mayBeOf)}. ${instead}`,
+    { details: candidateDetails(mayBeOf.filter(({ gone }) => !gone)) },
   );
 }
