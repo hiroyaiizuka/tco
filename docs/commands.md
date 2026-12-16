@@ -229,7 +229,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 `list`・`today`・`show`・`review`・`reset`・`start`・`ai schedule` は、実行ログの 1 件ごとに、どのタスクの物かを同じ決め方で見ます。記録に `taskId` があれば `taskId` だけで、無ければ記録の場所（`taskPath`）で決めます。同じ名前や同じ場所でも、`taskId` が違うタスクの物とは見ません。
 
-`taskId` が無く、場所も無い（または、その場所にノートがもう無い）古い記録は、名前で決めます。その名前のタスクが 2 つ以上あると決められません。一覧は、そのうちの 1 つの行に出します（Obsidian の画面と同じ行です）。`tco review`・`tco reset`・`tco start`・`tco ai schedule` は、その名前のどのタスクを指しても、何も書かずに `ambiguous` で exit 1 です。ほかの名前のタスクは止まりません。
+`taskId` が無く、場所も無い（または、その場所にノートがもう無い）古い記録は、名前で決めます。その名前のノートが 1 つだけなら、そのノートの物とします。2 つ以上のタスクのノートがあると決められません。一覧は、そのうちの 1 つの行に出します（Obsidian の画面と同じ行です）。`tco review`・`tco reset`・`tco start`・`tco ai schedule` は、その名前のどのタスクを指しても、何も書かずに `ambiguous` で exit 1 です。ほかの名前のタスクは止まりません。
 
 ```json
 {
