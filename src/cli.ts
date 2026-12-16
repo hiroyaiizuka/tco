@@ -75,6 +75,7 @@ import { projectTalkCommand } from './commands/projectTalk.js';
 import { contextCommand } from './commands/context.js';
 import { skillsListCommand } from './commands/skillsList.js';
 import { skillsGetCommand } from './commands/skillsGet.js';
+import { refuseGlobalOptionsAsValues } from './utils/globalOptions.js';
 import { parseStrictInteger } from './utils/number.js';
 import { parseInstanceIdOption } from './utils/id.js';
 import { formatCliFatalError, isJsonModeFromArgv, missingSubcommandMessage } from './utils/cli-error.js';
@@ -885,6 +886,7 @@ export async function runCli(argv: string[] = process.argv): Promise<void> {
   keepVersionFlagOutOfValues(program, argv.slice(2));
 
   try {
+    refuseGlobalOptionsAsValues(program, argv.slice(2));
     await runInExitBoundary(() => program.parseAsync(argv));
   } catch (err: unknown) {
     if (err instanceof CliExit) {

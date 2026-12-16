@@ -1,4 +1,5 @@
 import type { Command, Option } from 'commander';
+import { globalOptionAt, takesNextWord } from '../utils/globalOptions.js';
 
 const isVersionFlag = (word: string): boolean => word === '--version' || word.startsWith('-V');
 
@@ -7,10 +8,9 @@ function withoutGlobalOptions(program: Command, args: readonly string[]): string
   const words: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--') return [...words, ...args.slice(i)];
-    const option = program.options.find(({ long, required }) => long !== '--version' &&
-      (args[i] === long || (required && args[i].startsWith(`${long}=`))));
+    const option = globalOptionAt(program, args[i]);
     if (!option) words.push(args[i]);
-    else if (option.required && args[i] === option.long) i++;
+    else if (takesNextWord(option, args[i])) i++;
   }
   return words;
 }
@@ -42,5 +42,6 @@ export function keepVersionFlagOutOfValues(program: Command, args: readonly stri
   const words = withoutGlobalOptions(program, args);
   if (!words.some(isVersionFlag) || asksForVersion(program, words)) return;
   const options = program.options as Option[];
-  options.splice(options.findIndex(({ long }) => long === '--version'), 1);
+  const at = options.findIndex(({ long }) => long === '--version');
+  if (at !== -1) options.splice(at, 1);
 }
