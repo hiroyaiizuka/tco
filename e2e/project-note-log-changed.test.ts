@@ -161,24 +161,24 @@ describe('a project note another writer changes while tco is copying a comment i
     expect(logged.body.executions.map(entry => entry.executionComment)).toEqual([COMMENT]);
   }, 30_000);
 
-  it.each([[[]], [['--instance']]])('tco stop names the command that stops the timer, and the comment and levels stay (%j)', given => {
+  it.each([[[]], [['--instance']]])('tco stop stops the timer and says not to run it again, and run again it changes nothing (%j)', given => {
     prepare([]);
     const running = box.json<{ tasks: Array<{ taskId: string; instanceId: string }> }>('list').body.tasks.find(row => row.taskId === taskId)!;
-    const instance = given.flatMap(option => [option, running.instanceId]);
-    const { body } = run(['stop', taskId, '--comment', COMMENT, '--focus', '4', '--energy', '3', ...instance], 'temp');
-    const note = text();
-    const timers = (): unknown[] => JSON.parse(text('TaskChute/Log/running-task.json')) as unknown[];
-    expect(timers()).toHaveLength(1);
+    const stop = ['stop', taskId, ...given.flatMap(option => [option, running.instanceId])];
+    const review = ['--comment', COMMENT, '--focus', '4', '--energy', '3'];
+    const files = (): string[] => (readdirSync(box.vault, { recursive: true }) as string[]).sort()
+      .filter(name => statSync(box.path(name)).isFile()).map(name => `${name}\n${text(name)}`);
 
-    const [, stop] = String(body.error).match(/"tco (stop [^"]+)", without --comment/u) ?? [];
-    expect(stop.split(' ').slice(4)).toEqual(instance);
-    expect(body.error).toMatch(/Copy it there by hand: that command shows it with --json\.$/u);
-    expect(body.error).not.toContain('tco log');
-    const saved = { executionComment: COMMENT, focusLevel: 4, energyLevel: 3 };
-    expect(box.json(...stop.split(' '))).toMatchObject({ status: 0, body: { success: true, ...saved } });
+    const { body } = run([...stop, ...review], 'temp');
 
-    expect(timers()).toEqual([]);
-    expect(box.json<{ executions: unknown[] }>('log', stop.split(' ')[3]).body.executions).toEqual([expect.objectContaining(saved)]);
-    expect(text()).toBe(note);
+    expect(body.error).toMatch(/its timer is stopped: do not run the command again\. Only the project note does not have the comment: add it there by hand\.$/u);
+    expect(JSON.parse(text('TaskChute/Log/running-task.json'))).toEqual([]);
+    expect(box.json<{ executions: unknown[] }>('log').body.executions)
+      .toEqual([expect.objectContaining({ executionComment: COMMENT, focusLevel: 4, energyLevel: 3 })]);
+    const after = files();
+    for (const again of [[...stop, ...review], stop]) {
+      expect(box.json(...again)).toMatchObject({ status: 1, body: { success: false, code: 'conflict', error: expect.stringMatching(/is not running/u) } });
+      expect(files()).toEqual(after);
+    }
   }, 30_000);
 });

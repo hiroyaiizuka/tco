@@ -1,5 +1,5 @@
-import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, open, utimes } from 'node:fs/promises';
-import { constants, existsSync, readdirSync, realpathSync, statSync, type Stats } from 'node:fs';
+import { access, appendFile, readFile, writeFile, readdir, stat, mkdir, rename, rmdir, chmod, unlink, link, lstat, open, utimes } from 'node:fs/promises';
+import { constants, existsSync, readdirSync, realpathSync, statSync, type BigIntStats, type Stats } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve as pathResolve, sep } from 'node:path';
 import { canWriteFile, canWriteInPlace, nearestExistingAncestor, permissionDenied } from '../utils/writable.js';
@@ -117,12 +117,20 @@ export interface ListOptions {
   strict?: boolean;
 }
 
-/** Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. */
-async function writeExclusive(absPath: string, content: string): Promise<void> {
+/** The device and inode of a file, which tell it from any other that is at its path later. */
+type FileIdentity = Pick<BigIntStats, 'dev' | 'ino'>;
+
+/**
+ * Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. Returns which file it
+ * wrote, as its open handle has it (not its path, where another may be by now); undefined where there is none to be had.
+ */
+async function writeExclusive(absPath: string, content: string): Promise<FileIdentity | undefined> {
   const handle = await open(absPath, 'wx');
   try {
     await handle.writeFile(content, 'utf-8');
+    const made = await handle.stat({ bigint: true }).catch(() => undefined);
     await handle.close();
+    return made;
   } catch (err) {
     await handle.close().catch(() => undefined);
     await unlink(absPath).catch(() => undefined);
@@ -137,6 +145,8 @@ async function writeExclusive(absPath: string, content: string): Promise<void> {
 export class VaultService {
   /** Whether writes are only planned (PlannedVaultService), so that none replaces anything. */
   readonly planned: boolean = false;
+  /** The files createFile made, by absolute path, for removeMadeFile. */
+  private readonly made = new Map<string, FileIdentity>();
   private readonly vaultPath: string;
   private readonly vaultRealPath: string;
   private readonly enforceRealpathBoundary: boolean;
@@ -248,13 +258,14 @@ export class VaultService {
     await this.ensureDir(absPath);
     const tmpPath = tempPathFor(absPath);
     try {
-      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx' });
+      let made = await writeExclusive(tmpPath, content);
       try {
         await link(tmpPath, absPath);
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
-        await writeExclusive(absPath, content);
+        made = await writeExclusive(absPath, content);
       }
+      if (made) this.made.set(absPath, made);
       return true;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'EEXIST') return false;
@@ -651,10 +662,17 @@ export class VaultService {
     }
   }
 
-  /** Removes a file this run made (to undo a command that failed partway), only while it is as made: `content`. */
+  /**
+   * Removes a file this run made (to undo a command that failed partway), only while it is as made: that file, not a
+   * link to one, with `content`. Another at its path, or one that cannot be told (an inode of 0), stays and throws.
+   */
   async removeMadeFile(vaultRelativePath: string, content: string): Promise<void> {
-    if (await this.readFile(vaultRelativePath) !== content) throw noteChanged(vaultRelativePath);
-    await unlink(this.resolve(vaultRelativePath));
+    const absPath = this.resolve(vaultRelativePath);
+    const made = this.made.get(absPath);
+    const isAsWritten = await readFile(absPath, 'utf-8') === content;
+    const now = await lstat(absPath, { bigint: true });
+    if (!isAsWritten || !made?.ino || now.ino !== made.ino || now.dev !== made.dev) throw noteChanged(vaultRelativePath);
+    await unlink(absPath);
   }
 
   /** Removes a folder this run made, only while it is empty. */

@@ -39,21 +39,24 @@ describe('tco stop --comment while the project note keeps changing', () => {
   const timers = (): Promise<Timer[]> => box.readJson<Timer[]>(RUNNING);
   const stop = (review = {}, now = STOPPED_AT, instance?: string): Promise<CommandRun> => box.stop(TASK_ID, now, undefined, review, instance);
 
-  /** Another writer changes the project note each time tco is about to write it. */
-  const projectKeepsChanging = (): void => {
-    const write = VaultService.prototype.writeFileIfUnchanged;
-    jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path, content, expected) {
-      if (path === PROJECT) await appendFile(box.path(PROJECT), THEIRS);
-      return write.call(this, path, content, expected);
-    });
-  };
-  const failsFor = (method: 'writeFile' | 'writeFileIfUnchanged' | 'appendFile', target: string): void => {
-    const real = VaultService.prototype[method] as (...args: unknown[]) => Promise<unknown>;
-    jest.spyOn(VaultService.prototype, method).mockImplementation(async function (this: VaultService, ...args: unknown[]) {
-      if (args[0] === target) throw Object.assign(new Error(`EACCES: permission denied, '${target}'`), { code: 'EACCES' });
-      return real.apply(this, args);
+  type Write = 'writeFile' | 'writeFileIfUnchanged' | 'appendFile';
+  /** Run `before` each time tco is about to write a file this way. */
+  const beforeEachWrite = (method: Write, before: (path: string) => Promise<void>): void => {
+    const now = VaultService.prototype[method];
+    // A method spied on already is the same spy again: call what it did until now.
+    const real = (jest.isMockFunction(now) ? now.getMockImplementation() : now) as (path: string, ...rest: unknown[]) => Promise<unknown>;
+    jest.spyOn(VaultService.prototype, method).mockImplementation(async function (this: VaultService, path: string, ...rest: unknown[]) {
+      await before(path);
+      return real.call(this, path, ...rest);
     } as never);
   };
+  /** Another writer changes the project note each time tco is about to write it. */
+  const projectKeepsChanging = (): void => beforeEachWrite('writeFileIfUnchanged', async path => {
+    if (path === PROJECT) await appendFile(box.path(PROJECT), THEIRS);
+  });
+  const failsFor = (method: Write, target: string): void => beforeEachWrite(method, async path => {
+    if (path === target) throw Object.assign(new Error(`EACCES: permission denied, '${target}'`), { code: 'EACCES' });
+  });
 
   it('stops the timer, then says the comment is saved and only the project note does not have it', async () => {
     projectKeepsChanging();
