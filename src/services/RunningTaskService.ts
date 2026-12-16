@@ -18,7 +18,7 @@ export function isRunningTaskRecord(value: unknown): value is RunningTaskRecord 
  * How often `add` and `removeRecords` read the file and try to write over it. Of the writers that read the same file one gets
  * to write, so each failed try is another writer's success, and none of 10 at once runs out of tries.
  */
-const TRIES = 10;
+export const TRIES = 10;
 
 /** How often takeBack reads the file again when another writer changed it in between. */
 const TAKE_BACK_TRIES = 3;

@@ -1,5 +1,6 @@
 import type { FrontmatterService } from './FrontmatterService.js';
-import type { VaultService } from './VaultService.js';
+import { TRIES } from './RunningTaskService.js';
+import { isNoteChanged, NOTE_CHANGED, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import { isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
 import {
   addRunningLogEntry,
@@ -12,6 +13,7 @@ import {
   type LogMutationResult,
 } from './projectNoteLogMarkdown.js';
 import { displayTitle } from '../utils/taskTitle.js';
+import { TcoError } from '../utils/tcoError.js';
 import { readWikilinkPath } from '../utils/wikilink.js';
 
 /** Heading added when a project note has no log section yet (matches plugin Japanese UI and `tco context --format prompt`). */
@@ -36,6 +38,8 @@ export interface RunningCommentSyncParams {
   taskTitle: string;
   at: number;
   text: string;
+  /** What the caller saved before, and what to do then: said when the note keeps changing. */
+  saved: string;
 }
 
 export interface ExecutionCommentSyncParams {
@@ -45,6 +49,8 @@ export interface ExecutionCommentSyncParams {
   taskTitle: string;
   previousText?: string;
   nextText: string;
+  /** As in RunningCommentSyncParams. */
+  saved: string;
 }
 
 /**
@@ -95,6 +101,9 @@ function joinLogSection(before: string, body: string, after: string): string {
  * Syncs running and post-execution task comments into the linked project note's
  * log section, matching TaskChute plugin's `ProjectNoteSyncService` (v3.1.3 / LEV-462).
  *
+ * The comment itself is saved by then, and only added to what the note holds: a note that changed since tco read it
+ * is read again, unlike the notes other commands write, and the comment added to what is there by now.
+ *
  * All reads and writes go through `VaultService` so `--dry-run` and `TCO_READONLY=1`
  * automatically plan or refuse project note updates.
  */
@@ -109,18 +118,9 @@ export class ProjectNoteSyncService {
     const lines = formatRunningCommentLines(params.at, params.text);
     if (lines.length === 0) return { changed: false, projectPath: null, warnings: [] };
 
-    const resolved = await this.resolveProjectNote(params.taskPath, params.frontmatter);
-    if (!resolved.projectPath || resolved.content === null) {
-      return { changed: false, projectPath: null, warnings: resolved.warnings };
-    }
-
-    const next = this.applyLogMutation(resolved.content, true, (body, options) =>
+    return this.sync(params, content => this.applyLogMutation(content, true, (body, options) =>
       addRunningLogEntry(body, params.dateKey, params.taskTitle, lines, options),
-    );
-    if (next === null) return { changed: false, projectPath: resolved.projectPath, warnings: [] };
-
-    await this.vault.writeFile(resolved.projectPath, next);
-    return { changed: true, projectPath: resolved.projectPath, warnings: [] };
+    ));
   }
 
   /** Copies, updates, or clears a post-execution comment (`✓ ...`) in the linked project note. */
@@ -130,45 +130,54 @@ export class ProjectNoteSyncService {
       return { changed: false, projectPath: null, warnings: [] };
     }
 
-    const resolved = await this.resolveProjectNote(params.taskPath, params.frontmatter);
-    if (!resolved.projectPath || resolved.content === null) {
-      return { changed: false, projectPath: null, warnings: resolved.warnings };
-    }
-
-    const next = this.applyLogMutation(resolved.content, !removing, (body, options) =>
+    return this.sync(params, content => this.applyLogMutation(content, !removing, (body, options) =>
       setExecutionCommentEntry(body, params.dateKey, params.taskTitle, params.previousText, params.nextText, options),
-    );
-    if (next === null) return { changed: false, projectPath: resolved.projectPath, warnings: [] };
+    ));
+  }
 
-    await this.vault.writeFile(resolved.projectPath, next);
-    return { changed: true, projectPath: resolved.projectPath, warnings: [] };
+  /** Find the note, read it and write what `change` makes of it: all of it again when the note changed in between. */
+  private async sync(
+    { taskPath, frontmatter, saved }: RunningCommentSyncParams | ExecutionCommentSyncParams,
+    change: (content: string) => string | null,
+  ): Promise<ProjectNoteSyncResult> {
+    for (let left = TRIES; ; left -= 1) {
+      const { note, warnings } = await this.resolveProjectNote(taskPath, frontmatter);
+      if (!note) return { changed: false, projectPath: null, warnings };
+      const { path, read } = note;
+      const next = change(read.content);
+      if (next === null) return { changed: false, projectPath: path, warnings: [] };
+      try {
+        await this.vault.writeFileIfUnchanged(path, next, read);
+        return { changed: true, projectPath: path, warnings: [] };
+      } catch (err) {
+        if (!isNoteChanged(err)) throw err;
+        if (left > 1) continue;
+        throw new TcoError('conflict', `${path} kept changing while tco was copying the comment into it, so the comment is not in that note. ${saved}`, { details: NOTE_CHANGED });
+      }
+    }
   }
 
   private async resolveProjectNote(
     taskPath: string,
     frontmatter: Record<string, unknown> | null | undefined,
-  ): Promise<{ projectPath: string | null; content: string | null; warnings: ProjectNoteSyncWarning[] }> {
+  ): Promise<{ note?: { path: string; read: VaultFileSnapshot }; warnings: ProjectNoteSyncWarning[] }> {
     const label = configuredProjectLabel(frontmatter);
-    if (!label) return { projectPath: null, content: null, warnings: [] };
+    if (!label) return { warnings: [] };
 
     const vaultFiles = (await this.vault.listMarkdownFiles('')).sort();
     const projectPath = resolveTaskProjectPath(taskPath, frontmatter, vaultFiles);
-    if (!projectPath) {
-      return { projectPath: null, content: null, warnings: [projectNotFoundWarning(taskPath, label)] };
-    }
+    if (!projectPath) return { warnings: [projectNotFoundWarning(taskPath, label)] };
 
-    const content = await this.vault.readFile(projectPath);
+    const read = await this.vault.readNote(projectPath);
     let projectFrontmatter: Record<string, unknown> = {};
     try {
-      projectFrontmatter = this.frontmatterService.noteFromText(content).frontmatter;
+      projectFrontmatter = this.frontmatterService.noteFromText(read.content).frontmatter;
     } catch {
       // Malformed YAML in the project note: keep treating it as a regular note, not an instructions note.
     }
-    if (isProjectInstructionsFrontmatter(projectFrontmatter)) {
-      return { projectPath: null, content: null, warnings: [projectNotFoundWarning(taskPath, label)] };
-    }
+    if (isProjectInstructionsFrontmatter(projectFrontmatter)) return { warnings: [projectNotFoundWarning(taskPath, label)] };
 
-    return { projectPath, content, warnings: [] };
+    return { note: { path: projectPath, read }, warnings: [] };
   }
 
   private applyLogMutation(

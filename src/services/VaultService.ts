@@ -36,6 +36,10 @@ export function noteChanged(vaultRelativePath: string): TcoError {
     'Look at the note as it is now before you run the command again.', { details: NOTE_CHANGED });
 }
 
+export function isNoteChanged(err: unknown): boolean {
+  return err instanceof TcoError && err.details === NOTE_CHANGED;
+}
+
 /** The file is not as `expected` any more: another version, or one where none (`null`) was. */
 export function changedOnDisk(vaultRelativePath: string, expected: VaultFileSnapshot | null): TcoError {
   if (expected !== null) return noteChanged(vaultRelativePath);

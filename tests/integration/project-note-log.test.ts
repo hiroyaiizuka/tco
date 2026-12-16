@@ -1,6 +1,6 @@
 import { rename, unlink } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
-import { VaultService } from '../../src/services/VaultService';
+import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
 import { commentCommand } from '../../src/commands/comment';
 import { stopCommand } from '../../src/commands/stop';
 import { reviewCommand } from '../../src/commands/review';
@@ -66,8 +66,8 @@ describe('project note log sync (LEV-479)', () => {
       '',
     ].join('\n'));
 
-    // Same-minute identical running comment is idempotent on the project note (no writeFile)
-    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFile');
+    // Same-minute identical running comment is idempotent on the project note (nothing written)
+    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged');
     await box.comment(TASK_ID, '資料の骨子ができた', at(DAY, '09:10:30'));
     expect(writeSpy.mock.calls.filter(([file]) => file === PROJECT_PATH)).toHaveLength(0);
     writeSpy.mockRestore();
@@ -107,7 +107,7 @@ describe('project note log sync (LEV-479)', () => {
     ].join('\n'));
 
     // review --focus only does not touch the project note
-    const writeSpyFocus = jest.spyOn(VaultService.prototype, 'writeFile');
+    const writeSpyFocus = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged');
     const focusOnly = await box.review(TASK_ID, at(DAY, '10:00:00'), { focus: '5' });
     expect(focusOnly.exitCode).toBeUndefined();
     expect(writeSpyFocus.mock.calls.filter(([file]) => file === PROJECT_PATH)).toHaveLength(0);
@@ -136,7 +136,7 @@ describe('project note log sync (LEV-479)', () => {
     ].join('\n'));
 
     // review --comment with identical text does not rewrite the project note
-    const writeSpySame = jest.spyOn(VaultService.prototype, 'writeFile');
+    const writeSpySame = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged');
     await box.review(TASK_ID, at(DAY, '10:06:00'), { comment: '質疑応答も盛り上がった' });
     expect(writeSpySame.mock.calls.filter(([file]) => file === PROJECT_PATH)).toHaveLength(0);
     writeSpySame.mockRestore();
@@ -200,7 +200,7 @@ describe('project note log sync (LEV-479)', () => {
       dailySummary: {},
       meta: {},
     });
-    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFile');
+    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged');
     await box.review(TASK_ID, at(DAY, '12:00:00'), { comment: '', instance: 'snap-1' });
     expect(writeSpy.mock.calls.filter(([file]) => file === PROJECT_PATH)).toHaveLength(0);
     expect(await box.readText(PROJECT_PATH)).toBe(noLogContent);
@@ -432,18 +432,19 @@ describe('project note log sync (LEV-479)', () => {
     await seedTask();
     await box.start(TASK_ID, at(DAY, '09:00:00'));
 
-    const realWriteFile = VaultService.prototype.writeFile;
+    const realWriteFile = VaultService.prototype.writeFileIfUnchanged;
     let failedOnce = false;
-    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFile').mockImplementation(async function (
+    const writeSpy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (
       this: VaultService,
       vaultRelativePath: string,
       content: string,
+      expected: VaultFileSnapshot | null,
     ) {
       if (!failedOnce && vaultRelativePath === PROJECT_PATH) {
         failedOnce = true;
         throw Object.assign(new Error(`EACCES: permission denied, '${vaultRelativePath}'`), { code: 'EACCES' });
       }
-      return realWriteFile.call(this, vaultRelativePath, content);
+      return realWriteFile.call(this, vaultRelativePath, content, expected);
     });
 
     const failed = await box.stop(TASK_ID, at(DAY, '09:30:00'), undefined, { comment: '再試行で書かれるコメント' });
