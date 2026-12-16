@@ -130,7 +130,7 @@ tco delete tc-task-xxx --dry-run --json
 
 ## 5. 一日の流れの型
 
-朝や作業開始時は、まず `tco today --json` で今日の全体像（効くゴール → プロジェクト別の今日のタスク・ゴールの達成ライン要約・実行中タスク・今日予約の AI タスクと最新結果・前日のやり残し候補）を 1 回で掴みます。そこから 1 つ選んで、始めて、途中のメモを残し、止める。
+朝や作業開始時は、まず `tco today --json` で今日の全体像（効くゴール → プロジェクト別の今日のタスク・ゴールの達成ライン要約・実行中タスク・今日予約の AI タスクとその最後の実行・前日のやり残し候補）を 1 回で掴みます。そこから 1 つ選んで、始めて、途中のメモを残し、止める。
 
 ```sh
 tco today --json
@@ -143,6 +143,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 ```
 
 - `tco today --json` は読むだけで、ゴール機能がオフの Vault でもプロジェクト単位にまとめて返します。
+- 予約の AI タスクの `lastRun` は、最後の実行のログと報告です。`status` は AI のプロセスの終わり方で、仕事の結果ではありません（仕事を終えた後にタブを閉じると `stopped`）。仕事の結果は `outcome` と `summary` で見ます。`outcome` が `null` の実行を、`status` だけで成功・失敗と伝えません。
 - `yesterdayUnfinished` には、予定日（`target_date`）が無く前日に作ったタスクも入ります。`targetDate` はやり残した日（いつも前日）で、ノートに予定日がある印ではありません。ノートの予定日は `tco show <taskId> --json` の `targetDate` で見ます。
 - `tco list --json` の各行の `state` は `idle`（未実行）・`running`（実行中）・`done`（終えた）です。日付を付けると別の日（`tco list tomorrow --json`）。
 - `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示）を出します。読み方は `tco skills get goals`。
@@ -194,7 +195,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 ### AI の実行の終わりを報告する（`tco ai report`）
 
-AI タスクとして動いている AI は、仕事を終える時に、結果を 1 回だけ残します。本人が `tco show` や `tco ai logs` で読みます。
+AI タスクとして動いている AI は、仕事を終える時に、結果を 1 回だけ残します。本人が `tco today`・`tco show`・`tco ai logs` で読みます。
 
 ```sh
 tco ai report --outcome succeeded --summary "受信箱の 12 件を 3 つに分けた" --json
@@ -217,7 +218,9 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
-残った報告は、`tco show <taskId> --json` の `lastAiRun` と `tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
+残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書かない版（3.1.4 まで確認）では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
+
+ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時）。その報告は、後になってもここに出ません。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
 
 ### タスクを足すとき
 

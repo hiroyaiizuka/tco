@@ -28,7 +28,8 @@ src/
 │   ├─ TaskEditService      edit（タスクノートの frontmatter の指定キーと本文を、ほかの行に触れずに書き換える。ゴールは `taskGoal.ts`）
 │   ├─ AiScheduleService    ai schedule（AI タスクの scheduled_time と target_date を行単位で書く。起動はしない）
 │   ├─ AiLinkService        ai link / ai unlink（AI タスクの obsidian_sync を行単位で書く・外す。起動はしない）
-│   ├─ AiReportService      ai report（AI の実行 1 回に 1 つの報告を書く。show・ai logs が足す項目もここで引く）。報告の形は `aiRunReport.ts`、新しい実行があるかは `aiRunHistory.ts`（実行ログを読むだけ）
+│   ├─ AiReportService      ai report（AI の実行 1 回に 1 つの報告を書く。show・today・ai logs が足す項目もここで引く）。報告の形は `aiRunReport.ts`、新しい実行があるかは `aiRunHistory.ts`（実行ログを読むだけ）
+│   ├─ LastAiRunService     タスクの最後の AI の実行を、ログと報告を結んで返す（show の lastAiRun と today の lastRun）
 │   ├─ GoalService          goal list / goal tree / goal show（ゴールノートの読み込み・親子の木・循環検出・効くゴールの解決。`goalConfig.ts`・`goalSections.ts`）。add / edit の `--goal` が書く `goal` の値と warning は `taskGoal.ts`
 │   ├─ GoalCreateService    goal add（ゴールノートをプラグインの `GoalRepository.create` と同じ名前・` 2` 始まりの採番・`processFrontMatter`・テンプレートで作り、途中失敗時はロールバックする）
 │   ├─ GoalEditService      goal edit（ゴールノートの `parent_goal`・`status`・`due`・`order` を行単位で書き換え、循環親を拒否し、目的・達成ラインの節置換と `GoalRepository.move` 準拠の兄弟並び替えを行う）
@@ -123,6 +124,10 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
     - 新旧は、実行ログ（`aiRunHistory.ts`）の `run_id` と `started_at` だけで決める。ID の中の時刻や順番は使わない（ID の形はプラグインが変えられる）。読めないログ・日時の無いログ・持ち主の分からないログ（`task_path` のノートが今は無い、`task_path` が無くて `task_name` のノートが 1 つに決まらない）は「新しい実行は無い」と読まず、`warning` を付けて受ける。断ると、正しい報告が失われるため。断るのは、新しいと言い切れる時だけ：日時はプラグインが書く形（`toISOString`）の実在する物だけを使い（`Date.parse` は 2 月 30 日を 3 月 2 日と読む）、同じ `run_id` のログは 1 つの実行にまとめて、開始時刻が食い違えば幅として比べる。`currentRunId` は、ほかのどの実行よりも新しいと言い切れる 1 つがある時だけ返す。`tco show` と `tco ai logs` の日時の読み方と、どのログを並べるかは変えていない。
     - 成り立つ前提：プラグインがログに `run_id` を書く（LEV-536・LEV-537）。書くまでは、どの報告も「この `run_id` のログが無い」の `warning` 付きで受け、古い実行からの報告を断れない。書くようになっても、動いている実行はログに無いので、見分けるには実行台帳を読む（LEV-482 の残り。形が決まってから）。
     - 崩れる条件：プラグインが、止めた実行を同じ `run_id` で続ける時（`followUp`）、続きが終わるまでログは `stopped` のままなので、その間の報告は `stale_run` になる。続けても `started_at` は最初の時刻のままなので、後から始めた別の実行がある時も、続けた方の報告は `stale_run` になる。続きが終わるとログの `status` などは続きの結果に置き換わるので、`status` と報告の `outcome` は食い違いうる（両方をそのまま出す）。続きの扱いはプラグイン側と決める（LEV-538）。プラグインが端末とのつながりを失うとログは `interrupted` になるが、AI のプロセスは動き続けていることがあり、その報告も `stale_run` になる。ログに taskId が無いので、ノートの名前を変えた後に別のタスクのノートが前のパスに来ると、前の実行はそのタスクの物に見え、報告は `run_task_mismatch` になる（`tco ai logs` と同じ限界）。残ったロックが消されずに、どの報告も 30 秒で `conflict` になることがある（pid が別のプロセスに使い回された時、ロックを作って持ち主を書く前に tco が落ちた時）。動いている持ち主から取らないための決まりで、`error` に手での外し方を出す。プラグインがログの置き場を変える・掃除を `.md` 以外に広げると、報告が見つからない・消える。
+- 2026-12-16 `tco today` の `lastRun` は、`tco show` の `lastAiRun` と同じ読み（`LastAiRunService.lastRunsOf`）で、報告の 4 項目も持つ（LEV-553）。ログの `status` だけだと、仕事を終えた後にタブを閉じた実行（`stopped`）が失敗に見えるため。
+    - だれの実行かは、`show` と同じくログの側で決める（`taskIdsOf`）。そのために読むタスクのノートの一覧は、予約が何件あっても 1 回で済ませ、報告の警告も全部で 1 行にまとめる。
+    - 読めない時に失うのは、その分だけ。だれの実行か分からなければ報告だけ、ログのフォルダが読めなければ `lastRun` が `null` になり、どちらも警告 1 行と exit 0。
+    - 崩れる条件：報告はログにしか結ばない。ログの無い実行（会話モードで動いている間にウィンドウを読み込み直すと、プラグインは中断にするだけでログを書かない）の報告は、どのコマンドにも出ない（LEV-538 で扱う）。
 - 2026-12-16 失敗で終わる時は、出した物が読む側に渡り終わってから `process.exit` する（`exitAfterOutput`、LEV-482）。`console.log` の直後の `process.exit` は、パイプにまだ入っていない分を捨てる（macOS では 65,536 バイトで切れた）。
     - `runCli` がコマンド全体を `runInExitBoundary` の中で動かすので、`failCommand` は例外 `CliExit` で巻き戻し、後の処理は走らない。終わるのは `runCli` と `runWriting` だけ。
     - `process.exitCode` を置いて自然に終わるのを待つ形にしない理由：残ったタイマーや読みかけの stdin があると、終わらなくなる。読む側が先に閉じた時は、書き込みのエラーで待つのをやめて終わる。閉じもせず、tco の終了を待ってから読む親には、パイプに入り切らない大きさの失敗は終わらない（成功の大きな出力は前からそうで、待つのを打ち切ると、また途中で切れる）。親は、終了を待つ間も読む。

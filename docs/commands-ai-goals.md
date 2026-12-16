@@ -300,6 +300,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 - 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
 - `--task` は、そのタスクのノートの実行だけです。`tco show` の `lastAiRun` と同じく、ログの `task_path` がノートの今のパスの物（`task_path` の無いログは `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。各行の `taskId` は渡した taskId です。
 - `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
+- `total` の `succeeded`・`failed`・`stopped`・`interrupted`（人向けの `Total:` の行も）は、ログの `status` の数で、仕事の結果の数ではありません。`succeeded` と報告した後にタブを閉じた実行は `stopped` に数えます。仕事の結果は、各実行の `outcome` で見ます。
 - `costUsd` と `durationSec` の合計は、値のある実行だけを足します。1 件も無ければ `null`。
 - frontmatter が壊れたログは飛ばし、stderr に 1 行出します（exit 0）。フォルダが無ければ `runs: []` です。
 - プラグインは保持日数（既定 30 日）を過ぎたログをゴミ箱へ送るので、古い月は空になりえます。
@@ -346,7 +347,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 
 ## `tco ai report` - AI の実行の終わりを 1 回だけ報告する
 
-作業した AI が、仕事の結果（`succeeded` / `failed`）と 1〜3 行の要約を、1 回の実行につき 1 つだけ残します。残した報告は [`tco show`](commands.md#tco-show---タスク-1-つの全容) の `lastAiRun` と [`tco ai logs`](#tco-ai-logs---ai-の実行ログを一覧する) に出ます。実行ログの `status` と `exitCode` は「AI のプロセスがどう終わったか」、報告の `outcome` は「頼まれた仕事が終わったか」です。
+作業した AI が、仕事の結果（`succeeded` / `failed`）と 1〜3 行の要約を、1 回の実行につき 1 つだけ残します。残した報告は [`tco show`](commands.md#tco-show---タスク-1-つの全容) の `lastAiRun`、[`tco today`](commands.md#tco-today---今日の全体像) の予約の AI タスクの `lastRun`、[`tco ai logs`](#tco-ai-logs---ai-の実行ログを一覧する) に出ます。実行ログの `status` と `exitCode` は「AI のプロセスがどう終わったか」、報告の `outcome` は「頼まれた仕事が終わったか」です。
 
 ```bash
 # どの実行の報告かを、環境変数 TCO_TASK_ID・TCO_RUN_ID から読む
@@ -417,8 +418,9 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 ```
 
 - TaskChute プラグインはまだ実行ログに `run_id` を書かず、AI に `TCO_TASK_ID`・`TCO_RUN_ID` も渡しません（確かめた版は 3.1.4）。**プラグインがログに `run_id` を書くまでは、古い実行からの報告も `warning` 付きで受けます。** ID を渡されていない AI は、`taskId` と `--run` を手で渡します。
-- 報告と実行は `run_id` で結ぶので、**プラグインがログに `run_id` を書くまでは、残した報告は `tco show` と `tco ai logs` に出ません**（`runId` も `null`）。それまでは `reportPath` のファイルを見てください。
-- 書くようになった後も、報告が出るのは、実行が終わってプラグインがログを書いてからです。それまで `lastAiRun` は前の実行のままです（`runId` で見分けます）。
+- 報告と実行は `run_id` で結ぶので、**プラグインがログに `run_id` を書くまでは、残した報告は `tco show`・`tco today`・`tco ai logs` に出ません**（`runId` も `null`）。それまでは `reportPath` のファイルを見てください。
+- 書くようになった後も、報告が出るのは、実行が終わってプラグインがログを書いてからです。それまで `lastAiRun` と `lastRun` は前の実行のままです（`runId` で見分けます）。
+- **ログが残らない実行があります**（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時）。その実行の報告は、後になっても `tco show`・`tco today`・`tco ai logs` に出ません。報告のファイル（`reportPath`。実行ログと同じフォルダの `<runId>.report.json`）を直接見てください。
 - 終わった実行を後から続けた時（プラグインの追加の指示）は、`runId` も `started_at` も最初の物のままです。続ける前にもう報告していれば、その報告が残り、違う内容の報告は `report_conflict` になります。止めた実行や、後に別の実行が始まった実行を続けた時の報告は `stale_run` になります。続きが終わるとログの `status` は続きの結果に変わるので、報告の `outcome` と食い違うことがあります。tco は両方をそのまま出します。
 - 実行ログは実行が終わった時に書かれるので、いま動いている実行は、`run_id` が書かれるようになった後もログだけでは見えません。動いている実行まで見て断るには、プラグインの実行台帳を読む必要があり、今の tco は読みません。
 
