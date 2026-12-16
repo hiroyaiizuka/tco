@@ -63,7 +63,7 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
     beforeEach(() => note('isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\''));
 
-    const AS_MOVED = `${DAY} (another writer changed that day meanwhile) or ${NEXT} (left as moved, so that nothing is on neither day)`;
+    const AS_MOVED = `${DAY} (another writer changed that day meanwhile) or ${NEXT} (left as moved too)`;
     const left = (what: string): CommandRun => ({ exitCode: 1, body: {
       success: false, code: 'conflict', reason: 'note_changed',
       error: `${CHANGED} (tco had begun the move, and part of it may still be there: tco did not put back the state of ${what})`,
@@ -90,6 +90,11 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       expect(await move()).toEqual(left(AS_MOVED));
       expect(daysOf()[DAY].hiddenRoutines).toContainEqual(other);
       // Taken off the day it left, the duplicate would be on neither if the other day were put back.
+      expect(daysOf()[NEXT].duplicatedInstances).toEqual([expect.objectContaining({ instanceId })]);
+
+      // The same command, once the note was looked at, ends the move.
+      expect(await move()).toMatchObject({ body: { success: true } });
+      expect(textOf()).toContain(`target_date: '${NEXT}'`);
       expect(daysOf()[NEXT].duplicatedInstances).toEqual([expect.objectContaining({ instanceId })]);
     });
 

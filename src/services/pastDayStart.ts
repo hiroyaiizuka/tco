@@ -61,7 +61,7 @@ export class PastDayStart {
       }
     }
     throw new TcoError('conflict', `${filePath} changed after tco found ${taskId} on ${date}, and is not that day's task as it was; ` +
-      `nothing was written. Look at "tco list ${date}" and start the task again.`, { details: byNote ? NOTE_CHANGED : undefined });
+      `nothing was written. Look at "tco list ${date}" and the note before you start the task again.`, { details: byNote ? NOTE_CHANGED : undefined });
   }
 
   /** The move of the checked note to `day`. Fails, with nothing written, on a note that tco cannot edit or may not write. */
@@ -110,7 +110,7 @@ export class PastDayStart {
     }
     if (!changed) return err;
     const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';
-    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and start the task again.`, { details });
+    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and the note before you start the task again.`, { details });
   }
 }
 

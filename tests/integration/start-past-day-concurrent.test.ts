@@ -38,7 +38,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
   describe('after tco found the task, before its timer', () => {
     const notThatDaysTask = ({ taskId, notePath }: PastTask, day: string): string =>
       `${notePath} changed after tco found ${taskId} on ${day}, and is not that day's task as it was; ` +
-      `nothing was written. Look at "tco list ${day}" and start the task again.`;
+      `nothing was written. Look at "tco list ${day}" and the note before you start the task again.`;
 
     it.each([
       ['moved to another day', (text: string) => text.replace(/^target_date: .*$/mu, 'target_date: \'2030-01-01\'')],
@@ -200,7 +200,7 @@ describe('tco start from a past day while others write (LEV-516)', () => {
   describe('after the timer was saved, before the note', () => {
     const changedMeanwhile = ({ taskId, notePath, madeDay }: PastTask): string =>
       `${notePath} changed while tco was starting ${taskId}, so tco left it as it is and took back the timer it had started. ` +
-      `Look at "tco list ${madeDay}" and start the task again.`;
+      `Look at "tco list ${madeDay}" and the note before you start the task again.`;
 
     it.each([
       ['edited', (text: string) => `${text}\nwritten in Obsidian meanwhile\n`],

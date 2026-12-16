@@ -315,7 +315,7 @@ export class TaskMutationService {
     const left: string[] = [];
     for (const [dateKey, { before, after, onlyOurs }] of [...saved].reverse()) {
       if (left.length > 0) {
-        left.push(`${dateKey} (left as moved, so that nothing is on neither day)`);
+        left.push(`${dateKey} (left as moved too)`);
         continue;
       }
       try {

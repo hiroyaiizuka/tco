@@ -220,7 +220,7 @@ describe('tco start while others write the timers (LEV-521)', () => {
           success: false,
           error: `${task.notePath} changed while tco was starting ${task.taskId}, so tco left it as it is; ` +
             `the timer it had started is no longer in ${RUNNING}. ` +
-            `Look at "tco list ${task.madeDay}" and start the task again.`,
+            `Look at "tco list ${task.madeDay}" and the note before you start the task again.`,
           code: 'conflict',
           reason: 'note_changed',
         },

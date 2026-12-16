@@ -48,11 +48,11 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
-- 同じコマンドを自分で打ち直しません。`error` に `start the task again` などとあっても同じです。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
+- 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
 - 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json` です。
 - 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
-- `tco move` の `error` に `part of it may still be there` とある時は、一部が残っているかもしれません。出ている日付を `tco list <日付> --json` で見て、それも伝えます。
-- 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、5. の「エラーに `running-task.json` とある時」の B にも従います。
+- `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
+- 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
 
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 
