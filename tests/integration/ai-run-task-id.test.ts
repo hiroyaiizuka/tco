@@ -226,12 +226,18 @@ describe('a run log with a task_id (LEV-564)', () => {
     expect(await logPaths(TASK)).toEqual([OLDER_LOG]);
   });
 
-  it('is that of a note with blanks around its taskId, which the plugin logs without them', async () => {
-    const services = await box.services();
+  it.each([
+    ['blanks around its taskId', `taskId: " ${TASK} "`, true],
+    ['only the key the plugin had before taskId', `taskchuteId: ${TASK}`, true],
+    ['another taskId beside that key', `taskId: ${OTHER}\ntaskchuteId: ${TASK}`, false],
+    ['no taskId', 'title: digest', false],
+  ])('is looked for in tco today, with its report, by the taskId as the plugin logs it, for a note with %s', async (_name, keys, found) => {
+    await box.write(TASK_PATH, note(TASK).replace(`taskId: ${TASK}`, keys));
     await box.write(OLDER_LOG, logOf({ id: TASK, run: OLDER }));
+    await box.write(`${LOGS}/${OLDER}.report.json`, reportOf(OLDER));
 
-    expect((await services.aiRunLogService.latestEntry({ taskId: ` ${TASK} `, filePath: TASK_PATH, name: 'digest' }))?.runId).toBe(OLDER);
-    expect(await services.aiRunLogService.latestEntry({ filePath: TASK_PATH, name: 'digest' })).toBeNull();
+    const [task] = (await box.today(NOW)).body.scheduledAiTasks as Array<{ lastRun: Run | null }>;
+    expect(task.lastRun).toEqual(found ? expect.objectContaining({ runId: OLDER, ...REPORTED }) : null);
   });
 
   it('is opened once in a tco today, however many AI tasks look for theirs', async () => {

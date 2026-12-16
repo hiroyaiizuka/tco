@@ -1,8 +1,8 @@
 /**
  * Whose run a log says it is, by the first of these it has: its `task_id`, which follows the note wherever it goes; a
  * `task_path` that is the empty string, as the plugin logs a shell session it opened (AiTaskManager.startShellSession),
- * no task's run; its `task_path`; its `task_name`. Every command asks isRunOfNote, so that none gives a run to a task
- * another one does not.
+ * no task's run; its `task_path`; its `task_name`. Every command asks isRunOfNote. Without a `task_id`, `tco ai report`
+ * looks no further, and the others also want the log named after the note (AiRunLogService).
  */
 export type RunClaim =
   | { by: 'taskId'; taskId: string } |
@@ -18,7 +18,7 @@ export interface AiRunOwner {
   claim: RunClaim;
 }
 
-/** A task note, as a log may name it. `taskId` is undefined in a note without one. */
+/** A task note, as a log may name it. `taskId` is the one the plugin reads in it, undefined in a note without one. */
 export interface RunNote {
   taskId?: string;
   filePath: string;
@@ -47,11 +47,11 @@ export function ownerOf(frontmatter: Record<string, unknown>): AiRunOwner {
 /**
  * Whether a run is of this note, by what its log claims. Paths and names are
  * compared in NFC, as Obsidian names files: the plugin's `task_path` is NFC
- * whatever the disk holds. The plugin trims the note's taskId it logs.
+ * whatever the disk holds.
  */
 export function isRunOfNote(claim: RunClaim, note: RunNote): boolean {
   switch (claim.by) {
-    case 'taskId': return claim.taskId === note.taskId?.trim();
+    case 'taskId': return claim.taskId === note.taskId;
     case 'nobody': return false;
     case 'path': return claim.taskPath.normalize('NFC') === note.filePath.normalize('NFC');
     case 'name': return claim.taskName !== null && claim.taskName.normalize('NFC') === note.name.normalize('NFC');
