@@ -192,6 +192,18 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readFile(join(vaultRoot, 'TaskChute', 'Moved', 'Goal - Away.md'), 'utf-8')).toBe('v1');
   });
 
+  it('gives the same conflict when a file took the place of the folder', async () => {
+    const rel = 'TaskChute/Goals/Goal - Gone.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+    await rm(join(vaultRoot, 'TaskChute', 'Goals'), { recursive: true });
+    await writeFile(join(vaultRoot, 'TaskChute', 'Goals'), 'a file', 'utf-8');
+
+    for (const stale of [() => vault.assertUnchanged(rel, snap), () => vault.writeFileIfUnchanged(rel, 'v2', snap)]) {
+      await expect(stale()).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    }
+  });
+
   it('writes nothing over the same text, and still fails on a file that changed', async () => {
     const rel = 'TaskChute/Goals/Goal - Same.md';
     const abs = join(vaultRoot, rel);

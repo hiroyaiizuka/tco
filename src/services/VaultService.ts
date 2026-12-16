@@ -320,6 +320,7 @@ export class VaultService {
       existing = await this.statAsExpected(vaultRelativePath, targetPath, expected);
       if (existing) await access(targetPath, constants.W_OK);
     } catch (err) {
+      if (expected !== null && isMissing(err)) throw noteChanged(vaultRelativePath);
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw changedOnDisk(vaultRelativePath, expected);
       throw err;
     }
@@ -359,7 +360,7 @@ export class VaultService {
       currentStat = await stat(targetPath);
       currentContent = await readFile(targetPath, 'utf-8');
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw changedOnDisk(vaultRelativePath, expected);
+      if (isMissing(err)) throw noteChanged(vaultRelativePath);
       throw err;
     }
     if (currentStat.mtimeMs !== expected.mtimeMs || sha256Hex(currentContent) !== expected.sha256) {
