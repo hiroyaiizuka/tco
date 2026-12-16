@@ -6,7 +6,7 @@ import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError, UsageError } from '../utils/tcoError.js';
 
 export interface TaskActionResolveServices extends TaskSelectorServices {
-  vault: Pick<VaultService, 'readFile'>;
+  vault: Pick<VaultService, 'readFile' | 'isSameFile'>;
 }
 
 /** Raw action-option token recorded in exact command-line order. */

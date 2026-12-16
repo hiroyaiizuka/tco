@@ -19,15 +19,18 @@ export async function duplicateCommand(
 ): Promise<void> {
   try {
     const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, runningDate, chosen } = await resolveTaskSelector(services, taskId, {
       dateKey,
       explicitDate: options.date !== undefined,
       scope: 'task',
+      changesTask: true,
       now,
     });
     const result = await services.taskDuplicateService.duplicate(resolvedTaskId, dateKey, now, {
       time: options.time,
       slot: options.slot,
+      // A title goes by the taskId, as it always has; only running was checked to be this note.
+      filePath: runningDate !== undefined ? chosen?.filePath : undefined,
     });
 
     if (options.json) {

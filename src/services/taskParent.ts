@@ -53,7 +53,7 @@ export {
 } from './taskParentLinks.js';
 
 export interface ParentResolveServices extends TaskSelectorServices {
-  vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles'>;
+  vault: Pick<VaultService, 'readFile' | 'listMarkdownFiles' | 'isSameFile'>;
   pathService: Pick<PathService, 'getTaskFolderPath'> &
     Partial<Pick<PathService, 'getGoalFolderPath' | 'getProjectFolderPath'>>;
 }

@@ -3,6 +3,8 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { FoundTask, TaskMutationService } from './TaskMutationService.js';
+import type { VaultService } from './VaultService.js';
+import { noteOfTimers, type TimerNote } from './runningNote.js';
 import { formatDate } from '../utils/date.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -22,6 +24,7 @@ export type ParsedTaskSelector =
   { kind: 'title'; query: string };
 
 export interface TaskSelectorServices {
+  vault: Pick<VaultService, 'isSameFile'>;
   taskLoaderService: TaskLoaderService;
   runningTaskService: RunningTaskService;
   frontmatterService: FrontmatterService;
@@ -42,6 +45,10 @@ export interface ResolveTaskSelectorOptions {
    * resolve to that single taskId.
    */
   scope?: 'task' | 'running-row';
+  /** For a task-level command that changes the task it is given: `running` is refused when that may be another note than the timer's (noteOfTimers). */
+  changesTask?: boolean;
+  /** With `changesTask`, for a command the plugin looks for the note of by the taskId, so that several notes are always refused: what to do instead, for the end of the error. */
+  pluginInstead?: string;
   now?: Date;
 }
 
@@ -51,7 +58,7 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
-  /** The task's note as read to choose it by `title:`: the one a command writes, never looked for again by taskId. */
+  /** The task's note as read to choose it by `title:`, or by `running` with `changesTask`: the one a command writes, never looked for again by taskId. */
   chosen?: FoundTask;
 }
 
@@ -139,7 +146,8 @@ async function resolveRunning(
     );
   }
 
-  const entries = await Promise.all(records.map(record => describeRunningRecord(services, record)));
+  const described = await Promise.all(records.map(record => describeRunningRecord(services, record)));
+  const entries = described.map(({ candidate }) => candidate);
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
@@ -149,11 +157,11 @@ async function resolveRunning(
     }
     const unique = [...byTaskId.values()];
     if (unique.length === 1) {
-      return {
-        taskId: unique[0].taskId,
-        runningDate: unique[0].date,
-        runningInstanceId: unique[0].instanceId,
-      };
+      const [{ taskId, date, instanceId }] = unique;
+      const chosen = options.changesTask
+        ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.pluginInstead)
+        : undefined;
+      return { taskId, runningDate: date, runningInstanceId: instanceId, ...(chosen ? { chosen } : {}) };
     }
     throw new TcoError(
       'ambiguous',
@@ -180,10 +188,14 @@ async function resolveRunning(
 async function describeRunningRecord(
   services: TaskSelectorServices,
   record: RunningTaskRecord,
-): Promise<TaskCandidate> {
+): Promise<{ candidate: TaskCandidate; note: TimerNote }> {
+  const note: TimerNote = { taskPath: record.taskPath };
   const fm = await services.frontmatterService.parseFrontmatter(record.taskPath)
-    .then(note => note.data)
-    .catch(() => null);
+    .then(({ data }) => data)
+    .catch((error: unknown) => {
+      note.error = error;
+      return null;
+    });
 
   const fmTaskId = typeof fm?.taskId === 'string' && isValidTaskId(fm.taskId) ? fm.taskId : undefined;
   const recTaskId = typeof record.taskId === 'string' && isValidTaskId(record.taskId) ? record.taskId : undefined;
@@ -209,11 +221,14 @@ async function describeRunningRecord(
   }
 
   return {
-    taskId,
-    title,
-    filePath,
-    ...(record.instanceId ? { instanceId: record.instanceId } : {}),
-    date: record.date,
+    candidate: {
+      taskId,
+      title,
+      filePath,
+      ...(record.instanceId ? { instanceId: record.instanceId } : {}),
+      date: record.date,
+    },
+    note,
   };
 }
 

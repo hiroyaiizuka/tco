@@ -1,7 +1,7 @@
 import type { DuplicatedInstance, TaskInstance } from '../types/index.js';
 import type { DayStateService } from './DayStateService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
-import type { TaskLoaderService } from './TaskLoaderService.js';
+import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { applyOrders, boardState, duplicateOrders } from './TaskOrder.js';
 import { withDuplicateOverrides } from './TaskStateService.js';
@@ -14,6 +14,8 @@ export interface DuplicateOptions {
   /** HH:mm; the duplicate's own scheduled time (the plugin's scheduledTime override). */
   time?: string;
   slot?: string;
+  /** The note whose rows alone are copied from, when another may have the same taskId. */
+  filePath?: string;
 }
 
 export interface DuplicateResult {
@@ -62,8 +64,11 @@ export class TaskDuplicateService {
     }
     if (options.slot !== undefined) this.sectionConfig.requireValidSlotKey(options.slot);
 
-    const { instances, dayState } = await this.taskLoaderService.loadDay(dateKey, now);
-    const source = pickSource(instances.filter(inst => inst.task.taskId === taskId));
+    const day = await this.taskLoaderService.loadDay(dateKey, now);
+    const { instances, dayState } = day;
+    const source = pickSource(options.filePath !== undefined
+      ? taskWithRows(day, taskId, options.filePath)?.rows ?? []
+      : instances.filter(inst => inst.task.taskId === taskId));
     if (!source) {
       const exists = await this.taskMutationService.findTaskByTaskId(taskId);
       if (exists) {

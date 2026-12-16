@@ -30,6 +30,7 @@ export async function moveCommand(
       dateKey: fromDate,
       explicitDate: options.from !== undefined,
       scope: 'task',
+      changesTask: true,
       now,
     });
 

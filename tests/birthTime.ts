@@ -5,6 +5,9 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 /** `it` for what tco does on macOS only: carry a note's birth time (VaultService). Always runs there, skipped elsewhere. */
 export const itOnMac: jest.It = process.platform === 'darwin' ? it : it.skip;
 
+/** `it` for a disk that finds a file under another letter case of its name, as those of macOS and Windows do. Skipped on Linux. */
+export const itWhereCaseIsIgnored: jest.It = process.platform === 'linux' ? it.skip : it;
+
 /** The birth time as Obsidian's adapter.stat reports it to the plugin (`ctime`). */
 export const birthMs = (path: string): number => Math.round(statSync(path).birthtimeMs);
 
