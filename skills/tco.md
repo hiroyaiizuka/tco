@@ -58,7 +58,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
-- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）です。
+- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。
 - `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。
 
 ```sh
