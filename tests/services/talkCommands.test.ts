@@ -200,7 +200,7 @@ describe('Plan A tco commands (talkCommands)', () => {
       }
     });
 
-    it('joins every option value with =, so a value such as -Vite is not read as the -V flag', () => {
+    it('joins every option value with =, so a value such as --dry-run is not read as a global option', () => {
       const lines = [
         ...goalCommandLines({ vaultRoot: '/v', goalVaultPath: '-Vision/G.md', linkUnresolvable: false }),
         ...projectCommandLines({ vaultRoot: '/v', projectVaultPath: 'P/X.md', projectLinkValue: '[[X]]', linkUnresolvable: false, instructionsElsewhere: false }, 'brainstorm'),
