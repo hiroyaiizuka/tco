@@ -135,7 +135,7 @@ export async function aiLogsInventory(vault: VaultService, logsPath: string): Pr
  * tco never writes them: the plugin does, when it runs an AI task.
  */
 export class AiRunLogService {
-  /** The months read so far. A log may be any task's, so `tco today` would read each once for every AI task. */
+  /** The months read so far, or being read. A log may be any task's, so `tco today` would read each once for every AI task. */
   private readonly months = new Map<string, Promise<ReadLog[]>>();
 
   constructor(
@@ -184,6 +184,8 @@ export class AiRunLogService {
       return logs;
     })();
     this.months.set(month, read);
+    // A failure is not kept: the next task to look in the month may be able to read it.
+    read.catch(() => this.months.delete(month));
     return read;
   }
 

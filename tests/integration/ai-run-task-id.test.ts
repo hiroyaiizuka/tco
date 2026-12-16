@@ -1,6 +1,7 @@
 import { mkdir, rename } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { aiLogsCommand } from '../../src/commands/aiLogs';
+import { todayCommand } from '../../src/commands/today';
 import { AiRunLogService } from '../../src/services/AiRunLogService';
 import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, at } from './execution-sandbox';
@@ -267,5 +268,32 @@ describe('a run log with a task_id (LEV-564)', () => {
 
     // Two runs of tco today.
     expect(read.mock.calls.map(([path]) => path)).toEqual([...months].reverse().concat([...months].reverse()).map(month => `${LOGS}/${month}/20260126-090000-digest.md`));
+  });
+
+  it.each([
+    ['once', 1, ['ai-run-a', null, 'ai-run-c']],
+    ['every time', Infinity, ['ai-run-a', null, null]],
+  ])('is looked for again in tco today by the tasks after one whose month could not be listed, which fails %s', async (_name, times, found) => {
+    const months = { a: '2026-02', b: '2026-01', c: '2025-12' };
+    for (const [i, [name, month]] of Object.entries(months).entries()) {
+      const path = `TaskChute/Task/${name}.md`;
+      await box.write(path, note(`tc-task-${name}`, `0${i + 1}:00`));
+      await box.write(`${LOGS}/${month}/${month.replace('-', '')}26-090000-${name}.md`, logOf({ id: `tc-task-${name}`, path, run: `ai-run-${name}` }));
+    }
+    const real = VaultService.prototype.listMarkdownFiles;
+    let failures = 0;
+    jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockImplementation(async function (this: VaultService, ...args) {
+      if (args[0] === `${LOGS}/2026-01` && failures < times) {
+        failures += 1;
+        throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' });
+      }
+      return real.apply(this, args);
+    });
+
+    const { stdout, stderr } = await box.text(services => todayCommand(services, { json: true }, NOW));
+
+    const tasks = (JSON.parse(stdout) as { scheduledAiTasks: Array<{ taskId: string; lastRun: Run | null }> }).scheduledAiTasks;
+    expect(tasks.map(({ taskId, lastRun: run }) => [taskId, run?.runId ?? null])).toEqual(Object.keys(months).map((name, i) => [`tc-task-${name}`, found[i]]));
+    expect(stderr).toBe(`Warning: cannot read the AI run logs in ${LOGS}, so lastRun is null: EIO: i/o error`);
   });
 });
