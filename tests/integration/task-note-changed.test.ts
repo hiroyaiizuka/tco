@@ -57,10 +57,9 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
   describe('running', () => {
     const DEEP = 'TaskChute/Task/奥/ガード Note.md';
     const text = (body: string): string => ['---', `taskId: ${ID}`, 'tags: [task]', '---', '', body, ''].join('\n');
-    const remind = async (taskPath: string): Promise<CommandRun> => {
-      await box.write(`${LOG}/running-task.json`, JSON.stringify([
-        { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: 'own' },
-      ]));
+    const remind = async (...taskPaths: string[]): Promise<CommandRun> => {
+      await box.write(`${LOG}/running-task.json`, JSON.stringify(taskPaths.map((taskPath, row) => (
+        { date: DAY, taskTitle: 'ガード Note', taskPath, taskId: ID, startTime: `${DAY}T00:00:00.000Z`, instanceId: `row-${row}` }))));
       return cli(box, 'remind', 'running', '--time', '09:15');
     };
 
@@ -76,6 +75,15 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
       expect(await remind(taskPath)).toMatchObject({ body: { success: true, filePath } });
       expect(textOf(DEEP)).toContain('09:15');
+    });
+
+    it('writes the note its taskId finds, whatever the order of the timers, when they name two notes', async () => {
+      const pair = ['TaskChute/Task/a.md', 'TaskChute/Task/b.md'];
+      for (const path of pair) await box.write(path, text('body'));
+      const { body: { filePath } } = await cli(box, 'remind', ID, '--time', '08:00');
+
+      expect(await remind(...pair)).toMatchObject({ body: { success: true, filePath } });
+      expect(await remind(...pair.reverse())).toMatchObject({ body: { success: true, filePath } });
     });
 
     it.each(['TaskChute/Archive/前の.md', 'TaskChute/Task/.old/前の.md'])('writes the note in the task folder when the timer names %s', async outside => {
