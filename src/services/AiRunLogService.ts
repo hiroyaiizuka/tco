@@ -152,11 +152,6 @@ export class AiRunLogService {
    * at the first that has one. A log note whose frontmatter does not parse or
    * has no `started_at` date is skipped.
    */
-  async latestRun(task: { filePath: string; name: string }): Promise<AiRunSummary | null> {
-    return (await this.latestEntry(task))?.run ?? null;
-  }
-
-  /** latestRun, with what its log says of the run besides its summary. */
   async latestEntry(task: { filePath: string; name: string }): Promise<AiRunLogEntry | null> {
     for (const month of await monthFolders(this.vault, this.logsPath)) {
       const { runs } = await this.monthRuns(month, task.name);

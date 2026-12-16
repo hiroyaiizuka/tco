@@ -25,6 +25,7 @@ import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { AiReportService } from './services/AiReportService.js';
+import { LastAiRunService } from './services/LastAiRunService.js';
 import { PlannedUriDispatchService, UriDispatchService } from './services/UriDispatchService.js';
 import { AiControlService } from './services/AiControlService.js';
 import { GoalService } from './services/GoalService.js';
@@ -103,6 +104,7 @@ export interface ServiceContainer {
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
   aiReportService: AiReportService;
+  lastAiRunService: LastAiRunService;
   uriDispatchService: UriDispatchService;
   aiControlService: AiControlService;
   goalService: GoalService;
@@ -168,6 +170,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const projectEditService = new ProjectEditService(vault, pathService, frontmatterService, projectService);
 
   const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
+  const aiReportService = new AiReportService(vault, pathService, frontmatterService, taskMutationService);
+  const lastAiRunService = new LastAiRunService(aiRunLogService, aiReportService);
   const uriDispatchService = plan ? new PlannedUriDispatchService(plan) : new UriDispatchService();
   const aiControlService = new AiControlService(vault, pathService, taskMutationService, uriDispatchService);
 
@@ -192,7 +196,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiRunLogService,
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
-    aiReportService: new AiReportService(vault, pathService, frontmatterService, taskMutationService),
+    aiReportService,
+    lastAiRunService,
     uriDispatchService,
     aiControlService,
     goalService,
@@ -205,7 +210,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     taskContextService: new TaskContextService(vault, settingsService, taskMutationService, goalService, projectService),
     talkService: new TalkService(vault, pathService, goalService, projectService, projectEditService),
     todayService: new TodayService(
-      vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, aiRunLogService, goalService, projectService,
+      vault, taskLoaderService, dayStateService, executionLogService, runningTaskService, lastAiRunService, goalService, projectService,
     ),
   };
 }

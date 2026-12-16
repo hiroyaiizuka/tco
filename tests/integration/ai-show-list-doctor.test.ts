@@ -147,7 +147,7 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       const services = await box.services();
       const read = jest.spyOn(services.vault, 'readFile');
 
-      await services.aiRunLogService.latestRun({ filePath: AI_PATH, name: 'ai-digest' });
+      await services.aiRunLogService.latestEntry({ filePath: AI_PATH, name: 'ai-digest' });
 
       expect(read.mock.calls.map(([path]) => path).filter(path => path.includes('/2026-01/'))).toEqual([]);
       expect(read.mock.calls.length).toBeGreaterThan(0);
@@ -165,9 +165,9 @@ describe('AI tasks in tco show, list and doctor (reads only)', () => {
       const services = await box.services();
       const read = jest.spyOn(services.vault, 'readFile');
 
-      const run = await services.aiRunLogService.latestRun({ filePath: path, name: 'AI #1  digest' });
+      const entry = await services.aiRunLogService.latestEntry({ filePath: path, name: 'AI #1  digest' });
 
-      expect(run).toMatchObject({ status: 'failed', logPath: `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md` });
+      expect(entry?.run).toMatchObject({ status: 'failed', logPath: `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md` });
       expect(read.mock.calls.map(([read]) => read).sort()).toEqual([
         `${LOGS}/2026-02/20260220-090000-AI-1-digest-2.md`,
         `${LOGS}/2026-02/20260220-090000-AI-1-digest.md`,

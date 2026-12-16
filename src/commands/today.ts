@@ -6,6 +6,7 @@ import { formatOutput, formatState } from '../utils/output.js';
 import { plural } from '../utils/table.js';
 import { failCommand } from '../utils/tcoError.js';
 import { formatProjectWarnings } from './projectList.js';
+import { reportedLines } from './show.js';
 
 /**
  * Today's overview: tasks grouped by effective goal and project, running timers,
@@ -19,7 +20,7 @@ export async function todayCommand(
 ): Promise<void> {
   try {
     const overview = await services.todayService.getToday(now, {
-      onAiLogError: message => console.error(message),
+      onAiRunWarning: message => console.error(message),
     });
     if (options.json) {
       console.log(formatOutput({ success: true, ...overview }, true));
@@ -112,7 +113,7 @@ function formatToday(overview: TodayOverview): string {
       const last = ai.lastRun
         ? `${ai.lastRun.status ?? '(no status)'} at ${formatLocalDateTime(ai.lastRun.startedAt)}`
         : 'no runs yet';
-      lines.push(`  ${ai.scheduledTime}  🤖${ai.title}  [${ai.aiHost}]  ${ai.state}  last: ${last}`);
+      lines.push(`  ${ai.scheduledTime}  🤖${ai.title}  [${ai.aiHost}]  ${ai.state}  last: ${last}`, ...reportedLines(ai.lastRun, ' '.repeat(9)));
     }
   }
 

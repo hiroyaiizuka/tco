@@ -601,6 +601,10 @@ describe('tco today (LEV-473)', () => {
           costUsd: 0.12,
           numTurns: 4,
           error: null,
+          runId: null,
+          outcome: null,
+          summary: null,
+          artifacts: [],
         },
       },
     ]);
@@ -731,7 +735,7 @@ describe('tco today (LEV-473)', () => {
       '---',
       '',
     ].join('\n'));
-    // A regular file where TaskChute/AI/Logs folder should be triggers ENOTDIR in AiRunLogService.latestRun
+    // A regular file where TaskChute/AI/Logs folder should be triggers ENOTDIR in AiRunLogService.latestEntry
     await sandbox.write('TaskChute/AI/Logs', 'not a folder');
     const errorSpy = jest.mocked(console.error);
     errorSpy.mockClear();
