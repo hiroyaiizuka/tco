@@ -265,6 +265,37 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await code(() => box.start(B, NOW, '2026-03-09'))).toBe('ambiguous');
     });
 
+    it('refuses for a task that is on the day when the run is shown under one that is not', async () => {
+      await twoFolders();
+      await putDay({ deletedInstances: [{ path: T('aaa/Mtg.md'), deletionType: 'permanent', deletedAt: 1 }] });
+      await putRuns(run('10', 'Mtg', {}));
+
+      expect(await rows()).toEqual([[B, 'zzz/Mtg.md', 'idle']]);
+      for (const command of [() => box.start(B, NOW), () => box.reset(B, NOW), () => box.review(B, NOW, { comment: 'NEW' })]) {
+        expect(await code(command)).toBe('ambiguous');
+      }
+    });
+
+    it('lets a run that is taken off the day stop neither task', async () => {
+      await twoFolders();
+      await putDay({ deletedInstances: [{ instanceId: 'run-10', deletionType: 'temporary', deletedAt: 1 }] });
+      await putRuns(run('10', 'Mtg', {}));
+
+      expect((await box.start(B, NOW)).body).toMatchObject({ success: true, taskId: B });
+    });
+
+    it('duplicates a finished task under its own note, never under another task at its old place', async () => {
+      await put({ path: 'Mtg.md', id: A });
+      await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
+      expect(await code(() => box.duplicate(B, NOW))).toBe('not_found');
+
+      await put({ path: 'moved.md', id: B, date: '2026-03-01' });
+      const { instanceId } = (await box.duplicate(B, NOW)).body;
+
+      const { days } = await box.readJson<{ days: Record<string, { duplicatedInstances: unknown[] }> }>(`${LOG}/2026-03-state.json`);
+      expect(days[DAY].duplicatedInstances).toMatchObject([{ instanceId, originalPath: T('moved.md'), originalTaskId: B }]);
+    });
+
     it('names a note without a taskId in the error, and leaves it out of the candidates', async () => {
       await twoFolders({ id: undefined });
       await putRuns(run('10', 'Mtg', {}));

@@ -1,6 +1,7 @@
 import type { DuplicatedInstance, TaskInstance } from '../types/index.js';
 import type { DayStateService } from './DayStateService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
+import { canBeOf } from './notesOfRecords.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { applyOrders, boardState, duplicateOrders } from './TaskOrder.js';
@@ -80,6 +81,11 @@ export class TaskDuplicateService {
     const sourceEntry = source.isDuplicate === true
       ? dayState.duplicatedInstances.find(entry => entry.instanceId === source.instanceId)
       : undefined;
+    const loggedPath = sourceEntry?.originalPath ?? source.task.filePath;
+    const isTaken = day.tasks.some(note => note.filePath === loggedPath && !canBeOf({ taskId }, note));
+    // Obsidian shows a duplicate under the note at its path, so never under another task's that has the place now.
+    const originalPath = isTaken ? day.tasks.find(note => note.taskId === taskId)?.filePath : loggedPath;
+    if (originalPath === undefined) throw new TcoError('not_found', `Task not found: ${taskId}`);
     // resolveDuplicateScheduleOptions: a duplicate of a duplicate keeps its times unless told otherwise.
     const scheduledTime = options.time ?? sourceEntry?.scheduledTime;
     const reminderTime = sourceEntry?.reminderTime;
@@ -91,7 +97,7 @@ export class TaskDuplicateService {
     const instanceId = generateDuplicateInstanceId(taskId, dateKey, now);
     const entry: DuplicatedInstance = {
       instanceId,
-      originalPath: sourceEntry?.originalPath ?? source.task.filePath,
+      originalPath,
       slotKey,
       originalSlotKey: source.slotKey,
       timestamp: createdMillis,

@@ -58,7 +58,7 @@ export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly
     const run = { entry, title, taskId: text(entry.taskId), taskPath: text(entry.taskPath), owner: owners[index] };
     byTitle.set(title, [...byTitle.get(title) ?? [], run]);
   });
-  const taskOfNote = (note: TaskData): string => note.taskId ?? note.filePath;
+  const taskOfNote = (note: TaskData): string => note.taskId || note.filePath;
   const taskOfRun = ({ taskId, owner }: Recorded): string | undefined => taskId ?? (owner && taskOfNote(owner));
   const noted = new Set(notes.map(taskOfNote));
 

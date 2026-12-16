@@ -50,8 +50,8 @@ export function isInstanceVisible(instanceId: string, path: string, taskId: stri
 
 /**
  * One done row per visible execution, under the task it is of (runsOfTasks.ts). A note with one is listed only through
- * those rows (no idle row), which is what `processedPaths` returns. `undecided` holds the runs of those rows whose
- * task the log does not tell: a command that writes by them asks refuseUndecidedRun first.
+ * those rows (no idle row), which is what `processedPaths` returns. `undecided` holds the runs whose task the
+ * log does not tell: a command that writes by the rows asks refuseUndecidedRun first.
  */
 export function buildDoneInstances(
   executions: TaskLogEntry[],
@@ -66,7 +66,10 @@ export function buildDoneInstances(
 
   for (const { entry, task, note, mayBeOf } of tasksOfRuns(executions, tasks)) {
     const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
-    if (!isInstanceVisible(instanceId, task.filePath, task.taskId, dayState)) continue;
+    const isVisibleFor = (one: TaskData): boolean => isInstanceVisible(instanceId, one.filePath, one.taskId, dayState);
+    // The note it is shown under may be off the day, and the run of one that is not.
+    if (mayBeOf?.some(isVisibleFor)) undecided.push({ entry, instanceId, mayBeOf });
+    if (!isVisibleFor(task)) continue;
     const rawSlot = text(entry.slotKey);
     instances.push({
       task,
@@ -82,7 +85,6 @@ export function buildDoneInstances(
       ...reviewOf(entry),
     });
     if (note) processedPaths.add(note.filePath);
-    if (mayBeOf) undecided.push({ entry, instanceId, mayBeOf });
   }
   return { instances, processedPaths, undecided };
 }
