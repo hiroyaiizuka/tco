@@ -18,12 +18,14 @@ export interface TimerNoteServices {
  * The note a command given `running` goes by: the first with the timers' taskId, as by the taskId itself; undefined
  * without one. Refused when a timer points at another file, however many notes have the taskId: one whose taskId line
  * is gone is not among them, nor is one tco cannot read. A timer whose note is gone, or that the disk cannot compare,
- * tells nothing: the only note is taken for its note, and of several none is. `instead` ends the error.
+ * tells nothing: the only note is taken for its note, and of several none is. `pluginInstead` is for a command that
+ * hands the taskId to the plugin, which takes the first note in an order of its own: several notes are always refused,
+ * and it ends the error.
  */
 export async function noteOfTimers(
-  { vault, taskMutationService }: TimerNoteServices, taskId: string, timers: readonly TimerNote[], instead?: string,
+  { vault, taskMutationService }: TimerNoteServices, taskId: string, timers: readonly TimerNote[], pluginInstead?: string,
 ): Promise<FoundTask | undefined> {
-  const doNot = `Do not run the command again with the taskId or title:, which may take another note.${instead ? ` ${instead}` : ''}`;
+  const doNot = `Do not run the command again with the taskId or title:, which may take another note.${pluginInstead ? ` ${pluginInstead}` : ''}`;
   const unread = timers.find(({ error }) => error !== undefined && !isMissing(error));
   if (unread) {
     throw new TcoError('io_error', `The running timer points at ${unread.taskPath}, which tco could not read, so it did nothing: ` +
@@ -41,11 +43,14 @@ export async function noteOfTimers(
       return undefined;
     }
   };
-  const elsewhere = timers.find(timer => !(isFirst(timer) ?? notes.length === 1));
-  if (elsewhere) {
+  const pluginChooses = pluginInstead !== undefined && notes.length > 1;
+  const refused = timers.find(timer => !(isFirst(timer) ?? notes.length === 1)) ?? (pluginChooses ? timers[0] : undefined);
+  if (refused) {
     const shared = notes.length > 1 ? `${notes.length} notes have the same taskId, ${taskId}: ${notes.map(note => note.filePath).join(', ')}. ` : '';
-    throw new TcoError('conflict', `${shared}The running timer points at ${elsewhere.taskPath}, but tco would take ${first.filePath} by its taskId, ` +
-      `so it did nothing. ${doNot}`);
+    const taken = pluginChooses
+      ? 'Obsidian may find another by the taskId, so tco did nothing'
+      : `tco would take ${first.filePath} by its taskId, so it did nothing`;
+    throw new TcoError('conflict', `${shared}The running timer points at ${refused.taskPath}, but ${taken}. ${doNot}`);
   }
   return first;
 }

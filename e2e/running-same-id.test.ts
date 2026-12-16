@@ -19,11 +19,12 @@ const HUMAN: string[] = [];
 const AI = ['ai_task: true', 'ai_task_host: claude'];
 const LINKED = [...AI, 'obsidian_sync:', '  enabled: true', '  taskTitle: 朝会', '  matchType: exact'];
 
+const PRESS_START = ' Press ▶ on the note you mean in Obsidian.';
 const STOP_BY_RUN = ' If you know the runId, "tco ai stop --run <runId>" stops that AI run alone; leave out --timer, which goes by the taskId even then. ' +
   'If you do not, stop it in Obsidian.';
 const CLOSE_BY_RUN = ' If you know the runId, "tco ai close --run <runId>" closes that tab alone. If you do not, close it in Obsidian.';
 
-/** Every command that is refused, the frontmatter both notes have for it, and what its error ends with. */
+/** Every command that is refused, the frontmatter both notes have for it, and, where the plugin looks for the note, what its error ends with. */
 const REFUSED: Array<[name: string, frontmatter: string[], args: string[], instead?: string]> = [
   ['edit --body', HUMAN, ['edit', 'running', '--body', '書き換えた本文']],
   ['edit --body-file -', HUMAN, ['edit', 'running', '--body-file', '-']],
@@ -38,7 +39,7 @@ const REFUSED: Array<[name: string, frontmatter: string[], args: string[], inste
   ['ai link', AI, ['ai', 'link', 'running', '--to', '朝会']],
   ['ai unlink', LINKED, ['ai', 'unlink', 'running']],
   ['ai schedule', AI, ['ai', 'schedule', 'running', '--at', '23:59']],
-  ['ai start', AI, ['ai', 'start', 'running']],
+  ['ai start', AI, ['ai', 'start', 'running'], PRESS_START],
   ['ai stop', AI, ['ai', 'stop', 'running'], STOP_BY_RUN],
   ['ai stop --timer', AI, ['ai', 'stop', 'running', '--timer'], STOP_BY_RUN],
   ['ai close', AI, ['ai', 'close', 'running'], CLOSE_BY_RUN],
@@ -88,15 +89,29 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
   const OTHER_NOTE = `The running timer points at ${SECOND}, but tco would take ${FIRST} by its taskId, so it did nothing. ` +
     'Do not run the command again with the taskId or title:, which may take another note.';
   const SAME_ID = `2 notes have the same taskId, ${ID}: ${FIRST}, ${SECOND}. ${OTHER_NOTE}`;
+  const byPlugin = (timer: string, instead: string): string =>
+    `2 notes have the same taskId, ${ID}: ${FIRST}, ${SECOND}. The running timer points at ${timer}, but Obsidian may find another by the taskId, ` +
+    `so tco did nothing. Do not run the command again with the taskId or title:, which may take another note.${instead}`;
   const refused = (error = SAME_ID): { status: number; body: Json } => ({ status: 1, body: { success: false, code: 'conflict', error } });
 
-  it.each(REFUSED)('%s running is refused and changes no file', (_name, frontmatter, args, instead = '') => {
+  it.each(REFUSED)('%s running is refused and changes no file', (...[, frontmatter, args, instead]) => {
     twoNotes(frontmatter);
     timerOn(SECOND);
     const before = files();
 
     for (const run of MODES) {
-      expect(answer(run(args))).toEqual(refused(SAME_ID + instead));
+      expect(answer(run(args))).toEqual(refused(instead === undefined ? SAME_ID : byPlugin(SECOND, instead)));
+      expect(files()).toEqual(before);
+    }
+  });
+
+  it.each(REFUSED.filter(([, , , instead]) => instead !== undefined))('%s running is refused with the timer on the first note too', (_name, frontmatter, args, instead = '') => {
+    twoNotes(frontmatter);
+    timerOn(FIRST);
+    const before = files();
+
+    for (const run of MODES) {
+      expect(answer(run(args))).toEqual(refused(byPlugin(FIRST, instead)));
       expect(files()).toEqual(before);
     }
   });
@@ -119,6 +134,15 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     expect(box.json('edit', selector, '--body', 'CHANGED')).toMatchObject({ status: 0, body: { success: true, filePath: FIRST } });
     expect(read(FIRST)).toContain('CHANGED');
     expect(read(SECOND)).toBe(note('SECOND'));
+  });
+
+  it('duplicate running copies a row of the note it checked, not an idle one of the other note', () => {
+    twoNotes(HUMAN);
+    timerOn(FIRST);
+
+    expect(box.json('duplicate', 'running')).toMatchObject({ status: 0, body: { success: true, title: 'Z' } });
+    const month = JSON.parse(read(`TaskChute/Log/${TODAY.slice(0, 7)}-state.json`)) as { days: Record<string, { duplicatedInstances: Json[] }> };
+    expect(month.days[TODAY].duplicatedInstances).toEqual([expect.objectContaining({ originalPath: FIRST })]);
   });
 
   it('writes the only note, wherever the timer says it was', () => {

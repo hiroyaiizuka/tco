@@ -35,7 +35,7 @@ export async function aiCloseCommand(
     if (taskId !== undefined) parseTaskSelector(taskId);
     const validatedRunId = options.run !== undefined ? validateRunId(options.run) : undefined;
     const resolvedTaskId = taskId !== undefined
-      ? (await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, instead: BY_RUN, now })).taskId
+      ? (await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, pluginInstead: BY_RUN, now })).taskId
       : undefined;
 
     const result = await services.aiControlService.close({

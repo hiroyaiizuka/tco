@@ -47,8 +47,8 @@ export interface ResolveTaskSelectorOptions {
   scope?: 'task' | 'running-row';
   /** For a task-level command that changes the task it is given: `running` is refused when that may be another note than the timer's (noteOfTimers). */
   changesTask?: boolean;
-  /** With `changesTask`: what to run instead when `running` is refused, for the end of the error. */
-  instead?: string;
+  /** With `changesTask`, for a command the plugin looks for the note of by the taskId, so that several notes are always refused: what to do instead, for the end of the error. */
+  pluginInstead?: string;
   now?: Date;
 }
 
@@ -159,7 +159,7 @@ async function resolveRunning(
     if (unique.length === 1) {
       const [{ taskId, date, instanceId }] = unique;
       const chosen = options.changesTask
-        ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.instead)
+        ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.pluginInstead)
         : undefined;
       return { taskId, runningDate: date, runningInstanceId: instanceId, ...(chosen ? { chosen } : {}) };
     }

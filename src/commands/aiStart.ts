@@ -17,7 +17,12 @@ export async function aiStartCommand(
 ): Promise<void> {
   try {
     parseTaskSelector(taskId);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', changesTask: true, now });
+    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
+      scope: 'task',
+      changesTask: true,
+      pluginInstead: 'Press ▶ on the note you mean in Obsidian.',
+      now,
+    });
     const result = await services.aiControlService.start(resolvedTaskId);
 
     if (options.json) {

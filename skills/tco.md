@@ -36,13 +36,13 @@ tco move tc-task-xxx --date tomorrow --json
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |
 | `not_found` | 対象タスク・ゴール・プロジェクト・ファイル・Vault 等が見つからない | `tco list --json` / `tco goal list --json` / `tco project list --json` / `tco doctor --json` で実在を確かめる |
-| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定） |
+| `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定） |
 | `readonly` | `TCO_READONLY=1` で書き込みが拒否された（`plannedWrites` 付き） | 書き込みを諦め、読み取りだけで進めるか本人に確認する |
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
-| `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと、tco が選ぶノートが違う（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
+| `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
@@ -78,10 +78,11 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### `running` が計測中のノートに当たらない時（`error` に `The running timer points at` とある時）
 
-`running` は、計測中のタイマーから `taskId` を取り、その `taskId` のノートを相手にします。ノートを複製して同じ `taskId` が 2 枚になると（`error` に `notes have the same taskId` と出ます）、計測しているノートとは別のノートに当たることがあるので、何もせずに止まります。計測しているノートから `taskId` の行が消えている時と、そのノートを読めない時（`which tco could not read`。`code` は `io_error`）も同じです。
+`running` は、計測中のタイマーから `taskId` を取り、その `taskId` のノートを相手にします。ノートを複製して同じ `taskId` が 2 枚になると（`error` に `notes have the same taskId` と出ます）、計測しているノートとは別のノートに当たることがあるので、何もせずに止まります。計測しているノートから `taskId` の行が消えている時と、そのノートを読めない時（`which tco could not read`。`code` は `io_error`）も同じです。`tco ai start`・`tco ai stop`・`tco ai close` は、ノートを探すのが Obsidian で、どちらに当たるか tco には分からないので、同じ `taskId` のノートが 2 枚あれば、いつも止まります。
 
 - **`taskId` でも `title:` でも打ち直しません。** 別のノートを書き換えたり、消したりします。`tco show` も、選ばれる 1 枚しか出さないので、確かめるのに使いません。
 - `error` に出たノートの場所を全部本人に伝えて、止まります。どれを直すかは本人が決めます。ノートを AI が直しません。
+- `tco ai start` は、本人に Obsidian で目当てのノートの ▶ を押してもらいます。
 - `tco ai stop`・`tco ai close` だけは、打ち直せることがあります。実行の `runId`（`tco ai start` の返事などに出る物）が分かっていれば、`tco ai stop --run <runId> --json`・`tco ai close --run <runId> --json` で、その実行だけを指せます。`--timer` は付けません（`--run` と一緒でも、プラグインは `taskId` でノートを探すので、別のノートのタイマーを止めることがあります）。`runId` が分からなければ、Obsidian の画面で止めてもらいます。
 
 同じ `taskId` のノートが 2 枚ある時に、本人に頼む直し方です。この順に頼みます。
@@ -89,6 +90,8 @@ tco move tc-task-xxx --date tomorrow --json
 1. 先に計測を止めます。Obsidian の ■ で止めます（人間タスクなら `tco stop running --json` でも、計測しているノートの記録として止まります）。動かしたまま次へ進むと、タイマーとノートの結び付きが切れ、`tco stop running` も失敗するようになります。
 2. 複製した方のノートから、`taskId` の行を消します。古い `taskchuteId` の行があれば、それも消します（残すと、同じ ID がまた使われます）。どちらが複製かは、本人に決めてもらいます。計測しているノートが複製とも、`error` で先に出るノートが元とも限りません。
 3. Obsidian を開き直します。プラグインが、行を消したノートに新しい `taskId` を付けます。
+
+違うタスクの計測が 2 件以上動いていると、`running` は先に `ambiguous` で止まり、同じ `taskId` のノートが 2 枚あることは `error` に出ません。タスクを変えるコマンドを候補の `taskId` で打ち直す前に、`tco show <taskId> --json` の `filePath` を見ます。候補の `filePath` と違えば、打ち直さずに、2 つの場所を本人に伝えて止まります。
 
 それまでの実行の記録や、その日だけの変更（時間帯の移動・一時削除など）には古い `taskId` が残るので、どちらのノートの物でも、`taskId` を残した方の物として扱われることがあります。このことも伝えます。
 

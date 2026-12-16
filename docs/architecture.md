@@ -86,13 +86,13 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
 - 2026-12-16 タスクを変えるコマンドは、`running` で選ぶノートが、計測中のタイマーの指すノートと別のファイルなら、何もせずに断る（LEV-555。断ること・条件・返し方は開発マスターの決定）。前は、タイマーから `taskId` だけを取り、一覧で先頭のノートを探し直していた。ノートを複製して同じ `taskId` が 2 枚あると、`tco delete running --permanent` が、計測していない方をゴミ箱へ移して成功と返した。
-  - 確かめる所は `noteOfTimers`（`runningNote.ts`）の 1 か所。コマンドは `resolveTaskSelector` に `changesTask` を渡すだけ。確かめたノートを、`title:` と同じく `chosen` として返し、ノートを書くコマンドはそれを書く相手と照らす版にする。探し直すと、確かめた後に別のノートが先頭に増えた時に、そちらへ書く。ノートに触らない `delete`（一時削除）・`move --slot`・`duplicate` と、プラグインに `taskId` を渡す `ai start`・`ai stop`・`ai close` は、確かめた後に `taskId` で探すまま。
+  - 確かめる所は `noteOfTimers`（`runningNote.ts`）の 1 か所。コマンドは `resolveTaskSelector` に `changesTask` を渡すだけ。確かめたノートを、`title:` と同じく `chosen` として返し、ノートを書くコマンドはそれを書く相手と照らす版にする。探し直すと、確かめた後に別のノートが先頭に増えた時に、そちらへ書く。ノートに触らない `delete`（一時削除）・`move --slot` は、確かめた後に `taskId` で書くまま。`duplicate` は、確かめたノートの行だけから元の行を選ぶ（`taskWithRows`）。前は `taskId` の全部の行から、計測していない行を先に選ぶので、確かめた後でも、もう 1 枚を複製した。
   - 違うかどうかは、場所の文字でなく `VaultService.isSameFile` で見る。濁点の書き方（NFC と NFD）・大文字と小文字・リンクのフォルダで場所の文字だけが違う時に、前から通っていた物を断らないため。
   - 枚数だけでは決めない。計測中のノートから `taskId` の行が消えると、残る 1 枚は別のノートなのに「1 枚だけ」に見える。前の場所にもう無い時と、同じファイルかを調べられない時は、違うと言い切れないので、1 枚なら通し（名前を変えた後も `running` を使えるように）、2 枚以上なら断る。
   - 計測中のノートがあるのに読めない時は、枚数に関係なく `io_error`。読めないノートは一覧の数に入らず、読めるもう 1 枚に書いてしまうため。「無い」は `isMissing` だけ。
   - `ambiguous` と `candidates` にしない理由：手引きは候補の `taskId` での打ち直しを勧めるが、ここでは候補のどれも同じ `taskId` で、打ち直すと先頭のノートに書く。`reason` も足さず、手引きは文の `The running timer points at` で見分ける。この語を変える時は `skills/tco.md` も変える。
   - タイマーの指すノートに書く形にしない理由は、下の LEV-535 と同じ（一覧に出ないファイルを書き換える穴があった）。
-  - `ai stop`・`ai close` も断る理由：プラグイン 3.1.5 の `stop-ai`・`close-ai-tabs` は、`taskId` で最初に見つけたノートの実行を相手にする（`AiRequestHandler.ts`）。計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
+  - `ai start`・`ai stop`・`ai close` は、同じ `taskId` のノートが 2 枚以上なら、どれを計測していても断る（`pluginInstead`。開発マスターの決定）。プラグイン 3.1.5 は、`taskId` を Obsidian のフォルダの順で探し、最初に見つけたノートを相手にする（`AiRequestHandler.ts`・`findTaskFileByTaskId`）。その順は tco の名前の順と同じとは限らず、tco からは分からない。違うノートに当たると、計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
   - 断らない物（`show`・`comment`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
   - 崩れる条件：タスクを変えるコマンドを足して `changesTask` を渡さないと、また別のノートに書く。`taskSelector.ts` の外でタイマーから `taskId` を取って探し直した時も同じ。計測中のノートを消して、複製だけが残った時は、名前を変えた時と見分けられず、複製に書く。
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
