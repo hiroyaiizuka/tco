@@ -222,7 +222,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 
 残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。TaskChute プラグインが実行ログに `run_id` を書くのは 3.1.5 からです。3.1.4 以前では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
-ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時）。その報告は、後になってもここに出ません。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
+ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
 
 ### タスクを足すとき
 

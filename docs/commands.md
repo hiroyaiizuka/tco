@@ -141,7 +141,7 @@ tco today --json
   - `lastRun` の項目・値・読めない報告の警告は、[`tco show`](#tco-show---タスク-1-つの全容) の `lastAiRun` と同じです。`runId`・`outcome`・`summary`・`artifacts` は [`tco ai report`](commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) の報告で、無ければ `null`・`null`・`[]` です（`runId` はログの `run_id`）。
   - `status` は AI のプロセスの終わり方で、仕事の結果ではありません。ターミナルで動いた AI が仕事を終えた後にタブを閉じると、`status` は `stopped` になります。仕事の結果は `outcome` で見ます。`outcome` が `null` なら、`status` が何でも、仕事が終わったかは分かりません。
   - 人向けの表示では、報告がある時だけ、`last: stopped at …` の下に `reported   succeeded: <要約>` の行を出します。
-  - 実行ログのフォルダを読めない時は、stderr に警告を 1 行出し、`lastRun` を `null` にします（exit 0）。
+  - 実行ログのフォルダを読めない時（同じ名前のファイルがある時など）は、stderr に警告を 1 行出し、`lastRun` を `null` にします（exit 0）。ただし、ログのフォルダか、その中の月のフォルダを読む権限が無い時は、ログより先に Vault 全体のノートを一覧する所で止まるので、`tco today` 全体が `code: "io_error"` で失敗します（exit 1）。
 - `yesterdayUnfinished` は、前日 1 日分のやり残しです。`tco list <前日>` にノート自身の行（`isDuplicate` が `false`）が `idle` で出ている、ルーチンでないタスクを返します。日の決め方は `tco list` と同じなので、`target_date` が前日のタスクに加えて、`target_date` が無く前日に作ったタスクも入ります。次のタスクは入りません。
   - 前日か今日の完了ログがあるタスクと、今タイマーが動いているタスク。ただし今日の完了ログは、ログとノートの `taskId` が違えば別のタスクの物と見ます（今日終えて消したタスクと同じ名前で、前日の日付のタスクを作り直した時など）。このため、同期した 2 台が同じノートに別々の `taskId` を付けると、今日終えたタスクが今日の行と `yesterdayUnfinished` の両方に出ることがあります。
   - 今日の一覧に未完了の行があるタスク（今日の一覧に複製した、など）。今日の行は `groups` にあります。

@@ -106,7 +106,12 @@ describe('the report of a run in tco today (LEV-553)', () => {
 
     it('is each one\'s own, beside a task never run and one whose logs cannot be read', async () => {
       await box.write(REPORT, reportOf());
-      await box.write('TaskChute/Task/never.md', note('tc-task-never', '08:00'));
+      // Read before the others, so that a task's place is not that of its run among the runs found.
+      const list = VaultService.prototype.listMarkdownFiles;
+      jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockImplementation(async function (this: VaultService, ...args) {
+        return (await list.apply(this, args)).sort();
+      });
+      await box.write('TaskChute/Task/a-never.md', note('tc-task-never', '08:00'));
       await add('late', '07:00', reportOf({ runId: 'ai-run-late', taskId: 'tc-task-late', outcome: 'failed', summary: '権限が無い', artifacts: undefined }));
       await add('torn', '10:00');
       const real = AiRunLogService.prototype.latestEntry;
