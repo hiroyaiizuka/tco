@@ -44,15 +44,24 @@ tco move tc-task-xxx --date tomorrow --json
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
-| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | 対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
+| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば、下の「実行ログを読めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
 ### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
 
-- `tco review`・`tco start`・`tco reset` は、何も書いていません。
+次の 2 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります。
+
+- `title:<表示名>` で指した全部のコマンド。読むだけの物も、`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。同じ名前のタスクがほかに無いかを確かめられないためです。
+- `tco review`・`tco start`・`tco reset`（どう指した時も）。もう終えた実行かを確かめられないためです。
+
+どちらも、何も書かずに止まっています。次のとおりにします。
+
 - `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
-- 同期や Obsidian の書きかけを読んだだけのことがあるので、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します（`tco reset`・`tco review` は、次の項目を先に確かめます）。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
-- **`tco reset`・`tco review` は、打ち直す前に `tco log <対象の日付> --json` で対象の実行を見ます。** 待つ間に本人が終えた記録を `tco reset` がコメントごと外したり、本人が書いたコメントを `tco review` が上書きしたりするためです。次のどれかなら、打ち直さずに、見た内容を本人に伝えて聞きます。
+- **`title:` で指していた時は、少し待って、`title:` のまま 1 回だけ打ち直します。まだ止まるなら、`error` を本人に伝えます。** 何も書かずに止まった後なので、書くコマンドでも二重にはなりません。`tco reset title:…`・`tco review title:…` だけは、打ち直す前に、下の「対象の実行を見る」を先にします。
+  - 前に見た `taskId` を思い出して打ち直しません。同じ名前の別のタスクのことがあります。`taskId` で指してよいのは、その場で本人か一覧から確かめた時だけです。
+  - `title:` が止まる間の `tco list` は、終えた行が欠けていて、同じ名前のタスクが 2 つあることに気づけません。この一覧で 1 つに見えても、確かめたことになりません。
+- `taskId` か `running` で指した `tco review`・`tco start`・`tco reset` は、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します（`tco reset`・`tco review` は、次の項目を先に確かめます）。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
+- **`tco reset`・`tco review` は、どう指した時も、打ち直す前に `tco log <対象の日付> --json` で対象の実行を見ます。** 待つ間に本人が終えた記録を `tco reset` がコメントごと外したり、本人が書いたコメントを `tco review` が上書きしたりするためです。次のどれかなら、打ち直さずに、見た内容を本人に伝えて聞きます。
   - 最初に打った時から、対象のタスクの終えた実行が増えている（`stopTime` が最初に打った時刻より後の記録や、下で控えた計測と同じ `instanceId` の記録がある）。
   - `tco review` で付ける値（コメント・集中度・元気度）が、もう入っている。前からあった値で、書き換えるように頼まれていた時は除きます。
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（実行ログを読めない間も見られます）、打ち直す前にもう一度見ます。
@@ -106,7 +115,7 @@ tco move tc-task-xxx --date tomorrow --json
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
 - `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
-- `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。
+- `title:<表示名>`：まず対象日のボード行で表示名（frontmatter の `title`、無ければファイル名）と完全一致を探し、0 件なら全タスクノートから探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同日に複製された同一タスクの複数行は 1 タスクに解決します。異なる `taskId` が 2 件以上一致すると `ambiguous`（`candidates` 付き）、0 件なら `not_found` です。対象日の月の実行ログが、あるのに読めない間は、どのコマンドでも `io_error` で止まります（上の「実行ログを読めない時」）。
 
 ```sh
 tco stop running --comment "完了" --json
