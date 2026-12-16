@@ -646,7 +646,12 @@ export class VaultService {
     await mkdir(trashDir, { recursive: true });
     const trashPath = this.getAvailableTrashPath(fileName);
     if (expected) await this.assertUnchanged(vaultRelativePath, expected);
-    await this.moveFile(vaultRelativePath, trashPath);
+    try {
+      await this.moveFile(vaultRelativePath, trashPath);
+    } catch (err) {
+      if (expected && isMissing(err) && !this.fileExists(vaultRelativePath)) throw noteChanged(vaultRelativePath);
+      throw err;
+    }
     return trashPath;
   }
 

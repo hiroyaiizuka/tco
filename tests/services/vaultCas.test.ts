@@ -240,6 +240,20 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     }
   });
 
+  it('gives the same conflict when the note goes between the last check and the move to the trash', async () => {
+    const rel = 'TaskChute/Goals/Goal - Renamed.md';
+    const abs = join(vaultRoot, rel);
+    await writeFile(abs, 'before', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+    const check = vault.assertUnchanged.bind(vault);
+    jest.spyOn(vault, 'assertUnchanged').mockImplementationOnce(async (...args) => {
+      await check(...args);
+      await unlink(abs);
+    });
+
+    await expect(vault.moveToTrash(rel, snap)).rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+  });
+
   it('rejects path traversal on both snapshot and CAS write', async () => {
     await expect(vault.readFileWithSnapshot('../outside.md')).rejects.toThrow('Path traversal detected');
     await expect(vault.writeFileIfUnchanged('../outside.md', 'x', {
