@@ -31,7 +31,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### 失敗 JSON の `code`（9 種類）と次の手
 
-`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。
+`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。ただし `reason: "note_changed"` が付いていれば、どの文でも打ち直さず、先に下の「ノートが途中で変わった時」に従います。
 
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |

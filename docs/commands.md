@@ -99,14 +99,14 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 ```json
 {
   "success": false,
-  "error": "TaskChute/Task/朝のレビュー.md changed on disk while tco was updating it, so tco left it as it is. Look at what it holds now before you run the command again.",
+  "error": "TaskChute/Task/朝のレビュー.md was changed, moved or removed while tco was updating it, so tco did not write it. Look at the note as it is now before you run the command again.",
   "code": "conflict",
   "reason": "note_changed"
 }
 ```
 
 - tco は自動では書き直しません。ノートの今の中身を見て、それでもよければ同じコマンドを打ち直します。
-- `tco move --date` は、日の状態を書き始める前にも確かめます。日の状態を書いている間にノートが変わった時は、日の状態を戻し、エラーに `Nothing was moved` と出します。戻せなかった時は `part of it may still be there` と日付が出るので、`tco list <その日>` で確かめます。
+- `tco move --date` は、日の状態を書き始める前にも確かめます。日の状態を書いている間にノートが変わった時は、日の状態を戻し、エラーに `Nothing was moved` と出します。その間にほかの誰かが日の状態も変えていた時や、書けなかった時は、その日を戻さず、`part of it may still be there` と、戻していない日と理由を出します。`tco list <その日>` で確かめます。
 - 過去の日からの `tco start` は、足したタイマーを取り消します（[`tco start`](#tco-start---タスクを開始)）。
 - `reason` の無い `conflict` は、ほかの理由です。
 - 確かめるのは書き換える直前までです。最後の確かめと置き換えの間の、ごくわずかな時間に入った変更は、消えることがあります。

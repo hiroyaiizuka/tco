@@ -211,7 +211,7 @@ describe('tco goal log (LEV-486)', () => {
     expect(failed.exitCode).toBe(1);
     expect(failed.body).toEqual({
       success: false,
-      error: `${goalPath} changed on disk while tco was updating it, so tco left it as it is. Look at what it holds now before you run the command again.`,
+      error: `${goalPath} was changed, moved or removed while tco was updating it, so tco did not write it. Look at the note as it is now before you run the command again.`,
       code: 'conflict',
       reason: 'note_changed',
     });

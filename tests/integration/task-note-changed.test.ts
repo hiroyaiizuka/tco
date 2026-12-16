@@ -8,8 +8,8 @@ const NEXT = '2026-02-27';
 const STATE = `${LOG}/2026-02-state.json`;
 const NOTE = 'TaskChute/Task/下書き.md';
 const ID = 'tc-task-changed-001';
-const CHANGED = `${NOTE} changed on disk while tco was updating it, so tco left it as it is. ` +
-  'Look at what it holds now before you run the command again.';
+const CHANGED = `${NOTE} was changed, moved or removed while tco was updating it, so tco did not write it. ` +
+  'Look at the note as it is now before you run the command again.';
 
 /** What e2e/note-changed.test.ts cannot reach: steps that fail, and what a command judges by. */
 describe('a task note another writer changes between tco\'s own steps (LEV-535)', () => {
@@ -59,18 +59,40 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
     beforeEach(() => note('isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\''));
 
-    it('says what is left of the move when it cannot put the days back either', async () => {
-      // The move saves the days three times before the note; putting them back is the fourth.
+    const left = (what: string): CommandRun => ({ exitCode: 1, body: {
+      success: false, code: 'conflict', reason: 'note_changed',
+      error: `${CHANGED} (tco had begun the move, and part of it may still be there: tco did not put back the state of ${what})`,
+    } });
+
+    it('puts back the other day when one cannot be put back, and names that one only', async () => {
+      // The move saves the days three times before the note; putting back the first of them is the fourth.
       failing('writeFile', STATE, 4);
       after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
 
-      expect(await move()).toEqual({ exitCode: 1, body: {
-        success: false, code: 'conflict', reason: 'note_changed',
-        error: `${CHANGED} (tco had begun the move, and part of it may still be there: ` +
-          `tco could not put the state of ${NEXT} and ${DAY} back. EIO: i/o error, writeFile)`,
-      } });
-      expect(movedOff()).toHaveLength(1);
+      expect(await move()).toEqual(left(`${NEXT} (EIO: i/o error, writeFile)`));
+      expect(movedOff()).toEqual([]);
       expect(textOf()).toMatch(/body\nfrom Obsidian\n$/u);
+    });
+
+    it('keeps what another writer saved for a day meanwhile, and says that day is not put back', async () => {
+      const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
+      after('writeFile', NOTE, () => {
+        edit(text => `${text}from Obsidian\n`);
+        const month = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: unknown[] }> };
+        month.days[DAY].hiddenRoutines.push(other);
+        writeFileSync(box.path(STATE), JSON.stringify(month), 'utf-8');
+      });
+
+      expect(await move()).toEqual(left(`${DAY} (another writer changed that day meanwhile)`));
+      const { days } = JSON.parse(textOf(STATE)) as { days: Record<string, { hiddenRoutines: unknown[] }> };
+      expect(days[DAY].hiddenRoutines).toContainEqual(other);
+    });
+
+    it('does not speak of a move begun when the first day could not be saved', async () => {
+      failing('writeFile', STATE);
+
+      expect(await move()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: 'EIO: i/o error, writeFile' } });
+      expect(textOf()).not.toContain('target_date');
     });
 
     it('gives the write\'s own error, with the days put back, when the note cannot be written', async () => {

@@ -147,6 +147,29 @@ describe('VaultService CAS optimistic locking (readFileWithSnapshot / writeFileI
     expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual(['Goal - LateRace.md']);
   });
 
+  it('gives the same conflict when the file is removed right after it was found unchanged', async () => {
+    const rel = 'TaskChute/Goals/Goal - Removed.md';
+    await writeFile(join(vaultRoot, rel), 'v1', 'utf-8');
+    const snap = await vault.readFileWithSnapshot(rel);
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsPromises = require('node:fs/promises') as typeof import('node:fs/promises');
+    const realReadFile = fsPromises.readFile;
+    const spy = jest.spyOn(fsPromises, 'readFile').mockImplementationOnce(async (...args) => {
+      const text = await realReadFile(...args);
+      await unlink(join(vaultRoot, rel));
+      return text;
+    });
+
+    try {
+      await expect(vault.writeFileIfUnchanged(rel, 'v2', snap))
+        .rejects.toMatchObject({ code: 'conflict', details: { reason: 'note_changed' } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await readdir(join(vaultRoot, 'TaskChute', 'Goals'))).toEqual([]);
+  });
+
   itUnlessRoot('refuses to overwrite a read-only file', async () => {
     const rel = 'TaskChute/Goals/Goal - Locked.md';
     const abs = join(vaultRoot, rel);

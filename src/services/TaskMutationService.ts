@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import type { DayState } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -6,6 +7,12 @@ import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
+
+/** A day that a move saved: as it was before the first save, and as the last one left it. */
+interface SavedDay {
+  before: DayState;
+  after: DayState;
+}
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -63,18 +70,18 @@ export class TaskMutationService {
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
     const sourceState = await this.dayStateService.loadDay(fromDate);
-    const destinationState = await this.dayStateService.loadDay(toDate);
-    const rollbackSnapshots = new Map<string, DayState>([
-      [fromDate, cloneDayState(sourceState)],
-      [toDate, cloneDayState(destinationState)],
-    ]);
-    const touchedDates = new Set<string>();
+    const saved = new Map<string, SavedDay>();
     const updateDay = async (
       dateKey: string,
       mutator: (state: DayState) => DayState | void,
     ): Promise<DayState> => {
-      touchedDates.add(dateKey);
-      return this.dayStateService.updateDay(dateKey, mutator);
+      let before: DayState | undefined;
+      const after = await this.dayStateService.updateDay(dateKey, state => {
+        before = cloneDayState(state);
+        return mutator(state);
+      });
+      saved.set(dateKey, { before: saved.get(dateKey)?.before ?? before!, after });
+      return after;
     };
 
     // The days are written before the note: with a note that changed already, write neither.
@@ -203,15 +210,13 @@ export class TaskMutationService {
       }, read);
     } catch (error) {
       const { code, message, details } = classifyError(error);
-      const days = [...touchedDates].join(' and ');
-      try {
-        await this.rollbackMoveDayState(touchedDates, rollbackSnapshots);
-      } catch (rollbackError) {
+      const left = await this.putDaysBack(saved);
+      if (left.length > 0) {
         throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
-          `tco could not put the state of ${days} back. ${classifyError(rollbackError).message})`, { details });
+          `tco did not put back the state of ${left.join(' or ')})`, { details });
       }
       if (code !== 'conflict') throw error;
-      throw new TcoError(code, `${message} Nothing was moved: tco put the state of ${days} back as it was.`, { details });
+      throw new TcoError(code, `${message} Nothing was moved: tco put the state of ${[...saved.keys()].join(' and ')} back as it was.`, { details });
     }
   }
 
@@ -299,16 +304,19 @@ export class TaskMutationService {
     }
   }
 
-  private async rollbackMoveDayState(
-    touchedDates: Set<string>,
-    snapshots: Map<string, DayState>,
-  ): Promise<void> {
-    if (touchedDates.size === 0) return;
-
-    for (const dateKey of touchedDates) {
-      const snapshot = snapshots.get(dateKey);
-      if (!snapshot) continue;
-      await this.dayStateService.updateDay(dateKey, () => cloneDayState(snapshot));
+  /** Put back each day that is still as the move saved it. Returns the days left as they are, each with the reason. */
+  private async putDaysBack(saved: Map<string, SavedDay>): Promise<string[]> {
+    const left: string[] = [];
+    for (const [dateKey, { before, after }] of saved) {
+      try {
+        await this.dayStateService.updateDay(dateKey, state => {
+          if (!isDeepStrictEqual(state, after)) throw new Error('another writer changed that day meanwhile');
+          return before;
+        });
+      } catch (error) {
+        left.push(`${dateKey} (${classifyError(error).message})`);
+      }
     }
+    return left;
   }
 }

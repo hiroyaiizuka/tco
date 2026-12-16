@@ -24,10 +24,10 @@ export function sha256Hex(content: string): string {
 /** What `--json` adds to the failure of a command whose note another writer changed meanwhile. */
 export const NOTE_CHANGED = { reason: 'note_changed' };
 
-/** The note is not the version tco read any more, so tco did not write it. Says nothing of what else a command wrote. */
+/** The note is not the version tco read any more, or not there, so tco did not write it. Says nothing of what else a command wrote. */
 export function noteChanged(vaultRelativePath: string): TcoError {
-  return new TcoError('conflict', `${vaultRelativePath} changed on disk while tco was updating it, so tco left it as it is. ` +
-    'Look at what it holds now before you run the command again.', { details: NOTE_CHANGED });
+  return new TcoError('conflict', `${vaultRelativePath} was changed, moved or removed while tco was updating it, so tco did not write it. ` +
+    'Look at the note as it is now before you run the command again.', { details: NOTE_CHANGED });
 }
 
 /** The file is not as `expected` any more: another version, or one where none (`null`) was. */
@@ -302,16 +302,16 @@ export class VaultService {
   ): Promise<void> {
     const absPath = this.resolve(vaultRelativePath);
     let targetPath = absPath;
+    let existing: Stats | undefined;
     try {
       if (expected === null) await this.ensureDir(absPath);
       else targetPath = realpathSync(absPath);
+      existing = await this.statAsExpected(vaultRelativePath, targetPath, expected);
+      if (existing) await access(targetPath, constants.W_OK);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') throw changedOnDisk(vaultRelativePath, expected);
       throw err;
     }
-
-    const existing = await this.statAsExpected(vaultRelativePath, targetPath, expected);
-    if (existing) await access(targetPath, constants.W_OK);
 
     const tmpPath = tempPathFor(targetPath);
     try {
