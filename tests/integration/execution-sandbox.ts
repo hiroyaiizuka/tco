@@ -6,6 +6,7 @@ import { createServices, type ServiceContainer } from '../../src/cli';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
 import { listCommand } from '../../src/commands/list';
+import { moveCommand } from '../../src/commands/move';
 import { commentCommand } from '../../src/commands/comment';
 import { reviewCommand } from '../../src/commands/review';
 import { showCommand } from '../../src/commands/show';
@@ -157,6 +158,10 @@ export class ExecutionSandbox {
 
   show(taskId: string, now: Date, date?: string): Promise<CommandRun> {
     return this.capture(services => showCommand(services, taskId, { json: true, date }, now));
+  }
+
+  move(taskId: string, from: string, date: string, now: Date): Promise<CommandRun> {
+    return this.capture(services => moveCommand(services, taskId, { json: true, from, date }, now));
   }
 
   today(now: Date): Promise<CommandRun> {

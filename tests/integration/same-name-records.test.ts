@@ -1,4 +1,5 @@
 import { editCommand } from '../../src/commands/edit';
+import { todayCommand } from '../../src/commands/today';
 import type { TodayOverview } from '../../src/services/TodayService';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 
@@ -272,7 +273,29 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       await twoFolders({ date: '2026-03-09' }, { date: '2026-03-09' });
       await putRuns(run('10', 'Mtg', {}));
 
-      expect(await code(() => box.start(B, NOW, '2026-03-09'))).toBe('ambiguous');
+      const { code: refusedWith, error } = await refusal(() => box.start(B, NOW, '2026-03-09'));
+      expect([refusedWith, error]).toEqual(['ambiguous', expect.stringContaining(`  tco move ${B} --from 2026-03-09 --date ${DAY}\n  tco duplicate ${B}\n`)]);
+
+      expect((await box.move(B, '2026-03-09', DAY, NOW)).body).toMatchObject({ success: true });
+      const { instanceId } = (await box.duplicate(B, NOW)).body;
+      expect((await box.start(B, NOW, undefined, instanceId as string)).body).toMatchObject({ success: true, taskId: B, instanceId });
+    });
+
+    it('says that a task is on another day, and not that a run of this one may be its', async () => {
+      await twoFolders({ date: '2026-03-09' });
+      await putRuns(run('10', 'Mtg', {}));
+
+      const { code: refusedWith, error } = await refusal(() => box.start(B, NOW));
+      expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('Pass --date with the day it is listed on.')]);
+    });
+
+    it('names a task with two notes once', async () => {
+      await twoFolders();
+      await put({ path: 'x.md', id: A, title: 'Mtg' });
+      await putRuns(run('10', 'Mtg', {}));
+
+      const { candidates } = await refusal(() => box.reset(B, NOW));
+      expect((candidates as Entry[]).map(one => one.taskId).sort()).toEqual([A, B]);
     });
 
     it('refuses for a task that is on the day when the run is shown under one that is not', async () => {
@@ -385,6 +408,10 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
       const { code: refusedWith, error } = await refusal(() => box.aiSchedule(A, NOW, '21:00'));
       expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('Another task ran today at the path Mtg has now')]);
+      await put({ path: 'Mtg.md', id: A, fields: AI });
+      const today = await box.text(services => todayCommand(services, { json: true }, NOW));
+      expect((JSON.parse(today.stdout) as TodayOverview).scheduledAiTasks).toContainEqual(expect.objectContaining({ taskId: A, state: 'idle' }));
+      expect(today.stderr).toContain(`another task ran today at the path Mtg has now (${T('Mtg.md')})`);
 
       await put({ path: 'Mtg.md', id: A, fields: ['scheduled_time: "21:00"'] });
       const { stdout } = await box.text(services => editCommand(services, A, { json: true, ai: true, host: 'claude' }, () => Promise.resolve(''), NOW));

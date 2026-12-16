@@ -37,6 +37,8 @@ const isNamed = (note: TaskData, title: string): boolean => {
   return note.name.normalize('NFC') === wanted || displayTitle(note).normalize('NFC') === wanted;
 };
 
+const taskOfNote = (note: TaskData): string => note.taskId || note.filePath;
+
 /** The path the plugin reads out of an instanceId of its own, `<path>_<date>_<rest>`, when the entry has none. */
 const pathInInstanceId = (entry: TaskLogEntry): string | undefined =>
   text(text(entry.instanceId)?.match(/^(.*)_\d{4}-\d{2}-\d{2}_/)?.[1]);
@@ -58,7 +60,6 @@ export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly
     const run = { entry, title, taskId: text(entry.taskId), taskPath: text(entry.taskPath), owner: owners[index] };
     byTitle.set(title, [...byTitle.get(title) ?? [], run]);
   });
-  const taskOfNote = (note: TaskData): string => note.taskId || note.filePath;
   const taskOfRun = ({ taskId, owner }: Recorded): string | undefined => taskId ?? (owner && taskOfNote(owner));
   const noted = new Set(notes.map(taskOfNote));
 
@@ -105,7 +106,7 @@ function ownerOfRun({ title, taskId, taskPath, owner }: Recorded): NamedTask {
 function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
   const path = taskPath ?? pathInInstanceId(entry);
   const note = notes.find(candidate => candidate.filePath === path) ?? notes.find(candidate => candidate.name === title);
-  const mayBeOf = note && !owners.some(({ task }) => task === note) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
+  const mayBeOf = note && !owners.some(({ task }) => taskOfNote(task) === taskOfNote(note)) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
   return { entry, task: note ?? loggedTask(path, title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
 }
 

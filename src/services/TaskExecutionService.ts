@@ -120,7 +120,7 @@ export class TaskExecutionService {
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
     const crossDay = boardDate !== todayKey;
-    if (crossDay) await this.assertFreeToday(taskId, newInstanceId, todayKey, now);
+    if (crossDay) await this.assertFreeToday(taskId, newInstanceId, boardDate, todayKey, now);
     return this.startRow(target, taskId, newInstanceId, crossDay, now, timerOnly);
   }
 
@@ -387,10 +387,11 @@ export class TaskExecutionService {
     return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
   }
 
-  /** A task moved from a past day must not already have run or be running on today's board. */
-  private async assertFreeToday(taskId: string, instanceId: string, todayKey: string, now: Date): Promise<void> {
+  /** A task moved from a past day, `boardDate`, must not already have run or be running on today's board. */
+  private async assertFreeToday(taskId: string, instanceId: string, boardDate: string, todayKey: string, now: Date): Promise<void> {
     const { instances, executions, undecided } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
-    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey));
+    const listed = instances.some(inst => inst.task.taskId === taskId);
+    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey, listed ? undefined : boardDate));
     const rows = instances.filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
@@ -403,8 +404,9 @@ export class TaskExecutionService {
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
     const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
-    refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now)));
     const rows = instances.filter(inst => inst.task.taskId === taskId);
+    // Without a row there is nothing to start, whichever task the run is of: the errors below say where the task is.
+    if (rows.length > 0) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now)));
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
@@ -487,17 +489,19 @@ function ownTimer(records: RunningTaskRecord[], taskId: string, task?: TaskData)
     (task && records.find(record => !record.taskId && record.taskPath === task.filePath));
 }
 
-const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string): string =>
-  `If it is of ${taskId}, that one is already done. ${runOnceMore(taskId, boardDate, todayKey)}`;
+const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string, movedFrom?: string): string =>
+  `If it is of ${taskId}, that one is already done. ${runOnceMore(taskId, boardDate, todayKey, movedFrom)}`;
 
 /**
  * How to run a task again the day it already ran: the plugin's "Duplicate
  * selected task", then start the duplicate. A duplicate starts on its own day
- * only, so a past day gets no such advice.
+ * only, so a past day gets no such advice. Only a task on the day's list can be
+ * duplicated, so one that is still on another day, `movedFrom`, is moved there first.
  */
-function runOnceMore(taskId: string, boardDate: string, todayKey: string): string {
+function runOnceMore(taskId: string, boardDate: string, todayKey: string, movedFrom?: string): string {
   if (boardDate !== todayKey) return 'A duplicate starts on its own day only, so it cannot run there again.';
-  return 'To run it once more, duplicate it and start the duplicate:\n' +
+  return `To run it once more, ${movedFrom ? 'move it to today, ' : ''}duplicate it and start the duplicate:\n` +
+    (movedFrom ? `  tco move ${taskId} --from ${movedFrom} --date ${todayKey}\n` : '') +
     `  tco duplicate ${taskId}\n` +
     `  tco start ${taskId} --instance <instanceId printed by duplicate>`;
 }

@@ -1,6 +1,6 @@
 import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
-import { rowsOfNote, type TaskLoaderService } from './TaskLoaderService.js';
+import { isRunPlace, rowsOfNote, type TaskLoaderService } from './TaskLoaderService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
@@ -325,6 +325,9 @@ export class TodayService {
         : rows.some(r => r.state === 'done')
           ? 'done'
           : 'idle';
+      if (state === 'idle' && isRunPlace(day.instances, task.filePath)) {
+        onAiRunWarning?.(`Warning: another task ran today at the path ${displayTitle(task)} has now (${task.filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
+      }
 
       found.push({
         task,

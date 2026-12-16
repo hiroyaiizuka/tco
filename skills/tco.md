@@ -77,7 +77,7 @@ tco move tc-task-xxx --date tomorrow --json
 - 候補の `taskId` で打ち直しません。どれで打っても同じ理由で止まります。`tco list --json` の行に出ている `taskId` も、見せるために付けただけなので、その実行の持ち主の印にはなりません。
 - `error` にある実行の時刻と、候補ごとの場所・予定日を本人に見せて、どのタスクの物かを聞きます。その記録を直す・取り消すのは、本人に Obsidian の画面でしてもらいます。
 - そのタスクのほかの実行を直したい時は、一覧の JSON でその行の `instanceId` を見て、`--instance` に渡します。
-- `tco start` で、本人がまだ終えていないと言った時だけ、`error` に出る 2 行（`tco duplicate` と `tco start --instance`）を打ちます。
+- `tco start` で、本人がまだ終えていないと言った時だけ、`error` に出るコマンド（`tco duplicate` と `tco start --instance`。過去の日から始める時は、先に `tco move`）を順に打ちます。
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 

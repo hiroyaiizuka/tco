@@ -52,6 +52,10 @@ export function rowsOfNote({ instances, tasks }: { instances: TaskInstance[]; ta
   return instances.filter(row => row.task.taskId === note.taskId && !copies.has(row.task.filePath));
 }
 
+/** The plugin starts no scheduled AI task at a path that has a started or finished row today, whichever task's it is. */
+export const isRunPlace = (instances: readonly TaskInstance[], filePath: string): boolean =>
+  instances.some(row => row.state !== 'idle' && row.task.filePath === filePath);
+
 /**
  * TaskLoaderService - Heart of the `tco list` command.
  * Loads tasks for a given date by scanning TaskChute/Task/ folder,
