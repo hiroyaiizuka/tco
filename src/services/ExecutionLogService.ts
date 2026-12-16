@@ -8,8 +8,11 @@ import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isValidDeviceId } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
+import { isMissing } from '../utils/unreadable.js';
 
 const INBOX_FOLDER = 'inbox';
+/** Where the plugin reads lines: its older versions wrote them to `.inbox`. */
+const INBOX_FOLDERS = [INBOX_FOLDER, '.inbox'];
 const DELTA_SCHEMA_VERSION = 1;
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
@@ -132,6 +135,26 @@ function parseDeltaLines(inbox: string): unknown[] {
   });
 }
 
+/** An upsert or a delete of one execution: a line of an inbox, or the entry of the snapshot. */
+type Operation = Pick<ExecutionLogDeltaRecord, 'op' | 'payload'> & Partial<ExecutionLogDeltaRecord>;
+
+const stringOf = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** The lines of an inbox about one instance on one day. Any op but `summary` and `delete` is an upsert, as in the plugin. */
+function operationsOn(inbox: string, dateKey: string, instanceId: string): Operation[] {
+  return (parseDeltaLines(inbox).filter(isObject) as unknown as Operation[]).filter(line =>
+    line.dateKey === dateKey && line.op !== 'summary' && isObject(line.payload) && text(line.payload.instanceId) === instanceId);
+}
+
+/** Port of the plugin's LogReconciler.compareIdentityOperationOrder: the later one sorts last, a delete after its equals. */
+function compareOperations(a: Operation, b: Operation): number {
+  for (const key of ['recordedAt', 'deviceId', 'entryId'] as const) {
+    const [left, right] = [stringOf(a[key]), stringOf(b[key])];
+    if (left !== right) return left < right ? -1 : 1;
+  }
+  return Number(a.op === 'delete') - Number(b.op === 'delete');
+}
+
 /** The snapshot's executions of one day, with tco's unfolded lines laid over them. */
 export function executionsOf(month: MonthLog, dateKey: string): DayExecutions {
   const executions = month.snapshot?.taskExecutions;
@@ -181,22 +204,58 @@ export class ExecutionLogService {
   }
 
   /**
-   * The entry of a run (its instanceId and start) that is in the log before tco stops it: an earlier stop logged it
-   * and left the timer. A snapshot that cannot be read only matters, and throws, when tco's inbox has a line of the
-   * run; an inbox that cannot be read throws as the append to it would.
+   * What the log has of a run (its instanceId and start) before tco stops it: an earlier stop logged it and left the
+   * timer. Nothing more is read, and there is nothing, while tco's own inbox has no line of the run. Else the lines of
+   * every device and the entry of the snapshot are laid over each other in the plugin's order, whatever its cursors
+   * say; a delete, or another start, drops what came before it. One of them that cannot be read throws: it may be the
+   * last word.
    */
   async loggedRun(deviceId: string, dateKey: string, run: { instanceId: string; startTime: string }): Promise<TaskLogEntry | undefined> {
-    const isRun = (entry: TaskLogEntry): boolean => text(entry.instanceId) === run.instanceId && text(entry.startTime) === run.startTime;
     const monthKey = dateKey.slice(0, 7);
     const path = this.getDeltaPath(deviceId, monthKey);
-    const records = this.vault.fileExists(path) ? parseDeltaLines(await this.vault.readFile(path)) : [];
+    const isOfRun = ({ op, payload }: Operation): boolean => op !== 'delete' && text(payload.startTime) === run.startTime;
+    const operations = operationsOn(this.vault.fileExists(path) ? await this.vault.readFile(path) : '', dateKey, run.instanceId);
+    if (!operations.some(isOfRun)) return undefined;
     try {
-      const snapshot = await this.readSnapshot(monthKey, true);
-      return executionsOf({ snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) }, dateKey).entries.find(isRun);
+      for (const inbox of INBOX_FOLDERS.map(folder => `${this.pathService.getLogDataPath()}/${folder}`)) {
+        for (const device of await this.vault.listFolders(inbox)) {
+          const other = `${inbox}/${device}/${monthKey}.jsonl`;
+          if (other !== path) operations.push(...operationsOn(await this.readIfThere(other), dateKey, run.instanceId));
+        }
+      }
+      operations.sort(compareOperations);
+      const stored = await this.storedEntry(monthKey, dateKey, run.instanceId);
+      if (stored) {
+        const at = stringOf(stored.recordedAt);
+        const isLater = ({ op, recordedAt }: Operation): boolean => stringOf(recordedAt) > at || (stringOf(recordedAt) === at && op === 'delete');
+        const later = operations.findIndex(isLater);
+        operations.splice(later < 0 ? operations.length : later, 0, { op: 'upsert', payload: stored });
+      }
     } catch (err) {
-      if (!mergeExecutions([], unfoldedRecords(records, 0), dateKey).entries.some(isRun)) return undefined;
-      throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new TcoError('io_error', `${reason} An earlier stop logged this run, and tco cannot see the comment and levels it has there: nothing was written, and the timer is still running.`);
     }
+    return operations.reduce<TaskLogEntry | undefined>(
+      (logged, operation) => (isOfRun(operation) ? { ...logged, ...operation.payload } : undefined),
+      undefined,
+    );
+  }
+
+  /** The snapshot's entry of an instance on a day. Executions that are there, but not as the plugin writes them, throw. */
+  private async storedEntry(monthKey: string, dateKey: string, instanceId: string): Promise<TaskLogEntry | undefined> {
+    const executions = (await this.readSnapshot(monthKey, true))?.taskExecutions ?? {};
+    const entries = isObject(executions) ? executions[dateKey] ?? [] : undefined;
+    if (!Array.isArray(entries)) {
+      throw new Error(`Execution log snapshot is broken: ${this.getSnapshotPath(monthKey)} (no list of executions on ${dateKey})`);
+    }
+    return (entries.filter(isObject) as TaskLogEntry[]).find(entry => text(entry.instanceId) === instanceId);
+  }
+
+  private async readIfThere(path: string): Promise<string> {
+    return this.vault.readFile(path).catch((err: unknown) => {
+      if (isMissing(err)) return '';
+      throw err;
+    });
   }
 
   /**

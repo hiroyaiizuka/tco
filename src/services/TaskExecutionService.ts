@@ -251,7 +251,7 @@ export class TaskExecutionService {
         nextText: review.executionComment,
         saved: 'The run is saved in the execution log with its comment and any levels, but its timer is still running: ' +
           `stop it with "tco stop ${taskId} --date ${boardDate}${instanceId === undefined ? '' : ` --instance ${instanceId}`}", without --comment, and what is saved stays. ` +
-          `The note does not have the comment. Copy it there by hand; "tco log ${startDateKey} --json" shows it.`,
+          'The note does not have the comment. Copy it there by hand: that command shows it.',
       });
       warnings = synced.warnings;
     }
@@ -288,13 +288,8 @@ export class TaskExecutionService {
     given: ExecutionReview,
   ): Promise<ExecutionReview> {
     if (given.executionComment !== undefined && given.focusLevel !== undefined && given.energyLevel !== undefined) return {};
-    try {
-      const entry = await this.executionLogService.loggedRun(deviceId, dateKey, run);
-      return entry ? reviewOf(entry) : {};
-    } catch (err) {
-      if (!(err instanceof TcoError)) throw err;
-      throw new TcoError(err.code, `${err.message} An earlier stop logged this run, and tco cannot see the comment and levels it has there: nothing was written, and the timer is still running.`);
-    }
+    const entry = await this.executionLogService.loggedRun(deviceId, dateKey, run);
+    return entry ? reviewOf(entry) : {};
   }
 
   /**
