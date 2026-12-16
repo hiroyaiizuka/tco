@@ -251,7 +251,7 @@ export class TaskExecutionService {
         nextText: review.executionComment,
         saved: 'The run is saved in the execution log with its comment and any levels, but its timer is still running: ' +
           `stop it with "tco stop ${taskId} --date ${boardDate}${instanceId === undefined ? '' : ` --instance ${instanceId}`}", without --comment, and what is saved stays. ` +
-          'The note does not have the comment. Copy it there by hand: that command shows it.',
+          'The note does not have the comment. Copy it there by hand: that command shows it with --json.',
       });
       warnings = synced.warnings;
     }

@@ -172,11 +172,13 @@ describe('a project note another writer changes while tco is copying a comment i
 
     const [, stop] = String(body.error).match(/"tco (stop [^"]+)", without --comment/u) ?? [];
     expect(stop.split(' ').slice(4)).toEqual(instance);
+    expect(body.error).toMatch(/Copy it there by hand: that command shows it with --json\.$/u);
+    expect(body.error).not.toContain('tco log');
     const saved = { executionComment: COMMENT, focusLevel: 4, energyLevel: 3 };
     expect(box.json(...stop.split(' '))).toMatchObject({ status: 0, body: { success: true, ...saved } });
 
     expect(timers()).toEqual([]);
-    expect(box.json<{ executions: unknown[] }>(...named(body, 'log')).body.executions).toEqual([expect.objectContaining(saved)]);
+    expect(box.json<{ executions: unknown[] }>('log', stop.split(' ')[3]).body.executions).toEqual([expect.objectContaining(saved)]);
     expect(text()).toBe(note);
   }, 30_000);
 });

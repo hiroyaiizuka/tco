@@ -164,6 +164,7 @@ tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" -
 - `--task <taskId>`（`running` や `title:<表示名>` も可）を付けると行末に `（[[...]]）` の wikilink が添えられます。
 - `tco goal log`・`tco goal edit`・`tco project edit` は、読んだ後にほかの誰かがノートを書き換えていた場合、相手の変更を残し、`code: "conflict"`・`reason: "note_changed"` で止まります。頼んだ変更は入っていません。自分で打ち直さず、`tco goal show <goal> --json` か `tco project show <project> --json` で今の中身を読み、入れようとした変更と並べて本人に見せて聞きます。
 - `tco goal edit`・`tco project edit` の `error` に `could not be restored` か `Could not restore` とある時（`code: "io_error"`）は、文に出るノートに tco の変更が残っています。そのノートの今の中身を読んで、本人に伝えます。
+- `tco project add`・`tco project edit` の `error` に `could not all be removed, or another writer changed it` とある時は、出ているパスに、途中まで作った物か、ほかの誰かが書いた物が残っています。消さずに今の中身を読んで、本人に伝えます。
 
 ### 壁打ち・進める用の依頼文を出す
 
