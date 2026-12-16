@@ -121,6 +121,17 @@ export interface DayExecutions {
   changed: boolean;
 }
 
+/** Every line of an inbox that parses as JSON, counted the way the plugin counts its cursor: it skips the others, and so does tco. */
+function parseDeltaLines(inbox: string): unknown[] {
+  return inbox.split(/\r?\n/).filter(line => line.trim().length > 0).flatMap(line => {
+    try {
+      return [JSON.parse(line) as unknown];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** The snapshot's executions of one day, with tco's unfolded lines laid over them. */
 export function executionsOf(month: MonthLog, dateKey: string): DayExecutions {
   const executions = month.snapshot?.taskExecutions;
@@ -167,6 +178,25 @@ export class ExecutionLogService {
     if (!deviceId) return { snapshot, unfolded: [] };
     const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), options.strict === true);
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
+  }
+
+  /**
+   * The entry of a run (its instanceId and start) that is in the log before tco stops it: an earlier stop logged it
+   * and left the timer. A snapshot that cannot be read only matters, and throws, when tco's inbox has a line of the
+   * run; an inbox that cannot be read throws as the append to it would.
+   */
+  async loggedRun(deviceId: string, dateKey: string, run: { instanceId: string; startTime: string }): Promise<TaskLogEntry | undefined> {
+    const isRun = (entry: TaskLogEntry): boolean => text(entry.instanceId) === run.instanceId && text(entry.startTime) === run.startTime;
+    const monthKey = dateKey.slice(0, 7);
+    const path = this.getDeltaPath(deviceId, monthKey);
+    const records = this.vault.fileExists(path) ? parseDeltaLines(await this.vault.readFile(path)) : [];
+    try {
+      const snapshot = await this.readSnapshot(monthKey, true);
+      return executionsOf({ snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) }, dateKey).entries.find(isRun);
+    } catch (err) {
+      if (!mergeExecutions([], unfoldedRecords(records, 0), dateKey).entries.some(isRun)) return undefined;
+      throw err;
+    }
   }
 
   /**
@@ -274,20 +304,9 @@ export class ExecutionLogService {
     return typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : 0;
   }
 
-  /** Every line that parses as JSON, counted the way the plugin counts its cursor. */
   private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
     try {
-      if (!this.vault.fileExists(path)) return [];
-      const lines = (await this.vault.readFile(path)).split(/\r?\n/).filter(line => line.trim().length > 0);
-      const records: unknown[] = [];
-      for (const line of lines) {
-        try {
-          records.push(JSON.parse(line));
-        } catch {
-          // The plugin skips a line it cannot parse; so does tco.
-        }
-      }
-      return records;
+      return this.vault.fileExists(path) ? parseDeltaLines(await this.vault.readFile(path)) : [];
     } catch (err) {
       if (!strict) return [];
       const reason = err instanceof Error ? err.message : String(err);

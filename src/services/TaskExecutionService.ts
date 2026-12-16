@@ -14,6 +14,7 @@ import {
   type ProjectNoteSyncWarning,
 } from './ProjectNoteSyncService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { reviewOf } from './TaskStateService.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
@@ -213,6 +214,8 @@ export class TaskExecutionService {
     const note = await this.noteOf(record, taskId);
     const { title, isAiTask: aiTask } = note;
     const startDateKey = formatDate(start);
+    const startTime = formatTimeHMS(start);
+    const fullReview = { ...await this.reviewLogged(deviceId, startDateKey, { instanceId: loggedId, startTime }, review), ...review };
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -220,11 +223,11 @@ export class TaskExecutionService {
       taskId: record.taskId ?? taskId,
       instanceId: loggedId,
       slotKey: record.slotKey,
-      startTime: formatTimeHMS(start),
+      startTime,
       stopTime: formatTimeHMS(now),
       durationSec,
       deviceId,
-      ...(hasReview(review) ? { ...review, isCompleted: true } : {}),
+      ...(hasReview(fullReview) ? { ...fullReview, isCompleted: true } : {}),
     };
 
     // Log and copy any execution comment to the project note first, then drop
@@ -271,6 +274,27 @@ export class TaskExecutionService {
       isAiTask: aiTask,
       warnings,
     };
+  }
+
+  /**
+   * The comment and levels the log has for the run already, for the ones `given` leaves out. They go into the new line
+   * too: where the plugin replays a month it lays only the last line of an execution over its snapshot
+   * (LogReconciler.buildMonthReplayRecords), and what that line does not have is lost.
+   */
+  private async reviewLogged(
+    deviceId: string,
+    dateKey: string,
+    run: { instanceId: string; startTime: string },
+    given: ExecutionReview,
+  ): Promise<ExecutionReview> {
+    if (given.executionComment !== undefined && given.focusLevel !== undefined && given.energyLevel !== undefined) return {};
+    try {
+      const entry = await this.executionLogService.loggedRun(deviceId, dateKey, run);
+      return entry ? reviewOf(entry) : {};
+    } catch (err) {
+      if (!(err instanceof TcoError)) throw err;
+      throw new TcoError(err.code, `${err.message} An earlier stop logged this run, and tco cannot see the comment and levels it has there: nothing was written, and the timer is still running.`);
+    }
   }
 
   /**
