@@ -1,36 +1,12 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { Command } from 'commander';
-import { CLI, runTcoAsync, runTcoAsWritten, Sandbox, type RunResult } from './tco';
+import { filesOf, placesOfValues } from './commandValues';
+import { runTcoAsync, runTcoAsWritten, Sandbox, type RunResult } from './tco';
 
 const VERSION = (JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as { version: string }).version;
 const VALUES = ['--version', '-V', '-Vault was locked'];
 const RUN = 'ai-run-1772067600000-1';
-
-/** Every place of every command that takes a value, as the arguments that put `value` there. */
-async function placesOfValues(): Promise<Array<{ place: string; argsWith: (value: string) => string[] }>> {
-  const { createProgram } = await import(CLI) as { createProgram: () => Command };
-  const places: Awaited<ReturnType<typeof placesOfValues>> = [];
-  const walk = (command: Command, path: string[]): void => {
-    for (const sub of command.commands) {
-      const name = [...path, sub.name()];
-      if (sub.commands.length > 0) {
-        walk(sub, name);
-        continue;
-      }
-      const filled = sub.registeredArguments.map(() => 'x');
-      sub.registeredArguments.forEach((argument, i) => {
-        places.push({ place: `${name.join(' ')} <${argument.name()}>`, argsWith: value => [...name, ...filled.map((x, j) => (j === i ? value : x))] });
-      });
-      for (const option of sub.options.filter(({ required, optional }) => required || optional)) {
-        places.push({ place: `${name.join(' ')} ${option.long}`, argsWith: value => [...name, ...filled, option.long as string, value] });
-      }
-    }
-  };
-  walk(createProgram(), []);
-  return places;
-}
 
 describe('値が --version か -V で始まる時（LEV-546、ビルド済み CLI）', () => {
   let sandbox: Sandbox;
@@ -39,10 +15,6 @@ describe('値が --version か -V で始まる時（LEV-546、ビルド済み CL
     sandbox = new Sandbox();
   });
   afterEach(() => sandbox.dispose());
-
-  const filesOf = (folder: string): Record<string, string> => Object.fromEntries((readdirSync(folder, { recursive: true }) as string[])
-    .filter(file => statSync(join(folder, file)).isFile())
-    .map(file => [file, readFileSync(join(folder, file), 'utf8')]));
 
   it('値を取る全部のコマンドで、版の表示と読まず、何もせずに成功で終わらない', async () => {
     const runs = (await placesOfValues()).flatMap(({ place, argsWith }) => VALUES.map(value => ({ place: `${place} = ${value}`, args: argsWith(value) })));
