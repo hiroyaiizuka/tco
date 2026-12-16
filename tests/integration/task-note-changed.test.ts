@@ -63,39 +63,37 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
     beforeEach(() => note('isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\''));
 
-    const AS_MOVED = `${DAY} (another writer changed that day meanwhile) or ${NEXT} (left as moved too)`;
-    const left = (what: string): CommandRun => ({ exitCode: 1, body: {
-      success: false, code: 'conflict', reason: 'note_changed',
-      error: `${CHANGED} (tco had begun the move, and part of it may still be there: tco did not put back the state of ${what})`,
+    const refused = (what: string): CommandRun => ({ exitCode: 1, body: {
+      success: false, code: 'conflict', reason: 'note_changed', error: `${CHANGED} ${what}`,
     } });
+    const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
 
     it('puts back the day it left when the day it moved to cannot be, and names that one only', async () => {
-      // The move saves the days three times before the note; the day it moved to is put back last.
-      failing('writeFile', STATE, 5);
+      const { body: { instanceId } } = await cli(box, 'duplicate', ID, '--date', DAY);
+      // The move saves the days five times before the note, then takes back its two changes of the day it left.
+      failing('writeFile', STATE, 8);
       after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
 
-      expect(await move()).toEqual(left(`${NEXT} (EIO: i/o error, writeFile)`));
+      expect(await move()).toEqual(refused('(tco had begun the move, and part of it may still be there: ' +
+        `tco could not put the state of ${NEXT} back. EIO: i/o error, writeFile)`));
       expect(movedOff()).toEqual([]);
+      expect(daysOf()[DAY].duplicatedInstances).toEqual([expect.objectContaining({ instanceId })]);
       expect(textOf()).toMatch(/body\nfrom Obsidian\n$/u);
     });
 
-    it('keeps what another writer saved for a day meanwhile, and says that day is not put back', async () => {
-      const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
+    it('takes back only what it saved itself when another writer saved the days meanwhile', async () => {
       const { body: { instanceId } } = await cli(box, 'duplicate', ID, '--date', DAY);
+      await cli(box, 'move', ID, '--slot', '8:00-12:00', '--date', DAY);
       after('writeFile', NOTE, () => {
         edit(text => `${text}from Obsidian\n`);
         hide(other);
       });
 
-      expect(await move()).toEqual(left(AS_MOVED));
-      expect(daysOf()[DAY].hiddenRoutines).toContainEqual(other);
-      // Taken off the day it left, the duplicate would be on neither if the other day were put back.
-      expect(daysOf()[NEXT].duplicatedInstances).toEqual([expect.objectContaining({ instanceId })]);
-
-      // The same command, once the note was looked at, ends the move.
-      expect(await move()).toMatchObject({ body: { success: true } });
-      expect(textOf()).toContain(`target_date: '${NEXT}'`);
-      expect(daysOf()[NEXT].duplicatedInstances).toEqual([expect.objectContaining({ instanceId })]);
+      expect(await move()).toEqual(refused('Nothing was moved.'));
+      expect(daysOf()[DAY]).toMatchObject({
+        hiddenRoutines: [other], slotOverrides: { [ID]: '8:00-12:00' }, duplicatedInstances: [expect.objectContaining({ instanceId })],
+      });
+      expect(daysOf()[NEXT]).toMatchObject({ hiddenRoutines: [], slotOverrides: {}, duplicatedInstances: [] });
     });
 
     it('fails when the note already had that date but changed while the days were saved', async () => {
@@ -107,14 +105,13 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
     });
 
     it('keeps what another writer saved for a day between two of the move\'s own saves of it', async () => {
-      const other = { path: 'TaskChute/Task/別の.md', instanceId: null, hiddenAt: 1 };
       await cli(box, 'move', ID, '--slot', '8:00-12:00', '--date', DAY);
       // With a slot the move saves the day it leaves twice: the third save of the month's file is the first of them.
       after('rename', STATE, () => hide(other), 3);
       after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
 
-      expect(await move()).toEqual(left(AS_MOVED));
-      expect(daysOf()[DAY].hiddenRoutines).toContainEqual(other);
+      expect(await move()).toEqual(refused('Nothing was moved.'));
+      expect(daysOf()[DAY]).toMatchObject({ hiddenRoutines: [other], slotOverrides: { [ID]: '8:00-12:00' } });
     });
 
     it('puts back a day whose only slot it had taken off', async () => {
@@ -122,10 +119,7 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
       const before = daysOf()[DAY];
       after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
 
-      expect(await move()).toEqual({ exitCode: 1, body: {
-        success: false, code: 'conflict', reason: 'note_changed',
-        error: `${CHANGED} Nothing was moved: tco put the state of ${NEXT} and ${DAY} back as it was.`,
-      } });
+      expect(await move()).toEqual(refused('Nothing was moved.'));
       expect(before.slotOverrides).toEqual({ [ID]: '8:00-12:00' });
       expect(daysOf()[DAY]).toEqual(before);
     });

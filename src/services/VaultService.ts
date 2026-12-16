@@ -326,7 +326,7 @@ export class VaultService {
       await rename(tmpPath, targetPath);
     } catch (err) {
       await unlink(tmpPath).catch(() => undefined);
-      if (expected !== null && !existsSync(targetPath)) throw noteChanged(vaultRelativePath);
+      if (expected !== null && isMissing(err) && !existsSync(targetPath)) throw noteChanged(vaultRelativePath);
       throw err;
     }
   }

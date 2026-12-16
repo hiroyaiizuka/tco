@@ -137,7 +137,7 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     it('move puts the days back as they were, and says so', () => {
       const { body } = run(ROUTINE, moveArgs, 'temp');
 
-      expect(body.error).toContain(`Nothing was moved: tco put the state of ${TODAY} and ${YESTERDAY} back as it was.`);
+      expect(body.error).toContain('Nothing was moved.');
       const today = days()[TODAY];
       expect([today.hiddenRoutines, today.slotOverrides]).toEqual([[], {}]);
       for (const day of [YESTERDAY, TODAY]) {

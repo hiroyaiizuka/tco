@@ -7,13 +7,7 @@ import { DayStateService } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
-
-/** A day that a move saved: as it was before the first save, as the last one left it, and whether only the move changed it between. */
-interface SavedDay {
-  before: DayState;
-  after: DayState;
-  onlyOurs: boolean;
-}
+import { undoDaySave, type DaySave } from '../utils/undoDaySave.js';
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -71,19 +65,17 @@ export class TaskMutationService {
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
     const sourceState = await this.dayStateService.loadDay(fromDate);
-    const saved = new Map<string, SavedDay>();
+    const saves: DaySave[] = [];
     const updateDay = async (
       dateKey: string,
       mutator: (state: DayState) => DayState | void,
     ): Promise<DayState> => {
-      const last = saved.get(dateKey);
-      let found: DayState | undefined;
+      let before: DayState | undefined;
       const after = await this.dayStateService.updateDay(dateKey, state => {
-        found = cloneDayState(state);
+        before = cloneDayState(state);
         return mutator(state);
       });
-      const onlyOurs = !last || (last.onlyOurs && isDeepStrictEqual(found, last.after));
-      saved.set(dateKey, { before: last?.before ?? found!, after, onlyOurs });
+      if (!isDeepStrictEqual(before, after)) saves.push({ dateKey, before: before!, after });
       return after;
     };
 
@@ -213,13 +205,19 @@ export class TaskMutationService {
       }, read);
     } catch (error) {
       const { code, message, details } = classifyError(error);
-      const left = await this.putDaysBack(saved);
-      if (left.length > 0) {
-        throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
-          `tco did not put back the state of ${left.join(' or ')})`, { details });
+      // The day it left first: what the move carried goes from the other day only once this one has it back.
+      for (const days of [[fromDate, toDate], [toDate]]) {
+        try {
+          for (const save of saves.filter(({ dateKey }) => dateKey === days[0]).reverse()) {
+            await this.dayStateService.updateDay(save.dateKey, now => undoDaySave(now, save));
+          }
+        } catch (undoError) {
+          throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
+            `tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message})`, { details });
+        }
       }
       if (code !== 'conflict') throw error;
-      throw new TcoError(code, `${message} Nothing was moved: tco put the state of ${[...saved.keys()].join(' and ')} back as it was.`, { details });
+      throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
   }
 
@@ -305,28 +303,5 @@ export class TaskMutationService {
       }
       throw error;
     }
-  }
-
-  /**
-   * Put back the days that nobody but the move changed since, the day it left first: what the move carried over must not
-   * go from the day it moved to while the day it left has not got it back. Returns the days not put back, with the reason.
-   */
-  private async putDaysBack(saved: Map<string, SavedDay>): Promise<string[]> {
-    const left: string[] = [];
-    for (const [dateKey, { before, after, onlyOurs }] of [...saved].reverse()) {
-      if (left.length > 0) {
-        left.push(`${dateKey} (left as moved too)`);
-        continue;
-      }
-      try {
-        await this.dayStateService.updateDay(dateKey, state => {
-          if (!onlyOurs || !isDeepStrictEqual(state, after)) throw new Error('another writer changed that day meanwhile');
-          return before;
-        });
-      } catch (error) {
-        left.push(`${dateKey} (${classifyError(error).message})`);
-      }
-    }
-    return left;
   }
 }

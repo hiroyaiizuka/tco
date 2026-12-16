@@ -89,7 +89,7 @@ export class DayStateService {
     await this.writeMonth(monthKey, month);
   }
 
-  /** Update DayState with a mutator function. Returns the day as the next read gives it. */
+  /** Update DayState with a mutator function */
   async updateDay(dateStr: string, mutator: (state: DayState) => DayState | void): Promise<DayState> {
     const monthKey = this.getMonthKey(dateStr);
     // Start from the file as it is now: the plugin may have saved since this month was cached.
@@ -101,7 +101,7 @@ export class DayStateService {
     month.days[dateStr] = cloneDayState(result);
     month.metadata.lastUpdated = new Date().toISOString();
     await this.writeMonth(monthKey, month);
-    return cloneDayState(this.normalizeDayState(month.days[dateStr]));
+    return cloneDayState(month.days[dateStr]);
   }
 
   /**
