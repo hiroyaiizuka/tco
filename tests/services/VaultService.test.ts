@@ -328,6 +328,28 @@ describe('VaultService', () => {
         expect(await readFile(target, 'utf-8')).toBe(TEXT);
       });
 
+      it('removes a file whose own text has U+FFFD in it', async () => {
+        await vault.createFile(FILE, '\uFFFD\uFFFD\n');
+
+        await vault.removeMadeFile(FILE, '\uFFFD\uFFFD\n');
+
+        expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual([]);
+      });
+
+      it('keeps the file it made once another writer saved bytes that only read as the same text', async () => {
+        const target = join(vaultRoot, FILE);
+        const theirs = Buffer.from([0x82, 0xa0, 0x0a]); // One letter in Shift_JIS: as UTF-8, two U+FFFD.
+        await vault.createFile(FILE, '\uFFFD\uFFFD\n');
+        const made = await lstat(target, { bigint: true });
+        await writeFile(target, theirs);
+        expect((await lstat(target, { bigint: true })).ino).toBe(made.ino);
+        expect(await readFile(target, 'utf-8')).toBe('\uFFFD\uFFFD\n');
+
+        await expect(vault.removeMadeFile(FILE, '\uFFFD\uFFFD\n')).rejects.toThrow('was changed, moved or removed');
+
+        expect(await readFile(target)).toEqual(theirs);
+      });
+
       it('keeps a link another writer put there, also to the very file it made', async () => {
         const target = join(vaultRoot, FILE);
         await vault.createFile(FILE, TEXT);

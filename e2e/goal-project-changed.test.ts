@@ -398,6 +398,32 @@ describe('a goal, project or AI instructions note another writer changes while t
     });
   });
 
+  describe('a new room whose instructions have U+FFFD in them, taken back', () => {
+    const AGENTS_FILE = `${ROOMS}/Project - Plain/AGENTS.md`;
+    const EDIT = ['project', 'edit', 'Plain', '--instructions', '\uFFFD\uFFFD'];
+    const changed = { [project('Plain')]: VAULT[project('Plain')] + OTHER };
+
+    it('is removed while it is as tco wrote it', () => {
+      const before = files();
+
+      const { status, body } = run(project('Plain'), EDIT, 'temp');
+
+      expect({ status, body }).toEqual({ status: 1, body: refused(project('Plain')) });
+      expect(files()).toEqual({ ...before, ...changed });
+    });
+
+    it('keeps the file another writer saved in another encoding, though it reads as the same text', () => {
+      const before = files();
+
+      const { status, body } = run(project('Plain'), EDIT, 'temp',
+        `fs.writeFileSync(path.join(process.env.TCO_VAULT_PATH, ${JSON.stringify(AGENTS_FILE)}), Buffer.from([0x82, 0xa0, 0x0a])); fs.appendFileSync(NOTE, ${JSON.stringify(OTHER)});`);
+
+      expect({ status, body }).toEqual({ status: 1, body: failed(project('Plain'), 'Look at what is there now', AGENTS_FILE) });
+      expect(readFileSync(sandbox.path(AGENTS_FILE))).toEqual(Buffer.from([0x82, 0xa0, 0x0a]));
+      expect(files()).toEqual({ ...before, ...changed, [AGENTS_FILE]: '\uFFFD\uFFFD\n' });
+    });
+  });
+
   describe('an instructions note tco reads for more than one reason is read once', () => {
     const settings = (goalsFolder: string): void =>
       writeFileSync(sandbox.path('.obsidian/plugins/taskchute-plus/data.json'), JSON.stringify({ locationMode: 'vaultRoot', goalFeatureEnabled: true, goalsFolder }));
