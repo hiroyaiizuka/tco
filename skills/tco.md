@@ -48,11 +48,20 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### ノートが途中で変わった時（`reason: "note_changed"`）
 
+- `tco comment`・`tco stop --comment`・`tco review --comment` の時は、下の「コメントを書き写せなかった時」に従います。ほかのコマンドは、次のとおりにします。
 - 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
-- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json` です。
+- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json`、プロジェクトは `tco project show <プロジェクト> --json` です。
 - 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
 - `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
 - 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
+
+#### コメントを書き写せなかった時
+
+コメントは保存済みです。書き写す先のプロジェクトのノートが変わり続けたので、そのノートにだけ入っていません。
+
+- 同じコメントを付けて打ち直しません。`tco comment` は 2 件になります。
+- `tco stop --comment` の時は、タイマーがまだ動いています。`error` に出る `tco stop ...` を、`--comment` を付けずにそのまま打って止めます。本人に聞かなくてかまいません。保存済みのコメント・集中度・元気度は残り、成功の出力にも出ます。
+- プロジェクトのノートに書き写しが無いことを、本人に伝えます。コメントは、`error` に出る `tco list <日付> --json` か `tco log <日付> --json` で見られます。
 
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 

@@ -162,7 +162,8 @@ tco goal log "講座で見せる" "対象は初心者に絞る方針で確定" -
 
 - プラグインの AI 提案適用と同じ `- YYYY-MM-DD <1行>` 形式でゴールノート末尾に追記します（`## ログ` 見出しは作りません）。ノートが `## 目的` や `## 達成ライン` で終わっている時だけ先に `## メモ`（英語見出しなら `## Notes`）を補うので、後から `tco goal edit --success-line` で書き換えても記録が消えません。
 - `--task <taskId>`（`running` や `title:<表示名>` も可）を付けると行末に `（[[...]]）` の wikilink が添えられます。
-- 並列更新で別プロセスが先にノートを書き換えていた場合は、何も書かずに `code: "conflict"`・`reason: "note_changed"` で止まります。自分で打ち直さず、`tco goal show <goal> --json` で今の中身を読み、本人に見せて聞きます。
+- `tco goal log`・`tco goal edit`・`tco project edit` は、読んだ後にほかの誰かがノートを書き換えていた場合、相手の変更を残し、`code: "conflict"`・`reason: "note_changed"` で止まります。頼んだ変更は入っていません。自分で打ち直さず、`tco goal show <goal> --json` か `tco project show <project> --json` で今の中身を読み、入れようとした変更と並べて本人に見せて聞きます。
+- `tco goal edit`・`tco project edit` の `error` に `could not be restored` か `Could not restore` とある時（`code: "io_error"`）は、文に出るノートに tco の変更が残っています。そのノートの今の中身を読んで、本人に伝えます。
 
 ### 壁打ち・進める用の依頼文を出す
 

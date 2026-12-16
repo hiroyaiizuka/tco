@@ -4,7 +4,7 @@ AI タスクの起動・停止・タブクローズ・予約・連動・実行�
 
 `tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
-`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal log` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
+`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal edit`・`tco goal log`・`tco project edit` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
 
 ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
 
@@ -617,7 +617,7 @@ tco goal edit "講座で見せる" --purpose '' --json
 - 自分自身または自分の子孫を `--parent` に指定する循環は `A goal cannot sit under itself or a goal below it.` で拒否します（exit 1、非書き込み）。
 - `--parent` で既に同じ親に解けるリンクがある時、`--due` で既に同じ日付の時、同じ `--purpose` / `--success-line` の時、並び順が既に一致している時は何も書かず `changed: false`（`TCO_READONLY=1` でも exit 0）。
 - `--purpose` / `--success-line` はコードフェンス内の `#` 行を無視して `目的` / `purpose`・`達成ライン` / `success line` 見出し（任意の `#` 深さ、大文字小文字無視）を探し、次の同レベル以下の見出しの手前までを置き換えます。見出しが無ければ非空のときだけ末尾に `## 目的` / `## 達成ライン` を追記します。`''` は既存節を空にします。
-- `--order <n>`（1 以上の整数）はプラグインの `GoalRepository.move` と同じく、新しい親（`--parent` / `--no-parent` と同時指定なら変更後の親）の下の兄弟列の `n` 番目に差し込み、先頭から `1, 2, 3...` を割り当てます。すでに同じ `order` を持つ兄弟ノートには一切書き込まず、書き換えた兄弟ノートのパスだけを `rewrittenSiblings` に返します。複数ファイルの更新途中で失敗したら、先に書き換えたノートを元に戻します。
+- `--order <n>`（1 以上の整数）はプラグインの `GoalRepository.move` と同じく、新しい親（`--parent` / `--no-parent` と同時指定なら変更後の親）の下の兄弟列の `n` 番目に差し込み、先頭から `1, 2, 3...` を割り当てます。すでに同じ `order` を持つ兄弟ノートには一切書き込まず、書き換えた兄弟ノートのパスだけを `rewrittenSiblings` に返します。複数ファイルの更新途中で失敗したら、先に書き換えたノートを元に戻します（その後にほかの誰かが変えたノートは戻さず、エラーにパスを出します）。
 - 編集オプションが 1 つも無い、`--parent` と `--no-parent` または `--due` と `--no-due` の同時指定、不正な `--status` / `--due` / `--order`、ゴール機能オフ、`goalsFolder` 未設定は exit 1 で何も書きません。
 
 **JSON出力例（`tco goal edit "講座で見せる" --status in-progress --no-parent --no-due --order 1 --json`）：**
@@ -911,7 +911,7 @@ tco project edit "Launch" --status done --dry-run --json
   - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ新しい AI の部屋を作って `ai_instructions` を足します。
   - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。この判定は、`project edit` が Markdown のノートの一覧から解決できたリンク先について、自分または別のプロジェクトのノートとディスク上の実体が同じかで比べます。そのため、シンボリックリンクのフォルダを通して同じノートに届くリンク（例：プロジェクトのフォルダの設定が `RealProjects` へのシンボリックリンクの `LinkedProjects` で、リンクが `[[RealProjects/Alpha]]`）も断ります。シンボリックリンク側の綴りで書いたリンク（同じ例で `[[LinkedProjects/Alpha]]`）は、この一覧に無いことがあります（Vault 全体の一覧はシンボリックリンクのフォルダの中に入りません）。その時はリンク先が無い時と同じく、新しい AI の部屋を作って `ai_instructions` をそこへ向ける計画になります（プロジェクトのノートの本文は置き換えません）。
 - 編集オプションが 1 つも無い時は exit 1 です。既に同じ値で書き込みが 0 件の時は `changed: false`・`changedFields: []` で exit 0（`TCO_READONLY=1` でも exit 0）。
-- 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。
+- 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。書き換えた後にほかの誰かが変えたノートは戻さず、エラーにパスを出します（それがプロジェクトのノートなら、新しい部屋も残します）。
 
 **JSON出力例（`tco project edit "Launch" --status in-progress --goal "新機能公開" --instructions "日本語で答える。" --json`）：**
 

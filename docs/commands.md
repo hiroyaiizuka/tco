@@ -94,7 +94,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 #### ノートが途中で変わった時（`reason: "note_changed"`）
 
-`tco edit`・`tco remind`・`tco routinize`・`tco move --date`・`tco ai link`・`tco ai unlink`・`tco ai schedule`・過去の日からの `tco start`・`tco goal log` は、ノートを、最初に読んだ時のままの時だけ書きます。`tco delete --permanent` も、探した時のままの時だけゴミ箱へ移します。読んでから書くまでの間に、Obsidian・同期・別の tco がそのノートを変えていたら、その変更を残し、書かずに exit 1 で終わります。
+`tco edit`・`tco remind`・`tco routinize`・`tco move --date`・`tco ai link`・`tco ai unlink`・`tco ai schedule`・過去の日からの `tco start`・`tco goal log`・`tco goal edit`・`tco project edit` は、ノートを、最初に読んだ時のままの時だけ書きます。`tco delete --permanent` も、探した時のままの時だけゴミ箱へ移します。読んでから書くまでの間に、Obsidian・同期・別の tco がそのノートを変えていたら、その変更を残し、書かずに exit 1 で終わります。
 
 ```json
 {
@@ -114,7 +114,10 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 - 過去の日からの `tco start` は、足したタイマーを取り消します（[`tco start`](#tco-start---タスクを開始)）。取り消せたか確かめられない時は `io_error` で、`reason` は付きません。
 - `reason` の無い `conflict` は、ほかの理由です。
 - 確かめるのは書き換える直前までです。最後の確かめと置き換えの間の、ごくわずかな時間に入った変更は、消えることがあります。また、書き換えの途中でタスクのフォルダの名前が変わると、そのフォルダに `.<ノート名>.tmp-…` という一時ファイルが残ることがあります（ノートは元のままです）。
-- `tco goal edit`・`tco project edit`・コメントのプロジェクトノートへの書き写しは、まだこの確かめをしません。
+- `tco goal edit`・`tco project edit` は、書くノートの全部（`--order` で番号が変わる兄弟のゴール・AI への指示のノートも）を、書き始める前に確かめます。1 枚でも変わっていれば何も書きません。書いている途中で変わった時は、先に書いたノートを元に戻します。戻す前にほかの誰かがそのノートも変えていたら、戻さずに残し、`io_error` でそのパスを出します。この時は、tco が書いた内容が残っています。
+- `tco comment`・`tco stop --comment`・`tco review --comment` は、コメントを保存してから、プロジェクトのノートへ書き写します。書き写す間にノートが変わった時は、変わった後の中身に足し直します。10 回続けて変わった時だけ `note_changed` で終わります。コメントは保存済みなので、同じコメントをもう一度付けません。エラーの文に次の手が出ます。
+  - `tco comment`・`tco review`：書き写しは残っていません。要るなら、`tco list <日付> --json`・`tco log <日付> --json` でコメントを見て、ノートに手で書きます。
+  - `tco stop`：タイマーがまだ動いています。エラーに出る `tco stop` を、`--comment` を付けずに打つと止まります。保存済みのコメント・集中度・元気度はそのまま残ります。書き写しは残っていないので、要るなら手で書きます。
 
 ## Commands
 
@@ -874,6 +877,8 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
 - `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
+- 前の `tco stop` が、実行の記録を保存した後で失敗してタイマーが残っていた時は、もう一度 `tco stop` を打つと止まります。今回付けなかったコメント・集中度・元気度は、保存済みの物を引き継ぎ、出力にも出します（プロジェクトのノートには書き写しません）。月の実行ログ（`YYYY-MM-tasks.json`）が読めず、保存済みの物が分からない時は、何も書かずに `io_error` で終わり、タイマーは残ります。
+- コメントをプロジェクトのノートへ書き写せずに `reason: "note_changed"` で終わった時は、タイマーがまだ動いています。[ノートが途中で変わった時](#ノートが途中で変わった時reason-note_changed)を見ます。
 - `--comment` に空でない文字列を渡し、タスクにプロジェクト（`project_path` または `project`）がつながっているときは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節（見出しが無ければ末尾に作成）にも `        - ✓ <コメント>` を書き写します（複数行は 2 行目以降を 4 スペース下げた子箇条書き）。日付ブロックは実行開始日で降順です。リンク先のプロジェクトノートが見つからない、または旧指示ノート（`taskchute_kind: project-instructions`）のときはコマンドを失敗させず、`warnings`（人向けは `Warning:` の行）に `project-not-found` を出します。
 - AI タスク（`ai_task: true`）でも計測はいつもどおり止めますが、AI の実行（ペインのターミナル）は止まりません。出力に `warning`（人向けは `Warning:` の 1 行）が付きます。止めるのは Obsidian の ■ かタブの × です。
 
