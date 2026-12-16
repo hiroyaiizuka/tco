@@ -239,7 +239,8 @@ async function resolveTitle(
 ): Promise<ResolvedTaskSelector> {
   const now = options.now ?? new Date();
   const dateKey = options.dateKey ?? formatDate(now);
-  const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true });
+  // A run in a log tco cannot read may be of another task with this title, so any one match could be the wrong task.
+  const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true, strictLog: true });
 
   // The task's first note, as a command given its taskId finds: not always the one whose title matched.
   const resolved = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
