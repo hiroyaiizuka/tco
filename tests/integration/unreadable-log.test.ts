@@ -75,6 +75,29 @@ describe('a command that would choose by an execution log it cannot read (LEV-55
     expect(await box.reset(DAILY, NOW)).toMatchObject({ exitCode: 1, body: { code: 'ambiguous' } });
   });
 
+  it.each([
+    ['the executions are not by day', { taskExecutions: [run({ executionComment: 'NEW' })] }],
+    ['the executions of the day are not a list', { taskExecutions: { [DAY]: { 0: run({ executionComment: 'NEW' }) } } }],
+  ])('does not review by its own older line when %s', async (_case, content) => {
+    await box.start(DAILY, at(DAY, '10:00:00'));
+    await box.stop(DAILY, at(DAY, '10:30:00'), undefined, { comment: 'OLD' });
+    await box.writeJson(snapshotOf(DAY), content);
+    const before = await box.files();
+
+    expect(await box.review(DAILY, NOW, { focus: '3' })).toEqual(refused(DAY));
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('reviews a run of a day the log has nothing on', async () => {
+    await box.start(DAILY, at(DAY, '10:00:00'));
+    await box.stop(DAILY, at(DAY, '10:30:00'), undefined, { comment: 'OLD' });
+    for (const content of [{}, { taskExecutions: {} }, { taskExecutions: { [NEXT]: [] } }]) {
+      await box.writeJson(snapshotOf(DAY), content);
+
+      expect((await box.review(DAILY, NOW, { focus: '3' })).body).toMatchObject({ success: true, executionComment: 'OLD', focusLevel: 3 });
+    }
+  });
+
   it('answers a timer that runs already without the log', async () => {
     await box.start(DAILY, at(DAY, '10:00:00'));
 
