@@ -4,6 +4,7 @@ import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
+import { canBeOf } from './notesOfRecords.js';
 import { generateInstanceId } from '../utils/id.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
@@ -160,9 +161,9 @@ export class TaskMutationService {
       }
 
       // Transfer duplicated instances
-      const dupsToMove = sourceState.duplicatedInstances.filter(
-        d => d.originalTaskId === taskId || d.originalPath === filePath,
-      );
+      const isOwnDuplicate = (entry: DayState['duplicatedInstances'][number]): boolean =>
+        entry.originalTaskId === taskId || (entry.originalPath === filePath && canBeOf({ taskId: entry.originalTaskId }, { taskId }));
+      const dupsToMove = sourceState.duplicatedInstances.filter(isOwnDuplicate);
       if (dupsToMove.length > 0) {
         const dupInstanceIds = new Set(dupsToMove.map(d => d.instanceId));
         const deletedDupEntriesToMove = sourceState.deletedInstances
@@ -199,9 +200,7 @@ export class TaskMutationService {
         });
 
         await updateDay(fromDate, state => {
-          state.duplicatedInstances = state.duplicatedInstances.filter(
-            d => !(d.originalTaskId === taskId || d.originalPath === filePath),
-          );
+          state.duplicatedInstances = state.duplicatedInstances.filter(entry => !isOwnDuplicate(entry));
 
           if (deletedDupEntriesToMove.length > 0) {
             const movedDeletedDupIds = new Set(

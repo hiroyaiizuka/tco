@@ -1,6 +1,6 @@
-import type { DayState, RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
+import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
-import type { TaskLoaderService } from './TaskLoaderService.js';
+import { isRunPlace, rowsOfNote, type TaskLoaderService } from './TaskLoaderService.js';
 import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
@@ -169,9 +169,7 @@ export class TodayService {
     const runningRecords = await this.runningTaskService.listAll();
     const runningTasks = this.buildRunningTasks(runningRecords, day.tasks);
     const scheduledAiTasks = await this.buildScheduledAiTasks(
-      day.tasks,
-      day.instances,
-      day.dayState,
+      day,
       todayKey,
       now,
       options.onAiRunWarning,
@@ -298,14 +296,12 @@ export class TodayService {
   }
 
   private async buildScheduledAiTasks(
-    tasks: TaskData[],
-    instances: TaskInstance[],
-    dayState: DayState,
+    day: LoadedDay,
     todayKey: string,
     now: Date,
     onAiRunWarning?: (message: string) => void,
   ): Promise<TodayScheduledAiTask[]> {
-    const notePaths = new Set(tasks.map(task => task.filePath));
+    const { tasks, dayState } = day;
     const seen = new Set<string>();
     const found: Array<{ task: TaskData; row: Omit<TodayScheduledAiTask, 'lastRun'> }> = [];
 
@@ -323,14 +319,15 @@ export class TodayService {
       if (seen.has(identity)) continue;
       seen.add(identity);
 
-      const rows = instances.filter(inst =>
-        inst.task.filePath === task.filePath ||
-        (Boolean(task.taskId) && inst.task.taskId === task.taskId && !notePaths.has(inst.task.filePath)));
+      const rows = rowsOfNote(day, task);
       const state: 'idle' | 'running' | 'done' = rows.some(r => r.state === 'running')
         ? 'running'
         : rows.some(r => r.state === 'done')
           ? 'done'
           : 'idle';
+      if (state === 'idle' && isRunPlace(day, task.filePath)) {
+        onAiRunWarning?.(`Warning: another task ran today at the path ${displayTitle(task)} has now (${task.filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
+      }
 
       found.push({
         task,
@@ -360,7 +357,7 @@ export class TodayService {
   /**
    * One-off tasks that were on yesterday (as tco list decides the day; a duplicate's row does not count), not done
    * yesterday or today, not running, and with no open row on today's list. The log says what is done, not the list,
-   * which can give a run to another note of the same title (LEV-517).
+   * which leaves a note renamed since without its run (LEV-517).
    */
   private async buildYesterdayUnfinished(
     today: LoadedDay,
@@ -370,16 +367,12 @@ export class TodayService {
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
     const records = [
+      ...today.executions,
       ...await this.executionLogService.loadExecutionsForDate(yesterdayKey),
       ...today.instances.filter(row => row.state === 'idle')
         .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
     ];
-    // A run of today with another taskId than its note's may be of a task deleted since, whose path a new one took.
-    const doneToday = notesOfRecords(today.executions, today.tasks).filter((note, index) => {
-      const { taskId } = today.executions[index];
-      return !taskId || !note?.taskId || note.taskId === taskId;
-    });
-    const doneOrOpenToday = new Set([...notesOfRecords(records, today.tasks), ...doneToday].map(note => note?.filePath));
+    const doneOrOpenToday = new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
     const unfinished: TodayUnfinishedTask[] = [];
 
     for (const task of today.tasks) {

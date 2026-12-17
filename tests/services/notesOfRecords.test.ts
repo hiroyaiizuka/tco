@@ -22,7 +22,7 @@ describe('notesOfRecords', () => {
     ],
     ['the note at its path when the record has no taskId', { taskPath: 'a.md' }, [note('a.md', 'a')], 'a.md'],
     ['the note at its path when the note has no taskId', { taskPath: 'a.md', taskId: 'a' }, [note('a.md')], 'a.md'],
-    ['the note at its path when no note has its taskId', { taskPath: 'a.md', taskId: 'gone' }, [note('a.md', 'a')], 'a.md'],
+    ['no note when only one with another taskId is at its path', { taskPath: 'a.md', taskId: 'gone' }, [note('a.md', 'a')], undefined],
     ['the renamed note', { taskPath: 'old.md', taskId: 'a' }, [note('b.md', 'b'), note('new.md', 'a')], 'new.md'],
     [
       'the renamed note, not a new one at its old path',

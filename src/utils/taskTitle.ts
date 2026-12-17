@@ -1,3 +1,4 @@
+import type { TaskLogEntry } from '../types/index.js';
 import { text } from './logKeys.js';
 
 /** A task note's name: its file name without .md (TaskData.name). */
@@ -12,4 +13,15 @@ export function taskNoteName(filePath: string): string {
  */
 export function displayTitle(task: { frontmatter: Record<string, unknown>; name: string }): string {
   return text(task.frontmatter.title) ?? task.name;
+}
+
+export function titleFromPath(path: string | undefined): string | undefined {
+  const filename = path?.split('/').pop();
+  if (!filename) return undefined;
+  return filename.endsWith('.md') ? filename.slice(0, -3) : filename;
+}
+
+/** The task's title as an execution recorded it: taskTitle, legacy taskName, or the note's file name. */
+export function executionTitle(entry: TaskLogEntry): string | undefined {
+  return text(entry.taskTitle) ?? text(entry.taskName) ?? titleFromPath(text(entry.taskPath));
 }

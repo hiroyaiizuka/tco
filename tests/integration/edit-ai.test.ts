@@ -163,7 +163,7 @@ describe('tco edit, AI-task options, through the command line', () => {
     it('still reports the written edit when today\'s board cannot be read, with a warning that says so', async () => {
       const taskId = (await tco('add', 'Digest', '--date', DAY, '--time', '9:05')).body.taskId as string;
       const services = await box.services();
-      jest.spyOn(services.taskLoaderService, 'loadTasksForDate').mockRejectedValue(new Error('Failed to parse day state file'));
+      jest.spyOn(services.taskLoaderService, 'loadDay').mockRejectedValue(new Error('Failed to parse day state file'));
       const log = jest.mocked(console.log);
       log.mockClear();
 

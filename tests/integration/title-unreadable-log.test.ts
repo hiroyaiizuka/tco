@@ -103,6 +103,7 @@ describe('title:<name> while the execution log is there but cannot be read (LEV-
   });
 
   it('goes by the log of the month of --date, not of today', async () => {
+    await box.remove('TaskChute/Task/Due.md');
     await box.write(snapshotOf(DAY), logged(DAY));
     await cut(OTHER_MONTH);
 
@@ -130,13 +131,15 @@ describe('title:<name> while the execution log is there but cannot be read (LEV-
     ['the log has nothing on the day', JSON.stringify({ taskExecutions: { [OTHER_MONTH]: [done(OTHER_MONTH)] } })],
     ['only the executions of another day are not a list', JSON.stringify({ taskExecutions: { '2026-02-01': 'x' } })],
     ['an execution of the day is not an object', JSON.stringify({ taskExecutions: { [DAY]: ['x', null] } })],
-  ])('chooses as before when %s', async (_case, content) => {
+  ])('chooses the one note of the name when %s', async (_case, content) => {
+    await box.remove('TaskChute/Task/Done.md');
     if (content !== undefined) await box.write(snapshotOf(DAY), content);
 
     expect(await box.show(TITLE, NOW)).toMatchObject(shown(DUE) as object);
   });
 
   it('counts the line of its own inbox that can be read, and passes over one that is not JSON', async () => {
+    await box.remove('TaskChute/Task/Done.md');
     await box.write(inboxOf(DAY), 'not JSON\n');
     expect(await box.show(TITLE, NOW)).toMatchObject(shown(DUE) as object);
 

@@ -1,6 +1,7 @@
 import type { DuplicatedInstance, TaskInstance } from '../types/index.js';
 import type { DayStateService } from './DayStateService.js';
 import type { SectionConfigService } from './SectionConfigService.js';
+import { isAnothersPlace } from './notesOfRecords.js';
 import { taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { applyOrders, boardState, duplicateOrders } from './TaskOrder.js';
@@ -80,6 +81,10 @@ export class TaskDuplicateService {
     const sourceEntry = source.isDuplicate === true
       ? dayState.duplicatedInstances.find(entry => entry.instanceId === source.instanceId)
       : undefined;
+    const loggedPath = sourceEntry?.originalPath ?? source.task.filePath;
+    const isTaken = isAnothersPlace(loggedPath, taskId, day.tasks);
+    const base = isTaken ? day.tasks.find(note => note.taskId === taskId) : source.task;
+    if (!base) throw new TcoError('not_found', `Task not found: ${taskId}`);
     // resolveDuplicateScheduleOptions: a duplicate of a duplicate keeps its times unless told otherwise.
     const scheduledTime = options.time ?? sourceEntry?.scheduledTime;
     const reminderTime = sourceEntry?.reminderTime;
@@ -91,7 +96,7 @@ export class TaskDuplicateService {
     const instanceId = generateDuplicateInstanceId(taskId, dateKey, now);
     const entry: DuplicatedInstance = {
       instanceId,
-      originalPath: sourceEntry?.originalPath ?? source.task.filePath,
+      originalPath: isTaken ? base.filePath : loggedPath,
       slotKey,
       originalSlotKey: source.slotKey,
       timestamp: createdMillis,
@@ -100,7 +105,7 @@ export class TaskDuplicateService {
       ...(scheduledTime !== undefined ? { scheduledTime } : {}),
       ...(reminderTime !== undefined ? { reminderTime } : {}),
     };
-    const task = withDuplicateOverrides(source.task, entry);
+    const task = withDuplicateOverrides(base, entry);
     const orders = duplicateOrders(instances, dayState, this.sectionConfig.getSlotKeys(), source, {
       task, instanceId, state: 'idle', slotKey, date: dateKey, createdMillis, isDuplicate: true,
     });
@@ -112,7 +117,7 @@ export class TaskDuplicateService {
 
     return {
       taskId,
-      title: displayTitle(source.task),
+      title: displayTitle(base),
       instanceId,
       sourceInstanceId: source.instanceId,
       date: dateKey,

@@ -1,22 +1,15 @@
-import type { RunningTaskRecord } from '../types/index.js';
+import type { RunningTaskRecord, TaskData } from '../types/index.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { FoundTask, TaskMutationService } from './TaskMutationService.js';
 import type { VaultService } from './VaultService.js';
 import { noteOfTimers, type TimerNote } from './runningNote.js';
+import { candidateDetails, describeTasks, hasUsableTaskId, type NamedTask, type TaskCandidate } from './taskCandidates.js';
 import { formatDate } from '../utils/date.js';
 import { isSafeString, isValidTaskId, MAX_TASK_NAME_LENGTH } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
-
-export interface TaskCandidate {
-  taskId: string;
-  title: string;
-  filePath?: string;
-  instanceId?: string;
-  date?: string;
-}
 
 export type ParsedTaskSelector =
   | { kind: 'id'; taskId: string } |
@@ -243,59 +236,30 @@ async function resolveTitle(
   const day = await services.taskLoaderService.loadDay(dateKey, now, { versions: true, strictLog: true });
 
   // The task's first note, as a command given its taskId finds: not always the one whose title matched.
-  const resolved = ({ taskId }: TaskCandidate): ResolvedTaskSelector => {
+  const resolved = (taskId: string): ResolvedTaskSelector => {
     const note = day.tasks.find(task => task.taskId === taskId);
     return { taskId, ...(note?.read ? { chosen: { taskId, filePath: note.filePath, frontmatter: note.frontmatter, read: note.read } } : {}) };
   };
 
-  // Stage 1: match tasks listed on the target date's board, deduplicated by taskId
-  const onDay = new Map<string, TaskCandidate>();
-  for (const inst of day.instances) {
-    const { task } = inst;
-    if (!task.taskId || !isValidTaskId(task.taskId)) continue;
-    const title = displayTitle(task);
-    if (title.normalize('NFC') !== query) continue;
-    if (!onDay.has(task.taskId)) {
-      onDay.set(task.taskId, { taskId: task.taskId, title, filePath: task.filePath });
-    }
+  const isMatch = (task: TaskData): boolean => displayTitle(task).normalize('NFC') === query;
+  // The notes due on any day, and the day's rows of tasks without a note, or under the name one had when it ran.
+  const matches = new Map<string, { task: TaskData; title: string }>();
+  for (const task of [...day.instances.map(row => row.task), ...day.tasks].filter(isMatch)) {
+    if (!hasUsableTaskId(task) || matches.has(task.taskId)) continue;
+    matches.set(task.taskId, { task: day.tasks.find(note => note.taskId === task.taskId) ?? task, title: displayTitle(task) });
   }
-  if (onDay.size === 1) {
-    const [only] = onDay.values();
-    return resolved(only);
-  }
-  if (onDay.size > 1) {
-    const candidates = [...onDay.values()];
-    throw new TcoError(
-      'ambiguous',
-      `Multiple tasks match title "${query}" on ${dateKey}: ${formatTitleCandidates(candidates)}. Specify a taskId.`,
-      { details: { candidates } },
-    );
-  }
+  const withoutId = day.tasks.filter(task => isMatch(task) && !hasUsableTaskId(task) && !task.notATask);
 
-  // Stage 2: fallback to all task notes in the task folder, deduplicated by taskId
-  const allNotes = new Map<string, TaskCandidate>();
-  for (const task of day.tasks) {
-    if (!task.taskId || !isValidTaskId(task.taskId)) continue;
-    const title = displayTitle(task);
-    if (title.normalize('NFC') !== query) continue;
-    if (!allNotes.has(task.taskId)) {
-      allNotes.set(task.taskId, { taskId: task.taskId, title, filePath: task.filePath });
-    }
-  }
-  if (allNotes.size === 1) {
-    const [only] = allNotes.values();
-    return resolved(only);
-  }
-  if (allNotes.size > 1) {
-    const candidates = [...allNotes.values()];
-    throw new TcoError(
-      'ambiguous',
-      `Multiple tasks match title "${query}": ${formatTitleCandidates(candidates)}. Specify a taskId.`,
-      { details: { candidates } },
-    );
-  }
+  if (matches.size === 0) throw new TcoError('not_found', `Task not found with title: "${query}"`);
+  const onDisk = new Set(day.tasks);
+  const named = [...matches.values()].map(({ task, title }): NamedTask => ({ task, title, gone: !onDisk.has(task) }));
+  if (named.length + withoutId.length === 1) return resolved([...matches.keys()][0]);
 
-  throw new TcoError('not_found', `Task not found with title: "${query}"`);
+  throw new TcoError(
+    'ambiguous',
+    `Multiple tasks match title "${query}": ${describeTasks([...named, ...withoutId.map(task => ({ task, title: displayTitle(task) }))])}. Specify a taskId.`,
+    { details: candidateDetails(named) },
+  );
 }
 
 function formatRunningCandidates(candidates: readonly TaskCandidate[], includeInstance: boolean): string {
@@ -304,8 +268,4 @@ function formatRunningCandidates(candidates: readonly TaskCandidate[], includeIn
       ? `"${c.title}" (${c.taskId}, instance ${c.instanceId})`
       : `"${c.title}" (${c.taskId})`))
     .join(', ');
-}
-
-function formatTitleCandidates(candidates: readonly TaskCandidate[]): string {
-  return candidates.map(c => `"${c.title}" (${c.taskId})`).join(', ');
 }

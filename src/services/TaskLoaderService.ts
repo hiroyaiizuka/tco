@@ -17,6 +17,8 @@ import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 import { frontmatterIsUtf8 } from '../utils/utf8.js';
 import { isMissing } from '../utils/unreadable.js';
 import { createdDay, readFileCreated } from './taskCreatedDay.js';
+import type { UndecidedRun } from './runsOfTasks.js';
+import { isPluginTaskFile } from '../utils/taskFile.js';
 
 /**
  * A note of the task folder as read: a task (with the top-level keys its values were read from, by gray-matter), a
@@ -40,11 +42,22 @@ export function taskWithRows(
 ): { task: TaskData; rows: TaskInstance[] } | null {
   const task = day.tasks.find(candidate => candidate.taskId === taskId && (filePath ?? candidate.filePath) === candidate.filePath);
   if (!task) return null;
-  const notePaths = new Set(day.tasks.map(candidate => candidate.filePath));
-  const rows = day.instances.filter(i =>
-    i.task.filePath === task.filePath || (i.task.taskId === taskId && !notePaths.has(i.task.filePath)));
-  return { task, rows };
+  return { task, rows: rowsOfNote(day, task) };
 }
+
+/** The rows of a note as taskWithRows gives them; those of a note without a taskId are the ones at its path. */
+export function rowsOfNote({ instances, tasks }: { instances: TaskInstance[]; tasks: TaskData[] }, note: TaskData): TaskInstance[] {
+  if (!note.taskId) return instances.filter(row => row.task.filePath === note.filePath);
+  const copies = new Set(tasks.filter(other => other.taskId === note.taskId && other.filePath !== note.filePath).map(other => other.filePath));
+  return instances.filter(row => row.task.taskId === note.taskId && !copies.has(row.task.filePath));
+}
+
+/**
+ * The plugin starts no scheduled AI task whose note it shows a started or finished run of today under, whichever task
+ * the run is of.
+ */
+export const isRunPlace = (day: { instances: readonly TaskInstance[]; othersRanAt: ReadonlySet<string> }, filePath: string): boolean =>
+  day.othersRanAt.has(filePath) || day.instances.some(row => row.state !== 'idle' && row.task.filePath === filePath);
 
 /**
  * TaskLoaderService - Heart of the `tco list` command.
@@ -76,21 +89,23 @@ export class TaskLoaderService {
   }
 
   /**
-   * The day's instances, every task note in the folder (due that day or not), and the day's executions and state they
-   * were built from. With `versions`, each task note holds the version read (TaskData.read), for a command that writes one.
+   * The day's instances, every task note in the folder (due that day or not), the day's executions and state they
+   * were built from, and the runs among them whose task the log does not tell (refuseUndecidedRun). With `versions`,
+   * each task note holds the version read (TaskData.read), for a command that writes one.
    * With `strictLog`, an execution log that is there but cannot be read throws (ExecutionLogService.loadMonth), for a
    * command that writes by what the log says was done, or a task chosen by its title; else the day is shown as if
    * nothing had been.
    */
   async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false }: { versions?: boolean; strictLog?: boolean } = {}): Promise<{
-    instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState;
+    instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
+    othersRanAt: Set<string>;
   }> {
     const dayState = await this.dayStateService.loadDay(dateKey);
     const tasks = await this.loadTaskNotes(versions);
 
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
-    const { instances, processedPaths } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
+    const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
     for (const task of tasks) {
       if (processedPaths.has(task.filePath)) continue;
@@ -109,7 +124,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return { instances, tasks, executions, dayState };
+    return { instances, tasks, executions, dayState, undecided, othersRanAt };
   }
 
   /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */
@@ -155,6 +170,7 @@ export class TaskLoaderService {
         ...(fileCreated ? { fileCreated } : {}),
         ...(marker.kind === 'marker' ? { externalMarker: marker.marker } : {}),
         ...(version ? { read: version } : {}),
+        ...(isOnlyAFile(read.task, raw) ? { notATask: true } : {}),
       };
       notes.push({ kind: 'task', filePath, marker, keys, task });
     }
@@ -337,4 +353,9 @@ export class TaskLoaderService {
       return displayTitle(a.task).localeCompare(displayTitle(b.task));
     });
   }
+}
+
+/** A taskId, a routine or a day (isDueOn) each makes a note one `tco list` can show. */
+function isOnlyAFile(task: TaskData, raw: string): boolean {
+  return !task.taskId && !task.isRoutine && !task.targetDate && !Number.isFinite(task.createdMillis) && !isPluginTaskFile(raw, task.frontmatter);
 }

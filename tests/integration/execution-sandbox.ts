@@ -6,6 +6,7 @@ import { createServices, type ServiceContainer } from '../../src/cli';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
 import { listCommand } from '../../src/commands/list';
+import { moveCommand } from '../../src/commands/move';
 import { commentCommand } from '../../src/commands/comment';
 import { reviewCommand } from '../../src/commands/review';
 import { showCommand } from '../../src/commands/show';
@@ -159,6 +160,10 @@ export class ExecutionSandbox {
     return this.capture(services => showCommand(services, taskId, { json: true, date }, now));
   }
 
+  move(taskId: string, from: string, date: string, now: Date): Promise<CommandRun> {
+    return this.capture(services => moveCommand(services, taskId, { json: true, from, date }, now));
+  }
+
   today(now: Date): Promise<CommandRun> {
     return this.capture(services => todayCommand(services, { json: true }, now));
   }
@@ -226,6 +231,10 @@ export class ExecutionSandbox {
   async write(relative: string, content: string): Promise<void> {
     await mkdir(dirname(this.path(relative)), { recursive: true });
     await writeFile(this.path(relative), content, 'utf-8');
+  }
+
+  async remove(relative: string): Promise<void> {
+    await rm(this.path(relative));
   }
 
   async writeJson(relative: string, value: unknown): Promise<void> {

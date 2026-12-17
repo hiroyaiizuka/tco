@@ -9,6 +9,7 @@ import { PARENT_TASK_KEY } from '../services/goalConfig.js';
 import { chooseTaskGoal, chooseTaskGoalAgain } from '../services/taskGoal.js';
 import { assertObsidianEditTarget, chooseParentTask, revalidateParentTaskChoice } from '../services/taskParent.js';
 import type { FoundTask } from '../services/TaskMutationService.js';
+import { isRunPlace } from '../services/TaskLoaderService.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { aiTaskNotice } from '../utils/aiTask.js';
 import type { AiEdit } from '../utils/aiTaskEdit.js';
@@ -110,17 +111,17 @@ async function autoRunWarning(services: ServiceContainer, result: EditResult, no
   const time = result.after.scheduledTime === null ? null : normalizeReminderTime(result.after.scheduledTime);
   if (!result.ai || !result.changed.includes('ai_task') || !time) return undefined;
   const fix = 'Clear the time with --no-time or move it with --time HH:mm now to avoid it.';
-  let rows: Array<{ state: string }>;
+  let willNotStart: boolean;
   try {
-    rows = (await services.taskLoaderService.loadTasksForDate(formatDate(now), now))
-      .filter(instance => instance.task.filePath === result.filePath);
+    const day = await services.taskLoaderService.loadDay(formatDate(now), now);
+    willNotStart = !day.instances.some(row => row.task.filePath === result.filePath) || isRunPlace(day, result.filePath);
   } catch {
     // The note is already written: say what may happen rather than report a failure.
     return `tco could not read today's board; if this task is on today and its scheduled_time ${time} has passed, ` +
       `the plugin may start the AI run within 60 seconds while Obsidian is open and Pro is enabled. ${fix}`;
   }
   // The plugin's run starts only when every row of the task today is idle (one started or done marks the day run).
-  if (rows.length === 0 || rows.some(row => row.state !== 'idle')) return undefined;
+  if (willNotStart) return undefined;
   const [hour, minute] = time.split(':').map(Number);
   if (hour * 60 + minute <= now.getHours() * 60 + now.getMinutes()) {
     return `This task has scheduled_time ${time} earlier than now; if Obsidian is open and Pro is enabled, ` +

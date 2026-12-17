@@ -3,11 +3,13 @@ import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import { canBeOf } from './notesOfRecords.js';
 import {
   resolveTaskDisplayTitle,
   type ProjectNoteSyncService,
   type ProjectNoteSyncWarning,
 } from './ProjectNoteSyncService.js';
+import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
@@ -168,7 +170,7 @@ export class CommentService {
 
   /**
    * Resolves the task note's frontmatter for project-note sync: reads `entry.taskPath`
-   * first, then falls back to `findTaskByTaskId` when the note was moved or deleted.
+   * first, then falls back to `findTaskByTaskId` when the note was moved or deleted, or another task's is there now.
    */
   private async taskNoteFor(
     entry: TaskLogEntry,
@@ -179,7 +181,7 @@ export class CommentService {
       const parsed = await this.frontmatterService.parseFrontmatter(taskPath)
         .then(note => note.data)
         .catch(() => null);
-      if (parsed) {
+      if (parsed && canBeOf(entry, { taskId: text(parsed.taskId) })) {
         return { filePath: taskPath, name: taskNoteName(taskPath), frontmatter: parsed };
       }
     }
@@ -205,10 +207,11 @@ export class CommentService {
   /**
    * The log entry of a done row `tco list` shows for the task that day (so not
    * one hidden or deleted on the board), found by the row's instanceId. Its stored values go back into the log, so
-   * a log that cannot be read is an error, not a day without it.
+   * a log that cannot be read is an error, not a day without it; and so is a run that may be another task's.
    */
   private async findExecution(taskId: string, dateKey: string, now: Date, instanceId?: string): Promise<TaskLogEntry> {
-    const { instances, executions } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
+    const { instances, executions, undecided } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
+    refuseUndecidedRun(undecided, taskId, dateKey, 'Leave its comment in Obsidian. --instance names another run of the task.', instanceId?.trim());
     const rows = instances.filter(inst => inst.state === 'done' && inst.task.taskId === taskId);
     const row = instanceId !== undefined
       ? rows.find(candidate => candidate.instanceId === instanceId.trim())
