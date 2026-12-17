@@ -53,11 +53,11 @@ export function rowsOfNote({ instances, tasks }: { instances: TaskInstance[]; ta
 }
 
 /**
- * The plugin starts no scheduled AI task at a path where a task ran or runs today, whichever task it was: it goes by
- * the path in the log, also for a task that has another path now.
+ * The plugin starts no scheduled AI task whose note it shows a started or finished run of today under, whichever task
+ * the run is of.
  */
-export const isRunPlace = (day: { instances: readonly TaskInstance[]; runPaths: ReadonlySet<string> }, filePath: string): boolean =>
-  day.runPaths.has(filePath) || day.instances.some(row => row.state !== 'idle' && row.task.filePath === filePath);
+export const isRunPlace = (day: { instances: readonly TaskInstance[]; othersRanAt: ReadonlySet<string> }, filePath: string): boolean =>
+  day.othersRanAt.has(filePath) || day.instances.some(row => row.state !== 'idle' && row.task.filePath === filePath);
 
 /**
  * TaskLoaderService - Heart of the `tco list` command.
@@ -98,14 +98,14 @@ export class TaskLoaderService {
    */
   async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false }: { versions?: boolean; strictLog?: boolean } = {}): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
-    runPaths: Set<string>;
+    othersRanAt: Set<string>;
   }> {
     const dayState = await this.dayStateService.loadDay(dateKey);
     const tasks = await this.loadTaskNotes(versions);
 
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
-    const { instances, processedPaths, undecided, runPaths } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
+    const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
     for (const task of tasks) {
       if (processedPaths.has(task.filePath)) continue;
@@ -124,7 +124,7 @@ export class TaskLoaderService {
     // Sort by order
     this.sortInstances(instances, dayState);
 
-    return { instances, tasks, executions, dayState, undecided, runPaths };
+    return { instances, tasks, executions, dayState, undecided, othersRanAt };
   }
 
   /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */

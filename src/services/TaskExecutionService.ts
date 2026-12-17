@@ -490,7 +490,9 @@ function ownTimer(records: RunningTaskRecord[], taskId: string, task?: TaskData)
 }
 
 const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string, movedFrom?: string): string =>
-  `If it is of ${taskId}, that one is already done. ${runOnceMore(taskId, boardDate, todayKey, movedFrom)}`;
+  `If it is of ${taskId}, that one is already done. ` + (boardDate === todayKey
+    ? runOnceMore(taskId, boardDate, todayKey, movedFrom)
+    : `To run it today, move it to today and start it there:\n  tco move ${taskId} --from ${boardDate} --date ${todayKey}\n  tco start ${taskId}`);
 
 /**
  * How to run a task again the day it already ran: the plugin's "Duplicate

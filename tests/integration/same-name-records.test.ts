@@ -281,6 +281,18 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect((await box.start(B, NOW, undefined, instanceId as string)).body).toMatchObject({ success: true, taskId: B, instanceId });
     });
 
+    it('tells how to start a task from a past day with a run that may be its', async () => {
+      await twoFolders({ date: '2026-03-09' }, { date: '2026-03-09' });
+      const entry = { ...run('10', 'Mtg', {}), recordedAt: '2026-03-09T00:00:00.000Z' };
+      await box.writeJson(`${LOG}/2026-03-tasks.json`, { taskExecutions: { '2026-03-09': [entry] } });
+
+      const { code: refusedWith, error } = await refusal(() => box.start(B, NOW, '2026-03-09'));
+      expect([refusedWith, error]).toEqual(['ambiguous', expect.stringContaining(`  tco move ${B} --from 2026-03-09 --date ${DAY}\n  tco start ${B}`)]);
+
+      expect((await box.move(B, '2026-03-09', DAY, NOW)).body).toMatchObject({ success: true });
+      expect((await box.start(B, NOW)).body).toMatchObject({ success: true, taskId: B });
+    });
+
     it('says that a task is on another day, and not that a run of this one may be its', async () => {
       await twoFolders({ date: '2026-03-09' });
       await putRuns(run('10', 'Mtg', {}));
@@ -404,12 +416,13 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
     });
 
     it.each([
-      ['a deleted task', undefined],
-      ['a task moved to another folder since', 'zzz/Mtg.md'],
-    ])('does not schedule an AI task, nor say that it will run, where %s ran today: the plugin goes by the path', async (_what, moved) => {
+      ['a deleted task', undefined, 'Mtg.md'],
+      ['a task moved to another folder since', 'zzz/Mtg.md', 'Mtg.md'],
+      ['a deleted task, logged without its path,', undefined, undefined],
+    ])('does not schedule an AI task, nor say that it will run, where %s ran today: the plugin goes by the place', async (_what, moved, loggedPath) => {
       if (moved) await put({ path: moved, id: B });
       await put({ path: 'Mtg.md', id: A, fields: AI });
-      await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
+      await putRuns(run('10', 'Mtg', { id: B, path: loggedPath }));
       const { code: refusedWith, error } = await refusal(() => box.aiSchedule(A, NOW, '21:00'));
       expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('Another task ran today at the path Mtg has now')]);
       await put({ path: 'Mtg.md', id: A, fields: AI });
@@ -422,6 +435,15 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       const { success, warning } = JSON.parse(stdout) as Entry;
       expect(success).toBe(true);
       expect(warning ?? '').not.toContain('will start the AI run');
+    });
+
+    it('schedules an AI task, as before, when the run that does not show under it is its own', async () => {
+      await put({ path: 'A.md', id: A, title: 'Same', fields: AI });
+      await putRuns(run('09', 'Same', {}), run('10', 'Same', { path: 'A.md' }));
+      expect(await rows()).toContainEqual([A, 'A.md', 'idle']);
+
+      expect((await box.text(services => todayCommand(services, { json: true }, NOW))).stderr).toBe('');
+      expect((await box.aiSchedule(A, NOW, '21:00')).body).toMatchObject({ success: true, taskId: A });
     });
 
     it('gives the run to the task, not to a file of its name that is no task', async () => {

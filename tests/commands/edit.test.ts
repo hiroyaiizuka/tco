@@ -26,7 +26,7 @@ function services(result?: Partial<EditResult>, goalsOn = true) {
   const edit = jest.fn().mockResolvedValue({
     taskId: TASK_ID, filePath: 'TaskChute/Task/old.md', changed: [], before: FIELDS, after: FIELDS, ai: null, ...result,
   });
-  const loadDay = jest.fn().mockResolvedValue({ instances: [], runPaths: new Set() });
+  const loadDay = jest.fn().mockResolvedValue({ instances: [], othersRanAt: new Set() });
   const goalService = { isEnabled: () => goalsOn, loadGoalNotes: async () => GOALS };
   const taskMutationService = {
     findTaskByTaskId: jest.fn(async (id: string) => (id === TASK_ID ? FOUND : null)),

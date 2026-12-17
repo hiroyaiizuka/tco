@@ -43,6 +43,16 @@ const taskOfNote = (note: TaskData): string => note.taskId || note.filePath;
 const pathInInstanceId = (entry: TaskLogEntry): string | undefined =>
   text(text(entry.instanceId)?.match(/^(.*)_\d{4}-\d{2}-\d{2}_/)?.[1]);
 
+/**
+ * The note the plugin shows the run under (loadTasksForContext), whatever its taskId: the one at the run's path, or else
+ * the first of its name, unless the run has both a taskId and a path.
+ */
+export function noteShownByPlugin(entry: TaskLogEntry, notes: readonly TaskData[]): TaskData | undefined {
+  const path = text(entry.taskPath) ?? pathInInstanceId(entry);
+  return notes.find(note => note.filePath === path) ??
+    (path && text(entry.taskId) ? undefined : notes.find(note => note.name === executionTitle(entry)));
+}
+
 const loggedTask = (taskPath: string | undefined, title: string, taskId: string | undefined): TaskData =>
   ({ filePath: taskPath ?? `${title}.md`, frontmatter: {}, name: title, taskId });
 
@@ -104,10 +114,9 @@ function ownerOfRun({ title, taskId, taskPath, owner }: Recorded): NamedTask {
 }
 
 function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
-  const path = taskPath ?? pathInInstanceId(entry);
-  const note = notes.find(candidate => candidate.filePath === path) ?? notes.find(candidate => candidate.name === title);
+  const note = noteShownByPlugin(entry, notes);
   const mayBeOf = note && !owners.some(({ task }) => taskOfNote(task) === taskOfNote(note)) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
-  return { entry, task: note ?? loggedTask(path, title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
+  return { entry, task: note ?? loggedTask(taskPath ?? pathInInstanceId(entry), title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
 }
 
 /**
