@@ -44,7 +44,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
-| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば、下の「実行ログを読めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
+| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
 ### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
@@ -69,6 +69,15 @@ tco move tc-task-xxx --date tomorrow --json
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（実行ログを読めない間も、たいてい見られます。フォルダの権限が無くて `tco today` も `io_error` の時は、次の「比べられない」と同じに扱います）、打ち直す前にもう一度見ます。
   - 最初に打った時の中身が分からず、比べられない。
 - 同じ `error` が出る間は、`tco list`・`tco today`・`tco log` に終えた実行が無くても、「終えていない」と決めません。
+
+### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
+
+その月の `YYYY-MM-state.json` が壊れている・形が違う・読めないため、何も書かずに止まっています。
+
+- `error` に出た状態ファイルを消したり、自分で書き直したりしません。一時削除・複製・コメント・時間帯の上書きがそこにあります。
+- 同期や Obsidian の書きかけを読んだだけなら、少し待って `tco doctor --json` で `state-json` が `ok: true` に戻ったか確かめます。戻らなければ、`error` のファイルパスと箇所を本人に伝えて修復を待ちます。
+- `tco doctor` が見るのは今月のファイルだけです。`error` の `YYYY-MM-state.json` が今月の物でない時は、壊れたままでも `ok: true` と出ます。その時は、読むだけの `tco list <その月の日付> --json`（例：`2026-02-state.json` なら `tco list 2026-02-01 --json`）で確かめます。同じ `io_error` が出なければ直っています。
+- `tco stop <taskId>` が `Cannot tell whether a running timer` で止まった時は、動いているタイマーが本人の行か複製かを見分けられない状態です。`error` に並ぶ各候補の表示名・`instanceId`・開始時刻を本人に見せ、どれを止めるか確認できたら `tco stop <taskId> --instance <instanceId> --json`（動いているのがその 1 件だけなら `tco stop running --json`）で止められます（状態ファイルが読めないままでも止まり、壊れたファイルには触れません）。
 
 ### 終えた実行が、どのタスクの物か決められない時（`error` が `The run of` で始まる `ambiguous`）
 
