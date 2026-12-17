@@ -403,7 +403,11 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await code(() => box.aiSchedule(B, NOW, '21:30'))).toBe('ambiguous');
     });
 
-    it('does not schedule an AI task, nor say that it will run, where a deleted task ran today: the plugin goes by the path', async () => {
+    it.each([
+      ['a deleted task', undefined],
+      ['a task moved to another folder since', 'zzz/Mtg.md'],
+    ])('does not schedule an AI task, nor say that it will run, where %s ran today: the plugin goes by the path', async (_what, moved) => {
+      if (moved) await put({ path: moved, id: B });
       await put({ path: 'Mtg.md', id: A, fields: AI });
       await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
       const { code: refusedWith, error } = await refusal(() => box.aiSchedule(A, NOW, '21:00'));

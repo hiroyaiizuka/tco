@@ -325,7 +325,7 @@ export class TodayService {
         : rows.some(r => r.state === 'done')
           ? 'done'
           : 'idle';
-      if (state === 'idle' && isRunPlace(day.instances, task.filePath)) {
+      if (state === 'idle' && isRunPlace(day, task.filePath)) {
         onAiRunWarning?.(`Warning: another task ran today at the path ${displayTitle(task)} has now (${task.filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
       }
 

@@ -56,7 +56,7 @@ export class AiScheduleService {
     if (rows.some(row => row.state !== 'idle')) {
       throw new TcoError('conflict', `${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
     }
-    if (isRunPlace(day.instances, filePath)) {
+    if (isRunPlace(day, filePath)) {
       throw new TcoError('conflict', `Another task ran today at the path ${title} has now (${filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
     }
     const routine = task.isRoutine === true;

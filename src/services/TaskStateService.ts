@@ -51,7 +51,8 @@ export function isInstanceVisible(instanceId: string, path: string, taskId: stri
 /**
  * One done row per visible execution, under the task it is of (runsOfTasks.ts). A note with one is listed only through
  * those rows (no idle row), which is what `processedPaths` returns. `undecided` holds the runs whose task the
- * log does not tell: a command that writes by the rows asks refuseUndecidedRun first.
+ * log does not tell: a command that writes by the rows asks refuseUndecidedRun first. `runPaths` are the paths the
+ * log gives for the rows, where another note may be now (isRunPlace).
  */
 export function buildDoneInstances(
   executions: TaskLogEntry[],
@@ -59,10 +60,11 @@ export function buildDoneInstances(
   dateKey: string,
   dayState: DayState,
   sectionConfig: SectionConfigService,
-): { instances: TaskInstance[]; processedPaths: Set<string>; undecided: UndecidedRun[] } {
+): { instances: TaskInstance[]; processedPaths: Set<string>; undecided: UndecidedRun[]; runPaths: Set<string> } {
   const instances: TaskInstance[] = [];
   const processedPaths = new Set<string>();
   const undecided: UndecidedRun[] = [];
+  const runPaths = new Set<string>();
 
   for (const { entry, task, note, mayBeOf } of tasksOfRuns(executions, tasks)) {
     const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
@@ -85,8 +87,10 @@ export function buildDoneInstances(
       ...reviewOf(entry),
     });
     if (note) processedPaths.add(note.filePath);
+    const loggedPath = text(entry.taskPath);
+    if (loggedPath) runPaths.add(loggedPath);
   }
-  return { instances, processedPaths, undecided };
+  return { instances, processedPaths, undecided, runPaths };
 }
 
 /** Plugin RunningTasksService.restoreForDate › isHiddenRecord. */
