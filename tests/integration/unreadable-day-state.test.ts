@@ -365,6 +365,49 @@ describe('a day state file that has the wrong shape or cannot be read (LEV-569)'
       expect(err).toContain('10:15:00');
     });
 
+    it('lists both a taskId duplicate and a path-matched timer without taskId when state cannot be read', async () => {
+      await box.write(DAILY_PATH, (await box.readText(DAILY_PATH)).replace('taskId:', 'title: "朝のレビュー"\ntaskId:'));
+      await seedRunning([
+        {
+          date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH,
+          startTime: at(DAY, '09:00:00').toISOString(), slotKey: '8:00-12:00', instanceId: OBSIDIAN_ID,
+        },
+        {
+          date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH,
+          startTime: at(DAY, '10:15:00').toISOString(), slotKey: '8:00-12:00', instanceId: DUP_ID, taskId: DAILY,
+        },
+      ]);
+      await box.write(STATE, '{"days":');
+      const before = await box.files();
+
+      const stopped = await box.stop(DAILY, stopAt);
+
+      expect(stopped.exitCode).toBe(1);
+      expect(stopped.body).toMatchObject({ success: false, code: 'io_error' });
+      const err = String(stopped.body.error);
+      expect(err).toContain('朝のレビュー');
+      expect(err).toContain(DUP_ID);
+      expect(err).toContain('10:15:00');
+      expect(err).toContain(OBSIDIAN_ID);
+      expect(err).toContain('09:00:00');
+      expect(await box.files()).toEqual(before);
+    });
+
+    it('does not stop another taskId timer at the same path when state is readable', async () => {
+      await seedRunning([{
+        date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH,
+        startTime: startAt.toISOString(), slotKey: '8:00-12:00',
+        instanceId: OBSIDIAN_ID, taskId: 'tc-task-other-999',
+      }]);
+      const before = await box.files();
+
+      const stopped = await box.stop(DAILY, stopAt);
+
+      expect(stopped.exitCode).toBe(1);
+      expect(stopped.body).toMatchObject({ success: false, code: 'conflict' });
+      expect(await box.files()).toEqual(before);
+    });
+
     it('still stops a tco-started own timer (<taskId>::<date>) and leaves the broken state file untouched', async () => {
       const broken = JSON.stringify({ days: [1, 2, 3], metadata: { version: '1.0', lastUpdated: 'x' } });
       await box.start(DAILY, startAt);

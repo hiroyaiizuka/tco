@@ -145,7 +145,7 @@ describe('the month\'s day state file has the wrong shape or cannot be read (CLI
   });
 
   it.each([
-    ['running', (dupId: string) => ['stop', 'running', ...(dupId ? [] : [])]],
+    ['running', () => ['stop', 'running']],
     ['running --instance', (dupId: string) => ['stop', 'running', '--instance', dupId]],
   ])('still stops a running duplicate via tco stop %s while state has the wrong shape, leaving the file untouched', (_label, makeArgs) => {
     const dupId = box.json<{ instanceId: string }>('duplicate', taskId).body.instanceId;
