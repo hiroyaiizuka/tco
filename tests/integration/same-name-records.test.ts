@@ -246,6 +246,20 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
         .toEqual([[A, `${A}::${DAY}`], [B, 'dup-b']]);
     });
 
+    it('leaves a duplicate of a task on its day when the new task at its place is moved', async () => {
+      await put({ path: 'Mtg.md', id: A });
+      const entry = { originalPath: T('Mtg.md'), slotKey: 'none', timestamp: 1, createdMillis: 1 };
+      await putDay({ duplicatedInstances: [
+        { ...entry, instanceId: 'dup-a', originalTaskId: A }, { ...entry, instanceId: 'dup-b', originalTaskId: B }, { ...entry, instanceId: 'dup-old' },
+      ] });
+
+      expect((await box.move(A, DAY, '2026-03-11', NOW)).body).toMatchObject({ success: true });
+
+      const { days } = await box.readJson<{ days: Record<string, { duplicatedInstances: Entry[] }> }>(`${LOG}/2026-03-state.json`);
+      const left = (day: string): unknown[] => days[day].duplicatedInstances.map(one => one.instanceId);
+      expect([left(DAY), left('2026-03-11')]).toEqual([['dup-b'], ['dup-a', 'dup-old']]);
+    });
+
     it('takes --instance for a run that is known to be of the task, and not for the other', async () => {
       await twoFolders();
       await putRuns(run('09', 'Mtg', { id: A, path: 'aaa/Mtg.md' }), run('10', 'Mtg', {}));
