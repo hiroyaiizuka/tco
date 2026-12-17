@@ -60,9 +60,9 @@ const TASKS: Task[] = [
   ] },
   { key: 'gone-path-no-note', runs: [{ path: 'nowhere.md', title: 'nowhere', id: null, hour: '06', instanceId: 'nowhere-run' }] },
   { key: 'note-without-id', path: 'plain-note.md', noId: true, runs: [{ path: 'plain-note.md', title: 'plain-note', hour: '06' }] },
-  { key: 'note-without-id-id-only', path: 'no-id.md', noId: true, runs: [{ path: null, title: 'no-id', hour: '06' }] },
-  { key: 'note-without-id-titled', path: 'no-id-file.md', title: 'No id', noId: true, runs: [{ path: null, title: 'No id', hour: '06' }] },
-  { key: 'note-without-id-moved', path: 'to/no-id-moved.md', noId: true, runs: [{ path: 'from/no-id-moved.md', title: 'no-id-moved', hour: '06' }] },
+  { key: 'note-without-id-id-only', path: 'no-id.md', noId: true, runs: [{ path: null, title: 'no-id', id: null, hour: '06', instanceId: 'no-id-run' }] },
+  { key: 'note-without-id-titled', path: 'no-id-file.md', title: 'No id', noId: true, runs: [{ path: null, title: 'No id', id: null, hour: '06', instanceId: 'no-id-titled-run' }] },
+  { key: 'note-without-id-moved', path: 'to/no-id-moved.md', noId: true, runs: [{ path: 'from/no-id-moved.md', title: 'no-id-moved', id: null, hour: '06', instanceId: 'no-id-moved-run' }] },
   { key: 'routine', path: 'routine.md', fields: ['isRoutine: true', 'routine_type: daily', 'scheduled_time: "07:00"'], runs: [
     { path: 'routine.md', title: 'routine', hour: '07' }, { path: 'routine.md', title: 'routine', hour: '07', day: YESTERDAY },
   ] },

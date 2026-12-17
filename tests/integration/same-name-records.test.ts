@@ -288,8 +288,10 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       await twoFolders({ date: '2026-03-09' }, { date: '2026-03-09' });
       await putRuns(run('10', 'Mtg', {}));
 
-      const { code: refusedWith, error } = await refusal(() => box.start(B, NOW, '2026-03-09'));
-      expect([refusedWith, error]).toEqual(['ambiguous', expect.stringContaining(`  tco move ${B} --from 2026-03-09 --date ${DAY}\n  tco duplicate ${B}\n`)]);
+      for (const id of [A, B]) {
+        const { code: refusedWith, error } = await refusal(() => box.start(id, NOW, '2026-03-09'));
+        expect([refusedWith, error]).toEqual(['ambiguous', expect.stringContaining(`  tco move ${id} --from 2026-03-09 --date ${DAY}\n  tco duplicate ${id}\n`)]);
+      }
 
       expect((await box.move(B, '2026-03-09', DAY, NOW)).body).toMatchObject({ success: true });
       const { instanceId } = (await box.duplicate(B, NOW)).body;
@@ -329,7 +331,7 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
 
     it('names a task with two notes once', async () => {
       await twoFolders();
-      await put({ path: 'x.md', id: A, title: 'Mtg' });
+      await put({ path: '000.md', id: A, title: 'Mtg' });
       await putRuns(run('10', 'Mtg', {}));
 
       const { candidates } = await refusal(() => box.reset(B, NOW));
@@ -490,6 +492,109 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       await putRuns(run('10', 'Mtg', { id: B, path: 'zzz/Mtg.md' }));
 
       expect(await rows()).toEqual([[B, 'zzz/Mtg.md', 'done']]);
+    });
+
+    it('keeps a deleted task apart from a note without a taskId at another path, both finished', async () => {
+      await put({ path: 'A.md', title: 'Same' });
+      await putRuns(
+        run('09', 'Same', { id: B, path: 'B.md' }),
+        run('10', 'Same', { path: 'A.md', instanceId: `${T('A.md')}_${DAY}_1` }),
+      );
+
+      expect(await rows()).toEqual([[B, 'B.md', 'done'], [null, 'A.md', 'done']]);
+      expect((await box.review(B, NOW, { comment: 'NEW' })).body).toMatchObject({ success: true, taskId: B, instanceId: `${B}::${DAY}` });
+      expect(await logged()).toEqual({ '09': 'NEW', '10': 'comment 10' });
+
+      await putDay({ deletedInstances: [{ path: T('B.md'), taskId: B, instanceId: `${B}::${DAY}`, deletionType: 'temporary', deletedAt: 1 }] });
+      expect(await code(() => box.reset(B, NOW))).toBe('conflict');
+      expect(await logged()).toEqual({ '09': 'NEW', '10': 'comment 10' });
+    });
+
+    it('keeps a deleted task apart from an idle note without a taskId in another folder', async () => {
+      await put({ path: 'aaa/Mtg.md' });
+      await putRuns(run('09', 'Mtg', { id: B, path: 'zzz/Mtg.md' }));
+
+      expect(await rows()).toEqual([[B, 'zzz/Mtg.md', 'done'], [null, 'aaa/Mtg.md', 'idle']]);
+      expect((await box.review(B, NOW, { comment: 'NEW' })).body).toMatchObject({ success: true, taskId: B });
+      expect((await box.reset(B, NOW)).body).toMatchObject({ success: true, was: 'done' });
+      expect(await logged()).toEqual({});
+    });
+
+    it('keeps the taskId of a deleted task when a non-task file shares its name', async () => {
+      await box.write(T('aaa/Mtg.md'), '# Notes of a meeting\n');
+      await putRuns(run('09', 'Mtg', { id: B, path: 'zzz/Mtg.md' }));
+
+      expect(await rows()).toEqual([[B, 'zzz/Mtg.md', 'done']]);
+      expect((await box.review(B, NOW, { comment: 'NEW' })).body).toMatchObject({ success: true, taskId: B });
+      expect((await box.reset(B, NOW)).body).toMatchObject({ success: true, was: 'done' });
+      expect(await logged()).toEqual({});
+    });
+
+    it('leaves a non-task file out of the ambiguous error candidates', async () => {
+      await box.write(T('aaa/Mtg.md'), '# Notes of a meeting\n');
+      await put({ path: 'bbb/Mtg.md', id: B });
+      await put({ path: 'ccc/Mtg.md', id: 'tc-task-cccc-1' });
+      await putRuns(run('10', 'Mtg', {}));
+
+      const { code: refusedWith, error, candidates } = await refusal(() => box.reset(B, NOW));
+      expect(refusedWith).toBe('ambiguous');
+      expect(error).not.toContain('aaa/Mtg.md');
+      expect(error).not.toContain('no taskId');
+      expect((candidates as Entry[]).map(one => one.taskId).sort()).toEqual([B, 'tc-task-cccc-1']);
+    });
+
+    it('refuses when no note has the name now, even if an undecided run attaches via instanceId path', async () => {
+      const C = 'tc-task-cccc-1';
+      await put({ path: 'A.md', id: A, title: 'New Title' });
+      await putRuns(
+        run('08', 'Mtg', { id: B, path: 'B.md' }),
+        run('09', 'Mtg', { id: C, path: 'C.md' }),
+        run('10', 'Mtg', { instanceId: `${T('A.md')}_${DAY}_1700000000000_abc` }),
+      );
+
+      expect(await code(() => box.review(A, NOW, { comment: 'NEW' }))).toBe('ambiguous');
+      expect(await code(() => box.reset(A, NOW))).toBe('ambiguous');
+      expect(await logged()).toEqual({ '08': 'comment 08', '09': 'comment 09', '10': 'comment 10' });
+    });
+
+    it('refuses when both tasks were renamed after running and a name-only run remains', async () => {
+      const C = 'tc-task-cccc-1';
+      await put({ path: 'Mtg-B.md', id: B });
+      await put({ path: 'Mtg-C.md', id: C });
+      await putRuns(
+        run('08', 'Mtg', { id: B, path: 'aaa/Mtg.md', instanceId: 'run-08' }),
+        run('09', 'Mtg', { id: C, path: 'zzz/Mtg.md', instanceId: 'run-09' }),
+        run('10', 'Mtg', {}),
+      );
+
+      expect(await code(() => box.review(B, NOW, { comment: 'NEW' }))).toBe('ambiguous');
+      expect(await code(() => box.reset(B, NOW))).toBe('ambiguous');
+      expect(await code(() => box.start(B, NOW))).toBe('ambiguous');
+      expect((await box.review(B, NOW, { comment: 'NEW', instance: 'run-08' })).body).toMatchObject({ success: true });
+      expect((await box.reset(B, NOW, { instance: 'run-08' })).body).toMatchObject({ success: true, was: 'done' });
+    });
+
+    it('treats a note without a taskId at the run path as the same task, not an undecided second task', async () => {
+      await put({ path: 'Mtg.md' });
+      await putRuns(
+        run('09', 'Mtg', { id: A, path: 'Mtg.md' }),
+        run('10', 'Mtg', {}),
+      );
+
+      expect(await rows()).toEqual([[null, 'Mtg.md', 'done'], [null, 'Mtg.md', 'done']]);
+      expect(await code(() => box.review(A, NOW, { comment: 'NEW' }))).toBe('not_found');
+    });
+
+    it('groups NFC and NFD titles in the log together when deciding undecided runs', async () => {
+      await put({ path: 'aaa/が.md', id: A });
+      await putRuns(
+        run('09', 'か\u3099', { id: B, path: 'zzz/が.md' }),
+        run('10', 'が', {}),
+      );
+
+      expect(await code(() => box.review(A, NOW, { comment: 'NEW' }))).toBe('ambiguous');
+      expect(await code(() => box.reset(A, NOW))).toBe('ambiguous');
+      expect(await logged()).toEqual({ '09': 'comment 09', '10': 'comment 10' });
     });
   });
 });

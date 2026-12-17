@@ -392,7 +392,9 @@ export class TaskExecutionService {
   private async assertFreeToday(taskId: string, instanceId: string, boardDate: string, todayKey: string, now: Date): Promise<void> {
     const { instances, executions, undecided } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
     const own = instances.filter(inst => inst.task.taskId === taskId);
-    const advice = { movedFrom: own.length > 0 ? undefined : boardDate, waiting: waitingDuplicate(own) };
+    const undecidedIds = new Set(undecided.map(run => run.instanceId));
+    const decidedOwn = own.filter(inst => !undecidedIds.has(inst.instanceId));
+    const advice = { movedFrom: decidedOwn.length > 0 ? undefined : boardDate, waiting: waitingDuplicate(own) };
     const rows = own.filter(inst => inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);

@@ -4,10 +4,10 @@ import { text } from '../utils/logKeys.js';
 /** What a run in the log or a row of the day says of its task. */
 export type TaskRecord = Pick<TaskLogEntry, 'taskPath' | 'taskId'>;
 
-/** Whether the record may be of the note: not when each has a taskId and they differ, whatever the path or the name. */
-export function canBeOf(record: { readonly taskId?: unknown }, note: Pick<TaskData, 'taskId'>): boolean {
+/** Whether the record may be of the note: not when each has a taskId and they differ, nor when a taskId record meets a non-task file. */
+export function canBeOf(record: { readonly taskId?: unknown }, note: Pick<TaskData, 'taskId' | 'notATask'>): boolean {
   const recorded = text(record.taskId);
-  return !recorded || !note.taskId || recorded === note.taskId;
+  return !recorded || (!note.notATask && (!note.taskId || recorded === note.taskId));
 }
 
 /** Whether another task's note is now at a path this task was saved with: the plugin goes by that path. */

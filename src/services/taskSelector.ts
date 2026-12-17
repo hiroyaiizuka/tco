@@ -253,9 +253,7 @@ async function resolveTitle(
   if (matches.size === 0) throw new TcoError('not_found', `Task not found with title: "${query}"`);
   const onDisk = new Set(day.tasks);
   const named = [...matches.values()].map(({ task, title }): NamedTask => ({ task, title, gone: !onDisk.has(task) }));
-  // One taskId without a note and one note without a taskId: nothing says that they are two tasks (as in runsOfTasks).
-  const isOneNote = named.length === 1 && named[0].gone && withoutId.length === 1 && !withoutId[0].taskId;
-  if (named.length + withoutId.length === 1 || isOneNote) return resolved([...matches.keys()][0]);
+  if (named.length + withoutId.length === 1) return resolved([...matches.keys()][0]);
 
   throw new TcoError(
     'ambiguous',

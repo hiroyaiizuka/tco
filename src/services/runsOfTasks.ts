@@ -67,36 +67,38 @@ export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly
   const byTitle = new Map<string, Recorded[]>();
   executions.forEach((entry, index) => {
     const title = executionTitle(entry) ?? 'Untitled task';
+    const key = title.normalize('NFC');
     const run = { entry, title, taskId: text(entry.taskId), taskPath: text(entry.taskPath), owner: owners[index] };
-    byTitle.set(title, [...byTitle.get(title) ?? [], run]);
+    byTitle.set(key, [...byTitle.get(key) ?? [], run]);
   });
-  const taskOfRun = ({ taskId, owner }: Recorded): string | undefined => taskId ?? (owner && taskOfNote(owner));
-  const noted = new Set(notes.map(taskOfNote));
+  const taskOfRun = ({ taskId, owner }: Recorded): string | undefined => (owner && taskOfNote(owner)) ?? taskId;
 
-  return [...byTitle].flatMap(([title, runs]) => {
-    const named = notes.filter(note => isNamed(note, title));
-    const tasks = new Set([...named.map(taskOfNote), ...runs.map(taskOfRun).filter(task => task !== undefined)]);
-    // One note without a taskId and one taskId without a note: nothing says that they are two tasks.
-    const isOneNote = named.some(note => !note.taskId) && [...tasks].some(task => !noted.has(task));
-    if (tasks.size <= (isOneNote ? 2 : 1)) return runsOfOneTask(title, runs, notes);
+  return [...byTitle].flatMap(([titleKey, runs]) => {
+    const named = notes.filter(note => !note.notATask && isNamed(note, titleKey));
+    const distinctIds = new Set(runs.map(run => run.taskId).filter(id => id !== undefined));
+    const tasks = new Set([
+      ...named.map(taskOfNote),
+      ...runs.map(taskOfRun).filter(task => task !== undefined),
+      ...(distinctIds.size > 1 ? distinctIds : []),
+    ]);
+    if (tasks.size <= 1) return runsOfOneTask(runs, notes);
     const owners = new Map<string, NamedTask>();
-    for (const note of named.filter(one => !one.notATask && !owners.has(taskOfNote(one)))) owners.set(taskOfNote(note), { task: note, title: displayTitle(note) });
-    // Without a note of the name no command reaches the run, so the tasks only the log has count beside one.
-    if (owners.size > 0) {
-      for (const run of runs) {
-        const task = taskOfRun(run);
-        if (task !== undefined && !owners.has(task) && !(run.owner && owners.has(taskOfNote(run.owner)))) owners.set(task, ownerOfRun(run));
-      }
+    for (const note of named) {
+      if (!owners.has(taskOfNote(note))) owners.set(taskOfNote(note), { task: note, title: displayTitle(note) });
+    }
+    for (const run of runs) {
+      const task = taskOfRun(run);
+      if (task !== undefined && !owners.has(task)) owners.set(task, ownerOfRun(run));
     }
     return runs.map(run => (taskOfRun(run) === undefined ? runByName(run, notes, [...owners.values()]) : runOfKnownTask(run)));
   });
 }
 
-function runsOfOneTask(title: string, runs: Recorded[], notes: readonly TaskData[]): TaskRun[] {
+function runsOfOneTask(runs: Recorded[], notes: readonly TaskData[]): TaskRun[] {
   const [first] = runs;
   const taskId = runs.find(run => run.taskId)?.taskId;
-  const note = notes.find(candidate => canBeOf({ taskId }, candidate) && (candidate.filePath === first.taskPath || candidate.name === title));
-  const task = note ?? loggedTask(first.taskPath, title, first.taskId);
+  const note = notes.find(candidate => canBeOf({ taskId }, candidate) && (candidate.filePath === first.taskPath || candidate.name === first.title));
+  const task = note ?? loggedTask(first.taskPath, first.title, first.taskId);
   return runs.map(({ entry }) => ({ entry, task, note }));
 }
 
@@ -115,8 +117,10 @@ function ownerOfRun({ title, taskId, taskPath, owner }: Recorded): NamedTask {
 
 function runByName({ entry, title }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
   const note = noteShownByPlugin(entry, notes);
-  const mayBeOf = note && !owners.some(({ task }) => taskOfNote(task) === taskOfNote(note)) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
-  return { entry, task: note ?? loggedTask(loggedPath(entry), title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
+  const mayBeOf = note && !note.notATask && !owners.some(({ task }) => taskOfNote(task) === taskOfNote(note))
+    ? [...owners, { task: note, title: displayTitle(note) }]
+    : owners;
+  return { entry, task: note ?? loggedTask(loggedPath(entry), title, undefined), note, ...(mayBeOf.length > 1 ? { mayBeOf } : {}) };
 }
 
 /**

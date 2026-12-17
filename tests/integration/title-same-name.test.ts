@@ -134,6 +134,22 @@ describe('title:<name> of tasks that share the name (LEV-584)', () => {
     expect(await refusal()).toMatchObject({ code: 'ambiguous', candidates: [same(A, 'gone.md')] });
   });
 
+  it.each<[what: string, date: string]>([
+    ['on another day', '2026-03-21'],
+    ['on the same day', DAY],
+  ])('counts a finished task without a note apart from a note without a taskId %s', async (_what, date) => {
+    await put('aaa/A.md', 'title: Same', on(date));
+    await box.writeJson(`${LOG}/2026-03-tasks.json`, { taskExecutions: { [DAY]: [{
+      taskTitle: 'Same', taskPath: T('zzz/B.md'), taskId: B, instanceId: `${B}::${DAY}`, startTime: '09:00:00', stopTime: '09:30:00', isCompleted: true, executionComment: 'B comment',
+    }] } });
+
+    const { code, error, candidates } = await refusal();
+    expect([code, candidates]).toEqual(['ambiguous', [same(B, 'zzz/B.md')]]);
+    expect(error).toContain(`"Same" (no taskId, ${T('aaa/A.md')}, planned for ${date})`);
+    expect((await box.review('title:Same', NOW, { comment: 'WRONG' })).body).toMatchObject({ success: false, code: 'ambiguous' });
+    expect((await box.reset('title:Same', NOW)).body).toMatchObject({ success: false, code: 'ambiguous' });
+  });
+
   it('refuses the task an option names, and the task of another day by its taskId is taken', async () => {
     await put('A.md', `taskId: ${A}`, 'title: Same', on(DAY));
     await put('sub/B.md', `taskId: ${B}`, 'title: Same', on('2026-03-21'));

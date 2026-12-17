@@ -18,6 +18,8 @@ src/
 │   ├─ DayStateService      月ごとの日次状態 JSON
 │   ├─ TaskLoaderService / RoutineService / SectionConfigService   その日の一覧を組む
 │   ├─ TaskStateService     一覧の各行が idle / running / done のどれか（プラグインの読み込みの写し）
+│   ├─ runsOfTasks.ts       完了ログの 1 件をどのタスクの物と決めるか（`tasksOfRuns`）と、決められない時の `ambiguous` 拒否（`refuseUndecidedRun`）
+│   ├─ notesOfRecords.ts    完了ログや行の `taskId`・場所からノート 1 枚を決める（`notesOfRecords`・`canBeOf`・`isAnothersPlace`。一覧と持ち越しで共通）
 │   ├─ TaskMutationService  足す・動かす・消す
 │   ├─ RunningTaskService   running-task.json の読み書き（書き込みは `update` の 1 か所。`timersLock.ts` のロックの中で、読んだ版のままの時だけ書く）
 │   ├─ ExecutionLogService  実行ログ（スナップショット＋自分の inbox）を読む・inbox に足す
@@ -46,6 +48,7 @@ src/
 │   ├─ externalMarker.ts    外の予定の目印（`external_source`・`external_id`）の検査・書く行・ただ 1 つの読み（BOM を外し、Obsidian と同じ YAML 1.2 の読みで両方が文字列の時だけ。読めなければ「決められない」）・日ごとの突き合わせ
 │   ├─ markedTask.ts        add --source の「その日に同じ目印があるか」（`TaskLoaderService.isDueOn`。読めない・決められないノートがあれば止める）・重複の warning・タスクフォルダの `.tco-add.lock` の中で探し直して書く（`utils/fileLock.ts`）
 │   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
+│   ├─ taskCandidates.ts    `ambiguous` エラーの候補文と `candidates` の組み立て（`taskSelector.ts` と `runsOfTasks.ts` で共通）
 │   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md`・`skills/calendar.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
 └─ utils/        日付・ID・出力・パスの安全確認・共通エラー基盤（tcoError・cli-error）・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）・1 台の機械の中で 1 つずつ通すロックファイル（fileLock。持ち主の pid が動いていない物だけ消す。ロックの場所に何があるかを、リンクをたどらず FIFO で止まらずに見るのは lockFileLook。ロックを置いたフォルダが同じフォルダのままかを、実パスと dev・ino で確かめるのは folderIdentity）
@@ -89,14 +92,14 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 - 2026-12-17 完了ログの 1 件は、それを書いたタスクの物とだけ見る（LEV-584。決め方・断ること・返し方は開発マスターの決定）。前の `buildDoneInstances` は、プラグインの古い動きに合わせて表示名でまとめ、先に見つかったノート 1 枚の行にしていた。同じ名前のタスクが 2 つあると、`tco reset` が別のタスクの記録を消し、`tco review` が両方のコメントを上書きした。
   - 決め方は `services/runsOfTasks.ts` の `tasksOfRuns` の 1 か所。記録の `taskId` → 場所 → 名前の順に見る。`taskId` が違うノートには、名前や場所が同じでも付けない（`canBeOf`）。名前で決めるのは、`taskId` が無く、場所も無いか場所のノートがもう無い記録だけ。1 件ごとのノートを決めるのは、持ち越し（`yesterdayUnfinished`）と同じ `notesOfRecords`。
   - 名前で決める記録で、その名前のノートが 1 つだけなら、前と同じにそのノートの物とする。ただし、その日のログに、同じ名前で別の `taskId` の記録（ノートを消した・改名したタスクの物）があれば、どの物か決められない。前は全部が 1 枚のノートの行に見えて、2 件以上なので `reset` が断っていた。`taskId` で行を分けたために残りの 1 件を消せるようにはしない。2 つ以上のタスクのノートがある時も、決められない。一覧はプラグイン（3.1.8）と同じノートの行に出し、書くコマンド（`review`・`reset`・`start`・`ai schedule`）は `refuseUndecidedRun` で、何も書かずに `ambiguous` で断る。断るのは、その記録の持ち主かもしれないタスクだけで、ほかのタスクへの操作は止めない。`--instance` でほかの実行を名指しすれば通る。一覧の行の `taskId` は、見せ方で付いているだけなので、それで打っても断る。
-  - 同じ名前のタスクが無い日の出力は、1 文字も変えない。記録を表示名ごとに分け、その名前のタスクが 1 つなら、前と同じに、最初の記録の場所か名前で当たる最初のノートへまとめて付ける（`runsOfOneTask`）。改名・移動・削除の後の見え方も、ここで前のまま残る。`taskId` の無いノート 1 枚と、ノートの無い `taskId` 1 つは、別のタスクだと言える物が無いので 1 つと数える。`tests/integration/one-name-each.test.ts` が、直す前の版の出力と書いた中身（`golden/one-name-each.json`）と比べる。
+  - 同じ名前のタスクが無い日の出力は、1 文字も変えない。記録を表示名（NFC 正規化で照合）ごとに分け、その名前のタスクが 1 つなら、前と同じに、最初の記録の場所か名前で当たる最初のノートへまとめて付ける（`runsOfOneTask`）。改名・移動・削除の後の見え方も、ここで前のまま残る。同じ場所のノートから `taskId` だけ消えた形（`notesOfRecords` がその場所のノートを返す時）だけ 1 つと数え、場所が違う・場所が無い・非タスクファイル（`notATask`）の時は別のタスクと数える（`taskId` のある記録を非タスクファイルに付けない）。`tests/integration/one-name-each.test.ts` が、直す前の版の出力と書いた中身（`golden/one-name-each.json`）と比べる。
   - プラグインと違う所：記録の場所に、別の `taskId` のノートが今ある時（消した後に同じ場所へ作り直した、改名した後の場所を別のタスクが取った）。プラグインは、記録を自分の `taskId` の行に出すが、今のノートの未実行の行も隠す。tco は、今のノートを終えていないので、未実行の行を出す。持ち越しも同じ。プラグインはその場所をその日は自動で起動しないので、`ai schedule` は `conflict` で断り、`edit --ai` は「今日起動する」と知らせない。複製の行（`duplicatedInstances`）も、元の場所を別のタスクが取っていれば、複製した元の `taskId` のノートの物とし、そのノートが無ければ `start` を断る（`isAnothersPlace`）。プラグインは場所で見るので、今のノートの複製として出す。
   - 成り立つ前提：プラグインも tco も、記録に `taskId` と場所を書く（無いのは古い記録か手で直した物）。崩れる条件：同じ `taskId` の写しのノートが 2 枚ある時は、1 つのタスクと数え、前のまま先頭のノートに付ける。同期した 2 台が同じノートに別々の `taskId` を付けると、負けた方の記録は別のタスクの物に見える。終えた後に改名したノートは、前と同じく、終えた行と未実行の行の 2 行になる（LEV-517）。
   - 確かめるテスト：`tests/integration/same-name-records.test.ts`・`tests/integration/one-name-each.test.ts`・`e2e/same-name-records.test.ts`。
 - 2026-12-17 `title:<表示名>` は、予定日がいつの物でも、当たるタスクが 2 つ以上あれば `ambiguous` で断る（LEV-584。断ること・数え方・返し方は開発マスターの決定）。前は、対象の日の一覧に 1 つあれば、ほかの日の同じ名前のタスクを見ずにそれへ決めた。逆に、指したいタスクが別の日にあると、`tco delete title:…` などが、今日の別のタスクに書いた。
   - 数えるのは `taskSelector.ts` の `resolveTitle` の 1 か所。全部のタスクノートと、対象の日の一覧の行（ノートの無い、終えたタスク）を合わせ、`taskId` ごとに 1 つと数える。`taskId` の無い（または tco が使えない）ノートも数える。数えないと、残った 1 つに決まって、指したのと違うタスクに書くため。タスクのフォルダにあるだけの、タスクでないファイルは数えない（`notATask`）。
   - `candidates` の項目は増やさない。`date` は計測を始めた日の意味なので、予定日は入れず、`error` の文にだけ書く（`describeTasks`）。`taskId` の無いノートも文にだけ出す。そのため候補が 1 つだけのことがあり、文の終わりに「候補に残った 1 つに決めない」と書く。
-  - 前のまま：当たるのが `taskId` の無いノートだけなら `not_found`。`taskId` の無いノート 1 枚と、ノートの無い `taskId` 1 つなら、その `taskId` に決める（一覧と同じ数え方。上の LEV-584）。
+  - 前のまま：当たるのが `taskId` の無いノートだけなら `not_found`。`taskId` の無いノートと、ノートの無い `taskId` が両方当たった時も `ambiguous` で断る。
   - 崩れる条件：読めないノートと、frontmatter が壊れたノートは数に入らない。
   - 確かめるテスト：`tests/integration/title-same-name.test.ts`・`e2e/same-name-records.test.ts`（`title:` を受け取る全部のコマンドとオプション）。
 - 2026-12-17 `title:<表示名>` は、対象の日の実行ログが、あるのに読めない・壊れている時は、どのコマンドでも何もせずに `io_error` で止まる（LEV-568。全部のコマンドを止めること・返し方・打ち直し方は開発マスターの決定）。前は「読めなければ空」で見ていたので、ログだけに出る行が一覧から消え、`ambiguous` で断るはずの所で、残った同じ名前のタスクに決まった。`tco delete title:… --permanent` は、別のノートを `.trash/` へ移して成功と返した。
