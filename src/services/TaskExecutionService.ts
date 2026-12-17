@@ -131,10 +131,11 @@ export class TaskExecutionService {
   private async startDuplicate(
     taskId: string, boardDate: string, now: Date, instanceId: string, timerOnly: boolean,
   ): Promise<StartResult> {
-    const findRow = async (strictLog: boolean): Promise<TaskInstance & { hasNoPlace: boolean } | undefined> => {
+    const findRow = async (strictLog: boolean): Promise<TaskInstance & { hasNoPlace: boolean; waiting?: string } | undefined> => {
       const { instances, tasks } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog });
-      const row = instances.find(inst => inst.task.taskId === taskId && inst.instanceId === instanceId);
-      return row && { ...row, hasNoPlace: isAnothersPlace(row.task.filePath, taskId, tasks) };
+      const own = instances.filter(inst => inst.task.taskId === taskId);
+      const row = own.find(inst => inst.instanceId === instanceId);
+      return row && { ...row, hasNoPlace: isAnothersPlace(row.task.filePath, taskId, tasks), waiting: waitingDuplicate(own) };
     };
     // Whether to start a row goes by the log; one that runs already is answered without it.
     const target = await findRow(true).catch(async (err: unknown) => {
@@ -146,7 +147,7 @@ export class TaskExecutionService {
       throw new TcoError('not_found', `Task ${taskId} has no row ${instanceId} on ${boardDate}. See the instanceId of each row in "tco list ${boardDate} --json".`);
     }
     if (target.state === 'done') {
-      throw new TcoError('conflict', `${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now))}`);
+      throw new TcoError('conflict', `${instanceId} of ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now), target)}`);
     }
     if (target.state !== 'idle') {
       const running = (await this.runningTaskService.listForDate(boardDate)).find(record => record.instanceId === instanceId);
@@ -392,13 +393,13 @@ export class TaskExecutionService {
     const { instances, executions, undecided } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
     const own = instances.filter(inst => inst.task.taskId === taskId);
     const advice = { movedFrom: own.length > 0 ? undefined : boardDate, waiting: waitingDuplicate(own) };
-    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey, advice));
     const rows = own.filter(inst => inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
     }
+    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey, advice));
     if (rows.some(inst => inst.state === 'done') || executions.some(entry => entry.instanceId === instanceId)) {
-      throw new TcoError('conflict', `Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey)}`);
+      throw new TcoError('conflict', `Task ${taskId} is already done on ${todayKey}. ${runOnceMore(taskId, todayKey, todayKey, advice)}`);
     }
   }
 
@@ -406,16 +407,17 @@ export class TaskExecutionService {
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
     const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
     const rows = instances.filter(inst => inst.task.taskId === taskId);
-    // Without a row there is nothing to start, whichever task the run is of: the errors below say where the task is.
+    const isRunning = rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true);
     const waiting = waitingDuplicate(rows);
-    if (rows.length > 0) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now), { waiting }));
+    // Without a row, or with a running one, there is nothing to start, whichever task the run is of: the errors below say so.
+    if (rows.length > 0 && !isRunning) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now), { waiting }));
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
     if (rows.some(inst => inst.state === 'done')) {
       throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now), { waiting })}`);
     }
-    if (rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true)) {
+    if (isRunning) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
     }
     const duplicates = rows.filter(inst => inst.isDuplicate === true).map(inst => inst.instanceId);

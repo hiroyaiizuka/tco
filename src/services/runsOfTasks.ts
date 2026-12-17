@@ -39,16 +39,16 @@ const isNamed = (note: TaskData, title: string): boolean => {
 
 const taskOfNote = (note: TaskData): string => note.taskId || note.filePath;
 
-/** The path the plugin reads out of an instanceId of its own, `<path>_<date>_<rest>`, when the entry has none. */
-const pathInInstanceId = (entry: TaskLogEntry): string | undefined =>
-  text(text(entry.instanceId)?.match(/^(.*)_\d{4}-\d{2}-\d{2}_/)?.[1]);
+/** The run's path; when the entry has none, the one the plugin reads out of an instanceId of its own, `<path>_<date>_<rest>`. */
+export const loggedPath = (entry: TaskLogEntry): string | undefined =>
+  text(entry.taskPath) ?? text(text(entry.instanceId)?.match(/^(.*)_\d{4}-\d{2}-\d{2}_/)?.[1]);
 
 /**
  * The note the plugin shows the run under (loadTasksForContext), whatever its taskId: the one at the run's path, or else
  * the first of its name, unless the run has both a taskId and a path.
  */
 export function noteShownByPlugin(entry: TaskLogEntry, notes: readonly TaskData[]): TaskData | undefined {
-  const path = text(entry.taskPath) ?? pathInInstanceId(entry);
+  const path = loggedPath(entry);
   return notes.find(note => note.filePath === path) ??
     (path && text(entry.taskId) ? undefined : notes.find(note => note.name === executionTitle(entry)));
 }
@@ -113,10 +113,10 @@ function ownerOfRun({ title, taskId, taskPath, owner }: Recorded): NamedTask {
     : { task: loggedTask(taskPath, title, taskId), title, gone: true };
 }
 
-function runByName({ entry, title, taskPath }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
+function runByName({ entry, title }: Recorded, notes: readonly TaskData[], owners: NamedTask[]): TaskRun {
   const note = noteShownByPlugin(entry, notes);
   const mayBeOf = note && !owners.some(({ task }) => taskOfNote(task) === taskOfNote(note)) ? [...owners, { task: note, title: displayTitle(note) }] : owners;
-  return { entry, task: note ?? loggedTask(taskPath ?? pathInInstanceId(entry), title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
+  return { entry, task: note ?? loggedTask(loggedPath(entry), title, undefined), note, ...(owners.length > 1 ? { mayBeOf } : {}) };
 }
 
 /**

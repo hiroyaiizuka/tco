@@ -4,7 +4,7 @@ import type {
 import type { SectionConfigService } from './SectionConfigService.js';
 import { DayStateService } from './DayStateService.js';
 import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
-import { noteShownByPlugin, tasksOfRuns, type UndecidedRun } from './runsOfTasks.js';
+import { loggedPath, noteShownByPlugin, tasksOfRuns, type UndecidedRun } from './runsOfTasks.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { isFiniteNumber, toFiveScale } from '../utils/number.js';
@@ -71,6 +71,11 @@ export function buildDoneInstances(
     const isVisibleFor = (one: TaskData): boolean => isInstanceVisible(instanceId, one.filePath, one.taskId, dayState);
     // The note it is shown under may be off the day, and the run of one that is not.
     if (mayBeOf?.some(one => isVisibleFor(one.task))) undecided.push({ entry, instanceId, mayBeOf });
+    // The plugin hides a run of another task than the note's by the path in the log, not by where that task is now.
+    const shown = noteShownByPlugin(entry, tasks);
+    if (shown && !canBeOf(entry, shown) && isInstanceVisible(instanceId, loggedPath(entry) ?? '', text(entry.taskId), dayState)) {
+      othersRanAt.add(shown.filePath);
+    }
     if (!isVisibleFor(task)) continue;
     const rawSlot = text(entry.slotKey);
     instances.push({
@@ -87,8 +92,6 @@ export function buildDoneInstances(
       ...reviewOf(entry),
     });
     if (note) processedPaths.add(note.filePath);
-    const shown = noteShownByPlugin(entry, tasks);
-    if (shown && !canBeOf(entry, shown)) othersRanAt.add(shown.filePath);
   }
   return { instances, processedPaths, undecided, othersRanAt };
 }

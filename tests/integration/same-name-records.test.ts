@@ -302,6 +302,17 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('Pass --date with the day it is listed on.')]);
     });
 
+    it('says that a task is running, and not that another run may be its', async () => {
+      await twoFolders();
+      await putRuns(run('10', 'Mtg', {}));
+      await box.writeJson(`${LOG}/running-task.json`, [{
+        date: DAY, taskTitle: 'Mtg', taskPath: T('zzz/Mtg.md'), startTime: `${DAY}T19:00:00.000`, instanceId: 'timer-b', isRoutine: false,
+      }]);
+
+      const { code: refusedWith, error } = await refusal(() => box.start(B, NOW));
+      expect([refusedWith, error]).toEqual(['conflict', expect.stringContaining('is already running')]);
+    });
+
     it('names a task with two notes once', async () => {
       await twoFolders();
       await put({ path: 'x.md', id: A, title: 'Mtg' });
@@ -436,6 +447,18 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       const { success, warning } = JSON.parse(stdout) as Entry;
       expect(success).toBe(true);
       expect(warning ?? '').not.toContain('will start the AI run');
+    });
+
+    it('does not schedule an AI task where a task moved since ran today, whose run is off the list by its new place only', async () => {
+      await put({ path: 'Mtg.md', id: A, fields: AI });
+      await put({ path: 'zzz/Mtg.md', id: B });
+      await putDay({ hiddenRoutines: [{ path: T('zzz/Mtg.md'), instanceId: null, hiddenAt: 1 }] });
+      await putRuns(run('10', 'Mtg', { id: B, path: 'Mtg.md' }));
+
+      expect(await code(() => box.aiSchedule(A, NOW, '21:00'))).toBe('conflict');
+
+      await putDay({ hiddenRoutines: [{ path: T('Mtg.md'), instanceId: `${B}::${DAY}`, hiddenAt: 1 }] });
+      expect((await box.aiSchedule(A, NOW, '21:00')).body).toMatchObject({ success: true, taskId: A });
     });
 
     it('schedules an AI task, as before, when the run that does not show under it is its own', async () => {
