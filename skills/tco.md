@@ -76,6 +76,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `error` に出た状態ファイルを消したり、自分で書き直したりしません。一時削除・複製・コメント・時間帯の上書きがそこにあります。
 - 同期や Obsidian の書きかけを読んだだけなら、少し待って `tco doctor --json` で `state-json` が `ok: true` に戻ったか確かめます。戻らなければ、`error` のファイルパスと箇所を本人に伝えて修復を待ちます。
+- `tco doctor` が見るのは今月のファイルだけです。`error` の `YYYY-MM-state.json` が今月の物でない時は、壊れたままでも `ok: true` と出ます。その時は、読むだけの `tco list <その月の日付> --json`（例：`2026-02-state.json` なら `tco list 2026-02-01 --json`）で確かめます。同じ `io_error` が出なければ直っています。
 - `tco stop <taskId>` が `Cannot tell whether a running timer` で止まった時は、動いているタイマーが本人の行か複製かを見分けられない状態です。`error` に並ぶ各候補の表示名・`instanceId`・開始時刻を本人に見せ、どれを止めるか確認できたら `tco stop <taskId> --instance <instanceId> --json`（動いているのがその 1 件だけなら `tco stop running --json`）で止められます（状態ファイルが読めないままでも止まり、壊れたファイルには触れません）。
 
 ### 終えた実行が、どのタスクの物か決められない時（`error` が `The run of` で始まる `ambiguous`）
