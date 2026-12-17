@@ -265,6 +265,7 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect((await refusal(() => box.start(B, NOW))).error).toContain(`tco duplicate ${B}`);
 
       const { instanceId } = (await box.duplicate(B, NOW)).body;
+      expect((await refusal(() => box.start(B, NOW))).error).toContain(`Start the duplicate waiting there: tco start ${B} --instance ${String(instanceId)}`);
 
       expect((await box.start(B, NOW, undefined, instanceId as string)).body).toMatchObject({ success: true, taskId: B, instanceId });
     });

@@ -125,6 +125,15 @@ describe('title:<name> of tasks that share the name (LEV-584)', () => {
     expect(candidates).toEqual(expect.arrayContaining([same(A, 'A.md'), same(B, 'gone.md')]));
   });
 
+  it('counts a finished task without a note apart from a note with a taskId tco cannot take', async () => {
+    await put('sub/B.md', 'taskId: mine', 'title: Same', on(DAY));
+    await box.writeJson(`${LOG}/2026-03-tasks.json`, { taskExecutions: { [DAY]: [{
+      taskTitle: 'Same', taskPath: T('gone.md'), taskId: A, instanceId: `${A}::${DAY}`, startTime: '09:00:00', stopTime: '09:30:00', isCompleted: true,
+    }] } });
+
+    expect(await refusal()).toMatchObject({ code: 'ambiguous', candidates: [same(A, 'gone.md')] });
+  });
+
   it('refuses the task an option names, and the task of another day by its taskId is taken', async () => {
     await put('A.md', `taskId: ${A}`, 'title: Same', on(DAY));
     await put('sub/B.md', `taskId: ${B}`, 'title: Same', on('2026-03-21'));

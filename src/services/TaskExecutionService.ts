@@ -390,9 +390,10 @@ export class TaskExecutionService {
   /** A task moved from a past day, `boardDate`, must not already have run or be running on today's board. */
   private async assertFreeToday(taskId: string, instanceId: string, boardDate: string, todayKey: string, now: Date): Promise<void> {
     const { instances, executions, undecided } = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
-    const listed = instances.some(inst => inst.task.taskId === taskId);
-    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey, listed ? undefined : boardDate));
-    const rows = instances.filter(inst => inst.task.taskId === taskId && inst.isDuplicate !== true);
+    const own = instances.filter(inst => inst.task.taskId === taskId);
+    const advice = { movedFrom: own.length > 0 ? undefined : boardDate, waiting: waitingDuplicate(own) };
+    refuseUndecidedRun(undecided, taskId, todayKey, maybeDoneAlready(taskId, todayKey, todayKey, advice));
+    const rows = own.filter(inst => inst.isDuplicate !== true);
     if (rows.some(inst => inst.state === 'running')) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${todayKey}.`);
     }
@@ -406,16 +407,13 @@ export class TaskExecutionService {
     const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     // Without a row there is nothing to start, whichever task the run is of: the errors below say where the task is.
-    if (rows.length > 0) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now)));
+    const waiting = waitingDuplicate(rows);
+    if (rows.length > 0) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now), { waiting }));
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
     if (idle) return idle;
-    const idleDuplicates = rows.filter(inst => inst.isDuplicate === true && inst.state === 'idle').map(inst => inst.instanceId);
     if (rows.some(inst => inst.state === 'done')) {
-      const next = idleDuplicates.length > 0 && boardDate === formatDate(now)
-        ? `Start the duplicate waiting there: tco start ${taskId} --instance ${idleDuplicates[0]}`
-        : runOnceMore(taskId, boardDate, formatDate(now));
-      throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${next}`);
+      throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now), { waiting })}`);
     }
     if (rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true)) {
       throw new TcoError('conflict', `Task ${taskId} is already running on ${boardDate} (started in Obsidian without a taskId in its record).`);
@@ -489,9 +487,15 @@ function ownTimer(records: RunningTaskRecord[], taskId: string, task?: TaskData)
     (task && records.find(record => !record.taskId && record.taskPath === task.filePath));
 }
 
-const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string, movedFrom?: string): string =>
+/** What is there already for running a task once more: the idle duplicate on the list, or the other day the task is still on. */
+interface OnceMore { waiting?: string; movedFrom?: string }
+
+const waitingDuplicate = (rows: readonly TaskInstance[]): string | undefined =>
+  rows.find(inst => inst.isDuplicate === true && inst.state === 'idle')?.instanceId;
+
+const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string, there: OnceMore): string =>
   `If it is of ${taskId}, that one is already done. ` + (boardDate === todayKey
-    ? runOnceMore(taskId, boardDate, todayKey, movedFrom)
+    ? runOnceMore(taskId, boardDate, todayKey, there)
     : `To run it today, move it to today and start it there:\n  tco move ${taskId} --from ${boardDate} --date ${todayKey}\n  tco start ${taskId}`);
 
 /**
@@ -500,8 +504,9 @@ const maybeDoneAlready = (taskId: string, boardDate: string, todayKey: string, m
  * only, so a past day gets no such advice. Only a task on the day's list can be
  * duplicated, so one that is still on another day, `movedFrom`, is moved there first.
  */
-function runOnceMore(taskId: string, boardDate: string, todayKey: string, movedFrom?: string): string {
+function runOnceMore(taskId: string, boardDate: string, todayKey: string, { waiting, movedFrom }: OnceMore = {}): string {
   if (boardDate !== todayKey) return 'A duplicate starts on its own day only, so it cannot run there again.';
+  if (waiting) return `Start the duplicate waiting there: tco start ${taskId} --instance ${waiting}`;
   return `To run it once more, ${movedFrom ? 'move it to today, ' : ''}duplicate it and start the duplicate:\n` +
     (movedFrom ? `  tco move ${taskId} --from ${movedFrom} --date ${todayKey}\n` : '') +
     `  tco duplicate ${taskId}\n` +
