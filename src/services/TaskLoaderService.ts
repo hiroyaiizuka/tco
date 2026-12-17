@@ -100,11 +100,13 @@ export class TaskLoaderService {
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
     othersRanAt: Set<string>;
   }> {
+    // A stop writes the log and then drops the timer: one made after the log is read and before the timers are is seen in
+    // neither, so nothing is read between the two. Of a log and a state tco cannot read, the log is the error told.
+    const [stateRead] = await Promise.allSettled([this.dayStateService.loadDay(dateKey)]);
     const tasks = await this.loadTaskNotes(versions);
-    // The log after all the notes, close to the timers below: a stop writes the log and then drops the timer, so one made
-    // while the notes are read is in the log. The log before the day's state, so a log tco cannot read is the error told.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
-    const dayState = await this.dayStateService.loadDay(dateKey);
+    if (stateRead.status === 'rejected') throw stateRead.reason;
+    const dayState = stateRead.value;
     // Done rows first: a task with a visible execution that day gets no idle row.
     const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
