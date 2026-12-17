@@ -596,5 +596,48 @@ describe('finished runs of tasks that share a name (LEV-584)', () => {
       expect(await code(() => box.reset(A, NOW))).toBe('ambiguous');
       expect(await logged()).toEqual({ '09': 'comment 09', '10': 'comment 10' });
     });
+
+    it('refuses both a retitled note shown via instanceId path and an idle same-name note', async () => {
+      await put({ path: 'A.md', id: A, title: 'Afternoon Mtg' });
+      await put({ path: 'zzz/Mtg.md', id: B });
+      await putRuns(run('10', 'Mtg', { instanceId: `${T('A.md')}_${DAY}_1700000000000_abc` }));
+
+      expect(await rows()).toEqual(expect.arrayContaining([[A, 'A.md', 'done'], [B, 'zzz/Mtg.md', 'idle']]));
+      expect(await rows()).toHaveLength(2);
+      for (const id of [A, B]) {
+        for (const command of [() => box.review(id, NOW, { comment: 'NEW' }), () => box.reset(id, NOW), () => box.start(id, NOW)]) {
+          expect(await code(command)).toBe('ambiguous');
+        }
+      }
+      expect(await logged()).toEqual({ 10: 'comment 10' });
+    });
+
+    it.each<[what: string, bNote: Note | undefined, bInstance: string]>([
+      ['deleted', undefined, `${B}::${DAY}`],
+      ['renamed', { path: 'Mtg-B.md', id: B }, 'run-08'],
+    ])('refuses a retitled note shown via instanceId path and one %s task of the old name', async (_what, bNote, bInstance) => {
+      await put({ path: 'A.md', id: A, title: 'New Title' });
+      if (bNote) await put(bNote);
+      await putRuns(
+        run('08', 'Mtg', { id: B, path: 'B.md', instanceId: bInstance }),
+        run('10', 'Mtg', { instanceId: `${T('A.md')}_${DAY}_1700000000000_abc` }),
+        run('11', 'Mtg', {}),
+      );
+
+      for (const command of [
+        () => box.review(B, NOW, { comment: 'NEW' }), () => box.reset(B, NOW),
+        () => box.review(A, NOW, { comment: 'NEW' }), () => box.reset(A, NOW), () => box.start(A, NOW),
+        () => box.review(A, NOW, { comment: 'NEW', instance: 'run-11' }),
+        () => box.review(B, NOW, { comment: 'NEW', instance: 'run-11' }),
+      ]) {
+        expect(await code(command)).toBe('ambiguous');
+      }
+      expect(await logged()).toEqual({ '08': 'comment 08', '10': 'comment 10', '11': 'comment 11' });
+
+      expect((await box.review(B, NOW, { comment: 'NEW', instance: bInstance })).body).toMatchObject({ success: true, taskId: B });
+      expect(await logged()).toEqual({ '08': 'NEW', '10': 'comment 10', '11': 'comment 11' });
+      expect((await box.reset(B, NOW, { instance: bInstance })).body).toMatchObject({ success: true, was: 'done' });
+      expect(await logged()).toEqual({ 10: 'comment 10', 11: 'comment 11' });
+    });
   });
 });

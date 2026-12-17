@@ -75,21 +75,29 @@ export function tasksOfRuns(executions: readonly TaskLogEntry[], notes: readonly
 
   return [...byTitle].flatMap(([titleKey, runs]) => {
     const named = notes.filter(note => !note.notATask && isNamed(note, titleKey));
+    const shown = runs.flatMap(run => {
+      if (taskOfRun(run) !== undefined) return [];
+      const note = noteShownByPlugin(run.entry, notes);
+      return note && !note.notATask ? [note] : [];
+    });
     const distinctIds = new Set(runs.map(run => run.taskId).filter(id => id !== undefined));
     const tasks = new Set([
       ...named.map(taskOfNote),
+      ...shown.map(taskOfNote),
       ...runs.map(taskOfRun).filter(task => task !== undefined),
       ...(distinctIds.size > 1 ? distinctIds : []),
     ]);
     if (tasks.size <= 1) return runsOfOneTask(runs, notes);
     const owners = new Map<string, NamedTask>();
-    for (const note of named) {
+    const addOwner = (note: TaskData): void => {
       if (!owners.has(taskOfNote(note))) owners.set(taskOfNote(note), { task: note, title: displayTitle(note) });
-    }
+    };
+    for (const note of named) addOwner(note);
     for (const run of runs) {
       const task = taskOfRun(run);
       if (task !== undefined && !owners.has(task)) owners.set(task, ownerOfRun(run));
     }
+    for (const note of shown) addOwner(note);
     return runs.map(run => (taskOfRun(run) === undefined ? runByName(run, notes, [...owners.values()]) : runOfKnownTask(run)));
   });
 }
