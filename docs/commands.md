@@ -225,6 +225,27 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 - ファイルがまだ無い時（新しい Vault・月の初め）は、エラーではありません。記録が無い日として扱います。`title:` で選ぶ時に見るのは、`--date`・`--from` の日、無ければ今日の月だけで、ほかの月のファイルが読めなくても選べます（過去の日からの `start` は、選んだ後に今日の月も見ます）。
 - `review`・`start`・`reset` のほかのコマンドは、`taskId` か `running` で指せば、実行ログを読めない間も動きます。目印の付いたタスクが既にある `tco add --source` は、親や開始時アクションを見ずに `alreadyExists: true` を返すので、`--parent title:…` を付けていても止まりません。
 
+#### 日の状態ファイルを読めない・形が違う時
+
+その月の日の状態ファイル（`TaskChute/Log/YYYY-MM-state.json`）が、壊れた JSON・想定と違う形（ルートや `days` が配列・`null`、日の値が文字列や配列、`metadata` がオブジェクト以外、既知の配列項目 `hiddenRoutines`・`deletedInstances`・`duplicatedInstances`・`comments` が配列以外、既知のマップ項目 `slotOverrides`・`slotOverridesMeta`・`orders`・`ordersMeta`・`recipeProgress` がオブジェクト以外など）・同じ名前のフォルダ・権限エラー・不正な UTF-8 バイト列の時は、ファイルを直したり消したり上書きしたりせず、どのファイルのどこが違うかを出して `code: "io_error"`（exit 1）で止まります。`--dry-run` と `TCO_READONLY=1` でも同じです。
+
+- 読むだけのコマンド（`list`・`today`・`show`）も、状態ファイルを読み書きするコマンド（`comment`・`duplicate`・`move`・`delete`（`--permanent` を含む）・`restore`・`reset`・`review`・`start`・`ai schedule`）も、`title:<表示名>` で指す全部のコマンドも、`io_error` で止まります。`tco doctor` は `state-json` チェックを `ok: false` として理由を出します。
+- プラグインや tco が書いたことのある互換形式（空の `{}`、`days` や `metadata` や各日の項目が省かれた形、未知のキー、`comments: null`、旧形式の文字列 `hiddenRoutines`）と、ファイルがまだ無い時（`ENOENT`）は、従来どおり通ります。
+- `tco stop <taskId>` は、状態ファイルを読めず「動いているタイマーが本人の行か複製（`duplicatedInstances`）か」を見分けられない時（Obsidian の ▶ で始めたタイマーや複製のタイマーが候補にある時）に、止めずに `code: "io_error"`（exit 1）で断ります。エラーには、状態ファイルを読めない理由に加えて、候補タイマーごとの表示名・`--instance` に渡す `instanceId`・開始時刻を並べます。
+  - `tco` で始めた本人のタイマー（`<taskId>::<date>`）は、ID の形だけで非複製と分かるため、状態ファイルが読めないままでも `tco stop <taskId>`（および `tco start <taskId>` の `alreadyRunning: true`）が従来どおり通ります。
+  - `tco stop <taskId> --instance <instanceId>` と `tco stop running`（`--instance` 付きも含む）も、状態ファイルが読めない・形が違うままでも止まり、壊れた状態ファイルには触れずにそのまま残します。
+  - `tco start <taskId>` も、対象タスクの複製や Obsidian 開始タイマーが動いていてその日の状態ファイルを読めない時は、`alreadyRunning: true` と誤認せずに `io_error` で止まります（別タスクの別月の状態ファイルが壊れていても影響しません）。
+
+```json
+{
+  "success": false,
+  "error": "Cannot tell whether a running timer of tc-task-daily-001 on 2026-02-26 is a duplicate because the day state file could not be read: Failed to parse day state file: TaskChute/Log/2026-02-state.json. Unexpected end of JSON input. Running: \"朝のレビュー\" (instance tc-task-daily-001_2026-02-26_dup-abc12345, started 10:05:00). Pass --instance <instanceId> to pick a specific timer, or fix the day state file.",
+  "code": "io_error"
+}
+```
+
+- 状態ファイルを消しません。一時削除・複製・コメント・時間帯の上書きがそこにあります。同期や Obsidian の書きかけを読んだだけなら少し待って打ち直し、形が違う・読めないままならエラーに出た場所を直します。
+
 #### 終えた実行が、どのタスクの物か決められない時
 
 `list`・`today`・`show`・`review`・`reset`・`start`・`ai schedule` は、実行ログの 1 件ごとに、どのタスクの物かを同じ決め方で見ます。記録に `taskId` があれば `taskId` だけで、無ければ記録の場所（`taskPath`）で決めます。同じ名前や同じ場所でも、`taskId` が違うタスクの物とは見ません。
@@ -1015,7 +1036,7 @@ tco stop tc-task-abc12345 --comment "思ったより早く終わった" --focus 
     - `tco today --json`：`runningTasks` に、全部の日のタイマーが出ます。対象の `taskId`・`instanceId`・`startTime`（UTC。現地時刻に直して見ます）の物があれば、まだ動いています。`runningTasks` が空でも、書いている途中の空のファイルを読んだだけのことがあります。
     - `tco list <日付>`：タイマーが残っていれば、その `date` の日を見ます（途中で変わっていることがあります）。その日に非表示・削除済みの行などは出ないので、ここに無くても、止まったとは言えません。
     - `tco log <日付>`：`tco stop` の記録は、タイマーの日付ではなく、開始した日（現地時刻）に入ります。
-- `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。
+- `--instance <instanceId>` でその行のタイマーを止めます。付けなければタスクそのもののタイマー（複製でない方）で、複製だけが動いているときは exit 1 でその `instanceId` を案内します。状態ファイル（`YYYY-MM-state.json`）を読めず、動いているタイマーが本人か複製か見分けられない時は、`tco` で始めた `<taskId>::<date>` のタイマーを除き、止めずに `io_error` で候補の表示名・`instanceId`・開始時刻を出します（`--instance` と `tco stop running` は状態ファイルが読めなくても止まり、状態ファイルは変更しません。[日の状態ファイルを読めない・形が違う時](#日の状態ファイルを読めない形が違う時)）。
 - 日付をまたいだ実行も、開始から終了までの時間で数えます。
 - `--comment`・`--focus`・`--energy` は `tco review` と同じ物を、止める行に一緒に書きます（実行ログの 1 行）。出力の `executionComment`・`focusLevel`・`energyLevel` は、付けなければ `null`。
 - コメントを書き写す間にプロジェクトのノートが変わり続けて `reason: "note_changed"`（exit 1）で終わった時も、タイマーは止まり、実行の記録とコメントは保存済みです。打ち直しません。[ノートが途中で変わった時](#ノートが途中で変わった時reason-note_changed)を見ます。権限などほかの理由で書き写せなかった時は、タイマーを残して失敗します。

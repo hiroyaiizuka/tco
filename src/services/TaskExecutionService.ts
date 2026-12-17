@@ -109,13 +109,16 @@ export class TaskExecutionService {
 
     // Any date: a timer started before midnight is still running, and a second one would double-count.
     // A duplicate's timer is its own row's and does not count.
-    const records = await this.withoutDuplicates(await this.runningTaskService.listAll());
-    const byTaskId = ownTimer(records, taskId);
+    const allRecords = await this.runningTaskService.listAll();
+    const byTaskId = await this.ownTimerFrom(allRecords.filter(record => record.taskId === taskId), taskId);
     if (byTaskId) return await this.alreadyRunning(taskId, byTaskId);
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
     // An Obsidian timer whose record carries no taskId is found by its note.
-    const byPath = ownTimer(records, taskId, target.task);
+    const byPath = await this.ownTimerFrom(
+      allRecords.filter(record => !record.taskId && record.taskPath === target.task.filePath),
+      taskId,
+    );
     if (byPath) return await this.alreadyRunning(taskId, byPath, target.task);
 
     const newInstanceId = generateInstanceId(taskId, todayKey);
@@ -366,10 +369,25 @@ export class TaskExecutionService {
     return async records => {
       const candidates = records.filter(record => ownTimer([record], taskId, task));
       if (candidates.length === 0) return undefined;
+      const knownOwn = candidates.find(record => isOwnNonDuplicateRecord(record, taskId));
+      if (knownOwn) return knownOwn;
       // From the disk, not as cached: a timer saved since may be of a duplicate made since.
       this.dayStateService.clearCache();
       return ownTimer(await this.withoutDuplicates(candidates, { strict: true }), taskId, task);
     };
+  }
+
+  /**
+   * The task's own timer among records already known to match it (by taskId or note path). A record without an
+   * instanceId or with `<taskId>::<date>` is unmistakably the task's own; any other needs its day's state file to rule
+   * out a duplicate, and throws io_error when that file cannot be read.
+   */
+  private async ownTimerFrom(candidates: RunningTaskRecord[], taskId: string): Promise<RunningTaskRecord | undefined> {
+    if (candidates.length === 0) return undefined;
+    const knownOwn = candidates.find(record => isOwnNonDuplicateRecord(record, taskId));
+    if (knownOwn) return knownOwn;
+    const own = await this.withoutDuplicates(candidates, { strict: true });
+    return own[0];
   }
 
   /**
@@ -378,14 +396,17 @@ export class TaskExecutionService {
    */
   private async withoutDuplicates(records: RunningTaskRecord[], { strict = false }: { strict?: boolean } = {}): Promise<RunningTaskRecord[]> {
     const dates = [...new Set(records.filter(record => record.instanceId).map(record => record.date))];
-    const perDate = await Promise.all(dates.map(date => this.dayStateService.loadDay(date)
-      .then(day => day.duplicatedInstances.map(entry => entry.instanceId))
-      .catch((err: unknown): string[] => {
-        if (strict) throw err;
-        return [];
-      })));
-    const duplicates = new Set(perDate.flat());
-    return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
+    const perDate = await Promise.all(dates.map(async date => {
+      const ids = await this.dayStateService.loadDay(date)
+        .then(day => new Set(day.duplicatedInstances.map(entry => entry.instanceId)))
+        .catch((err: unknown): Set<string> => {
+          if (strict) throw err;
+          return new Set();
+        });
+      return [date, ids] as const;
+    }));
+    const duplicatesByDate = new Map(perDate);
+    return records.filter(record => !record.instanceId || !duplicatesByDate.get(record.date)?.has(record.instanceId));
   }
 
   /** A task moved from a past day, `boardDate`, must not already have run or be running on today's board. */
@@ -455,31 +476,94 @@ export class TaskExecutionService {
     const exact = all.find(record => record.instanceId === baseId);
     if (exact) return exact;
 
-    const records = await this.withoutDuplicates(all);
-    const byTaskId = records.filter(record => record.taskId === taskId);
+    const allByTaskId = all.filter(record => record.taskId === taskId);
+    const byTaskId = await this.filterNonDuplicatesForStop(taskId, boardDate, allByTaskId, all);
     if (byTaskId.length === 1) return byTaskId[0];
     if (byTaskId.length > 1) {
       throw new TcoError('ambiguous', `Task ${taskId} has ${byTaskId.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
 
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
-    const byPath = task ? records.filter(record => record.taskPath === task.filePath) : [];
+    const allByPath = task ? all.filter(record => !record.taskId && record.taskPath === task.filePath) : [];
+    const byPath = await this.filterNonDuplicatesForStop(taskId, boardDate, allByPath, all, allByTaskId);
     if (byPath.length === 1) return byPath[0];
     if (byPath.length > 1) {
       throw new TcoError('ambiguous', `Task ${taskId} has ${byPath.length} running timers on ${boardDate}; stop them in Obsidian.`);
     }
-    const duplicates = all.filter(record => !records.includes(record) &&
-      (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
+
+    const duplicates = [
+      ...allByTaskId.filter(record => !byTaskId.includes(record)),
+      ...allByPath.filter(record => !byPath.includes(record)),
+    ];
     if (duplicates.length > 0) {
       throw new TcoError('ambiguous', `Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
     }
-    const elsewhere = [...new Set((await this.withoutDuplicates(await this.runningTaskService.listAll()))
-      .filter(record => record.taskId === taskId || (!!task && record.taskPath === task.filePath))
-      .map(record => record.date))];
+    const otherDateCandidates = (await this.runningTaskService.listAll())
+      .filter(record => record.date !== boardDate && (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
+    const elsewhere = [...new Set((await this.withoutDuplicates(otherDateCandidates)).map(record => record.date))];
     throw new TcoError('conflict', elsewhere.length > 0
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);
   }
+
+  /**
+   * Filter duplicates from candidate timers on `boardDate` for `findRunningRecord`. When any candidate needs the day
+   * state file to tell whether it is a duplicate and that file cannot be read, refuses with io_error naming every
+   * candidate's display title, instanceId, and startTime.
+   */
+  private async filterNonDuplicatesForStop(
+    taskId: string,
+    boardDate: string,
+    candidates: RunningTaskRecord[],
+    allOnDate: RunningTaskRecord[],
+    extraCandidates: RunningTaskRecord[] = [],
+  ): Promise<RunningTaskRecord[]> {
+    if (!candidates.some(record => !isOwnNonDuplicateRecord(record, taskId))) return candidates;
+    try {
+      return await this.withoutDuplicates(candidates, { strict: true });
+    } catch (err) {
+      const combined = [...extraCandidates, ...candidates];
+      if (extraCandidates.length === 0) {
+        const task = await this.taskMutationService.findTaskByTaskId(taskId).catch(() => null);
+        if (task) {
+          for (const record of allOnDate) {
+            if (!record.taskId && record.taskPath === task.filePath && !combined.includes(record)) {
+              combined.push(record);
+            }
+          }
+        }
+      }
+      throw await this.cannotTellDuplicateError(taskId, boardDate, combined, err);
+    }
+  }
+
+  private async cannotTellDuplicateError(
+    taskId: string,
+    boardDate: string,
+    candidates: RunningTaskRecord[],
+    err: unknown,
+  ): Promise<TcoError> {
+    const described = await Promise.all(candidates.map(async record => {
+      const { title } = await this.noteOf(record, taskId);
+      const started = new Date(record.startTime);
+      const startLabel = Number.isNaN(started.getTime())
+        ? record.startTime
+        : (formatDate(started) === record.date ? formatTimeHMS(started) : `${formatDate(started)} ${formatTimeHMS(started)}`);
+      const idPart = record.instanceId ? `instance ${record.instanceId}` : 'no instanceId';
+      return `"${title}" (${idPart}, started ${startLabel})`;
+    }));
+    const reason = (err instanceof Error ? err.message : String(err)).replace(/\.$/u, '');
+    return new TcoError(
+      'io_error',
+      `Cannot tell whether a running timer of ${taskId} on ${boardDate} is a duplicate because the day state file could not be read: ${reason}. ` +
+      `Running: ${described.join(', ')}. Pass --instance <instanceId> to pick a specific timer, or fix the day state file.`,
+    );
+  }
+}
+
+/** Whether a record is unmistakably the task's own non-duplicate timer from its instanceId alone. */
+function isOwnNonDuplicateRecord(record: RunningTaskRecord, taskId: string): boolean {
+  return !record.instanceId || record.instanceId === generateInstanceId(taskId, record.date);
 }
 
 /**

@@ -4,7 +4,10 @@ import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
 import { formatDate } from '../utils/date.js';
 import { generateInstanceId } from '../utils/id.js';
+import { isObject } from '../utils/object.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing } from '../utils/unreadable.js';
+import { isUtf8 } from '../utils/utf8.js';
 
 const DAY_STATE_VERSION = '1.0';
 
@@ -29,6 +32,38 @@ const DAY_KEYS_TCO_VALIDATES = new Set([
 ]);
 const MONTH_KEYS_TCO_VALIDATES = new Set(['days', 'metadata']);
 const METADATA_KEYS_TCO_VALIDATES = new Set(['version', 'lastUpdated']);
+const DAY_ARRAY_KEYS = ['hiddenRoutines', 'deletedInstances', 'duplicatedInstances'] as const;
+const DAY_MAP_KEYS = ['slotOverrides', 'slotOverridesMeta', 'orders', 'ordersMeta', 'recipeProgress'] as const;
+
+/** Why a parsed monthly state file does not have a valid DayState shape, or null when it does. */
+export function findStateShapeProblem(state: unknown): string | null {
+  if (!isObject(state)) return 'root must be a JSON object';
+  if (Object.hasOwn(state, 'days')) {
+    if (!isObject(state.days)) return 'days must be a JSON object';
+    for (const [dayKey, dayValue] of Object.entries(state.days)) {
+      if (DANGEROUS_KEYS.has(dayKey)) continue;
+      if (!isValidDayKey(dayKey)) return `days.${dayKey} is not a valid date key (expected YYYY-MM-DD)`;
+      if (!isObject(dayValue)) return `days.${dayKey} must be a JSON object`;
+      for (const key of DAY_ARRAY_KEYS) {
+        if (Object.hasOwn(dayValue, key) && !Array.isArray(dayValue[key])) {
+          return `days.${dayKey}.${key} must be a JSON array`;
+        }
+      }
+      if (Object.hasOwn(dayValue, 'comments') && dayValue.comments !== null && !Array.isArray(dayValue.comments)) {
+        return `days.${dayKey}.comments must be a JSON array`;
+      }
+      for (const key of DAY_MAP_KEYS) {
+        if (Object.hasOwn(dayValue, key) && !isObject(dayValue[key])) {
+          return `days.${dayKey}.${key} must be a JSON object`;
+        }
+      }
+    }
+  }
+  if (Object.hasOwn(state, 'metadata') && !isObject(state.metadata)) {
+    return 'metadata must be a JSON object';
+  }
+  return null;
+}
 
 /**
  * Carry every key tco does not validate (comments, recipeProgress, keys the
@@ -105,6 +140,15 @@ export class DayStateService {
   }
 
   /**
+   * Inspect a month's state file without caching or writing: returns `'present'` when it exists and has a valid shape,
+   * `'missing'` only when it does not exist, and throws `io_error` when it cannot be read, parsed, or validated.
+   */
+  async inspectMonth(monthKey: string): Promise<'present' | 'missing'> {
+    const parsed = await this.readMonthFile(this.getStatePath(monthKey));
+    return parsed === null ? 'missing' : 'present';
+  }
+
+  /**
    * Make the plugin reload without changing any DayState: re-read the month
    * file, set only metadata.lastUpdated, and write it back (atomically). The
    * plugin watches `*-state.json` and, 500 ms after a change it did not write,
@@ -116,13 +160,19 @@ export class DayStateService {
    * all the board never learns of tco's write. The create never replaces a
    * file the plugin wrote in the meantime; that one is touched instead. An
    * earlier month with no file is poked through the current month. A file it
-   * cannot parse, or cannot create, is left alone: the write tco poked for is
-   * already done, and the board picks it up on its next reload. Returns
-   * whether it wrote.
+   * cannot read, parse or validate, or cannot create, is left alone: the write
+   * tco poked for is already done, and the board picks it up on its next
+   * reload. Returns whether it wrote.
    */
   async touchMonth(monthKey: string, now: Date): Promise<boolean> {
     const path = this.getStatePath(monthKey);
-    if (!this.vault.fileExists(path)) {
+    let parsed: Record<string, unknown> | null;
+    try {
+      parsed = await this.readMonthFile(path);
+    } catch {
+      return false;
+    }
+    if (parsed === null) {
       // Any month's state file makes the view reload, so a month without one is
       // poked through the current month: an earlier month's file may only not
       // have synced here yet, and an empty one made now could win over it.
@@ -136,17 +186,16 @@ export class DayStateService {
         this.cache.delete(monthKey);
         return true;
       }
+      try {
+        parsed = await this.readMonthFile(path);
+      } catch {
+        return false;
+      }
+      if (parsed === null) return false;
     }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(await this.vault.readFile(path));
-    } catch {
-      return false;
-    }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
-    const metadata = (parsed as Record<string, unknown>).metadata;
-    if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
-    (metadata as Record<string, unknown>).lastUpdated = now.toISOString();
+    const metadata = parsed.metadata;
+    if (!isObject(metadata)) return false;
+    metadata.lastUpdated = now.toISOString();
     await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));
     this.cache.delete(monthKey);
     return true;
@@ -229,25 +278,43 @@ export class DayStateService {
     return hiddenAt >= restoredAt;
   }
 
+  /**
+   * Read and validate a monthly state file; returns null only when no file exists there (ENOENT / ENOTDIR).
+   * Unreadable files (directories, permission errors, invalid UTF-8), invalid JSON, and invalid shapes throw io_error.
+   */
+  private async readMonthFile(path: string): Promise<Record<string, unknown> | null> {
+    let bytes: Buffer;
+    try {
+      bytes = await this.vault.readFileBytes(path);
+    } catch (err) {
+      if (isMissing(err)) return null;
+      if (err instanceof TcoError) throw err;
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new TcoError('io_error', `Day state file cannot be read: ${path} (${reason})`);
+    }
+    if (!isUtf8(bytes)) {
+      throw new TcoError('io_error', `Day state file cannot be read: ${path} (not valid UTF-8)`);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bytes.toString('utf-8')) as unknown;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new TcoError('io_error', `Failed to parse day state file: ${path}. ${reason}`);
+    }
+    const problem = findStateShapeProblem(parsed);
+    if (problem) {
+      throw new TcoError('io_error', `Day state file has an invalid shape: ${path} (${problem})`);
+    }
+    return parsed as Record<string, unknown>;
+  }
+
   private async loadMonth(monthKey: string): Promise<MonthlyDayStateFile> {
     if (this.cache.has(monthKey)) return this.cache.get(monthKey)!;
 
     const path = this.getStatePath(monthKey);
-    let monthly: MonthlyDayStateFile;
-
-    if (this.vault.fileExists(path)) {
-      const raw = await this.vault.readFile(path);
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw) as unknown;
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err);
-        throw new TcoError('io_error', `Failed to parse day state file: ${path}. ${reason}`);
-      }
-      monthly = this.normalizeMonthlyState(parsed);
-    } else {
-      monthly = this.normalizeMonthlyState({});
-    }
+    const parsed = await this.readMonthFile(path);
+    const monthly = this.normalizeMonthlyState(parsed ?? {});
 
     this.cache.set(monthKey, monthly);
     return monthly;

@@ -100,11 +100,10 @@ export class TaskLoaderService {
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
     othersRanAt: Set<string>;
   }> {
-    const dayState = await this.dayStateService.loadDay(dateKey);
-    const tasks = await this.loadTaskNotes(versions);
-
     // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
+    const dayState = await this.dayStateService.loadDay(dateKey);
+    const tasks = await this.loadTaskNotes(versions);
     const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
     for (const task of tasks) {
