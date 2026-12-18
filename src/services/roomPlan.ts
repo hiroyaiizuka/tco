@@ -146,7 +146,7 @@ export interface KeptRoom {
 /**
  * Why a failed run keeps the files and folders it made in `room`, or null when it removes them: a note other than
  * `except` links into the room now, read as otherClaims reads the vault and the projects folder (another run, a tco or
- * the plugin, found the room nobody's while this one wrote, and took it), or the notes cannot be read to tell.
+ * the plugin, found the room nobody's while this one wrote, and took it), or a note or the vault cannot be read to tell.
  */
 export async function whyKeepRoom(
   vault: VaultService, { root, projects, room, except }: { root: string; projects: string; room: string; except: string | null },
@@ -157,9 +157,10 @@ export async function whyKeepRoom(
     const notes = [...new Set([...files, ...inVaultSpelling(await vault.listMarkdownFiles(projects), files)])].sort();
     claims = await otherClaims(vault, notes, except, [root]);
   } catch {
-    return 'tco could not read every note to tell whether another links into it';
+    claims = [''];
   }
-  return folderClaimed(claims, room) ? 'another note links into it now' : null;
+  if (folderClaimed(claims, room)) return 'another note links into it now';
+  return claims.includes('') ? 'tco could not read every note to tell whether another links into it' : null;
 }
 
 /** What a failed run says it left: the room it kept, and what it could not remove or put back (`left`). */

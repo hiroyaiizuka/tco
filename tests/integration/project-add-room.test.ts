@@ -211,20 +211,23 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
   });
 
-  it('leaves the room it made when it cannot read the notes to tell whether another took it', async () => {
+  it.each([
+    ['the vault cannot be listed', 'listMarkdownFiles'],
+    ['a note cannot be read', 'readFrontmatterText'],
+  ] as const)('leaves the room it made when %s to tell whether another took it', async (_, read) => {
     const room = `${ROOMS}/Project - Launch`;
     const createFile = VaultService.prototype.createFile;
-    const listMarkdownFiles = VaultService.prototype.listMarkdownFiles;
     let failed = false;
     jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path, content) {
       if (!path.endsWith('Project - Launch.md')) return createFile.call(this, path, content);
       failed = true;
       return false;
     });
-    jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockImplementation(async function (this: VaultService, dir, options) {
-      if (failed) throw new Error('EACCES');
-      return listMarkdownFiles.call(this, dir, options);
-    });
+    const real = VaultService.prototype[read] as (this: VaultService, ...args: unknown[]) => Promise<unknown>;
+    jest.spyOn(VaultService.prototype, read).mockImplementation(async function (this: VaultService, ...args: unknown[]) {
+      if (failed) throw Object.assign(new Error('EACCES'), { code: 'EACCES' });
+      return real.apply(this, args);
+    } as never);
 
     const added = await tco('project', 'add', 'Launch');
 
