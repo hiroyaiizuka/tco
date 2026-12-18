@@ -72,7 +72,11 @@ Write-Host "npm is $((Get-Command npm).Source)"
 Write-Host '== 2. install'
 npm install -g $Tarball
 if ($LASTEXITCODE -ne 0) { Write-Host 'npm install -g failed; stopping before another tco on PATH answers for it'; exit 2 }
-if (-not (Get-Command tco).Source.StartsWith($prefix)) { Write-Host "tco resolves to $((Get-Command tco).Source), not the one installed in $prefix. Stopping."; exit 2 }
+$installed = Get-Command tco -ErrorAction SilentlyContinue
+if (-not $installed -or -not $installed.Source.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) {
+  Write-Host "tco resolves to $($installed.Source), not the one installed in $prefix. Stopping."
+  exit 2
+}
 Write-Host "tco is $((Get-Command tco).Source)"
 Check "tco --version prints $Version" { (tco --version) -eq $Version }
 Check 'tco --help prints the usage' { (tco --help | Out-String) -match 'Usage: tco' }

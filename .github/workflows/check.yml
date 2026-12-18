@@ -74,7 +74,7 @@ jobs:
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "tarball=$RUNNER_TEMP\\$file" >> "$GITHUB_OUTPUT"
           # 実機で試す人に渡す tgz と同じ物かを、この値と見比べられるように出す
-          sha256sum "$RUNNER_TEMP/$file"
+          (cd "$RUNNER_TEMP" && sha256sum "$file")
       - name: Windows PowerShell 5.1
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         shell: powershell

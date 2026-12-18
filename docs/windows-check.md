@@ -51,8 +51,10 @@ Get-ExecutionPolicy -List
 $env:USERNAME
 Test-Path "$HOME\.tcorc"
 Get-Command tco -ErrorAction SilentlyContinue
+Get-FileHash ~/Downloads/hiroyaiizuka-tco-0.1.0.tgz
 ```
 
+- `Get-FileHash` の `Hash` が依頼に書いた SHA-256（`1F970DDF` で始まる）と同じなら、CI で試した tgz と同じ物です。違う時は、進めずに知らせてください。
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
 - 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら先に知らせてください。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
@@ -272,19 +274,20 @@ tco edit "title:改行 CRLF" --estimate 15
 
 ## 手順 9. Claude Code に頼む（15 分）
 
-1. README の「Claude Code に使い方を教える」のとおり、`~/.claude/skills/tco/SKILL.md` を作ります。README の該当のブロックを Claude Code に貼り、「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼みます（[README の「Claude Code に使い方を教える」](https://github.com/hiroyaiizuka/tco/blob/main/README.md#claude-code-に使い方を教える)）。
-2. 30 件以上のタスクで長い出力も見るため、手順 8 まで使った PowerShell のウィンドウで、次の 1 行を打ってタスクを 30 個足します（1〜2 分かかります）。
+1. 30 件以上のタスクで長い出力も見るため、手順 8 まで使った PowerShell のウィンドウで、次の 1 行を打ってタスクを 30 個足します（1〜2 分かかります）。
 
    ```powershell
    1..30 | ForEach-Object { tco add "長い一覧 $_" }
    ```
 
-3. PowerShell を新しく開き、**`Set-ExecutionPolicy` は打たずに**、`cd ~` してから `claude` で Claude Code を開いて（手順 1 の 1 行を打ったウィンドウから開くと、その設定が Claude Code にも受け継がれ、受講生と同じ条件で見られません）、次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
+2. PowerShell を新しく開き、**`Set-ExecutionPolicy` は打たずに**、`cd ~` してから `claude` で Claude Code を開きます。手順 1 の 1 行を打ったウィンドウから開くと、その設定が Claude Code にも受け継がれ、受講生と同じ条件で見られません。ここから先は、この Claude Code で進めます。
+3. README の「Claude Code に使い方を教える」のとおり、`~/.claude/skills/tco/SKILL.md` を作ります。README の該当のブロックを Claude Code に貼り、「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼みます（[README の「Claude Code に使い方を教える」](https://github.com/hiroyaiizuka/tco/blob/main/README.md#claude-code-に使い方を教える)）。
+4. 次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
    - 「今日のタスクを見て」
    - 「tco list --json を PowerShell ツールで打って、今日のタスクの数と、名前が『長い一覧』で始まるタスクの数を数えて」（どちらのツールを使うかは Claude Code が決めます。PowerShell で受けた時を必ず見るため、ツールを名指しします）
    - 「tco list --json を Bash ツールで打って、同じく数えて」（Git for Windows が無い PC では ―）
-4. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったかを書きます。Claude Code の公式文書には、PowerShell ツールは実行ポリシーを Bypass にして PowerShell を起動するとあるので、止まらないはずです。止まった時は、Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）も書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、受講生と同じ条件です。
-5. 数が合うかを見ます。今日のタスクは、手順 3 の 2 つ・手順 6 の 2 つ・手順 7 のくり返し 6 つ・CRLF のノート 1 つ・長い一覧 30 個で、41 個です。Git Bash が無い PC では、手順 6・7 の Git Bash の分（4 つ）が無いので 37 個です（タスクを足し引きした時は、その分を足し引きします）。
+5. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったかを書きます。Claude Code の公式文書には、PowerShell ツールは実行ポリシーを Bypass にして PowerShell を起動するとあるので、止まらないはずです。止まった時は、Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）も書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、受講生と同じ条件です。
+6. 数が合うかを見ます。今日のタスクは、手順 3 の 2 つ・手順 6 の 2 つ・手順 7 のくり返し 6 つ・CRLF のノート 1 つ・長い一覧 30 個で、41 個です。Git Bash が無い PC では、手順 6・7 の Git Bash の分（4 つ）が無いので 37 個です（タスクを足し引きした時は、その分を足し引きします）。
 
 ## 手順 10. OneDrive の中の Vault（12 分）
 
@@ -303,7 +306,11 @@ tco stop "title:OneDrive テスト" --comment "OneDrive の中で止めた"
 1..3 | ForEach-Object { tco add "OneDrive くり返し $_"; tco start "title:OneDrive くり返し $_"; tco stop "title:OneDrive くり返し $_" }
 ```
 
-続けて、クラウドにだけあるノートを読めるかを見ます。エクスプローラーでこの Vault の `TaskChute\Tasks` を開き、`OneDrive テスト.md` を右クリック →「空き領域を増やす」を選びます（アイコンが雲だけになります）。それから PowerShell で打ちます。
+続けて、クラウドにだけあるノートを読めるかを見ます。開いたままの Obsidian がノートを手元に戻してしまわないよう、Obsidian では先に別の保管庫（`tco 確認 Vault`）に切り替えておきます。
+
+1. エクスプローラーでこの Vault の `TaskChute\Tasks` を開き、`OneDrive テスト.md` を右クリック →「空き領域を増やす」を選びます。同期が終わるまで、このメニューは出ないことがあります。
+2. 状態のアイコンが雲だけになったのを見てから、PowerShell で `tco list --json` を打ちます。
+3. もう一度 `OneDrive テスト.md` で「空き領域を増やす」をして、雲だけになったのを見てから、`tco show "title:OneDrive テスト"` を打ちます（1 回読むとファイルが手元に戻るので、打つ前ごとにクラウドだけにします）。
 
 ```powershell
 tco list --json
