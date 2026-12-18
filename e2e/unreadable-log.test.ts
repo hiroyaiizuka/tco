@@ -78,6 +78,25 @@ describe('the month\'s execution log is there but cannot be read (CLI E2E, LEV-5
     });
   });
 
+  describe('the commands that show what is done (LEV-532)', () => {
+    const READS: Array<[name: string, args: string[]]> = [['list', ['list']], ['today', ['today']]];
+
+    it('shows the run as done in tco list while the snapshot reads', () => {
+      expect(box.json<{ tasks: Json[] }>('list').body.tasks).toContainEqual(expect.objectContaining({ taskId, state: 'done' }));
+    });
+
+    describe.each(UNREADABLE)('a snapshot that is %s', (_how, spoil) => {
+      it.each(READS)('stops tco %s instead of showing the done run as not done', (_name, args) => {
+        spoil(box.path(snapshot), readFileSync(box.path(snapshot), 'utf8'));
+        const before = files();
+
+        expect(parsed(box.run(...args, '--json'))).toEqual(refusal(snapshot));
+
+        expect(files()).toEqual(before);
+      });
+    });
+  });
+
   it('keeps the comment changed in Obsidian when tco review is run again with the snapshot readable', () => {
     const content = readFileSync(box.path(snapshot), 'utf8');
     writeFileSync(box.path(snapshot), content.slice(0, content.length / 2));
