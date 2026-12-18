@@ -137,26 +137,34 @@ export async function writeRoom(vault: VaultService, plan: RoomPlan, made: MadeI
   if (plan.makeSources) await vault.ensureVaultDir(plan.room.sources, made.folders);
 }
 
+/** A room a failed run keeps, and why. */
+export interface KeptRoom {
+  room: string;
+  why: string;
+}
+
 /**
- * Whether a note other than `except` links into `room` now, read as otherClaims reads the vault and the projects folder:
- * another run (a tco, the plugin) found the room nobody's while this one wrote and took it. A failed run then leaves
- * the room as it is, for it is that note's. A vault that cannot be walked now is taken as no note's.
+ * Why a failed run keeps the files and folders it made in `room`, or null when it removes them: a note other than
+ * `except` links into the room now, read as otherClaims reads the vault and the projects folder (another run, a tco or
+ * the plugin, found the room nobody's while this one wrote, and took it), or the notes cannot be read to tell.
  */
-export async function roomTakenNow(
+export async function whyKeepRoom(
   vault: VaultService, { root, projects, room, except }: { root: string; projects: string; room: string; except: string | null },
-): Promise<boolean> {
+): Promise<string | null> {
+  let claims: string[];
   try {
     const files = await vault.listMarkdownFiles('');
     const notes = [...new Set([...files, ...inVaultSpelling(await vault.listMarkdownFiles(projects), files)])].sort();
-    return folderClaimed(await otherClaims(vault, notes, except, [root]), room);
+    claims = await otherClaims(vault, notes, except, [root]);
   } catch {
-    return false;
+    return 'tco could not read every note to tell whether another links into it';
   }
+  return folderClaimed(claims, room) ? 'another note links into it now' : null;
 }
 
-/** What a failed run says it left: the room another note took (`kept`), and what it could not remove (`left`). */
-export function undoOutcome(kept: string | null, left: readonly string[]): string {
-  const said = kept ? [`The AI room ${kept} was left as it is: another note links into it now.`] : [];
+/** What a failed run says it left: the room it kept, and what it could not remove or put back (`left`). */
+export function undoOutcome(kept: KeptRoom | null, left: readonly string[]): string {
+  const said = kept ? [`The AI room ${kept.room} was kept: ${kept.why}.`] : [];
   if (left.length > 0) {
     said.push('What this run made could not all be removed, or another writer changed it. ' +
       `Look at what is there now before you run the command again: ${left.join(', ')}`);

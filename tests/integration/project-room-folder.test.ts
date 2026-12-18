@@ -474,10 +474,30 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(failed.exitCode).toBe(1);
       expect(failed.body).toMatchObject({
         code: 'io_error',
-        error: `project write failed The AI room ${ROOM} was left as it is: another note links into it now.`,
+        error: `project write failed The AI room ${ROOM} was kept: another note links into it now.`,
       });
       expect(await box.readText(LAUNCH)).toBe('---\nstatus: todo\n---\n');
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
+      expect((await readdir(join(box.vault, ROOM))).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'sources']);
+    });
+
+    it('puts the blank AGENTS.md back, and leaves what it made, when another note links into the room before the project note fails', async () => {
+      await project(LAUNCH, null);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null) {
+        if (path !== LAUNCH) return realWrite.call(this, path, content, expected);
+        await project(`${PROJECTS}/Project - Other.md`, `${ROOM}/AGENTS`);
+        throw new Error('project write failed');
+      });
+
+      const failed = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(failed.body).toMatchObject({
+        code: 'io_error',
+        error: `project write failed The AI room ${ROOM} was kept: another note links into it now.`,
+      });
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
       expect((await readdir(join(box.vault, ROOM))).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'sources']);
     });
   });

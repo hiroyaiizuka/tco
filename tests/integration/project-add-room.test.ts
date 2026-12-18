@@ -205,9 +205,34 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect({ code: caught?.code, message: caught?.message }).toEqual({
       code: 'io_error',
       message: `${note} appeared while the project was being made; run the command again. ` +
-        `The AI room ${room} was left as it is: another note links into it now.`,
+        `The AI room ${room} was kept: another note links into it now.`,
     });
     expect(await box.readText(note)).toContain(`ai_instructions: "[[${room}/AGENTS]]"\n`);
+    expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
+  });
+
+  it('leaves the room it made when it cannot read the notes to tell whether another took it', async () => {
+    const room = `${ROOMS}/Project - Launch`;
+    const createFile = VaultService.prototype.createFile;
+    const listMarkdownFiles = VaultService.prototype.listMarkdownFiles;
+    let failed = false;
+    jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path, content) {
+      if (!path.endsWith('Project - Launch.md')) return createFile.call(this, path, content);
+      failed = true;
+      return false;
+    });
+    jest.spyOn(VaultService.prototype, 'listMarkdownFiles').mockImplementation(async function (this: VaultService, dir, options) {
+      if (failed) throw new Error('EACCES');
+      return listMarkdownFiles.call(this, dir, options);
+    });
+
+    const added = await tco('project', 'add', 'Launch');
+
+    expect(added.body).toMatchObject({
+      code: 'io_error',
+      error: `${PROJECTS}/Project - Launch.md appeared while the project was being made; run the command again. ` +
+        `The AI room ${room} was kept: tco could not read every note to tell whether another links into it.`,
+    });
     expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
   });
 });
