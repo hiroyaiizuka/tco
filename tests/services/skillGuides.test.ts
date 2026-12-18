@@ -76,6 +76,7 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   let atCommand = true;
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
+    if (word === '--') break;
     if (word.startsWith('-') && word !== '-') {
       const flag = word.split('=')[0];
       const takesValue = spec.options.get(flag);
@@ -191,6 +192,11 @@ describe('the guide check', () => {
       '`tco skills get tco`',
       '```sh\n# tco nonsense in a comment\ntco ai logs --limit=5\n```',
     ].join('\n'))).toEqual([]);
+  });
+
+  it('reads the words after -- as values, not options', () => {
+    expect(problemsInGuide('`tco add --date 2026-12-18 --json -- \'-x\' --colour`')).toEqual([]);
+    expect(problemsInGuide('`tco add --colour -- \'-x\'`')).toEqual(['tco add: no option --colour']);
   });
 
   it('skips words that only contain tco', () => {
