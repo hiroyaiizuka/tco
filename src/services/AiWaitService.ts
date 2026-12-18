@@ -1,0 +1,261 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { VaultService } from './VaultService.js';
+import type { PathService } from './PathService.js';
+import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService } from './AiRunLogService.js';
+import { aiReportPath, isReportRunId, readAiReport } from './aiRunReport.js';
+import type { RunLedgerReading, RunLedgerService } from './RunLedgerService.js';
+import { pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type WaitRun, type WaitTarget } from './aiWaitSettle.js';
+import type { RunNote } from './aiRunOwner.js';
+import { TcoError } from '../utils/tcoError.js';
+
+/** A clock that only goes forward (performance.now), and a way to pass time: tests give their own. */
+export interface WaitClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+export const systemClock: WaitClock = {
+  now: () => performance.now(),
+  sleep: ms => new Promise(done => setTimeout(done, ms)),
+};
+
+const LOOK_EVERY_MS = 1000;
+const NOTE_EVERY_MS = 15_000;
+/** Reads of the ledger, its logs and reports in one look that may each find the ledger changed under them. */
+const LOOK_TRIES = 3;
+/** How often an unusable ledger is read before tco says so, and the pause between: it may be read as the plugin swaps it. */
+const LEDGER_TRIES = 3;
+const LEDGER_PAUSE_MS = 200;
+
+export interface WaitTask {
+  taskId: string;
+  title: string;
+  note: RunNote;
+}
+
+export interface WaitRequest {
+  tasks: WaitTask[];
+  /** The run to wait for, with one task only. */
+  runId?: string;
+  any: boolean;
+  timeoutMs: number;
+  /** The timeout as the notes on stderr say it. */
+  timeoutText: string;
+}
+
+export type WaitResult = { kind: 'done' | 'timed-out' | 'replaced'; runs: WaitRun[] };
+
+interface WaitDeps {
+  vault: VaultService;
+  pathService: PathService;
+  aiRunLogService: AiRunLogService;
+  runLedgerService: Pick<RunLedgerService, 'read'>;
+  clock?: WaitClock;
+  /** Where the notes that tco still waits go: a line each. */
+  note?: (line: string) => void;
+}
+
+/** Why a ledger read is of no use, or null when it is read. */
+function unusable(reading: RunLedgerReading): string | null {
+  switch (reading.kind) {
+    case 'read': return null;
+    case 'missing': return `There is no run ledger at ${reading.path} (TaskChute writes it from 3.1.9)`;
+    case 'broken': return `The run ledger ${reading.path} is not one tco can read`;
+    case 'unknown-version': return `The run ledger ${reading.path} is of version ${reading.version}, which this tco does not know`;
+    case 'unreadable': return `The run ledger${reading.path === null ? '' : ` ${reading.path}`} cannot be read: ${reading.reason}`;
+  }
+}
+
+function lookOf(reading: RunLedgerReading): LedgerLook {
+  const why = unusable(reading);
+  return why === null && reading.kind === 'read' ? { kind: 'read', path: reading.path, runs: reading.runs } : { kind: 'unusable', why: why ?? '' };
+}
+
+/** What of a ledger read the runs of these tasks depend on; `updatedAt` is not, as the plugin writes it every 30 s. */
+function partOf(look: LedgerLook, taskIds: ReadonlySet<string>): unknown {
+  return look.kind === 'read' ? look.runs.filter(run => run.taskId !== null && taskIds.has(run.taskId)) : look.why;
+}
+
+/**
+ * The logs of the runs waited for. Each log is read once while it stays as it was (its mtime and size): the plugin
+ * writes a log when its run ends, so after the first look only the folder listings and the files' stats are read.
+ */
+class RunLogs {
+  private readonly known = new Map<string, { stamp: string; entry: AiRunLogEntry | null }>();
+
+  constructor(private readonly vault: VaultService, private readonly logs: AiRunLogService) {}
+
+  async withRunIds(runIds: ReadonlySet<string>): Promise<AiRunLogEntry[]> {
+    const found: AiRunLogEntry[] = [];
+    const seen = new Set<string>();
+    const logsPath = this.logs.logsPath;
+    const months = await monthFolders(this.vault, logsPath).catch(() => []);
+    for (const month of months) {
+      const files = await monthLogFiles(this.vault, logsPath, month).catch(() => []);
+      for (const logPath of files) {
+        seen.add(logPath);
+        const entry = await this.entryAt(logPath);
+        if (entry !== null && entry.runId !== null && runIds.has(entry.runId)) found.push(entry);
+      }
+    }
+    for (const path of this.known.keys()) if (!seen.has(path)) this.known.delete(path);
+    return found;
+  }
+
+  private async entryAt(logPath: string): Promise<AiRunLogEntry | null> {
+    let stamp: string;
+    try {
+      const { mtime, size } = await this.vault.stat(logPath);
+      stamp = `${mtime}:${size}`;
+    } catch {
+      this.known.delete(logPath);
+      return null;
+    }
+    const known = this.known.get(logPath);
+    if (known?.stamp === stamp) return known.entry;
+    const entry = await this.logs.entryAt(logPath).catch(() => null);
+    // One read while the plugin writes it is read again next time, as its stamp then differs or it now parses.
+    if (entry !== null) this.known.set(logPath, { stamp, entry });
+    else this.known.delete(logPath);
+    return entry;
+  }
+}
+
+/** Waits, reading only, until the runs of AI tasks end (LEV-483). Writes nothing and takes no lock. */
+export class AiWaitService {
+  private readonly clock: WaitClock;
+  private readonly note: (line: string) => void;
+  private readonly runLogs: RunLogs;
+
+  constructor(private readonly deps: WaitDeps) {
+    this.clock = deps.clock ?? systemClock;
+    this.note = deps.note ?? (line => console.error(line));
+    this.runLogs = new RunLogs(deps.vault, deps.aiRunLogService);
+  }
+
+  async wait(request: WaitRequest): Promise<WaitResult> {
+    const startedAt = this.clock.now();
+    const deadline = startedAt + request.timeoutMs;
+    const targets = await this.targetsOf(request);
+    const runs = new Map<string, WaitRun>();
+    const settled = new Map<string, WaitRun>();
+    let noted = startedAt;
+    for (;;) {
+      const waiting = targets.filter(target => !settled.has(target.runId));
+      const looks = await this.lookAt(waiting);
+      for (const target of waiting) {
+        const look = looks?.get(target.runId);
+        if (look === undefined) continue;
+        const state = settle(target, look);
+        if (state.kind === 'other-task') {
+          throw new TcoError('conflict', `${target.title} (${target.taskId}) has no run ${target.runId}: ${state.because}.`, {
+            details: { reason: 'not_running' },
+          });
+        }
+        runs.set(target.runId, state.run);
+        if (state.kind === 'done') settled.set(target.runId, state.run);
+      }
+      const shown = targets.map(target => settled.get(target.runId) ?? runs.get(target.runId) ?? blank(target));
+      const replaced = shown.filter(run => !run.done && run.newRunId !== null);
+      const ended = shown.filter(run => run.done);
+      if (request.any ? ended.length > 0 : ended.length === shown.length) return { kind: 'done', runs: shown };
+      if (request.any ? replaced.length === shown.length : replaced.length > 0) return { kind: 'replaced', runs: shown };
+
+      const now = this.clock.now();
+      if (now >= deadline) return { kind: 'timed-out', runs: shown };
+      if (now - noted >= NOTE_EVERY_MS) {
+        noted = now;
+        this.note(`tco ai wait: ${ended.length} of ${shown.length} runs done, ${spoken(now - startedAt)} of ${request.timeoutText}`);
+      }
+      // The last look is at the deadline: a run that ends just then is not missed.
+      await this.clock.sleep(Math.min(LOOK_EVERY_MS, deadline - now));
+    }
+  }
+
+  /** The runs to wait for, chosen once: the one given, or the one pickRun takes from the ledger, else the last logged. */
+  private async targetsOf({ tasks, runId }: WaitRequest): Promise<WaitTarget[]> {
+    if (runId !== undefined) return tasks.map(({ taskId, title }) => ({ taskId, title, runId, endedBeforeWait: false }));
+    const ledger = await this.usableLedger();
+    if (ledger.kind !== 'read') {
+      throw new TcoError('conflict', `${ledger.why}, so tco cannot tell which run to wait for. Give the run with --run <runId>.`, {
+        details: { reason: 'run_record_unavailable' },
+      });
+    }
+    const targets: WaitTarget[] = [];
+    for (const { taskId, title, note } of tasks) {
+      const picked = pickRun(ledger.runs, taskId);
+      if (picked !== null) {
+        targets.push({ taskId, title, ...picked });
+        continue;
+      }
+      const logged = (await this.deps.aiRunLogService.latestEntry(note))?.runId ?? null;
+      if (logged === null) {
+        throw new TcoError('conflict', `${title} (${taskId}) has no AI run on this computer: neither the run ledger ${ledger.path} nor a log in the vault has one.`, {
+          details: { reason: 'not_running' },
+        });
+      }
+      targets.push({ taskId, title, runId: logged, endedBeforeWait: true });
+    }
+    return targets;
+  }
+
+  private async usableLedger(): Promise<LedgerLook> {
+    let look = lookOf(await this.deps.runLedgerService.read());
+    for (let tries = 1; look.kind !== 'read' && tries < LEDGER_TRIES; tries++) {
+      await this.clock.sleep(LEDGER_PAUSE_MS);
+      look = lookOf(await this.deps.runLedgerService.read());
+    }
+    return look;
+  }
+
+  /**
+   * One look at every run waited for: the ledger, the logs and the reports, then the ledger again. When the runs of
+   * these tasks changed in the ledger meanwhile, it looks again, so the log of one run is never put with the ledger of
+   * another (LEV-538 2-2). Null when they kept changing: nothing is decided on this look.
+   */
+  private async lookAt(targets: readonly WaitTarget[]): Promise<Map<string, RunLook> | null> {
+    if (targets.length === 0) return new Map();
+    const taskIds = new Set(targets.map(({ taskId }) => taskId));
+    const runIds = new Set(targets.map(({ runId }) => runId));
+    let before = lookOf(await this.deps.runLedgerService.read());
+    for (let tries = 0; tries < LOOK_TRIES; tries++) {
+      const logs = await this.runLogs.withRunIds(runIds);
+      const reports = await Promise.all(targets.map(({ runId }) => this.reportOf(runId)));
+      const after = lookOf(await this.deps.runLedgerService.read());
+      if (isDeepStrictEqual(partOf(before, taskIds), partOf(after, taskIds))) {
+        return new Map(targets.map((target, i) => [target.runId, {
+          ledger: after,
+          logs: logs.filter(entry => entry.runId === target.runId),
+          report: reports[i],
+        }]));
+      }
+      before = after;
+    }
+    return null;
+  }
+
+  private async reportOf(runId: string): Promise<ReportLook> {
+    if (!isReportRunId(runId)) return { kind: 'none' };
+    const path = aiReportPath(this.deps.pathService.getAiLogsPath(), runId);
+    try {
+      const report = await readAiReport(this.deps.vault, path);
+      return report === null ? { kind: 'none' } : { kind: 'read', path, report };
+    } catch (err) {
+      return { kind: 'unreadable', why: (err as Error).message };
+    }
+  }
+}
+
+/** A run nothing was read of yet. */
+function blank({ taskId, runId, title }: WaitTarget): WaitRun {
+  return {
+    taskId, runId, title, done: false, queued: false, status: null, outcome: null, summary: null, artifacts: [],
+    startedAt: null, endedAt: null, durationSec: null, costUsd: null, exitCode: null, newRunId: null,
+  };
+}
+
+/** `45s`, `2m05s`. */
+export function spoken(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m${String(seconds % 60).padStart(2, '0')}s`;
+}

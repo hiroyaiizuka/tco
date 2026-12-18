@@ -34,4 +34,5 @@ export const titleCommands = (title: string): Array<[place: string, args: string
   ['ai stop [taskId]', ['ai', 'stop', title]],
   ['ai close [taskId]', ['ai', 'close', title]],
   ['ai report [taskId]', ['ai', 'report', title, '--run', RUN_ID, '--outcome', 'succeeded', '--summary', 'done']],
+  ['ai wait <taskId>', ['ai', 'wait', title, '--run', 'ai-run-1-wait', '--timeout', '0.01']],
 ];
