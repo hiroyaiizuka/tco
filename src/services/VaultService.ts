@@ -217,6 +217,19 @@ export class VaultService {
   }
 
   /**
+   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO): one handle for the
+   * check and the read, opened without waiting on a FIFO that no one writes to.
+   */
+  async readRegularFile(vaultRelativePath: string): Promise<string | null> {
+    const handle = await open(this.resolve(vaultRelativePath), constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      return (await handle.stat()).isFile() ? await handle.readFile('utf-8') : null;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /**
    * The start of a note, with its whole frontmatter: FrontmatterService reads the same from it as from the note, which
    * a run log's transcript can make half a megabyte. The frontmatter ends (grayMatter.ts) at the first line but the
    * first that begins with `---`; a note without one among its first bytes is read whole, unless it does not open

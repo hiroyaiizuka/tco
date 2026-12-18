@@ -1,5 +1,6 @@
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
 import { SettingsService } from '../../src/services/SettingsService';
@@ -339,14 +340,18 @@ describe('ProjectService', () => {
       await rm(file);
       await symlink(outside, file);
     }],
+    ['is a folder', async (file: string) => {
+      await rm(file);
+      await mkdir(file);
+    }],
   ])('gives null memory, without a warning, for a MEMORY.md that %s between listing and reading', async (_, change) => {
     await writeProjects();
     const outside = join(tempRoot, 'outside.md');
     await writeFile(outside, '外のメモ\n', 'utf-8');
     class ChangingVault extends VaultService {
-      override async readFile(vaultRelativePath: string): Promise<string> {
-        if (vaultRelativePath.endsWith('/MEMORY.md')) await change(join(vaultDir, vaultRelativePath), outside);
-        return super.readFile(vaultRelativePath);
+      override async readRegularFile(vaultRelativePath: string): Promise<string | null> {
+        await change(join(vaultDir, vaultRelativePath), outside);
+        return super.readRegularFile(vaultRelativePath);
       }
     }
     const service = await createService({ projectsFolder: 'Projects' }, ChangingVault);
@@ -355,6 +360,17 @@ describe('ProjectService', () => {
     expect(detail.memory).toBeNull();
     expect(detail.warnings).toEqual([]);
   });
+
+  itWithPosixPermissions('gives null memory, without waiting on it, for a MEMORY.md that is a FIFO', async () => {
+    await writeProjects();
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');
+    await rm(memoryFile);
+    expect(spawnSync('mkfifo', [memoryFile]).status).toBe(0);
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    const detail = await service.showProject('Launch', MEMORY);
+    expect([detail.memory, detail.warnings]).toEqual([null, []]);
+  }, 10_000);
 
   itWithPosixPermissions('gives null memory and a memory-unreadable warning when MEMORY.md cannot be read', async () => {
     await writeProjects();
