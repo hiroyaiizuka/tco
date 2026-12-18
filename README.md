@@ -51,7 +51,7 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 
 コマンドプロンプトで打てば、次の 2 つはどちらも起きません。PowerShell で打つ人だけ読んでください。
 
-`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、この PC で作られたスクリプト（npm が作る `tco.ps1` など）を動かせるようにします（ブラウザで落としたスクリプトは、署名が無ければ止まったままです）。
+`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、この PC で作られたスクリプト（`npm.ps1`・`tco.ps1` など）を動かせるようにします（ブラウザで落としたスクリプトは、署名が無ければ止まったままです）。
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
@@ -112,7 +112,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 ### 足したタスクや直した所が Obsidian の画面に出ない時
 
-Claude Code などが `tco add` で今日に足したタスクや、`tco edit` で直した時刻などは、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、TaskChute の画面でその日を開くと出ます。
+Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、TaskChute の画面でその日を開くと出ます。
 
 ### Claude Code に使い方を教える
 
