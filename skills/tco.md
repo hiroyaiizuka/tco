@@ -324,7 +324,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 | `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
 | `ended-before-wait` | 返ったのは待ち始める前に終わっていた回。起こした回を待つなら `--run` を付けて打ち直す |
 | `terminal-still-open` | 報告で返った端末の回。費用と時間は、タブを閉じた後に `tco ai logs` で見る |
-| `log-unavailable` | 実行ログが残らなかった。費用は分からないと本人に伝える |
+| `log-unavailable` | 実行ログが残らなかった、またはまだ無い。費用は分からないと本人に伝える |
 | `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
 | `not-in-ledger` | 実行台帳に無い回をログだけで待った。置き換わりは分からない。`--run` が合っているか確かめる |
 

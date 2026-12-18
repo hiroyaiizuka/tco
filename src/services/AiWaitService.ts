@@ -139,9 +139,12 @@ export class AiWaitService {
     const runs = new Map<string, WaitRun>();
     const settled = new Map<string, WaitRun>();
     let noted = startedAt;
+    // A run was taken from the ledger, so it was read already.
+    let ledgerRead = request.runId === undefined;
     for (;;) {
       const waiting = targets.filter(target => !settled.has(target.runId));
-      const looks = await this.lookAt(waiting);
+      const looks = await this.lookAt(waiting, ledgerRead);
+      ledgerRead ||= [...looks?.values() ?? []].some(look => look.ledger.kind === 'read');
       for (const target of waiting) {
         const look = looks?.get(target.runId);
         if (look === undefined) continue;
@@ -187,13 +190,14 @@ export class AiWaitService {
         targets.push({ taskId, title, ...picked });
         continue;
       }
-      const logged = (await this.deps.aiRunLogService.latestEntry(note))?.runId ?? null;
-      if (logged === null) {
-        throw new TcoError('conflict', `${title} (${taskId}) has no AI run on this computer: neither the run ledger ${ledger.path} nor a log in the vault has one.`, {
-          details: { reason: 'not_running' },
-        });
+      const latest = await this.deps.aiRunLogService.latestEntry(note);
+      if (latest?.runId == null) {
+        const logs = latest === null
+          ? `neither the run ledger ${ledger.path} nor a log in the vault has one`
+          : `the run ledger ${ledger.path} has none, and its last log ${latest.run.logPath} has no run_id (an older TaskChute wrote it)`;
+        throw new TcoError('conflict', `${title} (${taskId}) has no AI run on this computer: ${logs}.`, { details: { reason: 'not_running' } });
       }
-      targets.push({ taskId, title, runId: logged, endedBeforeWait: true });
+      targets.push({ taskId, title, runId: latest.runId, endedBeforeWait: true });
     }
     return targets;
   }
@@ -210,9 +214,10 @@ export class AiWaitService {
   /**
    * One look at every run waited for: the ledger, the logs and the reports, then the ledger again. When the runs of
    * these tasks changed in the ledger meanwhile, it looks again, so the log of one run is never put with the ledger of
-   * another (LEV-538 2-2). Null when they kept changing: nothing is decided on this look.
+   * another (LEV-538 2-2). A ledger read before that cannot be read now (the plugin swapping it in, a lock on Windows)
+   * is looked at again a moment later, and taken as it is on the last try. Null when the runs kept changing.
    */
-  private async lookAt(targets: readonly WaitTarget[]): Promise<Map<string, RunLook> | null> {
+  private async lookAt(targets: readonly WaitTarget[], ledgerRead: boolean): Promise<Map<string, RunLook> | null> {
     if (targets.length === 0) return new Map();
     const taskIds = new Set(targets.map(({ taskId }) => taskId));
     const runIds = new Set(targets.map(({ runId }) => runId));
@@ -221,7 +226,9 @@ export class AiWaitService {
       const logs = await this.runLogs.withRunIds(runIds);
       const reports = await Promise.all(targets.map(({ runId }) => this.reportOf(runId)));
       const after = lookOf(await this.deps.runLedgerService.read());
-      if (isDeepStrictEqual(partOf(before, taskIds), partOf(after, taskIds))) {
+      const lost = ledgerRead && (before.kind !== 'read' || after.kind !== 'read') && tries < LOOK_TRIES - 1;
+      if (lost) await this.clock.sleep(LEDGER_PAUSE_MS);
+      else if (isDeepStrictEqual(partOf(before, taskIds), partOf(after, taskIds))) {
         return new Map(targets.map((target, i) => [target.runId, {
           ledger: after,
           logs: logs.filter(entry => entry.runId === target.runId),

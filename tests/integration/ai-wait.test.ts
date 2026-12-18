@@ -317,6 +317,19 @@ describe('tco ai wait (LEV-483)', () => {
       });
     });
 
+    it('is not_running when the last log of the task has no run_id, and says so', async () => {
+      ledger(saved(RUN, OTHER));
+      await box.write(`${MONTH}/old.md`, ['---', `task_id: ${TASK}`, 'status: succeeded', `started_at: "${time('01:00:00')}"`, '---', ''].join('\n'));
+
+      const { exitCode, body } = await wait([TASK]);
+
+      expect(exitCode).toBe(1);
+      expect(body).toMatchObject({
+        error: `digest (${TASK}) has no AI run on this computer: the run ledger ${runLedgerFile(box.vault)} has none, and its last log ${MONTH}/old.md has no run_id (an older TaskChute wrote it).`,
+        reason: 'not_running',
+      });
+    });
+
     it('is not_running when --run names a run of another task', async () => {
       ledger(saved(RUN, OTHER));
 
@@ -416,6 +429,51 @@ describe('tco ai wait (LEV-483)', () => {
       expect(kind).toBe('done');
       expect(runs).toEqual([{ ...doneRun, outcome: null, summary: null }]);
       expect(reads).toBe(3);
+    });
+
+    const flaky = (cannot: (read: number) => boolean) => {
+      const path = runLedgerFile(box.vault);
+      const state = { reads: 0 };
+      const runLedgerService = {
+        read: async (): Promise<RunLedgerReading> => {
+          state.reads += 1;
+          return cannot(state.reads)
+            ? { kind: 'unreadable', path, reason: 'EBUSY: resource busy or locked' }
+            : { kind: 'read', path, updatedAt: UPDATED, runs: [ledgerRun(RUN, TASK, time('01:00:00'))] };
+        },
+      };
+      return { state, runLedgerService };
+    };
+    const waitFor = (service: AiWaitService) => service.wait({
+      tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+      runId: RUN, any: false, timeoutMs: 1000, timeoutText: '1s',
+    });
+
+    it('looks again a moment later at a ledger it read before and cannot read now, so a run at work gets no not-in-ledger', async () => {
+      const { state, runLedgerService } = flaky(read => read === 3 || read === 4);
+      const service = new AiWaitService({ ...(await box.services()), runLedgerService, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await waitFor(service);
+
+      expect(kind).toBe('timed-out');
+      expect(runs).toEqual([openRun]);
+      expect(clock.sleeps).toEqual([1000, 200, 200]);
+      expect(state.reads).toBe(6);
+    });
+
+    it('takes a ledger that stays unreadable as it is on the last try of a look', async () => {
+      const { runLedgerService } = flaky(read => read >= 3);
+      const service = new AiWaitService({ ...(await box.services()), runLedgerService, clock, note: line => notes.push(line) });
+
+      const { runs } = await waitFor(service);
+
+      expect(runs).toEqual([{
+        ...openRun, status: null, startedAt: null,
+        warnings: [{
+          code: 'not-in-ledger',
+          message: `The run ledger ${runLedgerFile(box.vault)} cannot be read: EBUSY: resource busy or locked, so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
+        }],
+      }]);
     });
 
     it('reads a log it cannot take once while it stays as it is', async () => {

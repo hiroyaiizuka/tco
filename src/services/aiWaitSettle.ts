@@ -149,11 +149,13 @@ function ownLogOf(logs: readonly AiRunLogEntry[], target: WaitTarget): { log: Ai
 /** Where the run waited for stands in `look`. */
 export function settle(target: WaitTarget, look: RunLook): Settled {
   const listing = look.ledger.kind === 'read' ? standingInLedger(look.ledger.runs, target.taskId, target.runId) : null;
-  if (listing?.kind === 'other-task' && look.ledger.kind === 'read') {
-    return { kind: 'other-task', because: `${target.runId} is a run of ${listing.run.taskId} in the run ledger ${look.ledger.path}` };
+  const { log, stray } = ownLogOf(look.logs, target);
+  // Whose run it is, a log with this task's task_id tells before the ledger does, as for tco ai report (reportStanding).
+  const listedElsewhere = listing?.kind === 'other-task' ? listing.run.taskId : null;
+  if (listedElsewhere !== null && look.ledger.kind === 'read' && log?.claim.by !== 'taskId') {
+    return { kind: 'other-task', because: `${target.runId} is a run of ${listedElsewhere} in the run ledger ${look.ledger.path}` };
   }
   const listed = listing?.kind === 'listed' ? listing.run : null;
-  const { log, stray } = ownLogOf(look.logs, target);
   if (listed === null && log === null && stray !== null) {
     return { kind: 'other-task', because: `its log ${stray.run.logPath} is of ${stray.claim.by === 'taskId' ? stray.claim.taskId : 'another task'}` };
   }
@@ -163,7 +165,7 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
     warnings.push({ code: 'report-unreadable', message: `The report of this run was left out: ${fault}` });
   }
   return listed === null
-    ? settleUnlisted(target, look.ledger, log, report, warnings)
+    ? settleUnlisted(target, look.ledger, listedElsewhere, log, report, warnings)
     : settleListed(target, look.ledger, listed, log, report, warnings);
 }
 
@@ -182,6 +184,12 @@ function settleListed(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun,
           ? 'The plugin could not save the log of this run: its cost and exit code are not known.'
           : `The run ledger says the log of this run was saved, yet no log in the vault has run_id ${target.runId}: its cost and exit code are not known.`,
       });
+    } else if (!processEnded && log === null) {
+      // The plugin writes the log as the CLI ends, after the ledger says so; the ledger keeps no word of that log.
+      warnings.push({
+        code: 'log-unavailable',
+        message: `The CLI of this run ended, yet no log in the vault has run_id ${target.runId} so far: its cost and exit code are not known. See tco ai logs in a moment.`,
+      });
     }
     return done(target, ledger, listed, lost ? null : log, report, warnings);
   }
@@ -198,16 +206,22 @@ function settleListed(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun,
   return { kind: run.newRunId === null ? 'waiting' : 'replaced', run: { ...run, ...withWarnings(warnings) } };
 }
 
-function settleUnlisted(target: WaitTarget, ledger: LedgerLook, log: AiRunLogEntry | null, report: AiRunReport | null,
-  warnings: WaitWarning[]): Settled {
-  warnings.push({
-    code: 'not-in-ledger',
-    message: ledger.kind === 'read'
-      ? `The run ledger ${ledger.path} does not list this run (another window, or another computer, may run it), so tco waits for its log alone and cannot tell whether a newer run replaced it.`
-      : `${ledger.why}, so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
-  });
+function settleUnlisted(target: WaitTarget, ledger: LedgerLook, listedElsewhere: string | null, log: AiRunLogEntry | null,
+  report: AiRunReport | null, warnings: WaitWarning[]): Settled {
+  warnings.push({ code: 'not-in-ledger', message: unlistedWhy(target, ledger, listedElsewhere) });
   if (log === null) return { kind: 'waiting', run: { ...fieldsOf(target, null, null, report), done: false, newRunId: null, warnings } };
   return done(target, ledger, null, log, report, warnings);
+}
+
+function unlistedWhy(target: WaitTarget, ledger: LedgerLook, listedElsewhere: string | null): string {
+  const unknown = 'cannot tell whether a newer run replaced it.';
+  if (ledger.kind !== 'read') return `${ledger.why}, so tco waits for the log of this run alone and ${unknown}`;
+  if (listedElsewhere !== null) {
+    return `The run ledger ${ledger.path} lists this run as one of ${listedElsewhere}, yet its log is of this task: tco follows the log, as tco ai report does, and ${unknown}`;
+  }
+  // A run the wait took from the log had ended; the plugin keeps an ended run in the ledger for a week.
+  if (target.endedBeforeWait) return `The run ledger ${ledger.path} no longer lists this run (it keeps an ended run for a week), so tco reads its log alone and ${unknown}`;
+  return `The run ledger ${ledger.path} does not list this run (another window, or another computer, may run it), so tco waits for its log alone and ${unknown}`;
 }
 
 function done(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun | null, log: AiRunLogEntry | null, report: AiRunReport | null,

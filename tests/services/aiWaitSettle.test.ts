@@ -198,10 +198,16 @@ describe('settle: a terminal', () => {
     expect(settle(target, look(ledger(terminal({ endsWithProcess: true })), [], report('succeeded'))).kind).toBe('waiting');
   });
 
-  it('returns a run when its CLI ended, at that time, though the ledger still says running', () => {
+  it('returns a run when its CLI ended, at that time, though the ledger still says running; with log-unavailable while its log is not there', () => {
     expect(settle(target, look(ledger(terminal({ endsWithProcess: true, cliEndedAt: T1 }))))).toEqual({
       kind: 'done',
-      run: { ...waitingRun, done: true, endedAt: T1, durationSec: 216 },
+      run: {
+        ...waitingRun, done: true, endedAt: T1, durationSec: 216,
+        warnings: [{
+          code: 'log-unavailable',
+          message: `The CLI of this run ended, yet no log in the vault has run_id ${A} so far: its cost and exit code are not known. See tco ai logs in a moment.`,
+        }],
+      },
     });
   });
 
@@ -297,6 +303,25 @@ describe('settle: whose run it is, and its report', () => {
     });
   });
 
+  it('follows a log of this task over a ledger that lists the run under another task, as tco ai report does', () => {
+    expect(settle(target, look(ledger(ended('succeeded', 'saved', { taskId: 'tc-task-other' })), [logOf('succeeded')]))).toEqual({
+      kind: 'done',
+      run: {
+        ...loggedRun('succeeded'),
+        warnings: [{
+          code: 'not-in-ledger',
+          message: `The run ledger ${LEDGER} lists this run as one of tc-task-other, yet its log is of this task: tco follows the log, as tco ai report does, and cannot tell whether a newer run replaced it.`,
+        }],
+      },
+    });
+  });
+
+  it('tells of a run the ledger lists under another task while its log names no task', () => {
+    const untold = { ...logOf('succeeded'), claim: { by: 'path' as const, taskPath: 'TaskChute/Task/digest.md' } } as AiRunLogEntry;
+
+    expect(settle(target, look(ledger(run({ taskId: 'tc-task-other' })), [untold])).kind).toBe('other-task');
+  });
+
   it('tells of a run only a log of another task has', () => {
     expect(settle(target, look(ledger(), [logOf('succeeded', { taskId: 'tc-task-other' })]))).toEqual({
       kind: 'other-task',
@@ -338,6 +363,16 @@ describe('settle: whose run it is, and its report', () => {
         warnings: [{ code: 'ended-before-wait', message: `This run had ended (at ${T1}) before the wait began. To wait for a run you started, give --run <runId>.` }],
       },
     });
+  });
+
+  it('says a run taken from its log is no longer in the ledger, which keeps an ended run for a week', () => {
+    expect(runOf(settle({ ...target, endedBeforeWait: true }, look(ledger(), [logOf('succeeded')]))).warnings).toEqual([
+      {
+        code: 'not-in-ledger',
+        message: `The run ledger ${LEDGER} no longer lists this run (it keeps an ended run for a week), so tco reads its log alone and cannot tell whether a newer run replaced it.`,
+      },
+      { code: 'ended-before-wait', message: `This run had ended (at ${T1}) before the wait began. To wait for a run you started, give --run <runId>.` },
+    ]);
   });
 });
 

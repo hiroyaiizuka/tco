@@ -475,7 +475,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
 | `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
 | `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
-| `cliEndedAt` がある（プラグインの LEV-607 から。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用 |
+| `cliEndedAt` がある（プラグインの LEV-607 から。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable` |
 | 端末（`mode: "terminal"`）で、その実行の報告が届いた（`endsWithProcess: true` の回は除く） | `true` | `status: "running"`、`endedAt`・`durationSec`・`costUsd`・`exitCode` は `null`。注意 `terminal-still-open` |
 | まだ終わっていない。`startedAt` が無い | `false` | `queued: true` |
 | まだ終わっていない | `false` | 待つ。報告があれば `outcome` などは入る |
@@ -484,9 +484,10 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 - `endsWithProcess: true` の回（AI と話すこと自体が仕事の回）は、報告では返らず、プロセスの終わり（`cliEndedAt`）で返ります。
 - `status: "interrupted"` は、AI が止まった証拠ではありません（Obsidian が落ちた・読み込み直した後も、AI が動き続けていることがあります）。注意 `may-still-run` が付きます。自動でやり直さず、終わったと確かめて（人に聞くなど）からにしてください。
 - 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。
-- 台帳が無い（プラグイン 3.1.8 以前）・読めない・壊れている・知らない版の時と、台帳にこの実行が載っていない時（2 つ目の Obsidian の窓や別の Mac で始めた回）は、`--run` があれば、同じ `run_id` のログが来るまで待ちます。注意 `not-in-ledger` が付き、置き換わりは分かりません。`--run` が無ければ、台帳が使えない時は `run_record_unavailable` です（3 回読んでから）。
+- 台帳が無い（プラグイン 3.1.8 以前）・読めない・壊れている・知らない版の時と、台帳にこの実行が載っていない時（2 つ目の Obsidian の窓や別の Mac で始めた回）は、`--run` があれば、同じ `run_id` のログが来るまで待ちます。注意 `not-in-ledger` が付き、置き換わりは分かりません。`--run` が無ければ、台帳が使えない時は `run_record_unavailable` です（3 回読んでから）。待つ間に、それまで読めた台帳が読めなくなった時（プラグインが書き換えている最中など）は、少し置いて読み直し、それでも読めなければその時の中身で決めます。
+- 台帳に無く、最後のログから選んだ回（台帳は終わった回を 1 週間で消す）にも `not-in-ledger` が付きます。
 - 報告のファイルが読めない・中の `taskId` か `runId` がこの実行と違う時は、報告を使わず（`outcome` は `null`）、注意 `report-unreadable` を付けます。
-- この `runId` を、台帳かログが別のタスクの実行と書いていれば、`not_running` です。
+- この `runId` を、台帳かログが別のタスクの実行と書いていれば、`not_running` です。ただし台帳が別のタスクの回としていても、`task_id` がこのタスクのログがあれば、`tco ai report` と同じくログに従い、注意 `not-in-ledger` を付けて返します。
 
 **JSON出力例：**
 
@@ -524,9 +525,9 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した | 起こした実行を待つなら、`--run` を付けて打ち直す |
 | `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
 | `terminal-still-open` | 端末の実行を、報告で返した | 費用と時間は、後で `tco ai logs` で見る |
-| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い | 費用は分からないと扱う |
+| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
 | `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
-| `not-in-ledger` | 台帳が使えない、またはこの実行が台帳に無く、ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
+| `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
 
 人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。
 
