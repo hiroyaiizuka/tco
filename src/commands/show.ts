@@ -37,7 +37,7 @@ export async function showCommand(
       scope: 'task',
       now,
     });
-    const day = await services.taskLoaderService.loadDay(dateKey, now);
+    const day = await services.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
     const found = taskWithRows(day, resolvedTaskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const { task, rows: instances } = found;
