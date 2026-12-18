@@ -76,7 +76,10 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   let atCommand = true;
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
-    if (word === '--') break;
+    if (word === '--') {
+      problems.push(...words.slice(i + 1).filter(after => after.startsWith('-')).map(after => `${spec.path}: option ${after} after --`));
+      break;
+    }
     if (word.startsWith('-') && word !== '-') {
       const flag = word.split('=')[0];
       const takesValue = spec.options.get(flag);
@@ -194,8 +197,9 @@ describe('the guide check', () => {
     ].join('\n'))).toEqual([]);
   });
 
-  it('reads the words after -- as values, not options', () => {
-    expect(problemsInGuide('`tco add --date 2026-12-18 --json -- \'-x\' --colour`')).toEqual([]);
+  it('reads a quoted word after -- as a value, and finds an option written after --', () => {
+    expect(problemsInGuide('`tco add --date 2026-12-18 --json -- \'-x\'`')).toEqual([]);
+    expect(problemsInGuide('`tco add --date 2026-12-18 -- \'-x\' --dry-run`')).toEqual(['tco add: option --dry-run after --']);
     expect(problemsInGuide('`tco add --colour -- \'-x\'`')).toEqual(['tco add: no option --colour']);
   });
 
