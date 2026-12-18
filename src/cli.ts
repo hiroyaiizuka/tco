@@ -773,7 +773,9 @@ export function createProgram(): Command {
       'title prefix, from projectTemplatePath when set. Prints the link a task\'s project uses ' +
       '(tco edit <taskId> --project <link>). Also makes the project\'s AI room as the plugin does ' +
       '(TaskChute/AI/Projects/<name>/: an empty AGENTS.md for its AI instructions, CLAUDE.md, an empty MEMORY.md, sources/). ' +
-      'Writes only the note, the room and the folders they need; a failure partway removes what it made')
+      'A folder of that name that no note links to is used as it is, with only what it lacks added. ' +
+      'Writes only the note, the room and the folders they need; a failure partway removes what it made, ' +
+      'but keeps the room when another note may link into it by then')
     .argument('<name>', 'Project name (the title prefix is added unless it is there)')
     .option('--status <status>', 'todo, in-progress or done (default: todo)')
     .option('--goal <goal>', 'Link the project to an existing goal, named by its note\'s vault path, note name or ' +

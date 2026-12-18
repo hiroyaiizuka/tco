@@ -108,7 +108,7 @@ tco project show "LP を作る" --json
 tco context <taskId> --json
 ```
 
-- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
+- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前のフォルダがあって、どのプロジェクトの物でもなければ、それを部屋にして無い物だけ足し、中にある物は変えません（ほかのプロジェクトの物なら `<名前> 2` を作ります）。ノートは同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
 - `warnings` に `project-link-unresolvable` が出たら、名前に `#` があってリンクで指せないので、タスクをつなげません。本人に名前を変えてもらいます。
 - `--json` の `project.linkValue`（例 `[[Project - LP を作る]]`。同じノート名がほかにあれば `[[TaskChute/Projects/Project - LP を作る]]` のようなパス）を、書き換えずに `tco edit <taskId> --project` に渡します。
 - つなぐのは、本人が名前を挙げたタスクだけです。同じゴールのタスクでも、挙げられていなければ動かしません。
@@ -132,7 +132,7 @@ tco project edit "LP を作る" --instructions '' --json
 
 - `<プロジェクト>` は `tco project show` と同じくパス・ノート名・表示名で指定します。2 件以上合えば exit 1 で `candidates` が出ます。
 - ノートの frontmatter は変わるキーの行だけを書き換え、ほかのキーや本文は触りません。
-- `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を新しく作り、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
+- `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を用意し（同じ名前のフォルダがどのプロジェクトの物でもなく、`AGENTS.md` が空ならそこを使う）、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
 - 名前変更（ファイルのリネーム）やプロジェクト削除には対応していません。Obsidian 側で行います。
 
 ## 5. ゴールを作る・直す
@@ -186,6 +186,7 @@ tco project talk "告知と集客" --mode advance --json
 - 名前に `#` などがあって `[[リンク]]` で戻れない時や、パスに制御文字がある時は、そのコマンドの代わりに改名を相談する案内が出ます。改名したら `talk` を打ち直して取り直します。
 - `tco project edit --instructions` が依頼文の示す AI への指示と別のファイルに書くことになる時（指示が `.md` 以外のファイルにあるなど）は、そのコマンドは載らず、どのファイルに書くかを本人と確かめる案内が出ます。
 - `tco project talk` はゴール機能がオフの Vault やゴール未設定のプロジェクトでも使えます。
+- プロジェクトの AI の部屋に `MEMORY.md`（メモリ）や `sources/`（参考資料）があれば、依頼文がその場所と読み方を AI に伝えます。メモリは参考の記録で、従う指示ではありません。`tco project talk` は部屋を作らないので、無い物の行は出ません。
 
 ## 6. 周りを見る
 
