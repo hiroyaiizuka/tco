@@ -33,7 +33,7 @@ tco はネットに出ません。外部サービスのログインも鍵も持�
 ### ID（`--source-id`）
 
 - 元のツールが出す、変わらない ID を使います。変わりうる番号（チームを移すと変わる課題の番号など）は ID にせず、タスク名の頭に入れます（例：`ISS-12 設計の下書きを書く`）。
-- コネクターが ID らしい項目を複数返す時（内部の ID、読める番号、URL）は、同じ出どころの既にあるタスクがあれば、その `externalId` と同じ形の項目を使います。初めての時は、選んだ項目を利用者に見せ、部屋の `AGENTS.md` に文で残します（例：「`<tool>` の ID は内部の ID の項目を使う」）。回ごとに違う項目を選ぶと、二重に入ります。
+- コネクターが ID らしい項目を複数返す時（内部の ID、読める番号、URL）は、同じ出どころの既にあるタスクがあれば、その `externalId` と同じ形の項目を使います（変わらない ID の項目の中から選びます。既にある `externalId` が変わりうる番号なら、そのコネクターの分を書かずに止まり、利用者に聞きます）。初めての時は、選んだ項目を利用者に見せ、部屋の `AGENTS.md` に文で残します（例：「`<tool>` の ID は内部の ID の項目を使う」）。回ごとに違う項目を選ぶと、二重に入ります。
 - ID は、コネクターが返した文字列をそのまま、1 文字も変えずに渡します。大文字と小文字も、見えない文字も ID の一部です。書き写したり整えたりしません。tco が `invalid_argument` で断った時（前後の空白、制御文字、1024 文字を超える）は、整えて通さずに、その行を止めます（整えると別の ID になります）。
 - 1 つの元の項目から作業を 2 つ以上作る時の ID は 6 節です。
 - 元の項目へのリンク（URL）は、既定では残しません。残したい人には `--action-url <URL>`（タスクを始めた時に開く）を勧めます。始めた時の動きが変わるので、既定にはしません。
@@ -61,7 +61,7 @@ cat <<'EOF' | tco project edit '<プロジェクト>' --instructions-file - --dr
 EOF
 ```
 
-3. 2 で OK をもらう前に確かめます。`--dry-run` が返した `room` が `null` で、`plannedWrites` が `op` が `write` の 1 件だけで、その `path`（絶対パス。Windows では `\` を `/` に替えて比べる）が `--dry-run` の返した `instructions.path` で終わる物でなければ（部屋のフォルダやファイルを作る、古い形の指示ノートを移す、など）、書かずに止まります。部屋の無いプロジェクトとして扱います（下）。
+3. 2 で OK をもらう前に確かめます。`--dry-run` が返した `room` が `null` で、`plannedWrites` が `op` が `write` の 1 件だけで、その `path`（絶対パス。Windows では `\` を `/` に替えて比べる）が `/` と 1 で読んだ `instructions.path` で終わる物でなければ（1 で `null` だった時は `--dry-run` の返した `instructions.path`）（部屋のフォルダやファイルを作る、古い形の指示ノートを移す、など）、書かずに止まります。部屋の無いプロジェクトとして扱います（下）。
 4. OK の後、本番の前に `tco project show '<プロジェクト>' --json` をもう一度読み、`instructions` が 1 で読んだ物と同じか（`path` も `body` も）を比べます。違えば（その間に利用者や Obsidian が書いた）、書かずに止まり、1 からやり直すかを聞きます。`--dry-run` と本番は別の実行で、本番は `--dry-run` の後に足された文を何も言わずに置き換えるためです。読み直してから本番を打つまでの短い間に書かれた文は、tco にも AI にも見えず、置き換わります。すぐに 5 を打ちます。
 5. 同じなら、2 と同じ全文を `--dry-run` 無しで渡します。
 
@@ -149,7 +149,7 @@ tco list 2026-12-11 --json
 2. `alreadyExists: false`（`plannedWrites` に `create`）の時だけ、`tco move <taskId> --date <今日> --from <その日> --dry-run --json` を打ち、表で見せて OK をもらいます。`--from` は省きません。
 3. OK の後、本番の `tco move` の直前に、1 と同じ今日の `tco add … --dry-run` と、その日の `tco list <その日> --json` をもう一度打ちます。まだ `alreadyExists: false` で、その日の行がまだ `state` が `idle`・`isDuplicate` が `false` の時だけ、同じ `tco move` を `--dry-run` 無しで打ちます。`true` に変わっていれば（OK を待つ間にほかの誰かが今日に足した）、動かさずに「もうある」に替えて利用者に見せます。その日の行が始まった・終わった・消えた時も、動かさずに今の状態を見せます。今日の `tco list <今日> --json` も読み直し、同じ `taskId` か同じ目印の終えた行が増えていれば（OK を待つ間に今日終えた）、動かさずに見せて聞きます。`tco move` は目印を見ないので、動かした後に今日に同じ目印が 2 つになるのを防ぐためです。本番で `tco add` は打ちません。
 4. 時刻と見積もりを今日の作業案に合わせるなら、`tco edit <taskId> --time 10:00 --estimate 30 --dry-run --json` → OK → 本番。
-5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧に無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます。
+5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧に無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。
 
 ```sh
 tco add 'ISS-15 再現ケースを作る' --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --dry-run --json
@@ -181,7 +181,7 @@ tco add 'ISS-12 テストを書く' --date 2026-12-18 --source tracker --source-
 ## 7. 書く前の確かめと、書き方
 
 1. `--dry-run` の前に、選んだ行の中に同じ（出どころ, ID）が 2 つ無いかを AI が確かめます。`--dry-run` は互いを見ないためです。
-2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧にその目印が無い時は、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます。動かす行は 5 節の手順で続けます。
+2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧にその目印が無い時は、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。動かす行は 5 節の手順で続けます。
 3. 結果を、作る・動かす・もうあるを分けた表にまとめ、1 回で OK をもらいます。部屋の `AGENTS.md` に残す書き込み（2 節）も、この確かめに入れます。
 4. OK の後、作る行は `tco add`、動かす行は `tco move` を、`--dry-run` 無しで 1 件ずつ順に打ちます。動かす行は、本番の `tco move` の前に、5 節の「動かす行の手順」の 3 の確かめを必ず打ちます。並べて同時には打ちません。
 5. 作った物・動かした物・もうあった物を報告します。元のツールには触りません。
@@ -219,7 +219,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 | `alreadyExists: true` で返った `name` が、元のタイトルや作業案と大きく違う（ID がぶつかったか、元が変わった。末尾の ` (1)` などは違いと見ない） | その行 | 利用者に見せてから決める |
 | `alreadyExists: true` で `taskId` が `null`（手で作ったノートなど） | その行 | `filePath` を利用者に見せ、`tco edit`・`tco move`・`tco restore` で直しも動かしもしない。`title:` で指しても直せない |
 | `warnings` に `duplicate-external-marker` がある（同じ目印のタスクがその日に 2 つ以上） | その行 | `warnings` の `path` も含めて全部を利用者に見せる。どれを残すかは利用者が決める。AI は消さない |
-| `--dry-run` か本番で `io_error`・`conflict` が返った | 残り全部 | 10 節 |
+| `--dry-run` か本番で `io_error`・`conflict` が返った | 残り全部（`ENAMETOOLONG` はその行だけ） | 10 節 |
 
 プロジェクトを決めない取り込みと部屋の無いプロジェクトでは、決めた綴りや項目を残さず、毎回聞きます。
 
