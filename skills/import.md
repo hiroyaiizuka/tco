@@ -50,7 +50,7 @@ tco はネットに出ません。外部サービスのログインも鍵も持�
 決めた綴りや ID にする項目を残す時は、AI が次のとおりに書きます。今ある文は 1 文字も消しません。`tco project edit` の `--instructions` は本文を丸ごと置き換えるので、足す 1 文だけを渡しません。
 
 1. `tco project show '<プロジェクト>' --json` の `instructions`（`path` と `body`）を読みます。`null` なら本文は空として扱います。
-2. `body` に足す文がもうあれば、書かずに次へ進みます。無ければ、`body` の終わりに 1 文を足した全文を作り、標準入力で `--dry-run` に渡します。返った `instructions.body`（書いた後の全文）が、1 で読んだ `body` で始まり、足す 1 文で終わり、その間が空白と改行だけかを比べます（どちらも `\r\n` を `\n` に替えてから比べます。tco は frontmatter の後の本文の改行を LF にそろえるので、CRLF のファイルは、frontmatter が CRLF のまま本文が LF になる事も利用者に伝えます）。違えば（写し間違えて今の文が変わった）、1 回だけ作り直します。それでも違えば、書かずに止まり、1 で読んだ `body` と返った `instructions.body` を並べて利用者に見せます。合い、下の 3 の確かめも通れば、足す 1 文と、返った `instructions.body` と `plannedWrites` を利用者に見せ、OK をもらいます。この文はプロジェクトの AI への指示の一部になり、このプロジェクトの AI タスクを動かすたびに依頼文に入る事も伝えます。取り込みの表と一緒に見せてよいですが、足す 1 文と書いた後の全文は分けて見せます。
+2. `body` に足す文がもうあれば、この手順（2〜5）を全部飛ばし、書かずに取り込みを続けます。無ければ、`body` の終わりに 1 文を足した全文を作り、標準入力で `--dry-run` に渡します。返った `instructions.body`（書いた後の全文）が、1 で読んだ `body` で始まり、足す 1 文で終わり、その間が空白と改行だけかを比べます（どちらも `\r\n` を `\n` に替えてから比べます。tco は frontmatter の後の本文の改行を LF にそろえるので、CRLF のファイルは、frontmatter が CRLF のまま本文が LF になる事も利用者に伝えます）。違えば（写し間違えて今の文が変わった）、1 回だけ作り直します。それでも違えば、書かずに止まり、1 で読んだ `body` と返った `instructions.body` を並べて利用者に見せます。合い、下の 3 の確かめも通れば、足す 1 文と、返った `instructions.body` と `plannedWrites` を利用者に見せ、OK をもらいます。この文はプロジェクトの AI への指示の一部になり、このプロジェクトの AI タスクを動かすたびに依頼文に入る事も伝えます。取り込みの表と一緒に見せてよいですが、足す 1 文と書いた後の全文は分けて見せます。
 
 ```sh
 tco project show '<プロジェクト>' --json
@@ -149,7 +149,7 @@ tco list 2026-12-11 --json
 2. `alreadyExists: false`（`plannedWrites` に `create`）の時だけ、`tco move <taskId> --date <今日> --from <その日> --dry-run --json` を打ち、表で見せて OK をもらいます。`--from` は省きません。
 3. OK の後、本番の `tco move` の直前に、1 と同じ今日の `tco add … --dry-run` と、その日の `tco list <その日> --json` をもう一度打ちます。まだ `alreadyExists: false` で、その日の行がまだ `state` が `idle`・`isDuplicate` が `false` の時だけ、同じ `tco move` を `--dry-run` 無しで打ちます。`true` に変わっていれば（OK を待つ間にほかの誰かが今日に足した）、動かさずに「もうある」に替えて利用者に見せます。その日の行が始まった・終わった・消えた時も、動かさずに今の状態を見せます。今日の `tco list <今日> --json` も読み直し、同じ `taskId` か同じ目印の終えた行が増えていれば（OK を待つ間に今日終えた）、動かさずに見せて聞きます。`tco move` は目印を見ないので、動かした後に今日に同じ目印が 2 つになるのを防ぐためです。本番で `tco add` は打ちません。
 4. 時刻と見積もりを今日の作業案に合わせるなら、`tco edit <taskId> --time 10:00 --estimate 30 --dry-run --json` → OK → 本番。
-5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧に無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。
+5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧を読み直しても目印が無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物と見られます（`duplicate-external-marker` が無い時。読み直して出てきたら、その間にほかの誰かが足した物なので「もうある」です）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。
 
 ```sh
 tco add 'ISS-15 再現ケースを作る' --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --dry-run --json
@@ -181,7 +181,7 @@ tco add 'ISS-12 テストを書く' --date 2026-12-18 --source tracker --source-
 ## 7. 書く前の確かめと、書き方
 
 1. `--dry-run` の前に、選んだ行の中に同じ（出どころ, ID）が 2 つ無いかを AI が確かめます。`--dry-run` は互いを見ないためです。
-2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧にその目印が無い時は、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。動かす行は 5 節の手順で続けます。
+2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧を読み直してもその目印が無い時は、利用者が今日の一覧から消した物と見られます（`duplicate-external-marker` が無い時。読み直して出てきたら「もうある」です）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。動かす行は 5 節の手順で続けます。
 3. 結果を、作る・動かす・もうあるを分けた表にまとめ、1 回で OK をもらいます。部屋の `AGENTS.md` に残す書き込み（2 節）も、この確かめに入れます。
 4. OK の後、作る行は `tco add`、動かす行は `tco move` を、`--dry-run` 無しで 1 件ずつ順に打ちます。動かす行は、本番の `tco move` の前に、5 節の「動かす行の手順」の 3 の確かめを必ず打ちます。並べて同時には打ちません。
 5. 作った物・動かした物・もうあった物を報告します。元のツールには触りません。
@@ -194,7 +194,7 @@ tco add 'ISS-12 設計の下書きを書く' --date 2026-12-18 --time 10:00 --es
 書き方の決まり：
 
 - `--date` は必ず書きます（`tco restore`・`tco delete` にも）。書かないと、tco が動く機械の今日になります。
-- 名前・`--source-id`・`--project` などの値は、シングルクォート（`'`）で囲みます。ダブルクォートの中では、シェルが `$`・バッククォート・`\` を読み替えるので、ID や名前が変わります。値の中の `'` は `'\''` と書きます（sh・bash などの書き方です。PowerShell では `''` と書きます。PowerShell での引用は確かめていません）。どのシェルでも、`--dry-run` が返した `externalId` と名前が、渡したい値と 1 文字も違わないかを見比べます。違えば、その行は書かずに利用者に見せます。
+- 名前・`--source-id`・`--project` などの値は、シングルクォート（`'`）で囲みます。ダブルクォートの中では、シェルが `$`・バッククォート・`\` を読み替えるので、ID や名前が変わります。値の中の `'` は `'\''` と書きます（sh・bash などの書き方です。PowerShell では `''` と書きます。PowerShell での引用は確かめていません）。どのシェルでも、`alreadyExists: false` の `--dry-run` が返した `externalId` と名前が、渡したい値と 1 文字も違わないかを見比べます。違えば、その行は書かずに利用者に見せます（`alreadyExists: true` の時はタスクの今の名前が返るので、8 節の「大きく違う」で見ます）。
 - タスクの名前は、空・`.` で始まる・`/` か `\` か `..` を含む・制御文字を含む・255 文字を超える物にしません（`invalid_argument` で断られます）。tco は通しますが、プラグインが名前に使わせない `:`・`|`・`#`・`^` も使いません（ファイル名や `[[…]]` のリンクで困るため）。元のタイトルがそうなら、見える名前に直し（先頭の `.` を外す、`/` を `／`・`:` を `：` のように全角に替える、など）、表で見せ直します。ID は変えません。作業に分ける時の `#` の右は、利用者が OK した直した後の名前です（6 節）。
 - タスクの名前やプロジェクトが `-` で始まる時は、オプションを全部先に書き、最後に `--` と名前を書きます（`tco project show --json -- '<プロジェクト>'` も同じ）。書かないと、名前がオプションとして読まれます。
 
@@ -247,7 +247,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 - 上のどれにも当たらない `io_error`・`conflict` は、打ったコマンドと `error` をそのまま利用者に見せ、打ち直さずに止まります。
 - ほかの `code` で止まった `tco add`（`--goal` の `not_found`・`ambiguous`、`goal_feature_off`、`readonly` など）と、`tco move`・`tco edit`・`tco restore`・`tco delete`・`tco project edit` と、読むだけの `tco list`・`tco context`・`tco project show` の失敗は、`tco skills get tco` の失敗の表に従います。
 
-`ENAMETOOLONG` のほかは、どれの時も、残りの行は打たずに止め、何を書いて何を書いていないかを報告します。
+上で「打ち直す」とある時に、打ち直しが通れば、残りの行を続けます。`ENAMETOOLONG` のほかで打ち直さない時と、打ち直しも止まった時は、残りの行は打たずに止め、何を書いて何を書いていないかを報告します。
 
 ## 11. 守ること
 
