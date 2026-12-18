@@ -1,4 +1,5 @@
 import { chmod } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { VaultService } from '../../src/services/VaultService';
 import { itWithPosixPermissions } from '../permissions';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
@@ -33,6 +34,7 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
 
   beforeEach(async () => {
     await box.setUp();
+    if (homedir() !== box.home) throw new Error(`HOME is not the sandbox: ${homedir()}`);
     await box.write(snapshotOf(DAY), logOf(DAY));
   });
   afterEach(() => box.tearDown());
@@ -90,6 +92,15 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect(await box.today(today)).toEqual(broken(yesterday));
   });
 
+  it('does not show a done run of today as not done on the first of a month when only this month cannot be read', async () => {
+    const today = '2026-03-01';
+    await box.write(snapshotOf(today), logOf(today).slice(0, -1));
+    const before = await box.files();
+
+    expect(await box.today(at(today, '08:00:00'))).toEqual(broken(today));
+    expect(await box.files()).toEqual(before);
+  });
+
   it('reads the log again when it was caught half written', async () => {
     const readFile = VaultService.prototype.readFile;
     let cut = 1;
@@ -99,6 +110,20 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     });
 
     expect(rows((await list(DAY)).body.tasks)).toContainEqual([DAILY, 'done']);
+  });
+
+  it('does not read again a log that is whole JSON but not an object', async () => {
+    const readFile = VaultService.prototype.readFile;
+    let notAnObject = 1;
+    jest.spyOn(VaultService.prototype, 'readFile').mockImplementation(async function (this: VaultService, path: string) {
+      const text = await readFile.call(this, path);
+      return path === snapshotOf(DAY) && notAnObject-- > 0 ? JSON.stringify([run(DAY)]) : text;
+    });
+
+    expect(await list(DAY)).toEqual({
+      exitCode: 1,
+      body: { success: false, code: 'io_error', error: `Execution log snapshot is broken: ${snapshotOf(DAY)} (not a JSON object)` },
+    });
   });
 
   it('does not take a log that is gone when read again for no log', async () => {
