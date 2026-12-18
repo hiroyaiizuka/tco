@@ -20,7 +20,7 @@ import { afterUndo, NoteReads, NoteWrites, type NoteEdit } from './noteEdits.js'
 import { GOAL_LINK_KEY, isProjectInstructionsFrontmatter } from './goalConfig.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 import { legacyToAgents, replaceBody, roomLinkValue, type ProjectRoom } from './projectRoom.js';
-import { planRoom, removeMade, undoOutcome, whyKeepRoom, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
+import { madeOutside, planRoom, removeMade, undoOutcome, whyKeepRoom, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
 import { ownGoalUpdates, type FrontmatterUpdate, type TaskGoalChoice } from './taskGoal.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { loadFrontmatter, setFrontmatterKeys, splitNote, WrittenAs } from '../utils/noteText.js';
@@ -192,7 +192,7 @@ export class ProjectEditService {
         root: this.pathService.getAiProjectsPath(), projects: this.pathService.getProjectFolderPath(), room: at, except: project.path,
       });
       // The filled AGENTS.md is put back either way: this project's text is no instructions of the note that took the room.
-      const left = [...notRestored, ...await room.takeBack(), ...why === null ? await removeMade(this.vault, made) : []];
+      const left = [...notRestored, ...await room.takeBack(), ...await removeMade(this.vault, why === null ? made : madeOutside(made, at))];
       throw afterUndo(err, left.length === 0 && why === null, undoOutcome(why === null ? null : { room: at, why }, left));
     }
   }

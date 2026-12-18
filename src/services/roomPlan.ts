@@ -163,6 +163,12 @@ export async function whyKeepRoom(
   return claims.includes('') ? 'tco could not read every note to tell whether another links into it' : null;
 }
 
+/** What of `made` is not `room`, in it or above it: what a run that keeps the room still removes. */
+export function madeOutside(made: MadeInVault, room: string): MadeInVault {
+  const ofRoom = (path: string): boolean => path === room || path.startsWith(`${room}/`) || room.startsWith(`${path}/`);
+  return { files: made.files.filter(([path]) => !ofRoom(path)), folders: made.folders.filter(path => !ofRoom(path)), filled: false };
+}
+
 /** What a failed run says it left: the room it kept, and what it could not remove or put back (`left`). */
 export function undoOutcome(kept: KeptRoom | null, left: readonly string[]): string {
   const said = kept ? [`The AI room ${kept.room} was kept: ${kept.why}.`] : [];

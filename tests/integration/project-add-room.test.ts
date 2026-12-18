@@ -205,7 +205,9 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect({ code: caught?.code, message: caught?.message }).toEqual({
       code: 'io_error',
       message: `${note} appeared while the project was being made; run the command again. ` +
-        `The AI room ${room} was kept: another note links into it now.`,
+        `The AI room ${room} was kept: another note links into it now. ` +
+        'What this run made could not all be removed, or another writer changed it. ' +
+        `Look at what is there now before you run the command again: ${PROJECTS}`,
     });
     expect(await box.readText(note)).toContain(`ai_instructions: "[[${room}/AGENTS]]"\n`);
     expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
@@ -236,6 +238,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
       error: `${PROJECTS}/Project - Launch.md appeared while the project was being made; run the command again. ` +
         `The AI room ${room} was kept: tco could not read every note to tell whether another links into it.`,
     });
+    expect(box.exists(PROJECTS)).toBe(false);
     expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
   });
 });
