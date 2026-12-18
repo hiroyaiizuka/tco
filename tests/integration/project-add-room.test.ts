@@ -214,9 +214,9 @@ describe('tco project add makes the AI room (LEV-471)', () => {
   });
 
   it.each([
-    ['the vault cannot be listed', 'listMarkdownFiles'],
-    ['a note cannot be read', 'readFrontmatterText'],
-  ] as const)('leaves the room it made when %s to tell whether another took it', async (_, read) => {
+    ['the vault cannot be listed', 'listMarkdownFiles', ' (EACCES)'],
+    ['a note cannot be read', 'readFrontmatterText', ''],
+  ] as const)('leaves the room it made when %s to tell whether another took it', async (_, read, cause) => {
     const room = `${ROOMS}/Project - Launch`;
     const createFile = VaultService.prototype.createFile;
     let failed = false;
@@ -236,7 +236,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     expect(added.body).toMatchObject({
       code: 'io_error',
       error: `${PROJECTS}/Project - Launch.md appeared while the project was being made; run the command again. ` +
-        `The AI room ${room} was kept: tco could not read every note to tell whether another links into it.`,
+        `The AI room ${room} was kept: tco could not read every note to tell whether another links into it${cause}.`,
     });
     expect(box.exists(PROJECTS)).toBe(false);
     expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);

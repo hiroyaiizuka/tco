@@ -151,22 +151,40 @@ export interface KeptRoom {
 export async function whyKeepRoom(
   vault: VaultService, { root, projects, room, except }: { root: string; projects: string; room: string; except: string | null },
 ): Promise<string | null> {
+  const unread = 'tco could not read every note to tell whether another links into it';
   let claims: string[];
   try {
     const files = await vault.listMarkdownFiles('');
     const notes = [...new Set([...files, ...inVaultSpelling(await vault.listMarkdownFiles(projects), files)])].sort();
     claims = await otherClaims(vault, notes, except, [root]);
-  } catch {
-    claims = [''];
+  } catch (error) {
+    return `${unread} (${error instanceof Error ? error.message : String(error)})`;
   }
   if (folderClaimed(claims, room)) return 'another note links into it now';
-  return claims.includes('') ? 'tco could not read every note to tell whether another links into it' : null;
+  return claims.includes('') ? unread : null;
 }
 
 /** What of `made` is not `room`, in it or above it: what a run that keeps the room still removes. */
 export function madeOutside(made: MadeInVault, room: string): MadeInVault {
   const ofRoom = (path: string): boolean => path === room || path.startsWith(`${room}/`) || room.startsWith(`${path}/`);
   return { files: made.files.filter(([path]) => !ofRoom(path)), folders: made.folders.filter(path => !ofRoom(path)), filled: false };
+}
+
+/**
+ * Empties the AGENTS.md this run made at `agents` with text, in a room it keeps, while it is as written: the text is
+ * no instructions of the note that may have taken the room. Returns the path when it was changed or cannot be emptied.
+ */
+export async function blankMadeAgents(vault: VaultService, made: MadeInVault, agents: string): Promise<string[]> {
+  const text = made.files.find(([path]) => path === agents)?.[1];
+  if (!text) return [];
+  try {
+    const read = await vault.readNote(agents);
+    if (read.content !== text) return [agents];
+    await vault.writeFileIfUnchanged(agents, '', read);
+    return [];
+  } catch {
+    return [agents];
+  }
 }
 
 /** What a failed run says it left: the room it kept, and what it could not remove or put back (`left`). */

@@ -460,7 +460,7 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await readdir(join(box.vault, ROOM))).toEqual(['AGENTS.md']);
     });
 
-    it('leaves the room it made when another note links into it before the project note fails', async () => {
+    it('leaves the room it made, with an empty AGENTS.md, when another note links into it before the project note fails', async () => {
       await project(LAUNCH, null);
       const realWrite = VaultService.prototype.writeFileIfUnchanged;
       jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null) {
@@ -477,7 +477,7 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
         error: `project write failed The AI room ${ROOM} was kept: another note links into it now.`,
       });
       expect(await box.readText(LAUNCH)).toBe('---\nstatus: todo\n---\n');
-      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
       expect((await readdir(join(box.vault, ROOM))).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'sources']);
     });
 
