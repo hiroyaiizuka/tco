@@ -71,7 +71,8 @@ Write-Host "npm is $((Get-Command npm).Source)"
 
 Write-Host '== 2. install'
 npm install -g $Tarball
-Check 'npm install -g exits 0' { $LASTEXITCODE -eq 0 }
+if ($LASTEXITCODE -ne 0) { Write-Host 'npm install -g failed; stopping before another tco on PATH answers for it'; exit 2 }
+if (-not (Get-Command tco).Source.StartsWith($prefix)) { Write-Host "tco resolves to $((Get-Command tco).Source), not the one installed in $prefix. Stopping."; exit 2 }
 Write-Host "tco is $((Get-Command tco).Source)"
 Check "tco --version prints $Version" { (tco --version) -eq $Version }
 Check 'tco --help prints the usage' { (tco --help | Out-String) -match 'Usage: tco' }
@@ -158,7 +159,7 @@ Check 'tco edit writes a CRLF note' {
 
 Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
-Check 'tco list --json through a pipe holds every task' { (tco list --json | Json).count -ge 35 }
+Check 'tco list --json through a pipe holds all 30 of the long list' { @((tco list --json | Json).tasks | Where-Object { $_.name.StartsWith('長い一覧 ') }).Count -eq 30 }
 
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {

@@ -6,7 +6,7 @@
 - 結果は、いちばん下の「結果の表」に ○・×・― で書き込みます。× の時は、画面のスクリーンショットと、出た文字（コピーできれば文字のまま）を添えてください。
 - 打つ場所は 3 つあります。**PowerShell**（スタートメニューで「PowerShell」と打って出る「Windows PowerShell」。管理者ではなく普通に開く）、**Git Bash**（Git for Windows に入っている）、**コマンドプロンプト**（README が受講生に案内している場所。手順 1・2・4・5 だけ）。Git for Windows が無い PC では、Git Bash の列は ― にしてください。
 - コマンドのブロックに「PowerShell」「Git Bash」「コマンドプロンプト」と書いてある時は、そのウィンドウで打ちます。
-- 手順 1 で PowerShell の `npm -v` が止まった人は、PowerShell を開き直すたびに、手順 1 の `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` を先に打ちます（手順 2 で止まるのを見る時を除く）。
+- 手順 1 で PowerShell の `npm -v` が止まった人は、PowerShell を開き直すたびに、手順 1 の `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` を先に打ちます（手順 2 で止まるのを見る時と、手順 9 で Claude Code を開くウィンドウを除く）。
 
 ## 守ること
 
@@ -279,7 +279,7 @@ tco edit "title:改行 CRLF" --estimate 15
    1..30 | ForEach-Object { tco add "長い一覧 $_" }
    ```
 
-3. PowerShell を新しく開き、`cd ~` してから `claude` で Claude Code を開いて、次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
+3. PowerShell を新しく開き、**`Set-ExecutionPolicy` は打たずに**、`cd ~` してから `claude` で Claude Code を開いて（手順 1 の 1 行を打ったウィンドウから開くと、その設定が Claude Code にも受け継がれ、受講生と同じ条件で見られません）、次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
    - 「今日のタスクを見て」
    - 「tco list --json を PowerShell ツールで打って、今日のタスクの数と、名前が『長い一覧』で始まるタスクの数を数えて」（どちらのツールを使うかは Claude Code が決めます。PowerShell で受けた時を必ず見るため、ツールを名指しします）
    - 「tco list --json を Bash ツールで打って、同じく数えて」（Git for Windows が無い PC では ―）
