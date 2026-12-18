@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { ExecutionLogDeltaRecord, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -12,6 +13,7 @@ import { isMissing } from '../utils/unreadable.js';
 
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
+const SNAPSHOT_REREAD_DELAY_MS = 300;
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
 function randomBase36(length: number): string {
@@ -164,7 +166,7 @@ export class ExecutionLogService {
 
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
-   * snapshot that cannot be read or parsed, or an inbox that cannot be read,
+   * snapshot that cannot be read or parsed, once more after a moment, or an inbox that cannot be read,
    * throws an error naming the file instead of counting as empty. Only a file that is not there is empty then: one
    * in a folder tco may not search, of which existsSync says "not there", throws too.
    */
@@ -261,15 +263,24 @@ export class ExecutionLogService {
 
   private async readSnapshot(monthKey: string, strict: boolean): Promise<Record<string, unknown> | null> {
     const path = this.getSnapshotPath(monthKey);
+    const first = await this.parseSnapshot(path);
+    if (!('reason' in first)) return first.snapshot;
+    if (!strict) return null;
+    // The plugin or a sync may be writing the file over; a moment later it reads whole.
+    await wait(SNAPSHOT_REREAD_DELAY_MS);
+    const second = await this.parseSnapshot(path);
+    if (!('reason' in second)) return second.snapshot;
+    throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${second.reason})`);
+  }
+
+  /** The snapshot as a JSON object, null when there is no file, or why it cannot be read as one. */
+  private async parseSnapshot(path: string): Promise<{ snapshot: Record<string, unknown> | null } | { reason: string }> {
     try {
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
-      if (isObject(parsed)) return parsed;
-      if (strict) throw new Error('not a JSON object');
-      return null;
+      return isObject(parsed) ? { snapshot: parsed } : { reason: 'not a JSON object' };
     } catch (err) {
-      if (!strict || isMissing(err)) return null;
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${reason})`);
+      if (isMissing(err)) return { snapshot: null };
+      return { reason: err instanceof Error ? err.message : String(err) };
     }
   }
 

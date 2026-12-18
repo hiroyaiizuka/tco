@@ -89,6 +89,13 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-18 `list`・`today` は、読む日の実行ログが、あるのに読めない・壊れている時は、`io_error` で止まる（LEV-532）。前は「読めなければ空」で見ていたので、終えたタスクを `idle` と出し、`today` の `yesterdayUnfinished` にも入れた。exit 0 で `warnings` も空なので、毎日 `today`・`list` を読む bot は気づけず、終えた仕事をもう一度始めうる。
+  - `warnings` に出して結果を返す形にしない理由：結果を信じてよいかを bot が `warnings` で見分けるには、新しい警告コードと、`list --json` に新しい `warnings` を足し、全部の bot がそれを読むように変える必要がある。読まない bot は今と同じに間違える。止めれば、今の bot も `success: false` で気づく。プラグインの LEV-604（読めない月を空として扱わない）と同じ考え方で、LEV-568 が読むだけの `show title:` を止めたのと同じ理由（AI は出た結果で次を決める）。新しいコードは足さず、`review`・`start`・`reset` と同じ `io_error` と文（`Execution log snapshot is broken` か `Execution log inbox cannot be read`）にした。手引きはこの文で見分ける。
+  - 読みは `loadDay` の `strictLog` と `loadExecutionsForDate` の `strict`。`today` は今日（`loadDay`）と前日（持ち越し）の 2 か所。`list` は `loadTasksForDate` をやめて `loadDay` を呼ぶ（`loadTasksForDate` の残りの呼び手、実行中のコメントは緩いまま）。
+  - 厳しい読みは、`YYYY-MM-tasks.json` が読めない時に 0.3 秒待って 1 回だけ読み直す（`ExecutionLogService.readSnapshot`）。プラグイン（Obsidian の書き込みは、その場で書き直す）や同期が書いている途中を読んだだけで止めないため。`review`・`start`・`reset`・`log`・`title:` も同じ読みなので、同じに読み直す。inbox は tco だけが足す物で、途中の 1 行は前から飛ばすので、読み直さない。
+  - 崩れる条件：壊れたまま直らないと、その間は `today` も止まり、`runningTasks`・`scheduledAiTasks` などほかの項目も見られない（`reset` の打ち直し前の照らし合わせは、比べられない時として本人に聞く）。読み直しの後でもまだ書いている途中なら止まる（打ち直せば読める）。プラグインが壊れた月を `….corrupted.<時刻>` に改名してから作り直すまでの間は「無い」と見える（LEV-568 と同じ限界）。ほかの端末の inbox は読まない。
+  - 緩いまま残す物：`taskId` か `running` で指した `show`（`instances` の終えた行を `idle` と出しうる。LEV-568 が「`taskId` と `running` は読めない間も動く」と決めて `e2e/title-unreadable-log.test.ts` が見ているので、変えるかは別に決める）、`duplicate`・`ai schedule`（LEV-559 の記録のとおり）、実行中の `comment`（計測中の行は `running-task.json` から出るので、終えた実行は要らない）、`edit --ai` の自動起動の知らせ（読めない月は記録が無いと見るので、知らせる側に倒れる）。
+
 - 2026-12-17 完了ログの 1 件は、それを書いたタスクの物とだけ見る（LEV-584。決め方・断ること・返し方は開発マスターの決定）。前の `buildDoneInstances` は、プラグインの古い動きに合わせて表示名でまとめ、先に見つかったノート 1 枚の行にしていた。同じ名前のタスクが 2 つあると、`tco reset` が別のタスクの記録を消し、`tco review` が両方のコメントを上書きした。
   - 決め方は `services/runsOfTasks.ts` の `tasksOfRuns` の 1 か所。記録の `taskId` → 場所 → 名前の順に見る。`taskId` が違うノートには、名前や場所が同じでも付けない（`canBeOf`）。名前で決めるのは、`taskId` が無く、場所も無いか場所のノートがもう無い記録だけ。1 件ごとのノートを決めるのは、持ち越し（`yesterdayUnfinished`）と同じ `notesOfRecords`。
   - 名前で決める記録で、その名前のノートが 1 つだけなら、前と同じにそのノートの物とする。ただし、その日のログに、同じ名前で別の `taskId` の記録（ノートを消した・改名したタスクの物）があれば、どの物か決められない。前は全部が 1 枚のノートの行に見えて、2 件以上なので `reset` が断っていた。`taskId` で行を分けたために残りの 1 件を消せるようにはしない。2 つ以上のタスクのノートがある時も、決められない。一覧はプラグイン（3.1.8）と同じノートの行に出し、書くコマンド（`review`・`reset`・`start`・`ai schedule`）は `refuseUndecidedRun` で、何も書かずに `ambiguous` で断る。断るのは、その記録の持ち主かもしれないタスクだけで、ほかのタスクへの操作は止めない。`--instance` でほかの実行を名指しすれば通る。一覧の行の `taskId` は、見せ方で付いているだけなので、それで打っても断る。
@@ -121,7 +128,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
   - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。`review`・`reset` の、書く相手ともとにする値は、1 回の読みから取る。`title:` でタスクを選ぶ読みは、その前に別にある（LEV-568 から、こちらも厳しい。上の項目）。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。
   - 「無い」は `isMissing`（`ENOENT`・`ENOTDIR`）だけ。`existsSync` は、中を探せないフォルダのファイルも「無い」と答える。そのため `tco log` も、Log のフォルダの中を探せない時に `io_error` になった（前は 0 件）。
-  - `list`・`today` は画面を出すための読みなので、読めなければ空のまま。`duplicate`・`ai schedule` も緩いままで、読めない間は、終えた記録の値は消さないが、`ai schedule` の「今日はもう動いた」の断りが効かない。実行ログの値をもとに書くコマンドを足す時は `strictLog` を付ける。
+  - `list`・`today` は画面を出すための読みなので、読めなければ空のまま（2026-12-18 に LEV-532 で止めるように変えた。上の項目）。`duplicate`・`ai schedule` も緩いままで、読めない間は、終えた記録の値は消さないが、`ai schedule` の「今日はもう動いた」の断りが効かない。実行ログの値をもとに書くコマンドを足す時は `strictLog` を付ける。
   - inbox の、JSON でない 1 行は飛ばす（プラグインと同じ数え方で、cursor がずれないように）。
 - 2026-12-16 タスクのノートは、読んだ版のままの時だけ書く（LEV-535。`conflict`・`reason: "note_changed"`・打ち直さないことは開発マスターの決定）。`edit`・`remind`・`routinize`・`move`・`ai link`・`ai unlink`・`ai schedule` は、読んでから書くまでの間に Obsidian・同期・別の tco が変えた所を、成功と言いながら消していた。
   - 今は `VaultService.readNote` で読み、その中身から作った文を、その版の上にだけ `writeFileIfUnchanged` で書く。照らす版は、コマンドが書く相手を決めた時に読んだ物で、書く所まで持っていく。書く直前に読み直した版に乗り換えると、決めた時の読みとの間の変更を見ないまま上書きする。そのため `TaskMutationService.findTaskByTaskId` は見つけた版（`read`）も返し、`FrontmatterService.updateFrontmatter` は自分では読まずに `read` を受け取る。

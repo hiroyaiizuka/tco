@@ -154,7 +154,7 @@ export class TodayService {
     const todayKey = formatDate(now);
     const yesterdayKey = formatDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
 
-    const day = await this.taskLoaderService.loadDay(todayKey, now);
+    const day = await this.taskLoaderService.loadDay(todayKey, now, { strictLog: true });
     const comments = normalizeDayComments(day.dayState.comments);
     const loadedGoals = await this.goalService.loadGoalNotes();
     const resolveProject = await this.projectService.loadTaskProjectResolver(loadedGoals);
@@ -368,7 +368,7 @@ export class TodayService {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
     const records = [
       ...today.executions,
-      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey),
+      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey, { strict: true }),
       ...today.instances.filter(row => row.state === 'idle')
         .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
     ];
