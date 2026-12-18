@@ -18,8 +18,8 @@ export interface ProjectMemory {
 /**
  * The memory of the project note `projectPath`, whose `ai_instructions` leads to `instructionsPath`. An empty
  * `MEMORY.md` is still the memory. Null when the link leads to another note or nowhere, when there is no `MEMORY.md`
- * (also one gone before it is read), and when it leads out of the vault or nowhere (a symlink); null with a
- * memory-unreadable warning when it or its folder cannot be read.
+ * (also one gone before it is read), and when it or its folder leads out of the vault, or it leads nowhere (a
+ * symlink); null with a memory-unreadable warning when it or its folder cannot be read.
  */
 export async function readProjectMemory(
   vault: VaultService, projectPath: string, instructionsPath: string | null,
@@ -29,8 +29,9 @@ export async function readProjectMemory(
     const { memory: path } = await roomBeside(vault, instructionsPath);
     return { memory: path === null ? null : { path, body: instructionsText(await vault.readFile(path)) }, warnings: [] };
   } catch (err) {
-    if (isMissing(err)) return { memory: null, warnings: [] };
-    if (nodeErrnoOf(err) === undefined && !(err instanceof TcoError && err.code === 'invalid_argument')) throw err;
+    // Gone since it was listed, or a symlink out of the vault by now: as roomBeside leaves those out.
+    if (isMissing(err) || (err instanceof TcoError && err.code === 'invalid_argument')) return { memory: null, warnings: [] };
+    if (nodeErrnoOf(err) === undefined) throw err;
     const reason = err instanceof Error ? err.message : String(err);
     return {
       memory: null,

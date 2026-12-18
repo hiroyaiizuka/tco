@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { contextCommand } from '../../src/commands/context';
 import { createServices } from '../../src/cli';
+import { itWithPosixPermissions } from '../permissions';
 
 const INTRO = 'このタスクは、下のゴールに向けたものです。いちばん上のゴールから、このタスクのゴールまで順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。';
 
@@ -115,6 +116,19 @@ describe('contextCommand', () => {
     expect(printed().startsWith('# ゴールの道筋\n')).toBe(true);
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toBe('tco: 1 warning(s): run it without --format prompt to see them.');
+  });
+
+  itWithPosixPermissions('counts no warning on stderr for a memory that cannot be read, which the prompt leaves out', async () => {
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Site/MEMORY.md');
+    chmodSync(memoryFile, 0o000);
+    try {
+      await run('tc-task-write', { json: false, format: 'prompt' });
+    } finally {
+      chmodSync(memoryFile, 0o644);
+    }
+
+    expect(printed().endsWith('\n\n日本語で答える。')).toBe(true);
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('writes nothing on stderr for a prompt without warnings', async () => {

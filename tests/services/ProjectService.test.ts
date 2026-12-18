@@ -78,6 +78,8 @@ describe('projectConfig helpers', () => {
   });
 });
 
+const MEMORY = { withMemory: true };
+
 describe('ProjectService', () => {
   let tempRoot: string;
   let vaultDir: string;
@@ -247,7 +249,7 @@ describe('ProjectService', () => {
     await writeProjects();
     const service = await createService({ goalFeatureEnabled: true, goalsFolder: 'Goals', projectsFolder: 'Projects' });
 
-    const detail = await service.showProject('Launch');
+    const detail = await service.showProject('Launch', MEMORY);
 
     expect(detail).toEqual({
       project: {
@@ -293,7 +295,7 @@ describe('ProjectService', () => {
     const service = await createService({ projectsFolder: 'Projects' });
 
     const memories = await Promise.all(['Emptied', 'Note', 'Bare', 'Broken', 'Plain'].map(async query => {
-      const { memory, warnings } = await service.showProject(query);
+      const { memory, warnings } = await service.showProject(query, MEMORY);
       return [query, memory, warnings.filter(warning => warning.code === 'memory-unreadable')];
     }));
     expect(memories).toEqual([
@@ -311,7 +313,7 @@ describe('ProjectService', () => {
     await writeVaultFile('Rooms/Case/Memory.md', '覚えたこと\n');
     const service = await createService({ projectsFolder: 'Projects' });
 
-    expect((await service.showProject('Case')).memory).toEqual({ path: 'Rooms/Case/Memory.md', body: '覚えたこと' });
+    expect((await service.showProject('Case', MEMORY)).memory).toEqual({ path: 'Rooms/Case/Memory.md', body: '覚えたこと' });
   });
 
   it('gives null memory, without a warning, for a MEMORY.md that leads out of the vault or nowhere', async () => {
@@ -325,23 +327,31 @@ describe('ProjectService', () => {
     const service = await createService({ projectsFolder: 'Projects' });
 
     for (const query of ['Launch', 'Emptied']) {
-      const detail = await service.showProject(query);
+      const detail = await service.showProject(query, MEMORY);
       expect(detail.memory).toBeNull();
       expect(detail.warnings).toEqual([]);
     }
   });
 
-  it('gives null memory, without a warning, for a MEMORY.md that is gone between listing and reading', async () => {
+  it.each([
+    ['is gone', async (file: string) => rm(file)],
+    ['leads out of the vault', async (file: string, outside: string) => {
+      await rm(file);
+      await symlink(outside, file);
+    }],
+  ])('gives null memory, without a warning, for a MEMORY.md that %s between listing and reading', async (_, change) => {
     await writeProjects();
-    class GoneMemoryVault extends VaultService {
+    const outside = join(tempRoot, 'outside.md');
+    await writeFile(outside, '外のメモ\n', 'utf-8');
+    class ChangingVault extends VaultService {
       override async readFile(vaultRelativePath: string): Promise<string> {
-        if (vaultRelativePath.endsWith('/MEMORY.md')) await rm(this.resolve(vaultRelativePath));
+        if (vaultRelativePath.endsWith('/MEMORY.md')) await change(join(vaultDir, vaultRelativePath), outside);
         return super.readFile(vaultRelativePath);
       }
     }
-    const service = await createService({ projectsFolder: 'Projects' }, GoneMemoryVault);
+    const service = await createService({ projectsFolder: 'Projects' }, ChangingVault);
 
-    const detail = await service.showProject('Launch');
+    const detail = await service.showProject('Launch', MEMORY);
     expect(detail.memory).toBeNull();
     expect(detail.warnings).toEqual([]);
   });
@@ -353,7 +363,7 @@ describe('ProjectService', () => {
     const service = await createService({ projectsFolder: 'Projects' });
 
     try {
-      const detail = await service.showProject('Launch');
+      const detail = await service.showProject('Launch', MEMORY);
       expect(detail.memory).toBeNull();
       expect(detail.instructions?.body).toBe('日本語で答える。\n\nテストを先に書く。');
       expect(detail.warnings).toEqual([{
@@ -363,6 +373,8 @@ describe('ProjectService', () => {
           /^The memory beside "TaskChute\/AI\/Projects\/Project - Launch\/AGENTS\.md" could not be read: .*EACCES/,
         ) as string,
       }]);
+      const withoutMemory = await service.showProject('Launch');
+      expect([withoutMemory.memory, withoutMemory.warnings]).toEqual([null, []]);
     } finally {
       await chmod(memoryFile, 0o644);
     }

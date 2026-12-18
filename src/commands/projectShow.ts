@@ -16,7 +16,7 @@ export async function projectShowCommand(
   options: { json: boolean } = { json: false },
 ): Promise<void> {
   try {
-    const detail = await services.projectService.showProject(query);
+    const detail = await services.projectService.showProject(query, { withMemory: true });
     if (options.json) {
       console.log(formatOutput({ success: true, ...detail }, true));
     } else {

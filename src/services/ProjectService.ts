@@ -80,6 +80,7 @@ export interface ProjectDetail {
   ancestors: GoalRef[];
   tasks: ProjectTask[];
   instructions: ProjectInstructions | null;
+  /** The project's memory (readProjectMemory); null too unless showProject was asked for it. */
   memory: ProjectMemory | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }
@@ -160,9 +161,9 @@ export class ProjectService {
 
   /**
    * One project named by its vault path, note name, or display name. Throws
-   * ProjectLookupError when none matches or several do.
+   * ProjectLookupError when none matches or several do. `withMemory` reads its memory too.
    */
-  async showProject(query: string): Promise<ProjectDetail> {
+  async showProject(query: string, { withMemory = false }: { withMemory?: boolean } = {}): Promise<ProjectDetail> {
     const set = await this.loadProjects();
     const missingFolder = set.setupWarnings.find(warning => warning.code === 'projects-folder-missing');
     const project = findProject(set.projects, query, missingFolder?.message);
@@ -170,7 +171,7 @@ export class ProjectService {
     const goalNote = set.goals.goals.find(goal => goal.path === project.goal?.path);
     const ancestors = goalNote ? ancestorsOf(goalNote, set.goals.goals) : [];
     const goalChain = new Set([project.goal?.path, ...ancestors.map(goal => goal.path)]);
-    const memory = await readProjectMemory(this.vault, project.path, project.instructionsPath);
+    const memory = withMemory ? await readProjectMemory(this.vault, project.path, project.instructionsPath) : { memory: null, warnings: [] };
     return {
       project: { ...summarize(project, tasks), frontmatter: project.frontmatter },
       body: project.body,
