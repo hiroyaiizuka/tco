@@ -523,11 +523,11 @@ export class VaultService {
   }
 
   /**
-   * List every file in a directory and its sub folders, of any kind (a link
-   * can point at a PDF or an image), skipping dot entries as listMarkdownFiles does.
+   * List every file in a directory and its sub folders (only the directory's own with `recursive: false`), of any kind
+   * (a link can point at a PDF or an image), skipping dot entries as listMarkdownFiles does.
    */
-  async listFiles(vaultRelativeDir: string): Promise<string[]> {
-    return this.walkFiles(vaultRelativeDir, true, () => true);
+  async listFiles(vaultRelativeDir: string, { recursive = true }: Pick<ListOptions, 'recursive'> = {}): Promise<string[]> {
+    return this.walkFiles(vaultRelativeDir, recursive, () => true);
   }
 
   private async walkFiles(vaultRelativeDir: string, recursive: boolean, keep: (name: string) => boolean, strict = false): Promise<string[]> {

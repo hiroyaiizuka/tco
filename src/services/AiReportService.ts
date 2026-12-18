@@ -4,6 +4,8 @@ import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { standingOf, type RunTask } from './aiRunHistory.js';
+import type { RunLedgerService } from './RunLedgerService.js';
+import { ledgerStarts, reportStanding } from './reportStanding.js';
 import {
   aiReportPath, aiReportText, isReportRunId, isSameContent, readAiReport,
   type AiReportContent, type AiReportOutcome, type AiRunReport,
@@ -64,15 +66,16 @@ export class AiReportService {
     private readonly pathService: PathService,
     private readonly frontmatterService: FrontmatterService,
     private readonly tasks: Pick<TaskMutationService, 'findTaskByTaskId'>,
+    private readonly ledger: Pick<RunLedgerService, 'read'>,
   ) {}
 
   async report(request: AiReportRequest, now: Date = new Date(), timing?: LockTiming): Promise<AiReportResult> {
-    const judged = await this.judge(request);
+    const judged = await this.judge(request, now);
     if (judged.kind === 'settled') return judged.result;
     let inPlace = false;
     try {
       return await this.vault.withLockIn(this.pathService.getAiLogsPath(), REPORT_LOCK_NAME, async () => {
-        const again = await this.judge(request);
+        const again = await this.judge(request, now);
         const result = again.kind === 'settled' ? again.result : await this.write(request, now, again);
         inPlace = true;
         return result;
@@ -80,7 +83,7 @@ export class AiReportService {
     } catch (err) {
       if (err instanceof LockBusyError) {
         // The tco ahead may have written this run's report by now.
-        const last = await this.judge(request);
+        const last = await this.judge(request, now);
         if (last.kind === 'settled') return last.result;
       }
       throw this.lockFailure(err, request.runId, inPlace);
@@ -125,7 +128,7 @@ export class AiReportService {
   }
 
   /** The order of these questions is the contract: what is there already answers before the run's age does. */
-  private async judge({ taskId: id, runId, ...content }: AiReportRequest): Promise<Judged> {
+  private async judge({ taskId: id, runId, ...content }: AiReportRequest, now: Date): Promise<Judged> {
     const task = await this.taskNow(id);
     const { title } = task;
     const logsPath = this.pathService.getAiLogsPath();
@@ -135,8 +138,11 @@ export class AiReportService {
       throw otherTask(runId, task, `${reportPath} is the report of ${printable(`${before.taskId} (${before.runId})`)}`);
     }
     const { vault, pathService, frontmatterService } = this;
-    const standing = await standingOf({ vault, pathService, frontmatterService }, task, runId);
-    if (standing.kind === 'other-task') throw otherTask(runId, task, `its log ${standing.logPath} is not of that task`);
+    // Read again on every look, the one under the lock too: a run may have begun meanwhile.
+    const ledger = await this.ledger.read();
+    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId, ledgerStarts(ledger, task.taskId, runId));
+    const standing = reportStanding(logs, ledger, task.taskId, runId, now);
+    if (standing.kind === 'other-task') throw otherTask(runId, task, standing.because);
     if (before) {
       if (isSameContent(before, content)) return { kind: 'settled', result: { title, report: before, changed: false, reportPath } };
       const { taskId, outcome, summary, artifacts, reportedAt } = before;
@@ -165,7 +171,7 @@ export class AiReportService {
     } catch (err) {
       if (!(err instanceof TcoError && err.code === 'conflict')) throw err;
       // Not another tco's, which the lock keeps away: a sync, say, put a report there meanwhile.
-      const again = await this.judge(request);
+      const again = await this.judge(request, now);
       if (again.kind === 'settled') return again.result;
       throw err;
     }

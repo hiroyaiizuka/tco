@@ -1,5 +1,6 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join } from 'node:path';
 import { runTcoAsync, Sandbox, type RunResult } from './tco';
 
 const LOGS = 'TaskChute/AI/Logs';
@@ -242,5 +243,43 @@ describe('tco ai report（ビルド済み CLI）', () => {
     expect(waited.status).toBe(1);
     expect(parsed(waited)).toEqual({ success: false, code: 'conflict', reason: 'run_task_mismatch', error: expect.any(String) });
     expect(inLogs()).toEqual(['2026-02', `${aheadRun}.report.json`]);
+  });
+
+  /**
+   * The run ledger of the sandbox's vault, where TaskChute 3.1.9 writes it (PR 403 of taskchute-for-obsidian at
+   * f5be493c): under HOME, named by the SHA-256 of the vault's real path in NFC, one line of JSON.
+   */
+  function writeLedger(runs: Array<Record<string, unknown>>): string {
+    const mark = createHash('sha256').update(realpathSync.native(sandbox.vault).normalize('NFC'), 'utf8').digest('hex').slice(0, 24);
+    const folder = join(sandbox.home, '.taskchute', 'runtime');
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, `${mark}.json`);
+    // Written just now, as the plugin does every 30 s while a run is at work.
+    writeFileSync(path, `${JSON.stringify({ schemaVersion: 1, updatedAt: new Date().toISOString(), runs })}\n`);
+    return path;
+  }
+  const ledgerRun = (runId: string, status: string, ended: boolean) => ({
+    runId, taskId, mode: 'headless', status, startedAt: '2026-02-26T01:00:00.000Z',
+    endedAt: ended ? '2026-02-26T01:05:00.000Z' : null, log: ended ? 'saved' : null,
+  });
+
+  it('実行台帳を読み、止めた実行は stale_run で断り、今の実行は「ログが無い」の warning なしで受ける。台帳には何も書かない（LEV-565）', () => {
+    const ledger = writeLedger([ledgerRun(RUN, 'stopped', true)]);
+    const unchanged = () => ({ text: readFileSync(ledger, 'utf-8'), mtimeMs: statSync(ledger).mtimeMs });
+    const before = unchanged();
+
+    const refused = report(taskId, RUN, ...DONE);
+    expect(refused.status).toBe(1);
+    expect(refused.body).toMatchObject({ success: false, code: 'conflict', reason: 'stale_run', currentRunId: null });
+    expect(refused.body.error).toContain(`the run ledger ${ledger} says stopped`);
+    expect(inLogs()).toEqual([]);
+    expect(unchanged()).toEqual(before);
+
+    writeLedger([ledgerRun(RUN, 'running', false)]);
+    const taken = report(taskId, RUN, ...DONE);
+    expect(taken.status).toBe(0);
+    expect(taken.body).toMatchObject({ success: true, changed: true });
+    expect(taken.body).not.toHaveProperty('warning');
+    expect(readdirSync(join(sandbox.home, '.taskchute', 'runtime'))).toEqual([basename(ledger)]);
   });
 });

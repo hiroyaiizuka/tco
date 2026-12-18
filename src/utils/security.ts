@@ -1,5 +1,27 @@
+import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { parseDate, formatDate } from './date.js';
 import { TcoError } from './tcoError.js';
+
+/**
+ * The folder the TaskChute plugin keeps its run ledgers in, one per vault (LEV-563): ~/.taskchute/runtime, the owner's
+ * choice of 2026-12-18. The one place in tco that names it.
+ */
+export function runLedgerFolder(home: string = homedir()): string {
+  return join(home, '.taskchute', 'runtime');
+}
+
+/**
+ * The run ledger of the vault at `vaultPath`: besides ~/.tcorc and the text files a user names, the one file outside the
+ * vault tco reads (AGENTS.md), and it never writes it. Named as the plugin names it: the SHA-256 of the vault's real
+ * path in NFC, its first 24 hex digits. Throws when the vault's real path cannot be had.
+ */
+export function runLedgerFile(vaultPath: string, home?: string): string {
+  const mark = createHash('sha256').update(realpathSync.native(vaultPath).normalize('NFC'), 'utf8').digest('hex').slice(0, 24);
+  return join(runLedgerFolder(home), `${mark}.json`);
+}
 
 export const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 

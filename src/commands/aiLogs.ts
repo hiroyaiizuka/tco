@@ -2,6 +2,9 @@ import type { ServiceContainer } from '../cli.js';
 import { newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
 import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
+import { listed as listedPaths } from '../services/aiRunHistory.js';
+import type { RunLedgerReading } from '../services/RunLedgerService.js';
+import { unloggedReports } from '../services/unloggedReports.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
@@ -74,6 +77,10 @@ export async function aiLogsCommand(
     if (taskId !== undefined && !found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const note = found ? { taskId, filePath: found.filePath, name: taskNoteName(found.filePath) } : undefined;
 
+    // Before the logs, for the note of the reports with none (unloggedReports), which fails no listing.
+    const ledgerReadAt = Date.now();
+    const ledger = await services.runLedgerService.read()
+      .catch((err: unknown): RunLedgerReading => ({ kind: 'unreadable', path: null, reason: (err as Error).message }));
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
@@ -98,6 +105,10 @@ export async function aiLogsCommand(
     const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
     if (warning !== undefined) console.error(warning);
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
+    // Only a note: a folder that cannot be read here fails no listing.
+    const retention = services.settingsService.getSettings().aiTaskLogRetentionDays;
+    const unlogged = await unloggedReports(services, { reading: ledger, readAt: ledgerReadAt }, { month, date, taskId }, now, retention).catch(() => []);
+    if (unlogged.length > 0) console.error(unloggedNote(unlogged));
 
     if (options.json) {
       console.log(formatOutput({
@@ -110,6 +121,14 @@ export async function aiLogsCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+/** One line for the reports no row shows, as no log has their run_id: it was not saved, say, or its run is still going. */
+function unloggedNote(paths: string[]): string {
+  const named = listedPaths(paths);
+  return paths.length === 1
+    ? `Note: no AI run log has the run_id of the report ${named} yet, so no run listed shows it.`
+    : `Note: no AI run log has the run_id of ${paths.length} reports yet, so no run listed shows them: ${named}.`;
 }
 
 function parseLimit(value: string | undefined): number {
