@@ -221,5 +221,21 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
 7. 6 で push した版のコミットで、CI の 7 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
-8. 本番の実行ファイル（`~/Desktop/tco`、`npm link` 元）を本人が更新する。link は名前 `tco` のまま残るので、今までどおり `~/Desktop/tco` を更新し、`npm ci` → `npm run build` で動く（依存の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まり、`dist/tco.js` は前の版のまま）。`~/Desktop/tco` で `npm link` を打ち直す時と、npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える時は、先に `npm rm -g tco` で古い名前の link を外す（残っていると `bin/tco` が `EEXIST` で止まる。2026-12-09 に一時フォルダの prefix で確かめた）。
+8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone）を本人が更新する。開発用の `~/orca/tco` とは別の clone。`tco` コマンドは `npm link` ではなく、nodenv の 2 つの版に手で張ったシンボリックリンクで本番を指す（22.23.4 の `bin/tco` → `~/tco/dist/tco.js`、20.8.0 の `lib/node_modules/tco` → `~/tco`）。`<SHA>` を反映するコミットにして、次の 1 行を打つ（`~/tco` が無ければ clone から始める。同じ 1 行を何度打っても壊れない）。
+
+   ```sh
+   D=~/tco SHA=<SHA> V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0; { [ -d "$D/.git" ] || git clone https://github.com/hiroyaiizuka/tco.git "$D"; } && cd "$D" && git fetch origin && git checkout --detach "$SHA" && npm ci && npm run build && chmod +x dist/tco.js && "$D/dist/tco.js" --version && ln -sfh "$D/dist/tco.js" "$V22/bin/tco" && ln -sfh "$D" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && tco --version
+   ```
+
+   - 順番：clone（あれば飛ばす）→ fetch → 決めたコミットに detach → `npm ci`（`node_modules` を `package-lock.json` に揃える。違うとビルドが `run npm ci` で止まる）→ build → 実行の権限 → 新しい `dist/tco.js` が動くかを見る → リンク 2 本のつなぎ直し → リンクの行き先を出す → PATH の `tco` を動かす。その回で増えたコマンドを確かめるなら、`"$D/dist/tco.js" --version` の後と最後の `tco --version` の後に足す。
+   - 新しく clone して build した `dist/tco.js` には実行の権限が無い（`-rw-r--r--`）。`chmod +x` を抜くと、リンクを張り替えた `tco` が `permission denied`（exit 126）で動かない。一度付ければ、次の build でも消えない。
+   - つなぎ直しは `ln -sfh` で 2 本を張り替える。`npm link` は既にある `bin/tco` に当たって `EEXIST` で止まる（2026-12-18 に一時フォルダで、今と同じリンクの形を作って確かめた）。nodenv に Node の版を足してそこにも `tco` を張っていたら、その版のリンクも張り替える。
+   - 途中で失敗したら `&&` でそこで止まる。リンクに触るのは新しい `dist/tco.js` が `--version` で動いた後だけなので、それより前で止まれば今までの `tco` が動き続ける。`~/tco` が git でないフォルダーなら clone が、手元の変更が残っていれば checkout が、どちらもつなぎ直す前に止まる。1 行には `rm`・`mv` を入れない（古い置き場も消さない）。
+   - 前のコミットに戻す時は、同じ 1 行を前の `<SHA>` で打つ。`~/Desktop/tco` から移した直後に古い置き場へ戻す時は、次の 1 行（`~/Desktop/tco` を消すまで使える）。
+
+     ```sh
+     OLD=~/Desktop/tco V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0; ln -sfh "$OLD/dist/tco.js" "$V22/bin/tco" && ln -sfh "$OLD" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && tco --version
+     ```
+
+   - 古い `~/Desktop/tco` は、`~/tco` で動くのを確かめた後にオーナーが別に消す。それまでは本番と同じに触らない。
 9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。
