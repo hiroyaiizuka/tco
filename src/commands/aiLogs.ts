@@ -99,7 +99,8 @@ export async function aiLogsCommand(
     const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
     if (warning !== undefined) console.error(warning);
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
-    const unlogged = await unloggedReports(services, { month, date, taskId });
+    // Only a note: a folder that cannot be read here fails no listing.
+    const unlogged = await unloggedReports(services, { month, date, taskId }).catch(() => []);
     if (unlogged.length > 0) console.error(unloggedNote(unlogged));
 
     if (options.json) {
