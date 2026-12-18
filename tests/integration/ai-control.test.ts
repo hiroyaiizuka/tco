@@ -769,7 +769,14 @@ describe('tco ai start / stop / close (integration)', () => {
         const { run, dispatched } = await stopShellRun([olderTimer], [olderTimer], [garbledRun], garbledRun);
 
         expect(run.exitCode).toBe(1);
-        expect(run.body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: 'ai-run-shell', timers: [olderTimer] });
+        expect(run.body).toMatchObject({
+          success: false,
+          code: 'conflict',
+          reason: 'run_replaced',
+          expectedRunId: 'ai-run-shell',
+          timers: [olderTimer],
+          error: 'Run ai-run-shell has a CLI end time tco cannot read (garbage), so tco cannot tell which timers of the same task (tc-task-goal-001) it left, and nothing was stopped. Stop the timer in Obsidian.',
+        });
         expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
       });
 

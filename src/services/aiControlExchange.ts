@@ -94,7 +94,7 @@ function instanceIdsOf(matching: readonly AiRequestTimerInfo[]): ReadonlySet<str
 export type CliEndedTimers =
   | { kind: 'none' } |
   { kind: 'left' } |
-  { kind: 'newer' | 'unreadable'; timers: AiRequestTimerInfo[] };
+  { kind: 'newer' | 'unreadableEnd' | 'unreadableStart'; timers: AiRequestTimerInfo[] };
 
 /**
  * Sort the task's timers in step-1 `ai-status` around a goal session's `cliEndedAt` (plugin
@@ -110,8 +110,9 @@ export function timersAtCliEnd(
   const timers = timersOfRun(statusResponse, resolvedTaskId, matched);
   if (timers.length === 0) return { kind: 'none' };
   const endedAt = Date.parse(cliEndedAt);
+  if (Number.isNaN(endedAt)) return { kind: 'unreadableEnd', timers };
   const startedAt = timers.map(timer => (timer.startedAt === null ? Number.NaN : Date.parse(timer.startedAt)));
-  if (Number.isNaN(endedAt) || startedAt.some(Number.isNaN)) return { kind: 'unreadable', timers };
+  if (startedAt.some(Number.isNaN)) return { kind: 'unreadableStart', timers };
   const left = timers.filter((_, i) => startedAt[i] <= endedAt);
   if (left.length === 0) return { kind: 'none' };
   if (left.length < timers.length) return { kind: 'newer', timers };
@@ -126,10 +127,12 @@ export function buildCliEndedConflict(
   cliEndedAt: string,
   conflict: Extract<CliEndedTimers, { timers: AiRequestTimerInfo[] }>,
 ): TcoError {
-  const because = conflict.kind === 'newer'
-    ? `a newer run is timing the same task (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`
-    : `a timer of the same task (${resolvedTaskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`;
-  return new TcoError('conflict', `Run ${matched.runId} ended its CLI at ${cliEndedAt}, but ${because}`, {
+  const why = {
+    newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
+    unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${resolvedTaskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`,
+    unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${resolvedTaskId}) it left, and nothing was stopped. Stop the timer in Obsidian.`,
+  }[conflict.kind];
+  return new TcoError('conflict', `Run ${matched.runId} ${why}`, {
     details: {
       reason: 'run_replaced',
       expectedRunId: matched.runId,
