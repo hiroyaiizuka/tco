@@ -57,7 +57,7 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`tco.cmd` と打ち続けます。
+「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`npm.cmd`・`tco.cmd` と打ち続けます。
 
 PowerShell が tco の出力を受け取って使う時（`tco list --json | Out-String | ConvertFrom-Json` など）に日本語が化ける時は、先に次の 1 行を打ちます。そのウィンドウを閉じるまで効きます。画面にそのまま出す時は化けません。
 
@@ -112,7 +112,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 ### 足したタスクや直した所が Obsidian の画面に出ない時
 
-Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、TaskChute の画面でその日を開くと出ます。
+Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、TaskChute の画面でその日を開き直す（ほかの日に移ってから戻る）と出ます。
 
 ### Claude Code に使い方を教える
 

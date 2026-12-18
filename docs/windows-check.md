@@ -189,6 +189,8 @@ tco list --json | Out-String | ConvertFrom-Json | Select-Object -ExpandProperty 
 
 ## 手順 6. `tco add`（5 分）
 
+ここは 1 行ずつ打ちます。`--dry-run` の行を打ったら一度止まり、下の「今日のタスクを表示」を選んで何も増えないのを見てから、次の行を打ちます。
+
 PowerShell：
 
 ```powershell
