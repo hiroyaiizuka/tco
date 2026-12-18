@@ -1,6 +1,6 @@
 import type { VaultService } from './VaultService.js';
 import { monthFolders, type AiRunLogService } from './AiRunLogService.js';
-import type { RunLedgerReading } from './RunLedgerService.js';
+import { isAlive, type RunLedgerReading } from './RunLedgerService.js';
 import { readAiReport, type AiRunReport } from './aiRunReport.js';
 import { formatDate, getMonthKeyFromDate } from '../utils/date.js';
 
@@ -25,6 +25,7 @@ interface UnloggedServices {
  * The reports in scope whose run has no log, newest first: `tco ai logs` lists runs by their logs, so it shows none of
  * them. A run the ledger lists as not ended, or still saving its log, is left out: its log is to come (the plugin's
  * `isUnsettled`). So is a conversation whose CLI ended but whose tab is open (LEV-607): its run ends when the tab closes.
+ * A ledger the plugin stopped writing (isAlive) tells of no run at work.
  *
  * `ledger` is to be read before any log, the cached ones `tco ai logs` lists too: a run that ends meanwhile is then at
  * work in it, or its log is found.
@@ -63,7 +64,7 @@ export async function unloggedReports(
   }
   if (reports.length === 0) return [];
 
-  const going = new Set(ledger.kind === 'read' ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
+  const going = new Set(ledger.kind === 'read' && isAlive(ledger.updatedAt, now) ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
   const unfound = new Set(reports.map(({ report }) => report.runId).filter(runId => !going.has(runId)));
   for (const month of await monthFolders(vault, logsPath)) {
     if (unfound.size === 0) break;

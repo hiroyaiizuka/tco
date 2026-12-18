@@ -1,5 +1,6 @@
 import { constants } from 'node:fs';
 import { lstat, readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { utcTimeOf } from '../utils/date.js';
 import { isObject } from '../utils/object.js';
 import { runLedgerFile } from '../utils/security.js';
@@ -18,6 +19,18 @@ export const RUN_LEDGER_SCHEMA_VERSION = 1;
  * but the plugin counts it at work no more from then, and may start another run of the task.
  */
 export const CLI_ENDED_AT_KEY = 'cliEndedAt';
+
+/**
+ * The plugin writes the ledger every 30 s (BEAT_MS) while a run is not settled. One quiet for longer than this may be
+ * from a plugin at work no more (LEV-538: Obsidian quit, AI tasks turned off, an older version): what it says of runs
+ * at work is no longer known to be so.
+ */
+const QUIET_MS = 180_000;
+
+/** Whether the ledger, written at `updatedAt`, still tells which runs are at work at `now`. */
+export function isAlive(updatedAt: string, now: Date): boolean {
+  return now.getTime() - Date.parse(updatedAt) <= QUIET_MS;
+}
 
 /** The plugin keeps a week of runs, some kilobytes: a file larger than this is no ledger it wrote. */
 const MAX_LEDGER_BYTES = 8 * 1024 * 1024;
@@ -123,9 +136,11 @@ export class RunLedgerService {
   constructor(private readonly vaultPath: string) {}
 
   async read(): Promise<RunLedgerReading> {
+    // Outside the try: a home that cannot be had is no reason of the vault's (and a test that reaches the real one fails).
+    const home = homedir();
     let path: string;
     try {
-      path = runLedgerFile(this.vaultPath);
+      path = runLedgerFile(this.vaultPath, home);
     } catch (err) {
       return { kind: 'unreadable', path: null, reason: `the vault's real path cannot be had: ${(err as Error).message}` };
     }

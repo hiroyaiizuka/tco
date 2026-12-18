@@ -16,7 +16,8 @@ const NEWER = 'ai-run-1772071200000-2-0000000b';
 const REPORT = `${LOGS}/${RUN}.report.json`;
 const DONE = { outcome: 'succeeded', summary: '3 件を要約した' };
 const UNTOLD = `tco took this report without being able to tell whether ${RUN} is the newest run of digest: `;
-const UPDATED = '2026-02-26T00:59:00.000Z';
+// The plugin writes it every 30 s while a run is at work: a minute before NOW.
+const UPDATED = new Date(NOW.getTime() - 60_000).toISOString();
 const time = (clock: string): string => `2026-02-26T${clock}.000Z`;
 
 const note = (taskId: string): string => `---\ntaskId: ${taskId}\ntarget_date: "2026-02-26"\nai_task: true\n---\n\n#task\n`;
@@ -109,6 +110,12 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
 
       expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
       expect(body).not.toHaveProperty('warning');
+    });
+
+    it('keeps the warning that no log has its run_id when the plugin stopped writing the ledger', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() - 181_000).toISOString(), [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
     });
 
     it('keeps the logs\' other doubts in the warning', async () => {

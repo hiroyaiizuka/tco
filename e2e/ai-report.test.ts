@@ -254,7 +254,8 @@ describe('tco ai report（ビルド済み CLI）', () => {
     const folder = join(sandbox.home, '.taskchute', 'runtime');
     mkdirSync(folder, { recursive: true });
     const path = join(folder, `${mark}.json`);
-    writeFileSync(path, `${JSON.stringify({ schemaVersion: 1, updatedAt: '2026-02-26T01:10:00.000Z', runs })}\n`);
+    // Written just now, as the plugin does every 30 s while a run is at work.
+    writeFileSync(path, `${JSON.stringify({ schemaVersion: 1, updatedAt: new Date().toISOString(), runs })}\n`);
     return path;
   }
   const ledgerRun = (runId: string, status: string, ended: boolean) => ({

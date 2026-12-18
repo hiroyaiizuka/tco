@@ -2,6 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import { newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
 import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
+import { listed } from '../services/aiRunHistory.js';
 import { unloggedReports } from '../services/unloggedReports.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
@@ -119,12 +120,9 @@ export async function aiLogsCommand(
   }
 }
 
-const PATHS_SHOWN = 3;
-
 /** One line for the reports no row shows, as no log has their run_id: it was not saved, say, or its run is still going. */
 function unloggedNote(paths: string[]): string {
-  const rest = paths.length - PATHS_SHOWN;
-  const named = `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+  const named = listed(paths);
   return paths.length === 1
     ? `Note: no AI run log has the run_id of the report ${named} yet, so no run listed shows it.`
     : `Note: no AI run log has the run_id of ${paths.length} reports yet, so no run listed shows them: ${named}.`;

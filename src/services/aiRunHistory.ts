@@ -49,7 +49,8 @@ const OVER = new Set<unknown>(['stopped', 'interrupted']);
 /** At most this many paths are named in a message; the rest are counted. */
 const PATHS_SHOWN = 3;
 
-function listed(paths: readonly string[]): string {
+/** `paths` for a message: the first few, and how many more. */
+export function listed(paths: readonly string[]): string {
   const rest = paths.length - PATHS_SHOWN;
   return `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
 }

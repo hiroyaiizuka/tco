@@ -1,5 +1,5 @@
 import type { LedgerStarts, RunStanding } from './aiRunHistory.js';
-import { standingInLedger, type RunLedgerReading } from './RunLedgerService.js';
+import { isAlive, standingInLedger, type RunLedgerReading } from './RunLedgerService.js';
 
 /** Where a run stands for its first report (LEV-565): what the run logs say, with the plugin's run ledger over it. */
 export type ReportStanding =
@@ -30,7 +30,7 @@ export function ledgerStarts(reading: RunLedgerReading, taskId: string, runId: s
  * whether it is another task's or over, and that no log of it is to be expected yet. A ledger tco cannot read leaves
  * the logs' answer as it was.
  */
-export function reportStanding(logs: RunStanding, reading: RunLedgerReading, taskId: string, runId: string): ReportStanding {
+export function reportStanding(logs: RunStanding, reading: RunLedgerReading, taskId: string, runId: string, now: Date): ReportStanding {
   if (logs.kind === 'other-task') return { kind: 'other-task', because: `its log ${logs.logPath} is not of that task` };
   if (reading.kind !== 'read') return byLogs(logs, runId);
   const ledger = standingInLedger(reading.runs, taskId, runId);
@@ -48,8 +48,9 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
   // written again: the ledger tells only of a run with no log yet.
   if (OVER.has(status) && unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
-  // Without a start in the ledger, no run was compared with this one by its time.
-  if (startedAt === null) return byLogs(logs, runId);
+  // Without a start in the ledger, no run was compared with this one by its time; a ledger the plugin no longer
+  // writes cannot tell the run is at work.
+  if (startedAt === null || !isAlive(reading.updatedAt, now)) return byLogs(logs, runId);
   // The ledger lists the run on this computer: no log of it is to be expected yet.
   if (logs.kind === 'newest' || logs.doubts.length === 0) return { kind: 'newest' };
   return { kind: 'untold', because: logs.doubts.join('; ') };
