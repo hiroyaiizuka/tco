@@ -331,6 +331,21 @@ describe('ProjectService', () => {
     }
   });
 
+  it('gives null memory, without a warning, for a MEMORY.md that is gone between listing and reading', async () => {
+    await writeProjects();
+    class GoneMemoryVault extends VaultService {
+      override async readFile(vaultRelativePath: string): Promise<string> {
+        if (vaultRelativePath.endsWith('/MEMORY.md')) await rm(this.resolve(vaultRelativePath));
+        return super.readFile(vaultRelativePath);
+      }
+    }
+    const service = await createService({ projectsFolder: 'Projects' }, GoneMemoryVault);
+
+    const detail = await service.showProject('Launch');
+    expect(detail.memory).toBeNull();
+    expect(detail.warnings).toEqual([]);
+  });
+
   itWithPosixPermissions('gives null memory and a memory-unreadable warning when MEMORY.md cannot be read', async () => {
     await writeProjects();
     const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');

@@ -27,19 +27,13 @@ import {
   readProjectInstructionsLink,
   readProjectStatus,
 } from './projectConfig.js';
-import { roomBeside } from './roomFolder.js';
+import { readProjectMemory, type ProjectMemory } from './projectMemory.js';
 import { countNoteNames, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { projectName } from '../utils/projectName.js';
 
 /** The note an AI run of the project's tasks gets as instructions, and that text. */
 export interface ProjectInstructions {
-  path: string;
-  body: string;
-}
-
-/** The project's memory, `MEMORY.md` beside its `AGENTS.md`, and that text ('' when it has none). */
-export interface ProjectMemory {
   path: string;
   body: string;
 }
@@ -176,7 +170,7 @@ export class ProjectService {
     const goalNote = set.goals.goals.find(goal => goal.path === project.goal?.path);
     const ancestors = goalNote ? ancestorsOf(goalNote, set.goals.goals) : [];
     const goalChain = new Set([project.goal?.path, ...ancestors.map(goal => goal.path)]);
-    const memory = await this.readMemory(project);
+    const memory = await readProjectMemory(this.vault, project.path, project.instructionsPath);
     return {
       project: { ...summarize(project, tasks), frontmatter: project.frontmatter },
       body: project.body,
@@ -192,29 +186,6 @@ export class ProjectService {
         ...set.goals.warnings.filter(warning => goalChain.has(warning.path)),
       ],
     };
-  }
-
-  /**
-   * The project's memory: the `MEMORY.md` beside the `AGENTS.md` its `ai_instructions` leads to (roomBeside, as the
-   * plugin's besideNote finds it), read as instructions are. An empty one is still the memory, with body ''. Null
-   * when `ai_instructions` leads to another note or nowhere, when there is no `MEMORY.md`, and when it leads out of
-   * the vault (a symlink); null with a memory-unreadable warning when it or its folder cannot be read. Reads only.
-   */
-  async readMemory(project: LoadedProject): Promise<{ memory: ProjectMemory | null; warnings: ProjectWarning[] }> {
-    if (project.instructionsPath === null) return { memory: null, warnings: [] };
-    try {
-      const { memory: path } = await roomBeside(this.vault, project.instructionsPath);
-      return { memory: path === null ? null : { path, body: instructionsText(await this.vault.readFile(path)) }, warnings: [] };
-    } catch (err) {
-      return {
-        memory: null,
-        warnings: [{
-          code: 'memory-unreadable',
-          path: project.path,
-          message: `The memory beside "${project.instructionsPath}" could not be read: ${errorText(err)}`,
-        }],
-      };
-    }
   }
 
   /**
