@@ -28,7 +28,7 @@ tco はネットに出ません。外部サービスのログインも鍵も持�
 - AI のホストがコネクターを区別するのに使う設定のキーを、次の決まりで直した物を書きます。画面に出る表示名や、ツールの名前の前置きは使いません。決まった値の一覧はありません。
 - 直し方：英大文字（A〜Z）を小文字にし、ASCII の英小文字（a〜z）と数字（0〜9）以外の文字（全角の数字やアクセント付きの文字も）が続く所を `-` 1 つにし、頭と終わりの `-` を外します（例：`My_Tool` は `my-tool`）。直した結果はノートに残るので、この直し方は変えません。
 - 直せない時：直した結果が空（日本語だけの名前など）、64 文字を超える、つないである別のコネクターを直した結果と同じ（`my_tool` と `my-tool` など）、予定の手引きの出どころ `gcal` と同じ、部屋の `AGENTS.md` が別のコネクターに決めた綴りと同じ時は、そのコネクターの分を書かずに止まります。利用者に綴りを 1 つ決めてもらい、決めた綴りを部屋の `AGENTS.md` に文で残します（下の「部屋の `AGENTS.md` に残す手順」）。次からは、その文に従います。
-- 部屋の `AGENTS.md` に綴りが書いてあれば（例：「`<tool>` のコネクターの出どころは `tool-work` と書く」）、それに従います。その綴りが tco の決まり（英小文字か数字で始まり、英小文字・数字・`-` だけの 64 文字まで）に合わない時は、そのコネクターの分を書かずに止まり、利用者に見せます。
+- 部屋の `AGENTS.md` に綴りが書いてあれば（例：「`<tool>` のコネクターの出どころは `tool-work` と書く」）、それに従います。その綴りが tco の決まり（英小文字か数字で始まり、英小文字・数字・`-` だけの 64 文字まで）に合わない時、`gcal` の時、別のコネクターの直した名前か別のコネクターに決めた綴りと同じ時は、そのコネクターの分を書かずに止まり、利用者に見せます。
 
 ### ID（`--source-id`）
 
@@ -149,7 +149,7 @@ tco list 2026-12-11 --json
 2. `alreadyExists: false`（`plannedWrites` に `create`）の時だけ、`tco move <taskId> --date <今日> --from <その日> --dry-run --json` を打ち、表で見せて OK をもらいます。`--from` は省きません。
 3. OK の後、本番の `tco move` の直前に、1 と同じ今日の `tco add … --dry-run` と、その日の `tco list <その日> --json` をもう一度打ちます。まだ `alreadyExists: false` で、その日の行がまだ `state` が `idle`・`isDuplicate` が `false` の時だけ、同じ `tco move` を `--dry-run` 無しで打ちます。`true` に変わっていれば（OK を待つ間にほかの誰かが今日に足した）、動かさずに「もうある」に替えて利用者に見せます。その日の行が始まった・終わった・消えた時も、動かさずに今の状態を見せます。今日の `tco list <今日> --json` も読み直し、同じ `taskId` か同じ目印の終えた行が増えていれば（OK を待つ間に今日終えた）、動かさずに見せて聞きます。`tco move` は目印を見ないので、動かした後に今日に同じ目印が 2 つになるのを防ぐためです。本番で `tco add` は打ちません。
 4. 時刻と見積もりを今日の作業案に合わせるなら、`tco edit <taskId> --time 10:00 --estimate 30 --dry-run --json` → OK → 本番。
-5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧に無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。
+5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧に無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。
 
 ```sh
 tco add 'ISS-15 再現ケースを作る' --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --dry-run --json
@@ -181,7 +181,7 @@ tco add 'ISS-12 テストを書く' --date 2026-12-18 --source tracker --source-
 ## 7. 書く前の確かめと、書き方
 
 1. `--dry-run` の前に、選んだ行の中に同じ（出どころ, ID）が 2 つ無いかを AI が確かめます。`--dry-run` は互いを見ないためです。
-2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧にその目印が無い時は、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。動かす行は 5 節の手順で続けます。
+2. 作る行と動かす行は、今日の日付の `tco add … --dry-run` を必ず打ちます。もうあるの行は任意です（今日の行が終えた行だけの時は必ず打ちます。5 節）。`plannedWrites` に `create` が 1 件あれば作る予定、`alreadyExists: true` で `plannedWrites` が空ならもうあります。一覧の突き合わせと食い違ったら、こちらが正しい答えです。作る行で `alreadyExists: true` が返り、今日の一覧にその目印が無い時は、利用者が今日の一覧から消した物です（`duplicate-external-marker` が無い時）。「もうある」とだけ報告せず、戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。本番の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻っていません（ルーチンを今日から動かした時など）。「戻せなかった」と利用者に伝えます。動かす行は 5 節の手順で続けます。
 3. 結果を、作る・動かす・もうあるを分けた表にまとめ、1 回で OK をもらいます。部屋の `AGENTS.md` に残す書き込み（2 節）も、この確かめに入れます。
 4. OK の後、作る行は `tco add`、動かす行は `tco move` を、`--dry-run` 無しで 1 件ずつ順に打ちます。動かす行は、本番の `tco move` の前に、5 節の「動かす行の手順」の 3 の確かめを必ず打ちます。並べて同時には打ちません。
 5. 作った物・動かした物・もうあった物を報告します。元のツールには触りません。
