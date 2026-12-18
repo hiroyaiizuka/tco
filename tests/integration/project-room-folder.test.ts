@@ -178,6 +178,17 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Other\'s rules\n');
     });
 
+    it('uses no folder that is there while a symlinked folder may hold a note linking into it', async () => {
+      await project('.store/Archive/Project - Other.md', `${ROOM}/AGENTS`);
+      await symlink(box.path('.store/Archive'), box.path('Archive'));
+      await box.write(`${ROOM}/AGENTS.md`, 'Other\'s rules\n');
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Other\'s rules\n');
+    });
+
     it('passes over a folder of its name that leads out of the vault', async () => {
       await mkdir(join(box.workDir, 'elsewhere'));
       await box.write(`${ROOMS}/.keep`, '');
@@ -231,6 +242,19 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(edited.exitCode).toBeUndefined();
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
       expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('Rules\n');
+    });
+
+    it('makes the room by its name when its broken link leads through a folder out of the vault', async () => {
+      await project(LAUNCH, `${ROOMS}/Shared/Old/AGENTS`);
+      await mkdir(join(box.workDir, 'shared', 'Old'), { recursive: true });
+      await box.write(`${ROOMS}/.keep`, '');
+      await symlink(join(box.workDir, 'shared'), box.path(`${ROOMS}/Shared`));
+
+      const edited = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(edited.exitCode).toBeUndefined();
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
+      expect(await readdir(join(box.workDir, 'shared', 'Old'))).toEqual([]);
     });
 
     it('passes over a folder whose AGENTS.md has text, leaving it as it was', async () => {

@@ -173,10 +173,10 @@ export async function folderState(
 ): Promise<'missing' | 'usable' | 'taken'> {
   const inside = foldPath(`/${folder}/`);
   if (claims.some(claim => claimTargetsFolder(claim, inside))) return 'taken';
-  const entry = await findOnDisk(vault, folder);
-  if (!entry) return 'missing';
-  if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
   try {
+    const entry = await findOnDisk(vault, folder);
+    if (!entry) return 'missing';
+    if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
     vault.resolve(entry.path);
     const agents = await entryIn(vault, entry.path, ROOM_INSTRUCTIONS_FILE);
     if (!agents) return 'usable';

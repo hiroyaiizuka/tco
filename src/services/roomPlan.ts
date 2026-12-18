@@ -4,11 +4,13 @@
  * picks, where only what is missing is made and what is there stays as it is.
  */
 import { TcoError } from '../utils/tcoError.js';
+import { UnreadableError } from '../utils/unreadable.js';
 import type { NoteEdit, NoteWrites } from './noteEdits.js';
 import { ROOM_CLAUDE_CONTENT, roomName, type ProjectRoom } from './projectRoom.js';
 import {
   diskSpelling,
   entryIn,
+  findOnDisk,
   linkPathOf,
   otherClaims,
   pickRoomFolder,
@@ -55,9 +57,14 @@ export interface RoomPlanRequest {
  */
 export async function planRoom(vault: VaultService, request: RoomPlanRequest): Promise<RoomPlan> {
   const { root, basename, projectPath, vaultFiles, brokenLink, agentsText, writesText } = request;
-  const claims = await otherClaims(vault, vaultFiles, projectPath);
   const link = brokenLink === null ? null : linkPathOf(brokenLink) || null;
-  const picked = await pickRoomFolder(vault, { root, name: roomName(basename), link, blank: writesText, claims });
+  const pick = (claims: readonly string[]): Promise<string> =>
+    pickRoomFolder(vault, { root, name: roomName(basename), link, blank: writesText, claims });
+  const claims = await otherClaims(vault, vaultFiles, projectPath);
+  let picked = await pick(claims);
+  // A folder that is there is used only when every note was read. The walk passes over a link (a symlinked folder or
+  // note, which Obsidian follows): a note behind it may point anywhere, as one that cannot be read may ('').
+  if ((await findOnDisk(vault, picked)) && !(await everyNoteListed(vault))) picked = await pick([...claims, '']);
   const at = await diskSpelling(vault, picked);
   const plan: RoomPlan = {
     room: { path: at, agents: '', claude: '', memory: '', sources: '' },
@@ -87,6 +94,17 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
     if (read.content !== agentsText) plan.fill = { path: agents.path, read, next: agentsText };
   }
   return plan;
+}
+
+/** Whether the vault-wide walk reaches every note: no link it passes over may lead to one, and no folder is unreadable. */
+async function everyNoteListed(vault: VaultService): Promise<boolean> {
+  try {
+    await vault.listMarkdownFiles('', { strict: true });
+    return true;
+  } catch (error) {
+    if (error instanceof UnreadableError) return false;
+    throw error;
+  }
 }
 
 /** The files and folders a run made, and the blank AGENTS.md it filled, to take back when a later step fails. */
