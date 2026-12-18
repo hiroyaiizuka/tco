@@ -188,8 +188,8 @@ export class ProjectEditService {
       }
       if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
       const at = action.room.room.path;
-      const why = await whyKeepRoom(this.vault, {
-        root: this.pathService.getAiProjectsPath(), projects: this.pathService.getProjectFolderPath(), room: at, except: project.path,
+      const why = await whyKeepRoom(this.vault, action.room, made, {
+        root: this.pathService.getAiProjectsPath(), projects: this.pathService.getProjectFolderPath(), except: project.path,
       });
       // In a room it keeps too, this project's text comes out of AGENTS.md: it is no instructions of the note that took it.
       const undone = why === null

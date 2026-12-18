@@ -189,7 +189,7 @@ export class ProjectCreateService {
       if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
       const room = plan.room.room.path;
       // No note of this run is there: the one at plan.path, if any, is another run's.
-      const why = await whyKeepRoom(this.vault, { root: this.pathService.getAiProjectsPath(), projects: plan.folder, room, except: null });
+      const why = await whyKeepRoom(this.vault, plan.room, made, { root: this.pathService.getAiProjectsPath(), projects: plan.folder, except: null });
       const left = [...notRestored, ...await removeMade(this.vault, why === null ? made : madeOutside(made, room))];
       const msg = err instanceof Error ? err.message : String(err);
       const code = left.length === 0 && why === null && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';

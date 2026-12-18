@@ -143,14 +143,23 @@ export interface KeptRoom {
   why: string;
 }
 
+function isInRoom(path: string, room: string): boolean {
+  return path === room || path.startsWith(`${room}/`);
+}
+
 /**
- * Why a failed run keeps the files and folders it made in `room`, or null when it removes them: a note other than
- * `except` links into the room now, read as otherClaims reads the vault and the projects folder (another run, a tco or
- * the plugin, found the room nobody's while this one wrote, and took it), or a note or the vault cannot be read to tell.
+ * Why a failed run keeps what it made in the room `plan` picked, or null when it removes it (and when it made nothing
+ * there): a note other than `except` links into the room now, read as otherClaims reads the vault and the projects
+ * folder (another run, a tco or the plugin, found the room nobody's while this one wrote, and took it), or the vault
+ * cannot be listed to tell. A note that cannot be read keeps only a room that was there before: planRoom used it while
+ * every note could be read, so that note may have been changed since to link into it. A room this run made is no older
+ * note's.
  */
 export async function whyKeepRoom(
-  vault: VaultService, { root, projects, room, except }: { root: string; projects: string; room: string; except: string | null },
+  vault: VaultService, plan: RoomPlan, made: MadeInVault, { root, projects, except }: { root: string; projects: string; except: string | null },
 ): Promise<string | null> {
+  const room = plan.room.path;
+  if (!made.filled && ![...made.files.map(([path]) => path), ...made.folders].some(path => isInRoom(path, room))) return null;
   const unread = 'tco could not read every note to tell whether another links into it';
   let claims: string[];
   try {
@@ -161,12 +170,12 @@ export async function whyKeepRoom(
     return `${unread} (${error instanceof Error ? error.message : String(error)})`;
   }
   if (folderClaimed(claims, room)) return 'another note links into it now';
-  return claims.includes('') ? unread : null;
+  return plan.wasThere && claims.includes('') ? unread : null;
 }
 
 /** What of `made` is not `room`, in it or above it: what a run that keeps the room still removes. */
 export function madeOutside(made: MadeInVault, room: string): MadeInVault {
-  const ofRoom = (path: string): boolean => path === room || path.startsWith(`${room}/`) || room.startsWith(`${path}/`);
+  const ofRoom = (path: string): boolean => isInRoom(path, room) || room.startsWith(`${path}/`);
   return { files: made.files.filter(([path]) => !ofRoom(path)), folders: made.folders.filter(path => !ofRoom(path)), filled: false };
 }
 
