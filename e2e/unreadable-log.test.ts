@@ -31,13 +31,14 @@ jest.setTimeout(60_000);
 describe('the month\'s execution log is there but cannot be read (CLI E2E, LEV-559)', () => {
   let box: Sandbox;
   let taskId: string;
+  let notePath: string;
   /** The vault path of the snapshot, as the error names it. */
   let snapshot: string;
   let inbox: string;
 
   beforeEach(() => {
     box = new Sandbox();
-    taskId = box.json<{ taskId: string }>('add', 'Writing').body.taskId;
+    ({ taskId, filePath: notePath } = box.json<{ taskId: string; filePath: string }>('add', 'Writing').body);
     expect(box.json('start', taskId).status).toBe(0);
     expect(box.json('stop', taskId, '--comment', 'OLD').status).toBe(0);
     const { deviceId } = JSON.parse(readFileSync(join(box.home, '.tcorc'), 'utf8')) as { deviceId: string };
@@ -78,8 +79,8 @@ describe('the month\'s execution log is there but cannot be read (CLI E2E, LEV-5
     });
   });
 
-  describe('the commands that show what is done (LEV-532)', () => {
-    const READS: Array<[name: string, args: string[]]> = [['list', ['list']], ['today', ['today']]];
+  describe('the commands that show what is done (LEV-532, show given the taskId from LEV-625)', () => {
+    const READS: Array<[name: string, args: (taskId: string) => string[]]> = [['list', () => ['list']], ['today', () => ['today']], ['show', id => ['show', id]]];
 
     it('shows the run as done in tco list while the snapshot reads', () => {
       expect(box.json<{ tasks: Json[] }>('list').body.tasks).toContainEqual(expect.objectContaining({ taskId, state: 'done' }));
@@ -90,10 +91,39 @@ describe('the month\'s execution log is there but cannot be read (CLI E2E, LEV-5
         spoil(box.path(snapshot), readFileSync(box.path(snapshot), 'utf8'));
         const before = files();
 
-        expect(parsed(box.run(...args, '--json'))).toEqual(refusal(snapshot));
+        expect(parsed(box.run(...args(taskId), '--json'))).toEqual(refusal(snapshot));
 
         expect(files()).toEqual(before);
       });
+    });
+  });
+
+  describe('tco ai schedule of an AI task done today (LEV-625)', () => {
+    const SCHEDULE = (): string[] => ['ai', 'schedule', taskId, '--at', '23:59'];
+    beforeEach(() => {
+      const note = readFileSync(box.path(notePath), 'utf8');
+      writeFileSync(box.path(notePath), note.replace(/^---\n/, '---\nai_task: true\nai_task_host: claude\n'));
+    });
+
+    it('refuses it while the snapshot reads', () => {
+      const before = files();
+
+      for (const run of runs(SCHEDULE())) {
+        expect(run).toEqual({
+          status: 1,
+          body: { success: false, code: 'conflict', error: 'Writing already has a run today; the plugin starts a scheduled AI task once a day.' },
+        });
+      }
+      expect(files()).toEqual(before);
+    });
+
+    it.each(UNREADABLE)('stops it with nothing written when the snapshot is %s', (_how, spoil) => {
+      spoil(box.path(snapshot), readFileSync(box.path(snapshot), 'utf8'));
+      const before = files();
+
+      for (const run of runs(SCHEDULE())) expect(run).toEqual(refusal(snapshot));
+
+      expect(files()).toEqual(before);
     });
   });
 
