@@ -93,8 +93,14 @@ $id = (tco add $name --json | Json).taskId
 Check 'tco add writes the note under its Japanese name' { Test-Path -LiteralPath (Join-Path $tasks "$name.md") }
 
 Write-Host '== 5. list'
-$asIs = (tco list --json | Out-String) -match [regex]::Escape($name)
-Write-Host "the Japanese name read back in the console's own encoding ($([Console]::OutputEncoding.WebName)) is intact: $asIs"
+# The runner's console is UTF-8; Japanese Windows starts it in Shift_JIS (code page 932),
+# the encoding PowerShell reads a native command's output in. Reported, not checked:
+# docs/windows-check.md step 5 has a person see it on a real Japanese Windows.
+try {
+  [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(932)
+  $sjis = (tco list --json | Out-String) -match [regex]::Escape($name)
+  Write-Host "with the console in Shift_JIS as on Japanese Windows, the Japanese name read back is intact: $sjis"
+} catch { Write-Host "could not put the console in Shift_JIS: $_" }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 Check 'with UTF-8 console output, tco list --json carries the Japanese name' { (tco list --json | Json).tasks[0].name -eq $name }
 
