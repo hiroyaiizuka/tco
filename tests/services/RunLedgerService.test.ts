@@ -49,6 +49,10 @@ describe('reading the run ledger', () => {
     });
   });
 
+  it('reads a blank taskId as none, as in a note', () => {
+    expect(parseRunLedger(composeLedger(END, [{ ...run, taskId: ' ' }]))).toEqual({ kind: 'read', updatedAt: END, runs: [{ ...run, taskId: null }] });
+  });
+
   it('reads a run with a key it does not know, as the plugin adds endsWithProcess (LEV-607)', () => {
     const text = composeLedger(END, [{ ...run, endsWithProcess: true } as LedgerRun]);
     expect(text).toContain('"endsWithProcess":true');

@@ -36,13 +36,17 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   const ledger = standingInLedger(reading.runs, taskId, runId);
   if (ledger.kind === 'unlisted') return byLogs(logs, runId);
   const { path } = reading;
-  if (ledger.kind === 'other-task') return { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
+  // Whose run it is a log tells first, as for every other run (rivalsAmong); the ledger, of a run with none yet.
+  const unlogged = logs.kind === 'untold' && logs.unlogged;
+  if (ledger.kind === 'other-task') {
+    return unlogged ? { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` } : byLogs(logs, runId);
+  }
 
   const { status, startedAt } = ledger.run;
   if (logs.kind === 'stale') return logs;
   // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
   // written again: the ledger tells only of a run with no log yet.
-  if (OVER.has(status) && logs.kind === 'untold' && logs.unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
+  if (OVER.has(status) && unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
   // Without a start in the ledger, no run was compared with this one by its time.
   if (startedAt === null) return byLogs(logs, runId);
   // The ledger lists the run on this computer: no log of it is to be expected yet.

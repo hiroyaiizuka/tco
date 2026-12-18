@@ -230,8 +230,8 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   const own = logged.filter((_, i) => owners[i] !== 'other');
   const unlogged = own.length === 0;
   const listedStart = ledger?.start ?? null;
-  // The ledger's start stands in for one no log of the run gives.
-  const start = startOf(own) ?? (listedStart === null ? null : { from: listedStart, to: listedStart });
+  // The ledger's start stands in when no log of the run gives one; one log without it among others is still a doubt.
+  const start = own.some(log => log.at !== null) || listedStart === null ? startOf(own) : { from: listedStart, to: listedStart };
   const rivals = await rivalsAmong(runs.filter(log => log.runId !== runId), ownerOfLog, ledger);
 
   const newer = rivals.find(rival => rival.ours && isAfter(rival.start, start));

@@ -92,6 +92,14 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}ai-run-tied in the run ledger ${ledgerPath} started at the same time.`);
     });
 
+    it('keeps the doubt of a log of the run without a start beside one with it', async () => {
+      await log('own', RUN, 'succeeded', '01:00:00');
+      await log('copy', RUN, 'succeeded', '');
+      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'succeeded', at: time('01:05:00'), log: 'saved' }));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}its log ${MONTH}/copy.md has no valid started_at time.`);
+    });
+
     it('tells whose run it is when its log cannot, without a warning', async () => {
       await box.write(`${MONTH}/moved.md`, ['---', 'task_path: "TaskChute/Task/gone.md"', 'task_name: "gone"', 'host: claude', 'status: succeeded',
         `run_id: "${RUN}"`, `started_at: "${time('01:00:00')}"`, '---', ''].join('\n'));
@@ -293,6 +301,16 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
 
       await reported('failed');
       expect((await nothingWritten(() => report())).reason).toBe('report_conflict');
+    });
+
+    it('lets the log of the run tell whose run it is, as for every other run, when the ledger says another task', async () => {
+      ledger(ledgerRun(RUN, OTHER, time('01:00:00')));
+      await log('own', RUN, 'succeeded', '01:00:00');
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
     });
 
     it('refuses a run the ledger lists as another task\'s first, also when its report is there', async () => {

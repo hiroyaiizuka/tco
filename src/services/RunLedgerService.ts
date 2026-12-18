@@ -78,7 +78,9 @@ function runOf(value: unknown): LedgerRun | null {
   if (!isNullOr(startedAt, isTime) || !isNullOr(endedAt, isTime) || !isNullOr(log, isText)) return null;
   // A time as the others are, or none: one in another form is the plugin's error, which tco does not read around.
   const cliEndedAt = value[CLI_ENDED_AT_KEY];
-  return { runId, taskId, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
+  // A blank taskId is none, as tco reads one in a note (ownersAmong).
+  const task = taskId === null || taskId.trim() === '' ? null : taskId;
+  return { runId, taskId: task, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
 }
 
 /** The ledger in `text`, as the plugin's `parseLedger` reads it, but for values it does not know yet. */
