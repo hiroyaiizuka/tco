@@ -5,8 +5,14 @@
 # cache and the vault are all in a new temp folder; the script stops before
 # installing if Node would still take another folder as the home folder.
 #
+# No --vault and no TCO_VAULT_PATH, on purpose: doctor has to find the vault
+# through the ~/.tcorc that init wrote, as a student's does. The temp HOME and
+# the home-folder check keep the real ~/.tcorc out of reach. The temp folder is
+# left in place for a look after a failure.
+#
 #   scripts/install-smoke/smoke.sh <tco tarball> <expected version>
-set -euo pipefail
+# No -e: a failing command shows up as a FAIL line, and the checks after it still run.
+set -uo pipefail
 
 tarball=$1
 version=$2
@@ -28,7 +34,8 @@ field() { node -e '
     process.stdout.write(typeof v === "string" ? v : JSON.stringify(v ?? null));
   });' "$1"; }
 
-root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/tco-smoke-XXXXXX")" && pwd)
+root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/tco-smoke-XXXXXX")" && pwd) || exit 2
+echo "working in $root"
 home="$root/home"
 prefix="$root/prefix"
 vault="$root/テスト 用 Vault"
@@ -57,7 +64,7 @@ node -v
 npm -v
 
 echo "== 2. install"
-npm install -g "$tarball"
+check 'npm install -g exits 0' 'npm install -g "$tarball"'
 echo "tco is $(command -v tco)"
 check "tco --version prints $version" '[ "$(tco --version)" = "$version" ]'
 check 'tco --help prints the usage' 'tco --help | grep -q "Usage: tco"'
@@ -66,6 +73,9 @@ echo "== 4. init and doctor"
 want=$(native "$vault")
 check 'tco init takes the vault path in POSIX form' 'tco init "$vault" --json | field .vaultPath | grep -qxF "$want"'
 if $windows; then
+  mixed=$(cygpath -m "$vault")
+  drive=$(printf '%s' "${mixed:0:1}" | tr '[:upper:]' '[:lower:]')
+  check 'tco init takes the vault path in /c/ form' 'tco init "/$drive/${mixed:3}" --json | field .vaultPath | grep -qxF "$want"'
   check 'tco init takes the vault path in C:/ form' 'tco init "$(cygpath -m "$vault")" --json | field .success | grep -qx true'
 fi
 doctor=$(tco doctor --json)
@@ -104,7 +114,6 @@ echo "== long output"
 for n in $(seq 1 30); do tco add "長い一覧 $n" --json >/dev/null; done
 check 'tco list --json through a pipe holds every task' '[ "$(tco list --json | field .count)" -ge 35 ]'
 
-rm -rf "$root"
 if [ "$failures" -gt 0 ]; then
   echo "$failures check(s) failed" >&2
   exit 1

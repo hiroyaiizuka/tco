@@ -70,10 +70,9 @@ jobs:
       - id: pack
         shell: bash
         run: |
-          version=$(node -p "require('./package.json').version")
-          npm pack --pack-destination "$RUNNER_TEMP"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "tarball=$RUNNER_TEMP\\hiroyaiizuka-tco-$version.tgz" >> "$GITHUB_OUTPUT"
+          file=$(npm pack --json --pack-destination "$RUNNER_TEMP" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8"))[0].filename')
+          echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+          echo "tarball=$RUNNER_TEMP\\$file" >> "$GITHUB_OUTPUT"
       - name: Windows PowerShell 5.1
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         shell: powershell

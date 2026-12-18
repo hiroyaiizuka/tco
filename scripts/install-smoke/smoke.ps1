@@ -6,6 +6,11 @@
 # PowerShell 7. Saved as UTF-8 with a BOM: without one, Windows PowerShell reads the
 # Japanese names below in the ANSI code page.
 #
+# No --vault and no TCO_VAULT_PATH, on purpose: doctor has to find the vault through
+# the ~/.tcorc that init wrote, as a student's does. The temp HOME and USERPROFILE and
+# the home-folder check keep the real ~/.tcorc out of reach. The temp folder is left in
+# place for a look after a failure.
+#
 #   scripts/install-smoke/smoke.ps1 -Tarball <tco tarball> -Version <expected version>
 param(
   [Parameter(Mandatory = $true)][string]$Tarball,
@@ -32,6 +37,7 @@ $vault = Join-Path $root 'テスト 用 Vault'
 $tasks = Join-Path $vault 'TaskChute\Tasks'
 $logs = Join-Path $vault 'TaskChute\Logs'
 $plugin = Join-Path $vault '.obsidian\plugins\taskchute-plus'
+Write-Host "working in $root"
 New-Item -ItemType Directory -Force -Path $homeDir, $tasks, $logs, $plugin | Out-Null
 [IO.File]::WriteAllText((Join-Path $plugin 'data.json'), '{"locationMode":"vaultRoot"}')
 
@@ -50,8 +56,11 @@ if ($nodeHome -ne $homeDir) {
   exit 2
 }
 $env:PATH = "$prefix;$env:PATH"
+# PowerShell reads what tco prints in the console's encoding; tco prints UTF-8.
+$consoleEncoding = [Console]::OutputEncoding
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 
-Write-Host "== PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)), console output encoding $([Console]::OutputEncoding.WebName)"
+Write-Host "== PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)), console output encoding $($consoleEncoding.WebName)"
 
 Write-Host '== 1. node and npm'
 node -v
@@ -84,7 +93,7 @@ Check 'tco init takes the Windows path' { (tco init $vault --json | Json).vaultP
 $doctor = tco doctor --json | Json
 Check 'tco doctor finds the vault through ~/.tcorc' { $doctor.vault.source -eq '~/.tcorc' -and $doctor.vault.path -eq $vault }
 Check 'tco doctor reads TaskChute/Tasks of a new vault' { $doctor.plugin.taskFolder.path -eq 'TaskChute/Tasks' -and $doctor.plugin.taskFolder.exists }
-Check 'tco doctor has no NG check' { @($doctor.checks | Where-Object { -not $_.ok }).Count -eq 0 }
+Check 'tco doctor has no NG check' { @($doctor.checks).Count -gt 0 -and @($doctor.checks | Where-Object { -not $_.ok }).Count -eq 0 }
 
 Write-Host '== 6. add'
 Check 'tco add --dry-run writes nothing' { (tco add 'テスト' --dry-run --json | Json).dryRun -and @(Get-ChildItem $tasks).Count -eq 0 }
@@ -93,8 +102,7 @@ $id = (tco add $name --json | Json).taskId
 Check 'tco add writes the note under its Japanese name' { Test-Path -LiteralPath (Join-Path $tasks "$name.md") }
 
 Write-Host '== 5. list'
-# The runner's console is UTF-8; Japanese Windows starts it in Shift_JIS (code page 932),
-# the encoding PowerShell reads a native command's output in. Reported, not checked:
+# Japanese Windows starts the console in Shift_JIS (code page 932). Reported, not checked:
 # docs/windows-check.md step 5 has a person see it on a real Japanese Windows.
 try {
   [Console]::OutputEncoding = [Text.Encoding]::GetEncoding(932)
@@ -102,7 +110,7 @@ try {
   Write-Host "with the console in Shift_JIS as on Japanese Windows, the Japanese name read back is intact: $sjis"
 } catch { Write-Host "could not put the console in Shift_JIS: $_" }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-Check 'with UTF-8 console output, tco list --json carries the Japanese name' { (tco list --json | Json).tasks[0].name -eq $name }
+Check 'tco list --json carries the Japanese name' { (tco list --json | Json).tasks[0].name -eq $name }
 
 Write-Host '== 7. start and stop'
 Check 'tco start' { (tco start $id --json | Json).success }
@@ -130,7 +138,7 @@ Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
 Check 'tco list --json through a pipe holds every task' { (tco list --json | Json).count -ge 35 }
 
-Remove-Item -LiteralPath $root -Recurse -Force
+[Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {
   Write-Host "$($script:failures) check(s) failed"
   exit 1
