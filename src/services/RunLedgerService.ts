@@ -109,7 +109,7 @@ export function parseRunLedger(text: string): ParsedLedger {
   }
   if (!isObject(value)) return { kind: 'broken' };
   const { schemaVersion, updatedAt, runs } = value;
-  if (typeof schemaVersion === 'number' && Number.isInteger(schemaVersion) && schemaVersion > RUN_LEDGER_SCHEMA_VERSION) {
+  if (typeof schemaVersion === 'number' && schemaVersion > RUN_LEDGER_SCHEMA_VERSION) {
     return { kind: 'unknown-version', version: schemaVersion };
   }
   if (schemaVersion !== RUN_LEDGER_SCHEMA_VERSION || !isTime(updatedAt) || !Array.isArray(runs)) return { kind: 'broken' };

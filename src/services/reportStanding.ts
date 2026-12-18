@@ -37,7 +37,6 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   if (ledger.kind === 'unlisted') return byLogs(logs, runId);
   const { path } = reading;
   // Whose run it is a log tells first; the ledger, when no log of the run can (none yet, or one without a task).
-  const unlogged = logs.kind === 'untold' && logs.unlogged;
   if (ledger.kind === 'other-task') {
     const owned = logs.kind === 'newest' || logs.owned;
     return owned ? byLogs(logs, runId) : { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
@@ -45,9 +44,8 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
 
   const { status, startedAt, endedAt, log } = ledger.run;
   if (logs.kind === 'stale') return stale(logs);
-  // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
-  // written again: the ledger tells only of a run with no log yet.
-  if (OVER.has(status) && unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
+  // A follow-up or a rerun takes a run_id of its own (the plugin's nextTurn), so a run over in the ledger never goes on.
+  if (OVER.has(status)) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
   // Its log is still to come only while the run is not settled (the plugin's isUnsettled), in a ledger the plugin still
   // writes; and without a start in the ledger, no run was compared with this one by its time.
   const unsettled = endedAt === null || log === 'saving';

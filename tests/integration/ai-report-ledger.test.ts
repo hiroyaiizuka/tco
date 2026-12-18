@@ -158,14 +158,14 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect(body.error).toBe(`${RUN} is not the current run of digest: the run ledger ${ledgerPath} says ${status}. Nothing was written.`);
     });
 
-    it('is taken when it was continued and its log, written again, says it ended otherwise', async () => {
+    it('is refused though its log says it ended otherwise: a follow-up takes a run_id of its own', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:00'), log: 'saved' }));
       await log('own', RUN, 'succeeded', '01:00:00');
 
-      const { body } = await report();
+      const body = await nothingWritten(() => report());
 
-      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
-      expect(body).not.toHaveProperty('warning');
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
+      expect(body.error).toBe(`${RUN} is not the current run of digest: the run ledger ${ledgerPath} says stopped. Nothing was written.`);
     });
 
     it('is refused when a newer run of the task started after it, and names the last that did', async () => {

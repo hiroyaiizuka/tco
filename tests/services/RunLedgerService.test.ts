@@ -103,6 +103,7 @@ describe('reading the run ledger', () => {
     ['no updatedAt', JSON.stringify({ schemaVersion: 1, runs: [] }), { kind: 'broken' }],
     ['runs that are no list', JSON.stringify({ schemaVersion: 1, updatedAt: END, runs: {} }), { kind: 'broken' }],
     ['a later version', JSON.stringify({ schemaVersion: 2, updatedAt: 'any', runs: 'any' }), { kind: 'unknown-version', version: 2 }],
+    ['a later version that is no whole number, as the plugin reads it', JSON.stringify({ schemaVersion: 1.5, updatedAt: END, runs: [] }), { kind: 'unknown-version', version: 1.5 }],
   ])('tells %s from a ledger', (_name, text, reading) => {
     expect(parseRunLedger(text)).toEqual(reading);
   });
