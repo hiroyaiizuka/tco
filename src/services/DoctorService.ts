@@ -178,7 +178,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   const month = getMonthKeyFromDate(options.now);
   const runningTaskService = new RunningTaskService(vault, pathService);
   const dayStateService = new DayStateService(vault, pathService);
-  const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
+  const executionLogService = new ExecutionLogService(vault, pathService, { configPath: configService.configPath, loadDeviceId: async () => deviceId });
 
   let plugin: NonNullable<DoctorReport['plugin']>;
   let log: NonNullable<DoctorReport['log']>;

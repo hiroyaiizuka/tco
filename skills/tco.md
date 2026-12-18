@@ -70,6 +70,8 @@ tco move tc-task-xxx --date tomorrow --json
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（今日の月の実行ログが読めない時と、前日のやり残しの候補がある日に前日の月の実行ログが読めない時と、フォルダの権限が無い時は、`tco today` も `io_error` になります。その時は、次の「比べられない」と同じに扱います）、打ち直す前にもう一度見ます。
   - 最初に打った時の中身が分からず、比べられない。
 - 同じ `error` が出る間は、どこにも終えた実行が見えなくても、「終えていない」と決めません。
+- `error` に `the last line is cut short` とある時は、自分の inbox（`TaskChute/Log/inbox/<deviceId>/YYYY-MM.jsonl`）の最後の行が切れています（tco は 1 回だけ読み直してから止めます）。少し待って打ち直し、まだ止まるなら、ファイルを自分では直さずに本人に伝えます。本人への伝え方：直すのは、そのファイルの末尾の切れた断片（最後の改行より後ろ）だけを消すこと。ファイルは消しません（ほかの行に、まだ Obsidian に入っていない実行があります）。切れた行の実行は Obsidian にも入らないので、要るなら Obsidian で記録し直します。切れている間も `tco stop` は動いているタイマーを止められます（足すと切れた行は飛ばされ、その実行は終えていないと出ます）。
+- `error` が `Execution log inbox cannot be read: <~/.tcorc のパス>` で始まる時は、`~/.tcorc` が壊れていて、自分の inbox がどれか分かりません。打ち直しても直らないので、すぐ本人に伝えます。直すのは `~/.tcorc` を JSON として直すこと。`tco init` で上書きしません（`vaultPath` だけを書き直して `deviceId` を失い、まだ Obsidian に入っていない実行を tco が読めなくなります）。`~/.tcorc` を消しもしません。
 
 ### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
 
@@ -267,7 +269,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - このファイルを読めなくて失敗した時（`error` に `Fix or remove the file` か `must contain a JSON array`）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
 - ほかの文（ファイルの権限など）なら、文に次の手があればそれに従い、無ければ `error` をそのまま本人に見せます。
 
-設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。
+設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。`tco init` で上書きせず、消しもしません（`deviceId` を失います。上の「実行ログを読めない時」と同じ）。
 
 ### AI の実行の終わりを報告する（`tco ai report`）
 

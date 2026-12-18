@@ -7,13 +7,13 @@ import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
-import { isValidDeviceId } from './ConfigService.js';
+import { isValidDeviceId, type ConfigService } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
 import { isMissing } from '../utils/unreadable.js';
 
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
-const SNAPSHOT_REREAD_DELAY_MS = 300;
+const REREAD_DELAY_MS = 300;
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
 function randomBase36(length: number): string {
@@ -144,7 +144,7 @@ export class ExecutionLogService {
   constructor(
     private readonly vault: VaultService,
     private readonly pathService: PathService,
-    private readonly loadDeviceId: () => Promise<string | null>,
+    private readonly config: Pick<ConfigService, 'configPath' | 'loadDeviceId'>,
   ) {}
 
   /**
@@ -166,14 +166,15 @@ export class ExecutionLogService {
 
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
-   * snapshot that cannot be read or parsed (one cut short as JSON is read once more after a moment), or an inbox that cannot be read,
-   * throws an error naming the file instead of counting as empty. Only a file that is not there is empty then: one
-   * in a folder tco may not search, of which existsSync says "not there", throws too.
+   * snapshot that cannot be read or parsed (one cut short as JSON is read once more after a moment), an inbox that
+   * cannot be read or whose last line is cut short (read once more after a moment too), or a ~/.tcorc that does not
+   * say which inbox is tco's, throws an error naming the file instead of counting as empty. Only a file that is not
+   * there is empty then: one in a folder tco may not search, of which existsSync says "not there", throws too.
    */
   async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
     if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
     const snapshot = await this.readSnapshot(monthKey, options.strict === true);
-    const deviceId = await this.loadDeviceId();
+    const deviceId = await this.deviceId(options.strict === true);
     if (!deviceId) return { snapshot, unfolded: [] };
     const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), options.strict === true);
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
@@ -267,7 +268,7 @@ export class ExecutionLogService {
     if (!('reason' in first)) return first.snapshot;
     if (!strict) return null;
     // The plugin or a sync may be writing the file over; a moment later it reads whole.
-    const second = first.halfWritten ? await wait(SNAPSHOT_REREAD_DELAY_MS).then(() => this.parseSnapshot(path)) : first;
+    const second = first.halfWritten ? await wait(REREAD_DELAY_MS).then(() => this.parseSnapshot(path)) : first;
     if ('snapshot' in second && second.snapshot) return second.snapshot;
     // Gone after it was there broken (the plugin moves a broken month aside to rebuild it) is not "no log yet".
     const reason = 'reason' in second ? second.reason : `${first.reason}; then it was gone`;
@@ -296,23 +297,52 @@ export class ExecutionLogService {
     return typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : 0;
   }
 
-  /** Every line that parses as JSON, counted the way the plugin counts its cursor. */
-  private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
+  /** tco's device id, null when none was issued yet; a broken ~/.tcorc hides tco's inbox unless the read is strict. */
+  private async deviceId(strict: boolean): Promise<string | null> {
     try {
-      const lines = (await this.vault.readFile(path)).split(/\r?\n/).filter(line => line.trim().length > 0);
-      const records: unknown[] = [];
-      for (const line of lines) {
-        try {
-          records.push(JSON.parse(line));
-        } catch {
-          // The plugin skips a line it cannot parse; so does tco.
-        }
-      }
-      return records;
+      return await this.config.loadDeviceId();
     } catch (err) {
-      if (!strict || isMissing(err)) return [];
+      if (!strict) return null;
+      const reason = err instanceof Error ? err.message : String(err);
+      throw new TcoError('io_error', `Execution log inbox cannot be read: ${this.config.configPath} (${reason})`);
+    }
+  }
+
+  /**
+   * Every line that parses as JSON, counted the way the plugin counts its cursor. With `strict`, a last line that does
+   * not parse is read once more after a moment, as a tco may be adding it, and throws when it is still cut short: the
+   * plugin skips it as well, so the run it held is not anywhere else.
+   */
+  private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
+    const first = await this.parseDeltaLines(path, strict);
+    if (!strict || first.cut === undefined) return first.records;
+    const second = await wait(REREAD_DELAY_MS).then(() => this.parseDeltaLines(path, strict));
+    if (second.cut === undefined && !second.missing) return second.records;
+    const reason = second.cut ?? `${first.cut}; then it was gone`;
+    throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (the last line is cut short: ${reason})`);
+  }
+
+  private async parseDeltaLines(path: string, strict: boolean): Promise<{ records: unknown[]; cut?: string; missing?: true }> {
+    let content: string;
+    try {
+      content = await this.vault.readFile(path);
+    } catch (err) {
+      if (isMissing(err)) return { records: [], missing: true };
+      if (!strict) return { records: [] };
       const reason = err instanceof Error ? err.message : String(err);
       throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (${reason})`);
     }
+    const lines = content.split(/\r?\n/).filter(line => line.trim().length > 0);
+    const records: unknown[] = [];
+    let cut: string | undefined;
+    lines.forEach((line, index) => {
+      try {
+        records.push(JSON.parse(line));
+      } catch (err) {
+        // The plugin skips a line it cannot parse; so does tco.
+        if (index === lines.length - 1) cut = err instanceof Error ? err.message : String(err);
+      }
+    });
+    return { records, cut };
   }
 }
