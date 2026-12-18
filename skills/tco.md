@@ -20,7 +20,7 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。例外は `tco ai wait` の時間切れと置き換わりで、exit 2 です（5 章の「AI の実行が終わるまで待つ」）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。伝えなくてよいのは 1 つだけで、自分の実行の途中で打った `tco ai report` に付く、「この実行のログがまだ無い」の `warning` です（見分け方は 5 章の「AI の実行の終わりを報告する」）。
 - 例外は 3 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` と `tco goal talk <goal>` / `tco project talk <project>` は `--json` 無しで依頼文だけを出します。
 
@@ -300,6 +300,36 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 
 ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai logs` は、そうした報告のパスを標準エラーに `Note:` で始まる 1 行で知らせます。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
 
+### AI の実行が終わるまで待つ（`tco ai wait`）
+
+数分で終わる AI タスクの結果を、その場で待つ時に使います。長い仕事は待たずにターンを終えます（AI の道具のコマンドには 2〜10 分の時間切れがあり、待ち続けると切られます）。読むだけで、何も書きません。
+
+```sh
+# 返った runId を控える
+tco ai start <taskId> --json
+tco ai wait <taskId> --run <runId> --timeout 5 --json
+```
+
+- `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`）。
+- `--timeout <分>` は必ず書き、自分の道具の時間切れより短くします（0 より大きく 1440 まで。小数も可）。
+- exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
+- exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。AI は動き続けているので、やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
+- 終わった回に `newRunId` があれば、その後に同じタスクの回（続きの指示ややり直し）が始まっています。続きを待つなら、その ID を `--run` に渡してもう 1 回待ちます。
+- exit 1 の `conflict` は、`reason` が `not_running`（そのタスクに動いた記録が無い・`--run` が別のタスクの回）か `run_record_unavailable`（`--run` が無く、実行台帳が使えない）です。`--run` を付けて打ち直すか、本人に伝えます。
+- 端末で動く AI は、仕事の後もタブが残るので、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末の AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブを閉じるまで返りません。
+- `runs[].warnings` があれば、`code` で次の手を分けます。
+
+| `code` | AI の次の手 |
+| --- | --- |
+| `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
+| `ended-before-wait` | 返ったのは待ち始める前に終わっていた回。起こした回を待つなら `--run` を付けて打ち直す |
+| `terminal-still-open` | 報告で返った端末の回。費用と時間は、タブを閉じた後に `tco ai logs` で見る |
+| `log-unavailable` | 実行ログが残らなかった。費用は分からないと本人に伝える |
+| `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
+| `not-in-ledger` | 実行台帳に無い回をログだけで待った。置き換わりは分からない。`--run` が合っているか確かめる |
+
+- 待つ間、標準エラーに 15 秒ごとに 1 行の知らせが出ます。中身には頼りません。
+
 ### タスクを足すとき
 
 ```sh
@@ -339,6 +369,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco ai schedule <taskId>` | AI タスクを今日の時刻に予約する（`--at <HH:mm>`） | ○ |
 | `tco ai logs` | AI の実行ログ（`--task` `--date` `--month` `--limit`） | |
 | `tco ai report [taskId]` | 作業した AI が、実行の結果と要約を 1 回だけ残す（`--run` `--outcome` `--summary` `--artifact`） | ○ |
+| `tco ai wait <taskId>...` | AI の実行が終わるまで待ち、結果を返す（`--timeout` 必須、`--run` `--any`）。時間切れと置き換わりは exit 2 | |
 | `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to` `--match`） | ○ |
 | `tco ai unlink <aiTaskId>` | その連動を外す | ○ |
 | `tco goal list` | ゴールの一覧 | |

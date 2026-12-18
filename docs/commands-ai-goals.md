@@ -1,8 +1,8 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ・終わりの報告（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ・終わりの報告・終わるまで待つ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
-`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
+`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai wait`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 `tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal edit`・`tco goal log`・`tco project edit` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
 
@@ -444,6 +444,122 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - 台帳が無い（プラグイン 3.1.8 以前）・読めない・壊れている・知らない版の時は、台帳を読まない時と同じ結果になります。この実行が台帳に載っていない・この実行に `taskId` が無い時も、台帳はこの実行について何も言いませんが、この実行のログに始まった時刻があれば、台帳にある同じタスクのほかの実行とその時刻で比べます（後に始まった実行があれば `stale_run`）。ログも無ければ比べられないので、台帳を読まない時と同じです。
 - ロックを待った後に、ログと一緒に台帳ももう一度読みます。書く直前に新しい実行が始まった時は防げません。
 - 台帳はこの Mac の分だけです。別の Mac で動いている実行は、ログが届くまで見えません。
+
+## `tco ai wait` - AI の実行が終わるまで待つ
+
+AI タスクの実行が終わるまで、ファイルだけを見て待ち、終わり方（`status`）・報告（`outcome`・`summary`・`artifacts`）・時間・費用を 1 回で返します。読むだけで、Vault にも実行台帳にも何も書かず、ロックも取りません。プラグインにも問い合わせません。数分で終わる短い仕事や、手で打つ CLI・シェルスクリプトから結果を待つためのコマンドです。長い仕事は、待たずにターンを終え、終わった時にプラグインに起こしてもらう方が向いています。
+
+```bash
+# tco ai start が返した runId を渡して、10 分まで待つ（いつもこの形を勧めます）
+tco ai wait tc-task-abc12345 --run ai-run-1797418290450-2-4cff005b --timeout 10 --json
+
+# 2 つのタスクの今の実行を、どちらかが終わるまで 30 秒（0.5 分）待つ
+tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
+```
+
+- `--timeout <分>` は必ず書きます。0 より大きく 1440（1 日）まで、小数も使えます。AI の道具（Claude Code・Codex など）のコマンドには 2〜10 分の時間切れがあるので、それより短くします。
+- `--run <runId>` は、待つタスクが 1 つの時だけ使えます。形は `tco ai report` と同じ（`ai-run-` で始まり、小文字の英数字・`-`・`_`、128 字まで）です。`TCO_RUN_ID` は読みません（親の AI が自分の ID を持ったまま子を待つと、自分を待ってしまうため）。
+- `--run` を省くと、待ち始めた時に、そのタスクのまだ終わっていない一番新しい実行（順番待ちの物も）を実行台帳から選んで待ちます。無ければ、最後に終わった実行の結果を返し、注意 `ended-before-wait` を付けます。台帳にも実行ログにも無ければ `not_running` です。待つ相手は最初に 1 つに決め、途中で変えません。
+- `--any` は、どれか 1 つが終わったら返します。まだ終わっていない物も `done: false` で `runs` に入ります。付けなければ、全部が終わるまで待ちます。
+- 同じタスクを 2 回書くと `invalid_argument` です。AI タスクでないタスクは `ai_task` です。
+- 見直しは 1 秒ごとです。待っている間、標準エラーに 15 秒ごとに `tco ai wait: 0 of 1 runs done, 15s of 10m` の形の 1 行を出します（見せ方で、中身に頼らないでください）。期限に来たら、最後にもう 1 回だけ見てから返します。時間は単調な時計で数えるので、壁の時計がずれても待つ長さは変わりません。
+- Ctrl+C や外から止められた時は、何も出さずに終わります（何も書いていないので、何も壊れません）。
+
+### いつ「終わった」とするか
+
+実行台帳（[`tco ai report` の「実行台帳も見る」](#実行台帳も見る)と同じ `~/.taskchute/runtime/<Vault の印>.json`）、実行ログ（`run_id` が同じ物）、報告（`<runId>.report.json`）を 1 回ずつ読み、最後に台帳をもう一度読みます。その間にこの実行の台帳の中身が変わっていれば、読み直します（ある回のログと別の時点の台帳を混ぜないため）。
+
+| 台帳のこの実行 | `done` | 返る物 |
+| --- | --- | --- |
+| `endedAt` があり、`log` が `saved` | `true` | ログの時間・費用・`exitCode`。ログが無い・別のタスクのログなら、費用と `exitCode` は `null` で注意 `log-unavailable` |
+| `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
+| `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
+| `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
+| `cliEndedAt` がある（プラグインの LEV-607 から。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用 |
+| 端末（`mode: "terminal"`）で、その実行の報告が届いた（`endsWithProcess: true` の回は除く） | `true` | `status: "running"`、`endedAt`・`durationSec`・`costUsd`・`exitCode` は `null`。注意 `terminal-still-open` |
+| まだ終わっていない。`startedAt` が無い | `false` | `queued: true` |
+| まだ終わっていない | `false` | 待つ。報告があれば `outcome` などは入る |
+
+- 端末の AI は、仕事の後もタブが残り、人が閉じるまで台帳は `running` のままです。報告で返るのは、レシピか依頼文が最後に `tco ai report` を打つよう書いている時だけです。書いていなければ、タブを閉じるまで待つので、たいてい時間切れになります。返った時の `status: "running"` は、仕事の成否ではありません（成否は `outcome`）。費用と時間は、タブを閉じた後に `tco ai logs` で見ます。
+- `endsWithProcess: true` の回（AI と話すこと自体が仕事の回）は、報告では返らず、プロセスの終わり（`cliEndedAt`）で返ります。
+- `status: "interrupted"` は、AI が止まった証拠ではありません（Obsidian が落ちた・読み込み直した後も、AI が動き続けていることがあります）。注意 `may-still-run` が付きます。自動でやり直さず、終わったと確かめて（人に聞くなど）からにしてください。
+- 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。
+- 台帳が無い（プラグイン 3.1.8 以前）・読めない・壊れている・知らない版の時と、台帳にこの実行が載っていない時（2 つ目の Obsidian の窓や別の Mac で始めた回）は、`--run` があれば、同じ `run_id` のログが来るまで待ちます。注意 `not-in-ledger` が付き、置き換わりは分かりません。`--run` が無ければ、台帳が使えない時は `run_record_unavailable` です（3 回読んでから）。
+- 報告のファイルが読めない・中の `taskId` か `runId` がこの実行と違う時は、報告を使わず（`outcome` は `null`）、注意 `report-unreadable` を付けます。
+- この `runId` を、台帳かログが別のタスクの実行と書いていれば、`not_running` です。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-wait",
+  "runs": [
+    {
+      "taskId": "tc-task-abc12345",
+      "runId": "ai-run-1797418290450-2-4cff005b",
+      "title": "Inbox digest",
+      "done": true,
+      "queued": false,
+      "status": "succeeded",
+      "outcome": "succeeded",
+      "summary": "受信箱の 12 件を 3 つに分けた",
+      "artifacts": ["Notes/Inbox 2026-12-18.md"],
+      "startedAt": "2026-12-18T01:00:00.000Z",
+      "endedAt": "2026-12-18T01:05:30.000Z",
+      "durationSec": 330,
+      "costUsd": 0.12,
+      "exitCode": 0,
+      "newRunId": null
+    }
+  ]
+}
+```
+
+- `runs` はいつも配列で、渡したタスクの順です。`taskId`・`status`・`startedAt`・`endedAt`・`durationSec`・`costUsd`・`exitCode` は `tco ai logs --json` と同じ名前と意味です（ログがあればログの値。無ければ台帳の値で、`durationSec` は台帳の `startedAt` と終わり（`endedAt`、無ければ `cliEndedAt`）から出します）。`title` はタスクの表示名です。
+- `warnings` は、注意がある時だけ付く配列で、各件は `code` と `message` です。`code` は次の 6 つです。
+
+| `code` | 付く時 | 待つ側がすること |
+| --- | --- | --- |
+| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した | 起こした実行を待つなら、`--run` を付けて打ち直す |
+| `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
+| `terminal-still-open` | 端末の実行を、報告で返した | 費用と時間は、後で `tco ai logs` で見る |
+| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い | 費用は分からないと扱う |
+| `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
+| `not-in-ledger` | 台帳が使えない、またはこの実行が台帳に無く、ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
+
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。
+
+### 終了コード
+
+| 起きたこと | `code` | `reason` | 付く項目 | exit |
+| --- | --- | --- | --- | --- |
+| 待てた（仕事が失敗で終わった時も。`status`・`outcome` を見る） | | | | 0 |
+| `--any` で 1 つでも終わった | | | | 0 |
+| 時間切れ | `conflict` | `wait_timed_out` | `timedOut: true`・`runs` | **2** |
+| 待つ間に、同じタスクの新しい実行が、待っている実行が終わる前に始まった（全部を待つ時は 1 件でもすぐ。`--any` は全部がそうなった時） | `conflict` | `run_replaced` | `superseded: true`・`runs`（中に `newRunId`） | **2** |
+| そのタスクに実行の記録が無い・`--run` が別のタスクの実行 | `conflict` | `not_running` | | 1 |
+| `--run` が無く、実行台帳が使えない | `conflict` | `run_record_unavailable` | | 1 |
+| `--timeout` が無い・範囲の外、`--run` と 2 つ以上のタスク、ID の形、同じタスクを 2 回 | `invalid_argument` | | | 1 |
+| タスクが無い・同じ名前が複数・AI タスクでない | `not_found` / `ambiguous` / `ai_task` | | `ambiguous` に `candidates` | 1 |
+
+時間切れと置き換わりは失敗ではなく「まだ終わっていない」なので、ほかの失敗（1）と分けて 2 を返します。どちらも、終わった分の結果が `runs` に残ります。AI は止めません。
+
+```json
+{
+  "success": false,
+  "error": "Timed out after 10m: 1 of 2 runs has not ended. Nothing was written; the runs go on.",
+  "code": "conflict",
+  "reason": "wait_timed_out",
+  "timedOut": true,
+  "runs": [
+    { "taskId": "tc-task-abc12345", "done": true, "status": "succeeded", "…": "…" },
+    { "taskId": "tc-task-def67890", "done": false, "status": "running", "…": "…" }
+  ]
+}
+```
+
+- 実行台帳はプラグイン PR 403（`f5be493c`）の形で作り、試しました。プラグイン 3.1.9 の配布までに形が変わりうるので、本番での使い始めは 3.1.9 の配布の後です。
 
 ---
 

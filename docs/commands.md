@@ -63,7 +63,7 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 
 ### タスクの指し方とエラーコード
 
-`<taskId>`（または `tco ai logs --task`）を受け取るコマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report` など）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
+`<taskId>`（または `tco ai logs --task`）を受け取るコマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report` `ai wait` など）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
 
 - **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は断ります（[`running` が計測中のノートに当たらない時](#running-が計測中のノートに当たらない時)）。
 - **`title:<表示名>`**：TaskChute の表示名（frontmatter の `title`、無ければファイル名、NFC 正規化で完全一致）で解決します。タスクフォルダ内の全タスクノート（予定日が別の日の物も、一時削除した物も）と、対象日（`--date` / `--from`、無ければ今日）の一覧の行（ノートを消した、終えたタスクも）から探します。当たるタスクが 2 つ以上あると、対象日にあるのが 1 つだけでも、読むだけのコマンドでも、何も書かずに `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（[同じ名前のタスクが 2 つ以上ある時](#同じ名前のタスクが-2-つ以上ある時)）。同じ `taskId` の複数の行やノートは 1 つと数えます。0 件なら `code: "not_found"`、空の `title:` 等は `code: "invalid_argument"` で exit 1 になります。対象日の月の実行ログが、あるのに読めない・壊れている時は、読むだけのコマンドも `code: "io_error"` で exit 1 になります（[実行ログを読めない時](#実行ログを読めない時)）。
@@ -78,7 +78,7 @@ tco show "title:朝のメールチェック" --json
 tco edit "title:朝のメールチェック" --estimate 20 --json
 ```
 
-全コマンドの `--json` 失敗時は、既存の `success: false`・`error`・追加フィールド（`reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` 等）に加えて、機械判別用の **`code`** を返します。
+全コマンドの `--json` 失敗時は、既存の `success: false`・`error`・追加フィールド（`reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` 等）に加えて、機械判別用の **`code`** を返します。失敗の終了コードは 1 です。例外は [`tco ai wait`](commands-ai-goals.md#tco-ai-wait---ai-の実行が終わるまで待つ) の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）で、まだ終わっていないことを表す 2 です。
 
 | `code` | 主な発生条件 |
 | --- | --- |
@@ -86,7 +86,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `ambiguous` | `running` / `title:` / ゴール / プロジェクトが 2 件以上一致（`candidates` 付き）、複数タイマー／複製で `--instance` 指定が必要、[終えた実行が、どのタスクの物か決められない](#終えた実行がどのタスクの物か決められない時)（`candidates` 付き） |
 | `readonly` | `TCO_READONLY=1` により書き込みを拒否（`plannedWrites` 付き） |
 | `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
-| `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report`・`--ai` 無し AI オプション編集 |
+| `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report` / `ai wait`・`--ai` 無し AI オプション編集 |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 |
 | `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合、読んだ後にほかの誰かが変えたノート、`running` が計測中のノートと別のノートに当たる時等） |
 | `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
