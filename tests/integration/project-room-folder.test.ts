@@ -398,6 +398,27 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await readdir(join(box.vault, ROOM))).toEqual(['AGENTS.md']);
     });
 
+    it('puts the blank AGENTS.md back when writing the project note fails in a room that lacks nothing else', async () => {
+      await project(LAUNCH, null);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      await box.write(`${ROOM}/CLAUDE.md`, '');
+      await box.write(`${ROOM}/MEMORY.md`, '');
+      await mkdir(box.path(`${ROOM}/sources`));
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null) {
+        if (path === LAUNCH) throw new Error('project write failed');
+        return realWrite.call(this, path, content, expected);
+      });
+
+      const failed = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(failed.exitCode).toBe(1);
+      expect(failed.body.error).toContain('project write failed');
+      expect(failed.body.error).toContain('Nothing this run made is left.');
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
+      expect((await readdir(join(box.vault, ROOM))).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'sources']);
+    });
+
     it('keeps the filled AGENTS.md when the project note that links to it cannot be put back', async () => {
       const legacy = `${PROJECTS}/Project - Launch の指示.md`;
       await project(LAUNCH, legacy.slice(0, -'.md'.length));
