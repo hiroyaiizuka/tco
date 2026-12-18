@@ -51,7 +51,7 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 
 コマンドプロンプトで打てば、次の 2 つはどちらも起きません。PowerShell で打つ人だけ読んでください。
 
-`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\tco.ps1 を読み込むことができません」で止まる時は、`tco.cmd`（`npm` なら `npm.cmd`）と打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、この PC で作られたスクリプト（npm が作る `tco.ps1` など）を動かせるようにします（ブラウザで落としたスクリプトは、署名が無ければ止まったままです）。
+`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、この PC で作られたスクリプト（npm が作る `tco.ps1` など）を動かせるようにします（ブラウザで落としたスクリプトは、署名が無ければ止まったままです）。
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
@@ -59,7 +59,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`tco.cmd` と打ち続けます。
 
-PowerShell が tco の出力を受け取って使う時（`tco list --json | ConvertFrom-Json` など）に日本語が化ける時は、先に次の 1 行を打ちます。そのウィンドウを閉じるまで効きます。画面にそのまま出す時は化けません。
+PowerShell が tco の出力を受け取って使う時（`tco list --json | Out-String | ConvertFrom-Json` など）に日本語が化ける時は、先に次の 1 行を打ちます。そのウィンドウを閉じるまで効きます。画面にそのまま出す時は化けません。
 
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8

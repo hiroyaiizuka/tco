@@ -208,7 +208,7 @@ tco add "テスト Git Bash"
 - `--dry-run` の後に下の「今日のタスクを表示」を選んでも、Obsidian の今日の一覧に何も増えない。
 - `--dry-run` を付けずに打った後、下の「今日のタスクを表示」を選ぶと、Obsidian の今日の一覧に `テスト PowerShell`・`テスト Git Bash` が出る。
 
-`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面が外から書かれた物で読み直すのは、ログのフォルダの状態ファイル（`*-state.json`）が変わった時だけのため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面は、ログのフォルダの状態ファイル（`*-state.json`）が変わると読み直しますが、タスクのノートが作られた時やプロパティが変わった時は読み直さないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
 
 ## 手順 7. `tco start` → `tco stop`（5 分）
 
