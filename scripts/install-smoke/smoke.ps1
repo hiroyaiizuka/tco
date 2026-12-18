@@ -1,0 +1,132 @@
+﻿# The steps of docs/windows-check.md that need no person, typed in PowerShell as a
+# student types them: install the npm tarball, then init, doctor, list, add, start
+# and stop on a new vault. HOME, USERPROFILE, the npm prefix and cache and the vault
+# are all in a new temp folder; the script stops before installing if Node would
+# still take another folder as the home folder. Runs in Windows PowerShell 5.1 and
+# PowerShell 7. Saved as UTF-8 with a BOM: without one, Windows PowerShell reads the
+# Japanese names below in the ANSI code page.
+#
+#   scripts/install-smoke/smoke.ps1 -Tarball <tco tarball> -Version <expected version>
+param(
+  [Parameter(Mandatory = $true)][string]$Tarball,
+  [Parameter(Mandatory = $true)][string]$Version
+)
+# Windows PowerShell turns what a native command writes to stderr into errors; with
+# 'Stop' npm's warnings would end the script. Exit codes are checked by hand instead.
+$ErrorActionPreference = 'Continue'
+$script:failures = 0
+
+function Pass([string]$what) { Write-Host "ok   $what" }
+function Fail([string]$what) { Write-Host "FAIL $what"; $script:failures++ }
+function Check([string]$what, [scriptblock]$test) {
+  try { if (& $test) { Pass $what } else { Fail $what } } catch { Fail "$what ($_)" }
+}
+# Windows PowerShell hands ConvertFrom-Json one line at a time; JSON spans many.
+function Json { ($input | Out-String) | ConvertFrom-Json }
+function Utf8([string]$path) { [IO.File]::ReadAllText($path, [Text.Encoding]::UTF8) }
+
+$root = Join-Path ([IO.Path]::GetTempPath()) ('tco-smoke-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$homeDir = Join-Path $root 'home'
+$prefix = Join-Path $root 'prefix'
+$vault = Join-Path $root 'テスト 用 Vault'
+$tasks = Join-Path $vault 'TaskChute\Tasks'
+$logs = Join-Path $vault 'TaskChute\Logs'
+$plugin = Join-Path $vault '.obsidian\plugins\taskchute-plus'
+New-Item -ItemType Directory -Force -Path $homeDir, $tasks, $logs, $plugin | Out-Null
+[IO.File]::WriteAllText((Join-Path $plugin 'data.json'), '{"locationMode":"vaultRoot"}')
+
+$env:HOME = $homeDir
+$env:USERPROFILE = $homeDir
+$env:npm_config_prefix = $prefix
+$env:npm_config_cache = Join-Path $root 'npm-cache'
+$env:npm_config_update_notifier = 'false'
+$env:npm_config_audit = 'false'
+$env:npm_config_fund = 'false'
+Remove-Item Env:TCO_VAULT_PATH, Env:TCO_READONLY -ErrorAction SilentlyContinue
+
+$nodeHome = node -e 'process.stdout.write(require(''os'').homedir())'
+if ($nodeHome -ne $homeDir) {
+  Write-Host "Node takes $nodeHome as the home folder, not $homeDir; tco init would write the real ~/.tcorc. Stopping."
+  exit 2
+}
+$env:PATH = "$prefix;$env:PATH"
+
+Write-Host "== PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)), console output encoding $([Console]::OutputEncoding.WebName)"
+
+Write-Host '== 1. node and npm'
+node -v
+npm -v
+Write-Host "npm is $((Get-Command npm).Source)"
+
+Write-Host '== 2. install'
+npm install -g $Tarball
+Check 'npm install -g exits 0' { $LASTEXITCODE -eq 0 }
+Write-Host "tco is $((Get-Command tco).Source)"
+Check "tco --version prints $Version" { (tco --version) -eq $Version }
+Check 'tco --help prints the usage' { (tco --help | Out-String) -match 'Usage: tco' }
+
+Write-Host '== execution policy'
+Write-Host (Get-ExecutionPolicy -List | Out-String)
+$viaScript = (Get-Command tco).Source -like '*.ps1'
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Restricted -Force
+$blocked = $false
+try { $ErrorActionPreference = 'Stop'; tco --version | Out-Null } catch { $blocked = $true; Write-Host "with Restricted, tco says: $($_.Exception.Message)" } finally { $ErrorActionPreference = 'Continue' }
+if ($viaScript) { Check 'with Restricted, tco (tco.ps1) is refused as a student on a new Windows sees it' { $blocked } }
+$npmBlocked = $false
+try { $ErrorActionPreference = 'Stop'; npm -v | Out-Null } catch { $npmBlocked = $true } finally { $ErrorActionPreference = 'Continue' }
+Write-Host "with Restricted, npm is refused: $npmBlocked"
+Check 'with Restricted, tco.cmd still runs' { (tco.cmd --version) -eq $Version }
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned -Force
+Check 'with RemoteSigned, tco runs' { (tco --version) -eq $Version }
+
+Write-Host '== 4. init and doctor'
+Check 'tco init takes the Windows path' { (tco init $vault --json | Json).vaultPath -eq $vault }
+$doctor = tco doctor --json | Json
+Check 'tco doctor finds the vault through ~/.tcorc' { $doctor.vault.source -eq '~/.tcorc' -and $doctor.vault.path -eq $vault }
+Check 'tco doctor reads TaskChute/Tasks of a new vault' { $doctor.plugin.taskFolder.path -eq 'TaskChute/Tasks' -and $doctor.plugin.taskFolder.exists }
+Check 'tco doctor has no NG check' { @($doctor.checks | Where-Object { -not $_.ok }).Count -eq 0 }
+
+Write-Host '== 6. add'
+Check 'tco add --dry-run writes nothing' { (tco add 'テスト' --dry-run --json | Json).dryRun -and @(Get-ChildItem $tasks).Count -eq 0 }
+$name = 'テスト 日本語のタスク'
+$id = (tco add $name --json | Json).taskId
+Check 'tco add writes the note under its Japanese name' { Test-Path -LiteralPath (Join-Path $tasks "$name.md") }
+
+Write-Host '== 5. list'
+$asIs = (tco list --json | Out-String) -match [regex]::Escape($name)
+Write-Host "the Japanese name read back in the console's own encoding ($([Console]::OutputEncoding.WebName)) is intact: $asIs"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+Check 'with UTF-8 console output, tco list --json carries the Japanese name' { (tco list --json | Json).tasks[0].name -eq $name }
+
+Write-Host '== 7. start and stop'
+Check 'tco start' { (tco start $id --json | Json).success }
+$comment = '日本語のコメント'
+Check 'tco stop --comment' { (tco stop $id --comment $comment --json | Json).success }
+Check 'the comment is in the log in UTF-8' {
+  @(Get-ChildItem -LiteralPath $logs -Recurse -File | Where-Object { (Utf8 $_.FullName).Contains($comment) }).Count -gt 0
+}
+
+Write-Host '== file replacement, three more times'
+foreach ($n in 1..3) {
+  $again = (tco add "くり返し $n" --json | Json).taskId
+  Check "add, start and stop round $n" { (tco start $again --json | Json).success -and (tco stop $again --json | Json).success }
+}
+
+Write-Host '== CRLF note'
+$crlfName = '改行 CRLF'
+tco add $crlfName --json | Out-Null
+$crlf = Join-Path $tasks "$crlfName.md"
+[IO.File]::WriteAllText($crlf, ((Utf8 $crlf) -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $false))
+Check 'tco show reads a CRLF note' { (tco show "title:$crlfName" --json | Json).name -eq $crlfName }
+Check 'tco edit writes a CRLF note' { (tco edit "title:$crlfName" --estimate 15 --json | Json).success }
+
+Write-Host '== long output'
+foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
+Check 'tco list --json through a pipe holds every task' { (tco list --json | Json).count -ge 35 }
+
+Remove-Item -LiteralPath $root -Recurse -Force
+if ($script:failures -gt 0) {
+  Write-Host "$($script:failures) check(s) failed"
+  exit 1
+}
+Write-Host 'all checks passed'

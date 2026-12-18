@@ -52,6 +52,50 @@ jobs:
       # build してから、dist/tco.js を一時フォルダの見本 Vault に対して子プロセスで動かす
       - run: npm run test:e2e
 
+  # docs/windows-check.md の手順のうち人の要らない所（入れる・init・doctor・list・add・start・stop）を、
+  # 受講生と同じく PowerShell（5.1 と 7）と Git Bash で打つ。入れる物は npm pack の tgz（npm に出す物と同じ）。
+  # 1 つのシェルが落ちても残りのシェルの結果を見たいので、各ステップは前が落ちても回す。
+  install-smoke:
+    name: install-smoke (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - id: pack
+        shell: bash
+        run: |
+          version=$(node -p "require('./package.json').version")
+          npm pack --pack-destination "$RUNNER_TEMP"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tarball=$RUNNER_TEMP\\hiroyaiizuka-tco-$version.tgz" >> "$GITHUB_OUTPUT"
+      - name: Windows PowerShell 5.1
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        shell: powershell
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: scripts/install-smoke/smoke.ps1 -Tarball $env:TARBALL -Version $env:VERSION
+      - name: PowerShell 7
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        shell: pwsh
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: scripts/install-smoke/smoke.ps1 -Tarball $env:TARBALL -Version $env:VERSION
+      - name: Git Bash
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        shell: bash
+        env:
+          TARBALL: ${{ steps.pack.outputs.tarball }}
+          VERSION: ${{ steps.pack.outputs.version }}
+        run: scripts/install-smoke/smoke.sh "$TARBALL" "$VERSION"
+
   # 本物の Obsidian（固定版の AppImage）に TaskChute の固定リリースを入れ、仮想ディスプレイで起動して、
   # tco の start / stop / comment / review が画面に出ることを確かめる。手元（Mac）では回さない（docs/harness.md）。
   plugin-e2e:
