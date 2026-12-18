@@ -176,15 +176,17 @@ export class ProjectCreateService {
    */
   async write(plan: ProjectNotePlan): Promise<void> {
     const made: MadeInVault = { files: [], folders: [], filled: [] };
+    const notes = new NoteWrites(this.vault);
     try {
       await this.vault.ensureVaultDir(plan.folder, made.folders);
-      await writeRoom(this.vault, plan.room, made, new NoteWrites(this.vault));
+      await writeRoom(this.vault, plan.room, made, notes);
       if (!(await this.vault.createFile(plan.path, plan.content))) {
         throw new TcoError('conflict', `${plan.path} appeared while the project was being made; run the command again.`);
       }
     } catch (err) {
-      if (made.files.length === 0 && made.folders.length === 0) throw err;
-      const left = await removeMade(this.vault, made);
+      const notRestored = await notes.takeBack();
+      if (made.files.length === 0 && made.folders.length === 0 && made.filled.length === 0) throw err;
+      const left = [...notRestored, ...await removeMade(this.vault, made)];
       const msg = err instanceof Error ? err.message : String(err);
       const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
       throw new TcoError(code, left.length === 0

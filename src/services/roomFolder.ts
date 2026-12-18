@@ -113,9 +113,10 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
  *
  * The plugin reads only the notes that may matter: those Obsidian's link index has linking into the rooms root (or
  * with a link that leads nowhere and may), those in the projects folder and those in the project's folder. tco has
- * no link index, so it reads every note. The notes only tco reads link outside the rooms root, which changes nothing
- * unless their folder is named like a room (`Notes/Launch/AGENTS.md` and the room `Launch`) or they cannot be read:
- * then tco takes the room for theirs. So tco may number a room the plugin would use, never the other way round.
+ * no link index, so it reads every note the walk lists. The notes only tco reads link outside the rooms root, which
+ * changes nothing unless the end of their folder path is the room's (`Launch/AGENTS.md` at the vault's top, or
+ * `Projects/Launch/AGENTS.md`, and the room `Launch`) or they cannot be read: then tco takes the room for theirs.
+ * The walk does not enter a symlinked folder, as Obsidian does: planRoom then uses no folder that is there.
  */
 export async function otherClaims(vault: VaultService, files: readonly string[], except: string | null): Promise<string[]> {
   const others = files.filter(file => file !== except);
