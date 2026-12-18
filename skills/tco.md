@@ -2,7 +2,7 @@
 
 TaskChute for Obsidian のタスクを tco で読み書きする手順と、本人の Vault を壊さないための安全弁。
 
-tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。書いた物は Obsidian の TaskChute の画面にもそのまま出ます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
+tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。`tco start`・`tco stop` などで書いた物は、Obsidian の TaskChute の画面にもそのまま出ます。`tco add` で足したタスクや `tco edit` で直した所は、開いたままの画面には、本人がコマンドパレットで「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶか、TaskChute のタブを開き直した後に出ます。本人に「画面に出ない」と言われても足し直さず、先に `tco list` で確かめます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
 
 ## 1. 最初にやること：使う Vault を確かめる
 

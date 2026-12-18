@@ -51,13 +51,13 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 
 コマンドプロンプトで打てば、次の 2 つはどちらも起きません。PowerShell で打つ人だけ読んでください。
 
-`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、この PC で作られたスクリプト（`npm.ps1`・`tco.ps1` など）を動かせるようにします（ブラウザで落としたスクリプトは、署名が無ければ止まったままです）。
+`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、署名の無いスクリプトも動かせるようにします（`npm.ps1`・`tco.ps1` はこれで動きます）。ブラウザやメールで受け取ったスクリプトは、署名が無ければ止まったままです。
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`npm.cmd`・`tco.cmd` と打ち続けます。
+「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`npm.cmd`・`tco.cmd` と打ち続けます。元に戻す時は `Set-ExecutionPolicy -Scope CurrentUser Undefined` を打ちます。
 
 PowerShell が tco の出力を受け取って使う時（`tco list --json | Out-String | ConvertFrom-Json` など）に日本語が化ける時は、先に次の 1 行を打ちます。そのウィンドウを閉じるまで効きます。画面にそのまま出す時は化けません。
 
@@ -112,7 +112,11 @@ Tasks for 2026-02-27 (3 tasks):
 
 ### 足したタスクや直した所が Obsidian の画面に出ない時
 
-Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、TaskChute の画面でその日を開き直す（ほかの日に移ってから戻る）と出ます。
+Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、次のどれかで出ます。
+
+- コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶ。
+- TaskChute のタブを閉じて開き直す。
+- ほかの日に足したタスクは、TaskChute の画面でその日を開き直す（ほかの日に移ってから戻る）。
 
 ### Claude Code に使い方を教える
 
@@ -142,7 +146,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 
 ## ゴール機能を使うには
 
-ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.8）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
 
 ## コマンド早見表
 

@@ -210,7 +210,7 @@ tco add "テスト Git Bash"
 - `--dry-run` の後に下の「今日のタスクを表示」を選んでも、Obsidian の今日の一覧に何も増えない。
 - `--dry-run` を付けずに打った後、下の「今日のタスクを表示」を選ぶと、Obsidian の今日の一覧に `テスト PowerShell`・`テスト Git Bash` が出る。
 
-`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面は、ログのフォルダの状態ファイル（`*-state.json`）が変わると読み直しますが、タスクのノートが作られた時やプロパティが変わった時は読み直さないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面は、ログのフォルダの状態ファイル（`*-state.json`）が変わると読み直しますが、タスクのノートが作られた時やプロパティが変わった時は読み直さないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
 
 ## 手順 7. `tco start` → `tco stop`（5 分）
 
@@ -376,12 +376,12 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 | 3. 新しい Vault・TaskChute・ゴール機能オン | ― | ― | ― | ― | Obsidian の画面で |
 | 4. `tco init` → `tco doctor`（Git Bash は `/c/...` と `C:/...`） | | | | ― | |
 | 5. `tco list`（画面・`--json`・PowerShell が受け取った時） | | | | ― | |
-| 6. `tco add`（`--dry-run` で増えない・増えたら画面に出る） | | | ― | ― | |
+| 6. `tco add`（`--dry-run` で増えない・「今日のタスクを表示」の後に出る） | | | ― | ― | |
 | 7. `tco start` → `tco stop`（画面とログ・3 回のくり返し） | | | ― | ― | |
 | 8. `tco goal tree`・`tco context --format prompt` | | | ― | ― | |
 | 9. 「今日のタスクを見て」（化けたか） | ― | ― | ― | | どのツールで打ったか |
 | 9. PowerShell ツールで 41 個（37 個）を数える（実行ポリシーで止まったか） | ― | ― | ― | | |
 | 9. Bash ツールで 41 個を数える | ― | ― | ― | | |
 | 10. OneDrive の中の Vault で 4〜7、「空き領域を増やす」の後の `list`・`show` | | ― | ― | ― | |
-| CRLF のノート（`tco show`・`tco edit`） | | ― | ― | ― | |
+| CRLF のノート（`tco show`・`tco edit`・見積 `15m`） | | ― | ― | ― | |
 | 11. 片づけ | | ― | ― | ― | |
