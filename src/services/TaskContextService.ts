@@ -56,8 +56,8 @@ export class TaskContextService {
     private readonly projectService: ProjectService,
   ) {}
 
-  /** The context of the first note with `taskId`; throws when there is none. */
-  async contextOf(taskId: string): Promise<TaskContextResult> {
+  /** The context of the first note with `taskId`; throws when there is none. `withMemory` reads the project's memory too. */
+  async contextOf(taskId: string, { withMemory = false }: { withMemory?: boolean } = {}): Promise<TaskContextResult> {
     const found = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { filePath, frontmatter } = found;
@@ -65,7 +65,9 @@ export class TaskContextService {
     const resolved = await this.goalService.resolveTaskGoal(filePath, frontmatter, goals);
     const goalPath = resolved ? await this.readGoalPath(resolved.goal, goals) : [];
     const project = await this.projectService.projectOfTask(filePath, frontmatter, goals);
-    const memory = project ? await readProjectMemory(this.vault, project.path, project.instructionsPath) : { memory: null, warnings: [] };
+    const memory = project && withMemory
+      ? await readProjectMemory(this.vault, project.path, project.instructionsPath)
+      : { memory: null, warnings: [] };
     const recipe = isAiTask(frontmatter) ? readRecipe(frontmatter) : null;
     // The plugin asks for progress unless the run carries a recipe (RecipeContextProvider.getSnapshot).
     const askForProgress = !(this.settingsService.getSettings().recipeFeatureEnabled === true && readRecipe(frontmatter) !== null);

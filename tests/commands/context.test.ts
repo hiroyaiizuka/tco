@@ -118,7 +118,7 @@ describe('contextCommand', () => {
     expect(error.mock.calls[0][0]).toBe('tco: 1 warning(s): run it without --format prompt to see them.');
   });
 
-  itWithPosixPermissions('counts no warning on stderr for a memory that cannot be read, which the prompt leaves out', async () => {
+  itWithPosixPermissions('reads no memory for --format prompt, so one that cannot be read adds no warning on stderr', async () => {
     const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Site/MEMORY.md');
     chmodSync(memoryFile, 0o000);
     try {

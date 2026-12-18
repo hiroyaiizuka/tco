@@ -9,8 +9,9 @@ import { type ObsidianVault, enableGoalsAndAiTasks, pluginPrompt, writeNotes } f
 // the real plugin (3.1.1, in Japanese) puts at the head of an AI task's first
 // prompt: the goal path and the project's AI instructions. The plugin's prompt
 // is the one its AiTaskManager.prepareRun composes, which starts nothing.
-// LEV-512: the project's MEMORY.md is in --json only; the plugin's first prompt
-// does not carry it yet (LEV-422), so the prompts stay equal with one beside AGENTS.md.
+// LEV-512: the project's MEMORY.md is in --json only. The plugin's first prompt
+// does not carry it yet (LEV-422), so the prompts stay equal with one beside
+// AGENTS.md; tco puts it in --format prompt with LEV-597, after LEV-422.
 
 test.use({ vaultSeed: 'fresh', language: 'ja' });
 

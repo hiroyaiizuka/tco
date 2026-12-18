@@ -37,13 +37,12 @@ export async function contextCommand(
   try {
     checkOptions(options);
     const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId);
+    // The prompt leaves the memory out (LEV-597), so it is not read for it.
+    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId, { withMemory: options.format !== PROMPT_FORMAT });
     if (options.format === PROMPT_FORMAT) {
       console.log(prompt);
-      // The memory is not in the prompt, nor is why it could not be read.
-      const warnings = context.warnings.filter(warning => warning.code !== 'memory-unreadable').length;
-      const warned = warnings > 0
-        ? ` ${warnings} warning(s): run it without --format ${PROMPT_FORMAT} to see them.`
+      const warned = context.warnings.length > 0
+        ? ` ${context.warnings.length} warning(s): run it without --format ${PROMPT_FORMAT} to see them.`
         : '';
       if (prompt === '') {
         console.error(`tco: ${resolvedTaskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.${warned}`);

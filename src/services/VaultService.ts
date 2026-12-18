@@ -217,11 +217,13 @@ export class VaultService {
   }
 
   /**
-   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO): one handle for the
-   * check and the read, opened without waiting on a FIFO that no one writes to.
+   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO, a socket): looked
+   * at before it is opened, and again on the handle it is read from, opened without waiting on a FIFO.
    */
   async readRegularFile(vaultRelativePath: string): Promise<string | null> {
-    const handle = await open(this.resolve(vaultRelativePath), constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    const absPath = this.resolve(vaultRelativePath);
+    if (!(await stat(absPath)).isFile()) return null;
+    const handle = await open(absPath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
       return (await handle.stat()).isFile() ? await handle.readFile('utf-8') : null;
     } finally {

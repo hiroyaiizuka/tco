@@ -80,7 +80,7 @@ export interface ProjectDetail {
   ancestors: GoalRef[];
   tasks: ProjectTask[];
   instructions: ProjectInstructions | null;
-  /** The project's memory (readProjectMemory); null too unless showProject was asked for it. */
+  /** The project's memory (readProjectMemory); null too unless showProject is asked for it. */
   memory: ProjectMemory | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }

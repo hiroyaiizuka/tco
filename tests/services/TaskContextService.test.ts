@@ -95,7 +95,7 @@ describe('TaskContextService', () => {
 
   it('gives the task\'s own goal and the two above it, top-down, with sections read from each note', async () => {
     await writeVault();
-    const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own');
+    const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own', { withMemory: true });
 
     expect(context.task).toEqual({ taskId: 'tc-task-own', path: 'TaskChute/Task/own.md', name: '告知文を書く', targetDate: '2026-12-09', isAiTask: true });
     expect(context.goal).toEqual({ path: 'Goals/Goal - Leaf.md', name: 'Leaf', source: 'task' });
@@ -205,7 +205,7 @@ describe('TaskContextService', () => {
 
   it('gives nulls, an empty goal path and an empty prompt for a task with neither goal nor project', async () => {
     await writeVault();
-    const result = await (await service(GOALS_ON)).contextOf('tc-task-alone');
+    const result = await (await service(GOALS_ON)).contextOf('tc-task-alone', { withMemory: true });
 
     expect(result).toEqual({
       context: {
@@ -242,10 +242,12 @@ describe('TaskContextService', () => {
     await chmod(memoryFile, 0o000);
 
     try {
-      const result = await contexts.contextOf('tc-task-own');
+      const result = await contexts.contextOf('tc-task-own', { withMemory: true });
       expect(result.context.memory).toBeNull();
       expect(result.context.warnings.map(warning => [warning.code, warning.path])).toEqual([['memory-unreadable', 'Projects/Project - Launch.md']]);
       expect(result.prompt).toBe(prompt);
+      const withoutMemory = await contexts.contextOf('tc-task-own');
+      expect([withoutMemory.context.memory, withoutMemory.context.warnings]).toEqual([null, []]);
     } finally {
       await chmod(memoryFile, 0o644);
     }
