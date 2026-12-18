@@ -305,7 +305,9 @@ Remove-Item "$HOME\.tcorc"
 
 実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。
 
-CI では見られないのは、日本語の Windows の文字コード（Shift_JIS）、Obsidian の画面、Claude Code、OneDrive、ウイルス対策です。実機ではここを中心に見てください。
+CI の PowerShell は、出力を UTF-8 で受け取る設定で動いています。日本語の Windows と同じ Shift_JIS（コードページ 932）に切り替えて `tco list --json` を受け取ると、Windows PowerShell 5.1 でも PowerShell 7 でも日本語の名前が化けました（2026-12-18 の CI。CI はこれを落ちとせず、記録だけします）。実機の手順 5 の最後の 1 行と、手順 9 の PowerShell ツールで、同じことが起きるかを見てください。
+
+CI では見られないのは、日本語の Windows そのもの、Obsidian の画面、Claude Code、OneDrive、ウイルス対策です。実機ではここを中心に見てください。
 
 ## 結果の表
 
