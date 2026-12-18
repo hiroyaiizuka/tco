@@ -28,8 +28,9 @@ export async function readProjectMemory(
   const none = { memory: null, warnings: [] };
   if (project === null || project.instructionsPath === null) return none;
   const { instructionsPath } = project;
+  let path: string | null = null;
   try {
-    const { memory: path } = await roomBeside(vault, instructionsPath);
+    path = (await roomBeside(vault, instructionsPath)).memory;
     const text = path === null ? null : await vault.readRegularFile(path);
     return text === null || path === null ? none : { memory: { path, body: instructionsText(text) }, warnings: [] };
   } catch (err) {
@@ -39,7 +40,11 @@ export async function readProjectMemory(
     const reason = err instanceof Error ? err.message : String(err);
     return {
       memory: null,
-      warnings: [{ code: 'memory-unreadable', path: project.path, message: `The memory beside "${instructionsPath}" could not be read: ${reason}` }],
+      warnings: [{
+        code: 'memory-unreadable',
+        path: project.path,
+        message: `${path === null ? `The memory beside "${instructionsPath}"` : `"${path}"`} could not be read: ${reason}`,
+      }],
     };
   }
 }

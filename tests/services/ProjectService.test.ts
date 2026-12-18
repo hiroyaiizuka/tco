@@ -386,13 +386,28 @@ describe('ProjectService', () => {
         code: 'memory-unreadable',
         path: 'Projects/Project - Launch.md',
         message: expect.stringMatching(
-          /^The memory beside "TaskChute\/AI\/Projects\/Project - Launch\/AGENTS\.md" could not be read: .*EACCES/,
+          /^"TaskChute\/AI\/Projects\/Project - Launch\/MEMORY\.md" could not be read: .*EACCES/,
         ) as string,
       }]);
       const withoutMemory = await service.showProject('Launch');
       expect(['memory' in withoutMemory, withoutMemory.warnings]).toEqual([false, []]);
     } finally {
       await chmod(memoryFile, 0o644);
+    }
+  });
+
+  itWithPosixPermissions('gives null memory, without a warning, for a room folder that can be listed but not entered', async () => {
+    await writeProjects();
+    const room = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch');
+    await chmod(room, 0o644);
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    try {
+      const detail = await service.showProject('Launch', MEMORY);
+      expect([detail.instructions, detail.memory]).toEqual([null, null]);
+      expect(detail.warnings.map(warning => warning.code)).toEqual(['instructions-not-found']);
+    } finally {
+      await chmod(room, 0o755);
     }
   });
 
