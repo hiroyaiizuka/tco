@@ -253,6 +253,19 @@ describe('settle: Obsidian and the computer', () => {
     expect(settle(target, look(ledger(), [logOf('succeeded')]))).toEqual({ kind: 'done', run: { ...loggedRun('succeeded'), warnings: [UNLISTED] } });
   });
 
+  it('takes no newRunId for a run the ledger does not list, as its log may be of another clock', () => {
+    expect(runOf(settle(target, look(ledger(run({ runId: B, startedAt: T2 })), [logOf('succeeded')]))).newRunId).toBeNull();
+  });
+
+  it('reads the last of the logs with its run_id, by the number the plugin adds to a name taken', () => {
+    const named = (suffix: string, costUsd: number): AiRunLogEntry => {
+      const entry = logOf('succeeded');
+      return { ...entry, run: { ...entry.run, logPath: LOG.replace('.md', `${suffix}.md`), costUsd } };
+    };
+
+    expect(runOf(settle(target, look(ledger(ended('succeeded', 'saved')), [named('-10', 0.3), named('-2', 0.2), named('', 0.1)]))).costUsd).toBe(0.3);
+  });
+
   it('returns the interrupted log of a run the ledger does not list, with may-still-run', () => {
     expect(runOf(settle(target, look(ledger(), [logOf('interrupted')]))).warnings).toEqual([UNLISTED, MAY_STILL_RUN]);
   });

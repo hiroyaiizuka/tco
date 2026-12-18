@@ -114,9 +114,8 @@ class RunLogs {
     const known = this.known.get(logPath);
     if (known?.stamp === stamp) return known.entry;
     const entry = await this.logs.entryAt(logPath).catch(() => null);
-    // One read while the plugin writes it is read again next time, as its stamp then differs or it now parses.
-    if (entry !== null) this.known.set(logPath, { stamp, entry });
-    else this.known.delete(logPath);
+    // One read while the plugin writes it is read again once the plugin is done, as its stamp then differs.
+    this.known.set(logPath, { stamp, entry });
     return entry;
   }
 }

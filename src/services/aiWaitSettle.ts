@@ -1,4 +1,4 @@
-import type { AiRunLogEntry } from './AiRunLogService.js';
+import { newestFirst, type AiRunLogEntry } from './AiRunLogService.js';
 import type { AiReportOutcome, AiRunReport } from './aiRunReport.js';
 import { durationOf } from './aiRunTotals.js';
 import { endedAtOf, standingInLedger, type LedgerRun } from './RunLedgerService.js';
@@ -139,12 +139,11 @@ Omit<WaitRun, 'done' | 'newRunId' | 'warnings'> {
   };
 }
 
-/** The runs of this target's logs, newest file last; one of them, or none. */
+/** The log of this target's run, the one the plugin wrote last when there are several (newestFirst); and one of another task. */
 function ownLogOf(logs: readonly AiRunLogEntry[], target: WaitTarget): { log: AiRunLogEntry | null; stray: AiRunLogEntry | null } {
   const own = logs.filter(({ claim }) => claim.by !== 'taskId' || claim.taskId === target.taskId);
   const stray = logs.find(({ claim }) => claim.by === 'taskId' && claim.taskId !== target.taskId) ?? null;
-  const log = own.reduce<AiRunLogEntry | null>((last, entry) => (last === null || entry.run.logPath > last.run.logPath ? entry : last), null);
-  return { log, stray };
+  return { log: [...own].sort(newestFirst)[0] ?? null, stray };
 }
 
 /** Where the run waited for stands in `look`. */
@@ -226,7 +225,8 @@ function done(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun | null, 
       message: `This run had ended${fields.endedAt === null ? '' : ` (at ${fields.endedAt})`} before the wait began. To wait for a run you started, give --run <runId>.`,
     });
   }
-  const newRunId = newerRun(ledger, target, fields.startedAt);
+  // By the ledger's start only: a log may be of another computer's clock.
+  const newRunId = listed === null ? null : newerRun(ledger, target, listed.startedAt);
   return { kind: 'done', run: { ...fields, done: true, newRunId, ...withWarnings(warnings) } };
 }
 
