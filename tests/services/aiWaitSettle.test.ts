@@ -45,8 +45,8 @@ const report = (outcome: 'succeeded' | 'failed', more: { taskId?: string; runId?
   path: `TaskChute/AI/Logs/${A}.report.json`,
   report: { taskId: more.taskId ?? TASK, runId: more.runId ?? A, outcome, summary: '受信箱の 12 件を 3 つに分けた', artifacts: ['Notes/Inbox.md'], reportedAt: T1 },
 });
-const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }): RunLook =>
-  ({ ledger: ledgerLook, logs, report: reportLook });
+const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: string[] = []): RunLook =>
+  ({ ledger: ledgerLook, logs, unread, report: reportLook });
 
 const waitingRun = {
   taskId: TASK, runId: A, title: 'Digest', done: false, queued: false, status: 'running', outcome: null, summary: null, artifacts: [],
@@ -126,6 +126,19 @@ describe('settle: the usual course', () => {
       code: 'log-unavailable',
       message: `The run ledger says the log of this run was saved, yet no log in the vault has run_id ${A}: its cost and exit code are not known.`,
     }]);
+  });
+
+  it('waits on, with log-unavailable, while a log tco could not read may be the one the ledger says was saved', () => {
+    expect(settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [`${LOG}`, 'TaskChute/AI/Logs/2026-11']))).toEqual({
+      kind: 'waiting',
+      run: {
+        ...waitingRun, status: 'succeeded', endedAt: T1, durationSec: 216,
+        warnings: [{
+          code: 'log-unavailable',
+          message: `The run ledger says the log of this run was saved, yet tco could not read ${LOG} and 1 more (another program may hold it): it reads again on the next look.`,
+        }],
+      },
+    });
   });
 
   it('does not take the log of another task with the run_id for its own', () => {
@@ -390,8 +403,15 @@ describe('pickRun', () => {
       .toEqual({ runId: B, endedBeforeWait: false });
   });
 
-  it('takes the run that started last when all ended, marked as ended before the wait', () => {
-    expect(pickRun([ended('succeeded', 'saved', { runId: B, startedAt: T2 }), ended('failed', 'saved')], TASK)).toEqual({ runId: B, endedBeforeWait: true });
+  it('takes the run that ended last when all ended, marked as ended before the wait', () => {
+    expect(pickRun([ended('succeeded', 'saved', { runId: B, startedAt: T2, endedAt: '2026-12-16T10:55:00.000Z' }), ended('failed', 'saved')], TASK))
+      .toEqual({ runId: B, endedBeforeWait: true });
+  });
+
+  it('takes a run that ended after a queued one was cancelled, though that was queued after it started', () => {
+    const cancelled = run({ runId: B, startedAt: null, status: 'cancelled', endedAt: T1, log: 'none' });
+
+    expect(pickRun([ended('succeeded', 'saved', { endedAt: T2 }), cancelled], TASK)).toEqual({ runId: A, endedBeforeWait: true });
   });
 
   it('takes none of another task', () => {

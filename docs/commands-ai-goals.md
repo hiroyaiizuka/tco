@@ -471,7 +471,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 
 | 台帳のこの実行 | `done` | 返る物 |
 | --- | --- | --- |
-| `endedAt` があり、`log` が `saved` | `true` | ログの時間・費用・`exitCode`。ログが無い・別のタスクのログなら、費用と `exitCode` は `null` で注意 `log-unavailable` |
+| `endedAt` があり、`log` が `saved` | `true` | ログの時間・費用・`exitCode`。ログが無い・別のタスクのログなら、費用と `exitCode` は `null` で注意 `log-unavailable`。ただし読めなかったログ（ほかのプログラムが開いている時など）があれば、それがこの実行のログかもしれないので、`done: false` と注意 `log-unavailable` で次の回まで待つ |
 | `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
 | `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
 | `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
@@ -525,11 +525,11 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した | 起こした実行を待つなら、`--run` を付けて打ち直す |
 | `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
 | `terminal-still-open` | 端末の実行を、報告で返した | 費用と時間は、後で `tco ai logs` で見る |
-| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
+| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い。`done: false` の時は、読めなかったログがあり、次の回に読み直す | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
 | `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
 | `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
 
-人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末の回は `reported, its terminal still open`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末の回は `reported, its terminal still open`、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
 
 ### 終了コード
 

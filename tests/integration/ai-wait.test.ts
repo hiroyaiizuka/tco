@@ -237,6 +237,19 @@ describe('tco ai wait (LEV-483)', () => {
   });
 
   describe('several runs', () => {
+    it('keeps each task its own when two come to one run, from one log named after both', async () => {
+      await box.write('TaskChute/Task/sub/digest.md', note('tc-task-digest-2'));
+      ledger(saved(NEWER, OTHER));
+      await box.write(`${MONTH}/20260226-010000-digest.md`, ['---', 'task_name: "digest"', 'status: succeeded', `run_id: ${JSON.stringify(RUN)}`,
+        `started_at: "${time('01:00:00')}"`, `ended_at: "${time('01:05:30')}"`, '---', ''].join('\n'));
+
+      const { exitCode, body } = await wait([TASK, 'tc-task-digest-2']);
+
+      expect(exitCode).toBeUndefined();
+      expect((body.runs as Array<{ taskId: string; runId: string }>).map(({ taskId, runId }) => [taskId, runId]))
+        .toEqual([[TASK, RUN], ['tc-task-digest-2', RUN]]);
+    });
+
     it('returns with --any once one run ended, the other not done', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun(NEWER, OTHER, time('01:00:00')));
       clock.when(2000, async () => {
@@ -477,18 +490,39 @@ describe('tco ai wait (LEV-483)', () => {
       }]);
     });
 
-    it('reads again next look a log another program held, though it stays as it is', async () => {
-      const services = await box.services();
-      await log('a', RUN, TASK);
+    const holdOnce = (services: Awaited<ReturnType<typeof box.services>>, path: string): void => {
       const read = services.vault.readFrontmatterText.bind(services.vault);
       let held = true;
       jest.spyOn(services.vault, 'readFrontmatterText').mockImplementation(async (...args: Parameters<typeof read>) => {
-        if (args[0] === `${MONTH}/a.md` && held) {
+        if (args[0] === path && held) {
           held = false;
           throw new Error('EBUSY: resource busy or locked');
         }
         return read(...args);
       });
+    };
+
+    it('waits a look on for a log the ledger says was saved while another program holds it, then takes its cost', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      holdOnce(services, `${MONTH}/a.md`);
+      const service = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await service.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+      });
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{ ...doneRun, outcome: null, summary: null }]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('reads again next look a log another program held, though it stays as it is', async () => {
+      const services = await box.services();
+      await log('a', RUN, TASK);
+      holdOnce(services, `${MONTH}/a.md`);
       const service = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
 
       const { kind, runs } = await service.wait({
@@ -532,6 +566,12 @@ describe('tco ai wait (LEV-483)', () => {
         '  reported succeeded: 3 件を要約した',
         '  Warning: The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
       ].join('\n'));
+    });
+
+    it('says a run whose CLI ended, which the ledger still says is running, is one whose CLI ended', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), cliEndedAt: time('01:05:30') });
+
+      expect((await text({ run: RUN })).stdout.split('\n')[0]).toBe(`digest (${RUN}): its CLI ended, 330s`);
     });
 
     it('prints no control character a ledger holds', async () => {

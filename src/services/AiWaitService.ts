@@ -85,24 +85,30 @@ class RunLogs {
 
   constructor(private readonly vault: VaultService, private readonly logs: AiRunLogService) {}
 
-  async withRunIds(runIds: ReadonlySet<string>): Promise<AiRunLogEntry[]> {
+  /** The logs with these run_ids, and the notes and month folders that could not be read on this look. */
+  async withRunIds(runIds: ReadonlySet<string>): Promise<{ found: AiRunLogEntry[]; unread: string[] }> {
     const found: AiRunLogEntry[] = [];
+    const unread: string[] = [];
     const seen = new Set<string>();
     const logsPath = this.logs.logsPath;
     const months = await monthFolders(this.vault, logsPath).catch(() => []);
     for (const month of months) {
-      const files = await monthLogFiles(this.vault, logsPath, month).catch(() => []);
+      const files = await monthLogFiles(this.vault, logsPath, month).catch(() => {
+        unread.push(`${logsPath}/${month}`);
+        return [];
+      });
       for (const logPath of files) {
         seen.add(logPath);
         const entry = await this.entryAt(logPath);
-        if (entry !== null && entry.runId !== null && runIds.has(entry.runId)) found.push(entry);
+        if (entry === 'unread') unread.push(logPath);
+        else if (entry !== null && entry.runId !== null && runIds.has(entry.runId)) found.push(entry);
       }
     }
     for (const path of this.known.keys()) if (!seen.has(path)) this.known.delete(path);
-    return found;
+    return { found, unread };
   }
 
-  private async entryAt(logPath: string): Promise<AiRunLogEntry | null> {
+  private async entryAt(logPath: string): Promise<AiRunLogEntry | null | 'unread'> {
     let stamp: string;
     try {
       const { mtime, size } = await this.vault.stat(logPath);
@@ -119,7 +125,7 @@ class RunLogs {
     } catch {
       // Not read (another program holds it): read again next look.
       this.known.delete(logPath);
-      return null;
+      return 'unread';
     }
     // One read while the plugin writes it is read again once the plugin is done, as its stamp then differs.
     this.known.set(logPath, { stamp, entry });
@@ -143,13 +149,14 @@ export class AiWaitService {
     const startedAt = this.clock.now();
     const deadline = startedAt + request.timeoutMs;
     const targets = await this.targetsOf(request);
-    const runs = new Map<string, WaitRun>();
-    const settled = new Map<string, WaitRun>();
+    // By target: two tasks may come to one run, from one log named after both.
+    const runs = new Map<WaitTarget, WaitRun>();
+    const settled = new Map<WaitTarget, WaitRun>();
     let noted = startedAt;
     // A run was taken from the ledger, so it was read already.
     let ledgerRead = request.runId === undefined;
     for (;;) {
-      const waiting = targets.filter(target => !settled.has(target.runId));
+      const waiting = targets.filter(target => !settled.has(target));
       const looks = await this.lookAt(waiting, ledgerRead);
       ledgerRead ||= [...looks?.values() ?? []].some(look => look.ledger.kind === 'read');
       for (const target of waiting) {
@@ -161,10 +168,10 @@ export class AiWaitService {
             details: { reason: 'not_running' },
           });
         }
-        runs.set(target.runId, state.run);
-        if (state.kind === 'done') settled.set(target.runId, state.run);
+        runs.set(target, state.run);
+        if (state.kind === 'done') settled.set(target, state.run);
       }
-      const shown = targets.map(target => settled.get(target.runId) ?? runs.get(target.runId) ?? blank(target));
+      const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blank(target));
       const replaced = shown.filter(run => !run.done && run.newRunId !== null);
       const ended = shown.filter(run => run.done);
       if (request.any ? ended.length > 0 : ended.length === shown.length) return { kind: 'done', runs: shown };
@@ -230,7 +237,7 @@ export class AiWaitService {
     const runIds = new Set(targets.map(({ runId }) => runId));
     let before = lookOf(await this.deps.runLedgerService.read());
     for (let tries = 0; tries < LOOK_TRIES; tries++) {
-      const logs = await this.runLogs.withRunIds(runIds);
+      const { found: logs, unread } = await this.runLogs.withRunIds(runIds);
       const reports = await Promise.all(targets.map(({ runId }) => this.reportOf(runId)));
       const after = lookOf(await this.deps.runLedgerService.read());
       const lost = ledgerRead && (before.kind !== 'read' || after.kind !== 'read') && tries < LOOK_TRIES - 1;
@@ -239,6 +246,7 @@ export class AiWaitService {
         return new Map(targets.map((target, i) => [target.runId, {
           ledger: after,
           logs: logs.filter(entry => entry.runId === target.runId),
+          unread,
           report: reports[i],
         }]));
       }

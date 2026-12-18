@@ -68,6 +68,8 @@ export type ReportLook =
 export interface RunLook {
   ledger: LedgerLook;
   logs: readonly AiRunLogEntry[];
+  /** The log notes, or month folders, tco could not read on this look: one may be the log of this run. */
+  unread: readonly string[];
   report: ReportLook;
 }
 
@@ -166,14 +168,23 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
   }
   return listed === null
     ? settleUnlisted(target, look.ledger, listedElsewhere, log, report, warnings)
-    : settleListed(target, look.ledger, listed, log, report, warnings);
+    : settleListed(target, look, listed, log, report, warnings);
 }
 
-function settleListed(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun, log: AiRunLogEntry | null, report: AiRunReport | null,
+function settleListed(target: WaitTarget, { ledger, unread }: RunLook, listed: LedgerRun, log: AiRunLogEntry | null, report: AiRunReport | null,
   warnings: WaitWarning[]): Settled {
   const processEnded = listed.endedAt !== null;
+  const waiting = (): Settled => ({ kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } });
   // A log being saved, or in a state this tco does not know, is no end yet.
-  if (processEnded && !SETTLED_LOGS.has(listed.log)) return { kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } };
+  if (processEnded && !SETTLED_LOGS.has(listed.log)) return waiting();
+  if (processEnded && listed.log === 'saved' && log === null && unread.length > 0) {
+    const what = `${unread[0]}${unread.length > 1 ? ` and ${unread.length - 1} more` : ''}`;
+    warnings.push({
+      code: 'log-unavailable',
+      message: `The run ledger says the log of this run was saved, yet tco could not read ${what} (another program may hold it): it reads again on the next look.`,
+    });
+    return waiting();
+  }
 
   if (processEnded || listed.cliEndedAt !== undefined) {
     const lost = processEnded && (listed.log === 'failed' || (listed.log === 'saved' && log === null));
@@ -255,10 +266,10 @@ function withWarnings(warnings: WaitWarning[]): { warnings?: WaitWarning[] } {
 export function pickRun(runs: readonly LedgerRun[], taskId: string): { runId: string; endedBeforeWait: boolean } | null {
   const own = runs.filter(run => run.taskId === taskId);
   const atWork = own.filter(run => endedAtOf(run) === null);
-  const order = (run: LedgerRun): number => (run.startedAt === null ? (atWork.includes(run) ? Infinity : timeOf(endedAtOf(run))) : timeOf(run.startedAt));
-  const newest = (among: LedgerRun[]): LedgerRun | null => among.reduce<LedgerRun | null>((last, run) => (last === null || order(run) >= order(last) ? run : last), null);
-  const open = newest(atWork);
+  const newest = (among: LedgerRun[], order: (run: LedgerRun) => number): LedgerRun | null =>
+    among.reduce<LedgerRun | null>((last, run) => (last === null || order(run) >= order(last) ? run : last), null);
+  const open = newest(atWork, run => (run.startedAt === null ? Infinity : timeOf(run.startedAt)));
   if (open !== null) return { runId: open.runId, endedBeforeWait: false };
-  const ended = newest(own);
+  const ended = newest(own, run => timeOf(endedAtOf(run)));
   return ended === null ? null : { runId: ended.runId, endedBeforeWait: true };
 }
