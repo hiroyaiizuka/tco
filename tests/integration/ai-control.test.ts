@@ -805,6 +805,7 @@ describe('tco ai start / stop / close (integration)', () => {
       ['unsupported schemaVersion', { schemaVersion: 2, op: 'start-ai', ok: true, runs: [] }],
       ['mismatched op', { schemaVersion: 1, op: 'stop-ai', ok: true, runs: [] }],
       ['malformed run entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [{ runId: '', kind: 'bogus' } as unknown as AiRequestRunInfo] }],
+      ['malformed run cliEndedAt', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [{ ...sampleRun(), cliEndedAt: 123 } as unknown as AiRequestRunInfo] }],
       ['malformed timers entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], timers: [null] as unknown as AiRequestResponse['timers'] }],
       ['malformed task entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], task: { taskId: 123 } as unknown as AiRequestResponse['task'] }],
       ['malformed candidates entry', { schemaVersion: 1, op: 'start-ai', ok: true, runs: [], candidates: [null] as unknown as AiRequestResponse['candidates'] }],

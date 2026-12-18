@@ -161,7 +161,8 @@ function isValidRunInfo(value: unknown): value is AiRequestRunInfo {
     typeof value.status === 'string' &&
     (value.taskId === null || typeof value.taskId === 'string') &&
     (value.taskPath === null || typeof value.taskPath === 'string') &&
-    typeof value.tabOpen === 'boolean'
+    typeof value.tabOpen === 'boolean' &&
+    (value.cliEndedAt === undefined || value.cliEndedAt === null || typeof value.cliEndedAt === 'string')
   );
 }
 

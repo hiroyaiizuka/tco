@@ -180,7 +180,9 @@ export class AiControlService {
         statusExchange.warnings,
       );
     }
-    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) {
+    // A goal session's run goes on as a shell after its CLI ends, but its timer closed then
+    // (plugin LEV-607); reopening the session runs the same task again under a new runId.
+    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status) || typeof matched.cliEndedAt === 'string') {
       return withWarnings({
         op: 'stop-timer' as const,
         requestId: statusResponse.requestId,
@@ -194,16 +196,15 @@ export class AiControlService {
         handledAt: statusResponse.handledAt,
       }, statusExchange.warnings);
     }
-    if (matched.kind !== 'task') {
+    const resolvedTaskId = matched.taskId?.trim() ?? '';
+    if (resolvedTaskId === '') {
       throw attachWarningsToError(
-        new TcoError('conflict', `Run ${runId} is a session without a task timer; omit --timer to stop its AI run.`, {
+        new TcoError('conflict', `Run ${runId} has no task, so it has no timer to stop; omit --timer to stop its AI run.`, {
           details: { reason: 'not_ai_task', requestId: statusResponse.requestId },
         }),
         statusExchange.warnings,
       );
     }
-
-    const resolvedTaskId = typeof matched.taskId === 'string' ? matched.taskId.trim() : '';
     if (!isValidTaskId(resolvedTaskId)) {
       throw attachWarningsToError(
         new TcoError('io_error', `TaskChute returned an invalid taskId for active run ${runId}.`, {
