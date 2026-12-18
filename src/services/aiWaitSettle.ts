@@ -1,0 +1,250 @@
+import type { AiRunLogEntry } from './AiRunLogService.js';
+import type { AiReportOutcome, AiRunReport } from './aiRunReport.js';
+import { durationOf } from './aiRunTotals.js';
+import { endedAtOf, standingInLedger, type LedgerRun } from './RunLedgerService.js';
+
+/**
+ * Where one run `tco ai wait` waits for stands, from one read of the run ledger, the run's logs and its report (LEV-483,
+ * LEV-538 3). No I/O here: AiWaitService reads, this decides.
+ */
+
+export const WAIT_WARNING_CODES = [
+  'ended-before-wait',
+  'may-still-run',
+  'terminal-still-open',
+  'log-unavailable',
+  'report-unreadable',
+  'not-in-ledger',
+] as const;
+export type WaitWarningCode = (typeof WAIT_WARNING_CODES)[number];
+
+export interface WaitWarning {
+  code: WaitWarningCode;
+  message: string;
+}
+
+/** One run as `tco ai wait --json` lists it. The fields `tco ai logs` has too mean the same there. */
+export interface WaitRun {
+  taskId: string;
+  runId: string;
+  title: string;
+  done: boolean;
+  queued: boolean;
+  status: string | null;
+  outcome: AiReportOutcome | null;
+  summary: string | null;
+  artifacts: string[];
+  startedAt: string | null;
+  endedAt: string | null;
+  durationSec: number | null;
+  costUsd: number | null;
+  exitCode: number | null;
+  /** The run of the same task that started after this one last, by this computer's ledger. */
+  newRunId: string | null;
+  /** Only when there is one. */
+  warnings?: WaitWarning[];
+}
+
+/** The run waited for, fixed when the wait begins and never changed after. */
+export interface WaitTarget {
+  taskId: string;
+  title: string;
+  runId: string;
+  /** No --run was given, and the run picked had ended by then. */
+  endedBeforeWait: boolean;
+}
+
+export type LedgerLook =
+  | { kind: 'read'; path: string; runs: readonly LedgerRun[] } |
+  /** Missing, broken, of a later version or unreadable: `why` says which. */
+  { kind: 'unusable'; why: string };
+
+export type ReportLook =
+  | { kind: 'none' } |
+  { kind: 'read'; path: string; report: AiRunReport } |
+  { kind: 'unreadable'; why: string };
+
+/** One read of what tells of the run: `logs` are those with its run_id, of any task. */
+export interface RunLook {
+  ledger: LedgerLook;
+  logs: readonly AiRunLogEntry[];
+  report: ReportLook;
+}
+
+export type Settled =
+  | { kind: 'waiting' | 'done' | 'replaced'; run: WaitRun } |
+  /** The run is another task's: waiting for it as this task's would return that task's result. */
+  { kind: 'other-task'; because: string };
+
+/** The log values the plugin writes once a run's log is saved, or that it has none to save. */
+const SETTLED_LOGS = new Set<string | null>(['saved', 'failed', 'none']);
+
+const timeOf = (iso: string | null): number => (iso === null ? NaN : Date.parse(iso));
+
+/** Whole seconds from `startedAt` to `endedAt`; null without both, or with an end before the start. */
+function secondsBetween(startedAt: string | null, endedAt: string | null): number | null {
+  const span = timeOf(endedAt) - timeOf(startedAt);
+  return span >= 0 ? Math.round(span / 1000) : null;
+}
+
+/**
+ * The run of the task in the ledger that started after `start`, last: one the plugin started after this one, on this
+ * computer. A log alone never tells of one: another computer's clock may be off.
+ */
+function newerRun(ledger: LedgerLook, target: WaitTarget, start: string | null): string | null {
+  const from = timeOf(start);
+  if (ledger.kind !== 'read' || Number.isNaN(from)) return null;
+  let newest: LedgerRun | null = null;
+  for (const run of ledger.runs) {
+    if (run.taskId !== target.taskId || run.runId === target.runId) continue;
+    const at = timeOf(run.startedAt);
+    if (at > from && (newest === null || at > timeOf(newest.startedAt))) newest = run;
+  }
+  return newest?.runId ?? null;
+}
+
+/** What the report says, when it is this run's; else why it is left out. */
+function reportOf(look: ReportLook, target: WaitTarget): { report: AiRunReport | null; fault: string | null } {
+  switch (look.kind) {
+    case 'none': return { report: null, fault: null };
+    case 'unreadable': return { report: null, fault: look.why };
+    case 'read': {
+      const { report, path } = look;
+      if (report.taskId === target.taskId && report.runId === target.runId) return { report, fault: null };
+      return { report: null, fault: `${path} is the report of ${report.taskId} (${report.runId}), not of ${target.taskId} (${target.runId}).` };
+    }
+  }
+}
+
+/** The fields of a run but for `done` and `newRunId`, from its ledger entry and, when it is to be used, its log. */
+function fieldsOf(target: WaitTarget, listed: LedgerRun | null, log: AiRunLogEntry | null, report: AiRunReport | null):
+Omit<WaitRun, 'done' | 'newRunId' | 'warnings'> {
+  const startedAt = log?.run.startedAt ?? listed?.startedAt ?? null;
+  const endedAt = log?.run.endedAt ?? (listed === null ? null : endedAtOf(listed));
+  const logged = log === null ? null : durationOf(log);
+  return {
+    taskId: target.taskId,
+    runId: target.runId,
+    title: target.title,
+    queued: listed !== null && listed.startedAt === null && endedAtOf(listed) === null,
+    status: log?.run.status ?? listed?.status ?? null,
+    outcome: report?.outcome ?? null,
+    summary: report?.summary ?? null,
+    artifacts: report?.artifacts ?? [],
+    startedAt,
+    endedAt,
+    durationSec: logged ?? (listed === null ? null : secondsBetween(listed.startedAt, endedAtOf(listed))),
+    costUsd: log?.run.costUsd ?? null,
+    exitCode: log?.run.exitCode ?? null,
+  };
+}
+
+/** The runs of this target's logs, newest file last; one of them, or none. */
+function ownLogOf(logs: readonly AiRunLogEntry[], target: WaitTarget): { log: AiRunLogEntry | null; stray: AiRunLogEntry | null } {
+  const own = logs.filter(({ claim }) => claim.by !== 'taskId' || claim.taskId === target.taskId);
+  const stray = logs.find(({ claim }) => claim.by === 'taskId' && claim.taskId !== target.taskId) ?? null;
+  const log = own.reduce<AiRunLogEntry | null>((last, entry) => (last === null || entry.run.logPath > last.run.logPath ? entry : last), null);
+  return { log, stray };
+}
+
+/** Where the run waited for stands in `look`. */
+export function settle(target: WaitTarget, look: RunLook): Settled {
+  const listing = look.ledger.kind === 'read' ? standingInLedger(look.ledger.runs, target.taskId, target.runId) : null;
+  if (listing?.kind === 'other-task' && look.ledger.kind === 'read') {
+    return { kind: 'other-task', because: `${target.runId} is a run of ${listing.run.taskId} in the run ledger ${look.ledger.path}` };
+  }
+  const listed = listing?.kind === 'listed' ? listing.run : null;
+  const { log, stray } = ownLogOf(look.logs, target);
+  if (listed === null && log === null && stray !== null) {
+    return { kind: 'other-task', because: `its log ${stray.run.logPath} is of ${stray.claim.by === 'taskId' ? stray.claim.taskId : 'another task'}` };
+  }
+  const { report, fault } = reportOf(look.report, target);
+  const warnings: WaitWarning[] = [];
+  if (fault !== null) {
+    warnings.push({ code: 'report-unreadable', message: `The report of this run was left out: ${fault}` });
+  }
+  return listed === null
+    ? settleUnlisted(target, look.ledger, log, report, warnings)
+    : settleListed(target, look.ledger, listed, log, report, warnings);
+}
+
+function settleListed(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun, log: AiRunLogEntry | null, report: AiRunReport | null,
+  warnings: WaitWarning[]): Settled {
+  const processEnded = listed.endedAt !== null;
+  // A log being saved, or in a state this tco does not know, is no end yet.
+  if (processEnded && !SETTLED_LOGS.has(listed.log)) return { kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } };
+
+  if (processEnded || listed.cliEndedAt !== undefined) {
+    const lost = processEnded && (listed.log === 'failed' || (listed.log === 'saved' && log === null));
+    if (lost) {
+      warnings.push({
+        code: 'log-unavailable',
+        message: listed.log === 'failed'
+          ? 'The plugin could not save the log of this run: its cost and exit code are not known.'
+          : `The run ledger says the log of this run was saved, yet no log in the vault has run_id ${target.runId}: its cost and exit code are not known.`,
+      });
+    }
+    return done(target, ledger, listed, lost ? null : log, report, warnings);
+  }
+
+  if (listed.mode === 'terminal' && listed.endsWithProcess !== true && report !== null) {
+    warnings.push({
+      code: 'terminal-still-open',
+      message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+    });
+    return done(target, ledger, listed, null, report, warnings);
+  }
+
+  const run = { ...fieldsOf(target, listed, null, report), done: false, newRunId: newerRun(ledger, target, listed.startedAt) };
+  return { kind: run.newRunId === null ? 'waiting' : 'replaced', run: { ...run, ...withWarnings(warnings) } };
+}
+
+function settleUnlisted(target: WaitTarget, ledger: LedgerLook, log: AiRunLogEntry | null, report: AiRunReport | null,
+  warnings: WaitWarning[]): Settled {
+  warnings.push({
+    code: 'not-in-ledger',
+    message: ledger.kind === 'read'
+      ? `The run ledger ${ledger.path} does not list this run (another window, or another computer, may run it), so tco waits for its log alone and cannot tell whether a newer run replaced it.`
+      : `${ledger.why}, so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
+  });
+  if (log === null) return { kind: 'waiting', run: { ...fieldsOf(target, null, null, report), done: false, newRunId: null, warnings } };
+  return done(target, ledger, null, log, report, warnings);
+}
+
+function done(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun | null, log: AiRunLogEntry | null, report: AiRunReport | null,
+  warnings: WaitWarning[]): Settled {
+  const fields = fieldsOf(target, listed, log, report);
+  if (fields.status === 'interrupted') {
+    warnings.push({
+      code: 'may-still-run',
+      message: 'The run is interrupted, which is no proof its AI stopped (Obsidian quit or reloaded while it ran): do not start it again before you know it ended.',
+    });
+  }
+  if (target.endedBeforeWait) {
+    warnings.push({
+      code: 'ended-before-wait',
+      message: `This run had ended${fields.endedAt === null ? '' : ` (at ${fields.endedAt})`} before the wait began. To wait for a run you started, give --run <runId>.`,
+    });
+  }
+  const newRunId = newerRun(ledger, target, fields.startedAt);
+  return { kind: 'done', run: { ...fields, done: true, newRunId, ...withWarnings(warnings) } };
+}
+
+function withWarnings(warnings: WaitWarning[]): { warnings?: WaitWarning[] } {
+  return warnings.length === 0 ? {} : { warnings };
+}
+
+/**
+ * The run of the task to wait for when no --run is given: the newest one at work (a queued one before those that
+ * started), else the newest that ended, which `endedBeforeWait` marks. A run whose CLI ended is not at work.
+ */
+export function pickRun(runs: readonly LedgerRun[], taskId: string): { runId: string; endedBeforeWait: boolean } | null {
+  const own = runs.filter(run => run.taskId === taskId);
+  const atWork = own.filter(run => endedAtOf(run) === null);
+  const order = (run: LedgerRun): number => (run.startedAt === null ? (atWork.includes(run) ? Infinity : timeOf(endedAtOf(run))) : timeOf(run.startedAt));
+  const newest = (among: LedgerRun[]): LedgerRun | null => among.reduce<LedgerRun | null>((last, run) => (last === null || order(run) >= order(last) ? run : last), null);
+  const open = newest(atWork);
+  if (open !== null) return { runId: open.runId, endedBeforeWait: false };
+  const ended = newest(own);
+  return ended === null ? null : { runId: ended.runId, endedBeforeWait: true };
+}
