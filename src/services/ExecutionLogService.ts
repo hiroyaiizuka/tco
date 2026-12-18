@@ -267,20 +267,24 @@ export class ExecutionLogService {
     if (!('reason' in first)) return first.snapshot;
     if (!strict) return null;
     // The plugin or a sync may be writing the file over; a moment later it reads whole.
-    await wait(SNAPSHOT_REREAD_DELAY_MS);
-    const second = await this.parseSnapshot(path);
-    if (!('reason' in second)) return second.snapshot;
-    throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${second.reason})`);
+    const second = first.halfWritten ? await wait(SNAPSHOT_REREAD_DELAY_MS).then(() => this.parseSnapshot(path)) : first;
+    if ('snapshot' in second && second.snapshot) return second.snapshot;
+    // Gone after it was there broken (the plugin moves a broken month aside to rebuild it) is not "no log yet".
+    const reason = 'reason' in second ? second.reason : `${first.reason}; then it was gone`;
+    throw new TcoError('io_error', `Execution log snapshot is broken: ${path} (${reason})`);
   }
 
-  /** The snapshot as a JSON object, null when there is no file, or why it cannot be read as one. */
-  private async parseSnapshot(path: string): Promise<{ snapshot: Record<string, unknown> | null } | { reason: string }> {
+  /**
+   * The snapshot as a JSON object, null when there is no file, or why it cannot be read as one: `halfWritten` when
+   * it is not whole JSON, as a file read while it is written over.
+   */
+  private async parseSnapshot(path: string): Promise<{ snapshot: Record<string, unknown> | null } | { reason: string; halfWritten: boolean }> {
     try {
       const parsed: unknown = JSON.parse(await this.vault.readFile(path));
-      return isObject(parsed) ? { snapshot: parsed } : { reason: 'not a JSON object' };
+      return isObject(parsed) ? { snapshot: parsed } : { reason: 'not a JSON object', halfWritten: false };
     } catch (err) {
       if (isMissing(err)) return { snapshot: null };
-      return { reason: err instanceof Error ? err.message : String(err) };
+      return { reason: err instanceof Error ? err.message : String(err), halfWritten: err instanceof SyntaxError };
     }
   }
 

@@ -198,7 +198,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 #### 実行ログを読めない時
 
-次のコマンドは、対象の日の実行ログをもとに相手を決めるか、終えたかを出します。その月の `YYYY-MM-tasks.json` か自分の inbox のファイルが、あるのに読めない・壊れている時は、何も書かず、標準入力も読まず、Obsidian にも頼まずに exit 1（`code: "io_error"`）で終わります。`YYYY-MM-tasks.json` は、読めなければ少し（0.3 秒）待って 1 回だけ読み直し、それでも読めない時に止まります。`--dry-run` と `TCO_READONLY=1` でも同じです。エラーには `Execution log snapshot is broken` か `Execution log inbox cannot be read` と、ファイルの場所が出ます。
+次のコマンドは、対象の日の実行ログをもとに相手を決めるか、終えたかを出します。その月の `YYYY-MM-tasks.json` か自分の inbox のファイルが、あるのに読めない・壊れている時は、何も書かず、標準入力も読まず、Obsidian にも頼まずに exit 1（`code: "io_error"`）で終わります。`YYYY-MM-tasks.json` が JSON として切れている時は、書いている途中を読んだのかもしれないので、少し（0.3 秒）待って 1 回だけ読み直し、それでも読めない時（読み直した時に無くなっていた時も）に止まります。`--dry-run` と `TCO_READONLY=1` でも同じです。エラーには `Execution log snapshot is broken` か `Execution log inbox cannot be read` と、ファイルの場所が出ます。
 
 | 止まる時 | コマンド | 読めないまま進むと |
 | --- | --- | --- |

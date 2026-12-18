@@ -101,6 +101,18 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect(rows((await list(DAY)).body.tasks)).toContainEqual([DAILY, 'done']);
   });
 
+  it('does not take a log that is gone when read again for no log', async () => {
+    const readFile = VaultService.prototype.readFile;
+    jest.spyOn(VaultService.prototype, 'readFile').mockImplementation(async function (this: VaultService, path: string) {
+      const text = await readFile.call(this, path);
+      if (path !== snapshotOf(DAY)) return text;
+      await box.remove(snapshotOf(DAY));
+      return text.slice(0, -1);
+    });
+
+    expect(await list(DAY)).toEqual(broken(DAY));
+  });
+
   it('shows the day as having no runs when the month has no log yet', async () => {
     await box.remove(snapshotOf(DAY));
 
