@@ -5,6 +5,7 @@
  */
 import { TcoError } from '../utils/tcoError.js';
 import { UnreadableError } from '../utils/unreadable.js';
+import { inVaultSpelling } from './goalConfig.js';
 import type { NoteEdit, NoteWrites } from './noteEdits.js';
 import { ROOM_CLAUDE_CONTENT, roomName, type ProjectRoom } from './projectRoom.js';
 import {
@@ -12,6 +13,7 @@ import {
   diskSpelling,
   entryIn,
   findOnDisk,
+  folderClaimed,
   linkPathOf,
   otherClaims,
   pickRoomFolder,
@@ -133,6 +135,35 @@ export async function writeRoom(vault: VaultService, plan: RoomPlan, made: MadeI
     made.filled = true;
   }
   if (plan.makeSources) await vault.ensureVaultDir(plan.room.sources, made.folders);
+}
+
+/**
+ * Whether a note other than `except` links into `room` now, read as otherClaims reads the vault and the projects folder:
+ * another run (a tco, the plugin) found the room nobody's while this one wrote and took it. A failed run then leaves
+ * the room as it is, for it is that note's. A vault that cannot be walked now is taken as no note's.
+ */
+export async function roomTakenNow(
+  vault: VaultService, { root, projects, room, except }: { root: string; projects: string; room: string; except: string | null },
+): Promise<boolean> {
+  try {
+    const files = await vault.listMarkdownFiles('');
+    const notes = [...new Set([...files, ...inVaultSpelling(await vault.listMarkdownFiles(projects), files)])].sort();
+    return folderClaimed(await otherClaims(vault, notes, except, [root]), room);
+  } catch {
+    return false;
+  }
+}
+
+/** What a failed run says it left: the room another note took (`kept`), and what it could not remove (`left`). */
+export function undoOutcome(kept: string | null, left: readonly string[]): string {
+  const said = kept ? [`The AI room ${kept} was left as it is: another note links into it now.`] : [];
+  if (left.length > 0) {
+    said.push('What this run made could not all be removed, or another writer changed it. ' +
+      `Look at what is there now before you run the command again: ${left.join(', ')}`);
+  } else if (!kept) {
+    said.push('Nothing this run made is left.');
+  }
+  return said.join(' ');
 }
 
 /** Removes what `made` lists, last first, each only while it is as made. Returns the paths left. */

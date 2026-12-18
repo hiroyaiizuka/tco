@@ -18,7 +18,7 @@ import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } fr
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { countNoteNames, findVaultFile } from '../utils/wikilink.js';
 import { withRoomLink } from './projectRoom.js';
-import { planRoom, removeMade, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
+import { planRoom, removeMade, roomTakenNow, undoOutcome, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
 import { NoteWrites } from './noteEdits.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
@@ -172,7 +172,8 @@ export class ProjectCreateService {
   /**
    * Makes the missing folders, what the room lacks, and the note last, so
    * no note links to a room that is not there. Never replaces anything; when
-   * a step fails, removes what the earlier steps made and rethrows.
+   * a step fails, removes what the earlier steps made and rethrows, but leaves
+   * the room when another note links into it by then (roomTakenNow).
    */
   async write(plan: ProjectNotePlan): Promise<void> {
     const made: MadeInVault = { files: [], folders: [], filled: false };
@@ -186,12 +187,13 @@ export class ProjectCreateService {
     } catch (err) {
       const notRestored = await notes.takeBack();
       if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
-      const left = [...notRestored, ...await removeMade(this.vault, made)];
+      const room = plan.room.room.path;
+      // No note of this run is there: the one at plan.path, if any, is another run's.
+      const kept = await roomTakenNow(this.vault, { root: this.pathService.getAiProjectsPath(), projects: plan.folder, room, except: null });
+      const left = [...notRestored, ...kept ? [] : await removeMade(this.vault, made)];
       const msg = err instanceof Error ? err.message : String(err);
-      const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
-      throw new TcoError(code, left.length === 0
-        ? `${msg} Nothing this run made is left.`
-        : `${msg} What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
+      const code = left.length === 0 && !kept && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
+      throw new TcoError(code, `${msg} ${undoOutcome(kept ? room : null, left)}`);
     }
   }
 

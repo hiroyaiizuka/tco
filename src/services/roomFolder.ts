@@ -177,6 +177,12 @@ async function linkOf(vault: VaultService, file: string): Promise<string | null>
   }
 }
 
+/** Whether one of `claims` (otherClaims) points into `folder`: then the folder is that note's room. */
+export function folderClaimed(claims: readonly string[], folder: string): boolean {
+  const inside = foldPath(`/${folder}/`);
+  return claims.some(claim => claimTargetsFolder(claim, inside));
+}
+
 function claimTargetsFolder(claim: string, inside: string): boolean {
   if (!claim) return false;
   if (claim.startsWith(inside)) return true;
@@ -196,8 +202,7 @@ function claimMayTargetExistingFolder(claim: string, inside: string): boolean {
 export async function folderState(
   vault: VaultService, claims: readonly string[], folder: string, blank: boolean,
 ): Promise<'missing' | 'usable' | 'taken'> {
-  const inside = foldPath(`/${folder}/`);
-  if (claims.some(claim => claimTargetsFolder(claim, inside))) return 'taken';
+  if (folderClaimed(claims, folder)) return 'taken';
   let entry: DiskEntry | null;
   try {
     entry = await findOnDisk(vault, folder);
@@ -207,6 +212,7 @@ export async function folderState(
     throw error;
   }
   if (!entry) return 'missing';
+  const inside = foldPath(`/${folder}/`);
   if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
   try {
     vault.resolve(entry.path);

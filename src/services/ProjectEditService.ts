@@ -20,7 +20,7 @@ import { afterUndo, NoteReads, NoteWrites, type NoteEdit } from './noteEdits.js'
 import { GOAL_LINK_KEY, isProjectInstructionsFrontmatter } from './goalConfig.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 import { legacyToAgents, replaceBody, roomLinkValue, type ProjectRoom } from './projectRoom.js';
-import { planRoom, removeMade, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
+import { planRoom, removeMade, roomTakenNow, undoOutcome, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
 import { ownGoalUpdates, type FrontmatterUpdate, type TaskGoalChoice } from './taskGoal.js';
 import { toYamlQuoted } from '../utils/aiTaskNote.js';
 import { loadFrontmatter, setFrontmatterKeys, splitNote, WrittenAs } from '../utils/noteText.js';
@@ -187,10 +187,12 @@ export class ProjectEditService {
         throw afterUndo(err, false, `Could not restore ${notRestored.join(', ')}; the AI room ${action.room.room.path} was kept so ai_instructions stays valid. Look at them as they are now.`);
       }
       if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
-      const left = [...notRestored, ...await room.takeBack(), ...await removeMade(this.vault, made)];
-      throw afterUndo(err, left.length === 0, left.length === 0
-        ? 'Nothing this run made is left.'
-        : `What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
+      const at = action.room.room.path;
+      const kept = await roomTakenNow(this.vault, {
+        root: this.pathService.getAiProjectsPath(), projects: this.pathService.getProjectFolderPath(), room: at, except: project.path,
+      });
+      const left = [...notRestored, ...kept ? [] : [...await room.takeBack(), ...await removeMade(this.vault, made)]];
+      throw afterUndo(err, left.length === 0 && !kept, undoOutcome(kept ? at : null, left));
     }
   }
 

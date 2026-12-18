@@ -1,8 +1,9 @@
 import { mkdir, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { runCli } from '../../src/cli';
+import { createServices, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
 import * as dates from '../../src/utils/date';
+import type { TcoError } from '../../src/utils/tcoError';
 import { ExecutionSandbox } from './execution-sandbox';
 
 const TODAY = '2026-12-09';
@@ -185,5 +186,28 @@ describe('tco project add makes the AI room (LEV-471)', () => {
       'What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ' +
       `${room}/CLAUDE.md, ${room}/AGENTS.md, ${room}, ${ROOMS}, TaskChute/AI`);
     expect((await stat(join(box.vault, room, 'AGENTS.md'))).isFile()).toBe(true);
+  });
+
+  it('leaves the room another project add took while this one ran, when its own note cannot be made', async () => {
+    const [first, second] = [await createServices(box.vault), await createServices(box.vault)];
+    const request = { title: 'Launch', status: 'todo', goal: null } as const;
+    const note = `${PROJECTS}/Project - Launch.md`;
+    const room = `${ROOMS}/Project - Launch`;
+    const createFile = first.vault.createFile.bind(first.vault);
+    // The second run plans and writes between the first one's room and its note.
+    jest.spyOn(first.vault, 'createFile').mockImplementation(async (path, content) => {
+      if (path === note) await second.projectCreateService.write(await second.projectCreateService.plan(request, TODAY));
+      return createFile(path, content);
+    });
+    const planned = await first.projectCreateService.plan(request, TODAY);
+
+    const caught = await first.projectCreateService.write(planned).catch((error: unknown) => error as TcoError);
+    expect({ code: caught?.code, message: caught?.message }).toEqual({
+      code: 'io_error',
+      message: `${note} appeared while the project was being made; run the command again. ` +
+        `The AI room ${room} was left as it is: another note links into it now.`,
+    });
+    expect(await box.readText(note)).toContain(`ai_instructions: "[[${room}/AGENTS]]"\n`);
+    expect(await tree(room)).toEqual([`${room}/AGENTS.md ""`, `${room}/CLAUDE.md "@AGENTS.md\\n"`, `${room}/MEMORY.md ""`, `${room}/sources/`]);
   });
 });
