@@ -92,6 +92,15 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect(await box.today(today)).toEqual(broken(yesterday));
   });
 
+  it('shows today on the first of a month when the month of yesterday cannot be read but no one-off task was due yesterday', async () => {
+    const today = '2026-03-01';
+    await box.write(snapshotOf(DAY), logOf(DAY).slice(0, -1));
+    const before = await box.files();
+
+    expect(await box.today(at(today, '08:00:00'))).toMatchObject({ exitCode: undefined, body: { success: true, yesterdayUnfinished: [] } });
+    expect(await box.files()).toEqual(before);
+  });
+
   it('does not show a done run of today as not done on the first of a month when only this month cannot be read', async () => {
     const today = '2026-03-01';
     await box.write(snapshotOf(today), logOf(today).slice(0, -1));

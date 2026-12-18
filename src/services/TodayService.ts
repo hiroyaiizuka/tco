@@ -366,6 +366,14 @@ export class TodayService {
     now: Date,
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
+    const candidates = today.tasks.filter(task =>
+      task.isRoutine !== true &&
+      this.taskLoaderService.isDueOn(task, yesterdayKey, now) &&
+      !this.taskLoaderService.isTakenOffOn(task, yesterdayKey, yesterdayState) &&
+      !runningRecords.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId)));
+    // The log only says which of these are done: with none, a month of yesterday that cannot be read changes nothing.
+    if (candidates.length === 0) return [];
+
     const records = [
       ...today.executions,
       ...await this.executionLogService.loadExecutionsForDate(yesterdayKey, { strict: true }),
@@ -375,12 +383,8 @@ export class TodayService {
     const doneOrOpenToday = new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
     const unfinished: TodayUnfinishedTask[] = [];
 
-    for (const task of today.tasks) {
-      if (task.isRoutine === true) continue;
-      if (!this.taskLoaderService.isDueOn(task, yesterdayKey, now)) continue;
-      if (this.taskLoaderService.isTakenOffOn(task, yesterdayKey, yesterdayState)) continue;
+    for (const task of candidates) {
       if (doneOrOpenToday.has(task.filePath)) continue;
-      if (runningRecords.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId))) continue;
 
       unfinished.push({
         taskId: task.taskId ?? null,
