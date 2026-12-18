@@ -41,6 +41,8 @@ src/
 │   ├─ ProjectCreateService project add（プロジェクトのノートを、プラグインのボードの `createProject` と同じ名前・中身で作る。frontmatter の書き換えは `utils/obsidianFrontmatter.ts`）
 │   ├─ ProjectEditService   project edit（プロジェクトノートの status・goal・ai_instructions を行単位で書き換え、AI への指示を部屋へ書く・移行する）
 │   ├─ projectRoom      project add / project edit が使う AI の部屋の名前・中身・`ai_instructions`・`legacyToAgents`・`replaceBody`（プラグインの `ProjectInstructionsStore` の写し）
+│   ├─ roomPlan.ts      AI の部屋をどのフォルダーにし、何を足すか（プラグイン #400 の `createRoom`・`ensureRoom`・`fillRoom`）。足りない物だけ作り、ある物は変えない
+│   ├─ roomFolder.ts    部屋のフォルダーの選び方（`pickRoomFolder`・`folderState`・`otherClaims`）と、`AGENTS.md` の横の `MEMORY.md`・`sources/`（`roomBeside`、プラグインの `besideNote`）。talk と、この後の `project show`・`context`（LEV-512）が同じ物を使う
 │   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ TalkService          goal talk / project talk（壁打ち・進める用の日本語 AI 依頼文。文面組み立ては `goalTalkPrompt.ts`、案A の `tco` コマンドは `talkCommands.ts`、Obsidian YAML 1.2 読み込みは `talkVault.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
@@ -88,6 +90,19 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 ## 設計判断の記録
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
+
+- 2026-12-18 プロジェクトの AI の部屋の選び方と、壁打ちの依頼文のメモリ・資料の行を、プラグインの PR #400（LEV-580、`a9d2606d`）にそろえる（LEV-581）。
+  - 依頼文（`goalTalkPrompt.ts`）：`tco project talk` は、「AI への指示」の次に `memory`・`sources` の行を、`read` の次に `readMemory`・`readSources` の行を出す。`read` の文も #400 の物（「始める前に」「壁打ちを始める前に」）。文は `tests/services/goalTalkPrompt.test.ts` が #400 の日本語と 1 文字ずつ比べる。CI の `plugin-e2e` が使うプラグインの固定の版には #400 が入っていないので、実機では比べていない。
+  - メモリと資料の場所（`roomFolder.ts` の `roomBeside`、プラグインの `besideNote`）：`ai_instructions` のリンク先のファイル名が `AGENTS.md`（大文字小文字と Unicode の形を問わない）の時だけ、同じフォルダーの `MEMORY.md`（ファイル）と `sources`（フォルダー）を、ディスクにある時だけ出す。名前が同じで種類が違う物は出さない。`tco project talk` は読むだけなので、プラグインが壁打ちの開始でする「部屋を作る・足りない物を足す・リンクを足す・古い指示ノートを移す」をしない。そのため、プラグインなら出る行を tco が出さない時がある：リンクの無いプロジェクト（同じ名前のフォルダーがあっても）、部屋に `MEMORY.md`・`sources/` が無い時、古い形の指示ノートの時。フォルダーを一覧できない時も、その行を出さない（警告は足していない）。
+  - 部屋のフォルダー（`roomPlan.ts`・`roomFolder.ts`。プラグインの `pickRoomFolder`・`folderState`・`otherClaims`）：`project add` と `project edit --instructions` は、`〈名前〉`、`〈名前〉 2`、… の順に、ほかのノートの `ai_instructions` が指していないフォルダーを選ぶ。あってもどのプロジェクトの物でもなければ使い、無い物（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）だけ足し、中にある物は変えない。前は、何かがあれば必ず次の番号へ進んだ。
+    - 「ほかのノートの物」は、リンクの文字で見る。リンク先が消えていても、その名前のフォルダーは使わない。読めないノート（読む時に失敗した物）と、どこにも当たらない短いリンク（`[[AGENTS]]`）は、ある全部のフォルダーを指しうると見る。frontmatter が YAML でないノートは、Obsidian のキャッシュと同じく何も指さないと見る。フォルダーではなくファイルがある所、`AGENTS.md` がフォルダーの所は使わない。番号つきのフォルダーで `AGENTS.md` に文がある物も使わない。
+    - 書く文がある時（`project edit --instructions` で部屋を作る・古い指示ノートを移す。プラグインの `save` と同じ `blank`）は、`AGENTS.md` に文があるフォルダーを使わない。空白だけの `AGENTS.md` には文を書く（読んだ版のままの時だけ。後の手順が失敗したら元に戻す）。文の無い `project add` は、プラグインの壁打ちの開始（`ensureRoom`）と同じく、`AGENTS.md` に文があってもそのまま使う（中身は変えない。その文がそのプロジェクトの指示になる）。どちらも、ある物を上書きしない。
+    - `project edit --instructions` で、リンクが切れていて、リンクの指すフォルダーが部屋の置き場（`TaskChute/AI/Projects`）の下に残っていれば、そちらを先に使う。`project add` の新しいノートにはリンクが無いので、この手順は無い。
+    - 大文字小文字：フォルダーと中の物は、ディスクの綴りで探す（綴りが同じ物を先に。Mac と Windows は `site` と `Site` を 1 つと見るため）。リンクと `--json` の `room` のパスは、ディスクの綴りで書く。
+  - ほかのノートのリンクの集め方：プラグインは Obsidian の `metadataCache`（`resolvedLinks`・`unresolvedLinks`）から「部屋の置き場を指す・指しうるリンクを持つノート」と、プロジェクトのフォルダー・そのプロジェクトのフォルダーのノートだけを読む。tco には索引が無いので、Vault の全部の Markdown のノート（`.` で始まるフォルダーは除く）の frontmatter を読む（`readFrontmatterText`。`ai_instructions` の文字が無いノートは YAML を読まない）。リンクの解き方は `resolveLink`（`getFirstLinkpathDest` の写し）。
+    - 同じ所：部屋の置き場を指すリンク、どこにも当たらないリンクの扱い、読めないノートの扱い。
+    - 違う所：tco だけが読むノート（プラグインの候補に入らない物）のリンクは部屋の置き場の外を指すので、ふつうは何も変えない。ただし、そのフォルダーの名前が部屋と同じ時（`Notes/Launch/AGENTS.md` と部屋の `Launch`）と、そのノートが読めない時は、tco はその部屋を使わず次の番号へ進む。集め方の違いで、tco がプラグインより多くのフォルダーを「使えない」と見ることはあるが、プラグインが使わないフォルダーを使うことは無い。また、プラグインは Obsidian のキャッシュ（同期の直後は古いことがある）を読み、tco はディスクを読む。プラグインはフォルダーを作る・足す手順を 1 つずつ並べる（`inQueue`）が、tco は別の tco・Obsidian と並べない。決めてから書くまでの間に同じ名前の物ができれば、`createFile` が `conflict` で止め、作った物を片づける。
+    - 重さ（2026-12-18、この Mac。`project add --dry-run`、温まったディスク、3 回の中央値。ノートは 1 枚約 2.8 KB、50 枚に 1 枚が `ai_instructions` を持つ）：1,000 ノートで main 0.17 秒 → 0.23 秒、10,000 ノート（39 MB）で 0.45 秒 → 0.93 秒。ノートは 32 枚ずつ並べて読む（1 枚ずつだと 10,000 ノートで 1.40 秒）。`project talk` は全部は読まない（`AGENTS.md` のフォルダーを 1 回一覧するだけ）。
 
 - 2026-12-17 日の状態ファイル（`YYYY-MM-state.json`）の形が違う時と読めない時は、空と見て上書きせず `io_error` で止め、複製か見分けられないタイマーの `tco stop <taskId>` も断る（LEV-569。決定事項 1・2 は開発マスターの決定）。前は `DayStateService.normalizeMonthlyState` / `normalizeDayState` が配列 `[{"keep":"me"}]`・`null`・`days` 配列・日の文字列などを黙って空に直して書き戻し、`tco comment --day` 等で元の中身を消していた。また `TaskExecutionService.withoutDuplicates` が `strict: false` で状態ファイルの読み込み失敗を握り潰していたため、複製だけが動いている時に `tco stop <taskId>` が複製を止め、`tco start <taskId>` が `alreadyRunning: true` と誤認した。
   - `DayStateService.readMonthFile` で `vault.readFileBytes` を直接読み（`fileExists` を使わず、`isMissing` の `ENOENT`・`ENOTDIR` だけを「まだ無い」と扱う）、`isUtf8` で非 UTF-8 バイト列を弾き、`JSON.parse` 後に `findStateShapeProblem` で形を検査する。ルート・`days`・`metadata`・各日のオブジェクト性、`days` のキーの `YYYY-MM-DD` 妥当性（`DANGEROUS_KEYS` は従来どおり無視）、既知配列フィールド（`hiddenRoutines`・`deletedInstances`・`duplicatedInstances`、および `null` 許容の `comments`）と既知マップフィールド（`slotOverrides`・`slotOverridesMeta`・`orders`・`ordersMeta`・`recipeProgress`）を検査し、違反時はファイルパスと該当キーを `io_error` で返す。互換形式（`{}`、各キー省略、未知キー、`comments: null`、旧文字列 `hiddenRoutines`）はすべて通す。

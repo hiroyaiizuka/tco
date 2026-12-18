@@ -61,6 +61,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
   });
 
   it('numbers a taken room from 2 and leaves what is there as it was, while notes are numbered from 1', async () => {
+    await box.write('Notes/Other.md', `---\nai_instructions: "[[${ROOMS}/Project - Launch/AGENTS]]"\n---\n`);
     await box.write(`${ROOMS}/Project - Launch/AGENTS.md`, 'Someone else\'s rules\n');
     await box.write(`${ROOMS}/Project - Launch 2`, 'a file, not a folder\n');
     const before = await tree(ROOMS);
@@ -180,7 +181,7 @@ describe('tco project add makes the AI room (LEV-471)', () => {
     const failed = await tco('project', 'add', 'Launch');
 
     const room = `${ROOMS}/Project - Launch`;
-    expect(failed.body.error).toBe(`${room}/MEMORY.md appeared while the project was being made; run the command again. ` +
+    expect(failed.body.error).toBe(`${room}/MEMORY.md appeared while the AI room was being made; run the command again. ` +
       'What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ' +
       `${room}/CLAUDE.md, ${room}/AGENTS.md, ${room}, ${ROOMS}, TaskChute/AI`);
     expect((await stat(join(box.vault, room, 'AGENTS.md'))).isFile()).toBe(true);

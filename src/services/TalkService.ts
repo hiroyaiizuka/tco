@@ -5,8 +5,10 @@
  * same note, candidates, `ambiguous` and `not_found` there and here. What the
  * prompt says about the target (its goal path, links, tasks) is read the way the
  * TaskChute plugin v3.1.3 reads it (goalSession.ts / GoalPath.ts /
- * ProjectInstructionsStore.findNote, Obsidian YAML 1.2 frontmatter). Read-only:
- * never writes to the vault or ~/.tcorc.
+ * ProjectInstructionsStore.findNote, Obsidian YAML 1.2 frontmatter), and the memory
+ * and reference files beside AGENTS.md as PR #400's besideNote finds them
+ * (roomFolder.ts roomBeside). Read-only: never writes to the vault or ~/.tcorc,
+ * so unlike the plugin's session start it makes and links no room.
  */
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -15,6 +17,7 @@ import type { ProjectService, ProjectWarning } from './ProjectService.js';
 import type { InstructionsTarget, ProjectEditService } from './ProjectEditService.js';
 import { GOAL_LINK_KEY, inVaultSpelling, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
+import { roomBeside, type RoomBeside } from './roomFolder.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
 import {
   buildObsidianGoalPath,
@@ -115,6 +118,7 @@ export class TalkService {
     const otherFiles = this.otherFilesOnce(walkedFolders);
     const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
     const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
+    const { memory, sources } = await this.besideInstructions(instructions);
     // Only brainstorm gives the project edit example this decides on.
     const instructionsElsewhere = mode === 'brainstorm' &&
       await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
@@ -134,6 +138,8 @@ export class TalkService {
         projectName: taskNoteName(target.path),
         projectNotePath: this.vault.resolve(target.path),
         instructionsPath,
+        memoryPath: memory === null ? null : this.vault.resolve(memory),
+        sourcesPath: sources === null ? null : this.vault.resolve(sources),
         goalName,
         existingTasks,
         goalPath: goalPathBlock,
@@ -223,6 +229,22 @@ export class TalkService {
       return null;
     }
     return target;
+  }
+
+  /**
+   * The memory and reference files beside the instructions the prompt names (roomBeside), read only: unlike the
+   * plugin's session start, nothing is made or linked, so what is not there is left out of the prompt, as is what
+   * cannot be listed.
+   */
+  private async besideInstructions(instructions: string | null): Promise<RoomBeside> {
+    const none = { memory: null, sources: null };
+    if (instructions === null) return none;
+    try {
+      return await roomBeside(this.vault, instructions);
+    } catch (error) {
+      if (nodeErrnoOf(error) !== undefined) return none;
+      throw error;
+    }
   }
 
   /**

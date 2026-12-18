@@ -1,0 +1,116 @@
+/**
+ * Which folder a project's AI room is and what is made in it, as the TaskChute plugin's ProjectInstructionsStore
+ * decides in PR #400 (LEV-580, commit a9d2606d; createRoom and ensureRoom, with fillRoom): the folder roomFolder.ts
+ * picks, where only what is missing is made and what is there stays as it is.
+ */
+import { TcoError } from '../utils/tcoError.js';
+import type { NoteEdit, NoteWrites } from './noteEdits.js';
+import { ROOM_CLAUDE_CONTENT, roomName, type ProjectRoom } from './projectRoom.js';
+import {
+  diskSpelling,
+  entryIn,
+  linkPathOf,
+  otherClaims,
+  pickRoomFolder,
+  ROOM_INSTRUCTIONS_FILE,
+  ROOM_MEMORY_FILE,
+  ROOM_SOURCES_FOLDER,
+} from './roomFolder.js';
+import type { VaultService } from './VaultService.js';
+
+/** A room decided before anything is written: what to make in it, and the blank AGENTS.md to fill, if any. */
+export interface RoomPlan {
+  room: ProjectRoom;
+  /** The files to make, in the plugin's order: [path, content]. */
+  files: Array<[path: string, content: string]>;
+  makeSources: boolean;
+  /** An AGENTS.md that is there and blank, which gets the text: written only over the version read. */
+  fill: NoteEdit | null;
+}
+
+export interface RoomPlanRequest {
+  /** The rooms root (TaskChute/AI/Projects). */
+  root: string;
+  /** The project note's name without `.md`. */
+  basename: string;
+  /** The project note, whose own link is no other note's claim; null for one not made yet. */
+  projectPath: string | null;
+  /** The project's `ai_instructions` when it leads nowhere; null when it has none. */
+  brokenLink: string | null;
+  /** What a missing AGENTS.md is made with. */
+  agentsText: string;
+  /**
+   * Whether text is written, as the plugin's save writes it: a folder whose AGENTS.md has text is passed over, and a
+   * blank one there gets the text. Without, as when an AI session starts, AGENTS.md is used as it is.
+   */
+  writesText: boolean;
+}
+
+/**
+ * The room `request` gets and what is made in it, from every note's `ai_instructions` (otherClaims) and what is in
+ * the folder; writes nothing. Something of another kind under a room file's name is the person's: it is left alone,
+ * as fillRoom leaves it.
+ */
+export async function planRoom(vault: VaultService, request: RoomPlanRequest): Promise<RoomPlan> {
+  const { root, basename, projectPath, brokenLink, agentsText, writesText } = request;
+  const files = (await vault.listMarkdownFiles('')).sort();
+  const claims = await otherClaims(vault, files, projectPath);
+  const link = brokenLink === null ? null : linkPathOf(brokenLink) || null;
+  const picked = await pickRoomFolder(vault, { root, name: roomName(basename), link, blank: writesText, claims });
+  const at = await diskSpelling(vault, picked);
+  const plan: RoomPlan = {
+    room: { path: at, agents: '', claude: '', memory: '', sources: '' },
+    files: [],
+    makeSources: false,
+    fill: null,
+  };
+  const items: Array<[key: Exclude<keyof ProjectRoom, 'path'>, name: string, content: string | null]> = [
+    ['agents', ROOM_INSTRUCTIONS_FILE, agentsText],
+    ['claude', 'CLAUDE.md', ROOM_CLAUDE_CONTENT],
+    ['memory', ROOM_MEMORY_FILE, ''],
+    ['sources', ROOM_SOURCES_FOLDER, null],
+  ];
+  for (const [key, name, content] of items) {
+    const there = await entryIn(vault, at, name);
+    plan.room[key] = there?.path ?? `${at}/${name}`;
+    if (there) continue;
+    if (content === null) plan.makeSources = true;
+    else plan.files.push([plan.room[key], content]);
+  }
+  const agents = await entryIn(vault, at, ROOM_INSTRUCTIONS_FILE);
+  if (writesText && agents && !agents.folder) {
+    const read = await vault.readNote(agents.path);
+    if (read.content.trim()) {
+      throw new TcoError('conflict', `${agents.path} got text while the AI room was being chosen; run the command again.`);
+    }
+    if (read.content !== agentsText) plan.fill = { path: agents.path, read, next: agentsText };
+  }
+  return plan;
+}
+
+/** The files and folders a run made, to take back when a later step fails. */
+export interface MadeInVault {
+  files: Array<[path: string, content: string]>;
+  folders: string[];
+}
+
+/** Makes what `plan` lacks and fills its blank AGENTS.md through `notes`, noting in `made` what it made. */
+export async function writeRoom(vault: VaultService, plan: RoomPlan, made: MadeInVault, notes: NoteWrites): Promise<void> {
+  await vault.ensureVaultDir(plan.room.path, made.folders);
+  for (const [path, content] of plan.files) {
+    if (!(await vault.createFile(path, content))) {
+      throw new TcoError('conflict', `${path} appeared while the AI room was being made; run the command again.`);
+    }
+    made.files.push([path, content]);
+  }
+  if (plan.fill) await notes.write(plan.fill);
+  if (plan.makeSources) await vault.ensureVaultDir(plan.room.sources, made.folders);
+}
+
+/** Removes what `made` lists, last first, each only while it is as made. Returns the paths left. */
+export async function removeMade(vault: VaultService, made: MadeInVault): Promise<string[]> {
+  const left: string[] = [];
+  for (const [path, content] of [...made.files].reverse()) await vault.removeMadeFile(path, content).catch(() => left.push(path));
+  for (const path of [...made.folders].reverse()) await vault.removeMadeFolder(path).catch(() => left.push(path));
+  return left;
+}

@@ -624,6 +624,26 @@ export class VaultService {
     return (await readdir(absDir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
   }
 
+  /**
+   * What is right inside a folder, dot entries too, each by its name as the disk spells it and whether it is a folder
+   * (a link counts as what it leads to, as Obsidian's adapter.list sees it); null when nothing is there or it is no folder.
+   */
+  async listEntries(vaultRelativeDir: string): Promise<Array<{ name: string; folder: boolean }> | null> {
+    const absDir = this.resolve(vaultRelativeDir);
+    let entries;
+    try {
+      entries = await readdir(absDir, { withFileTypes: true });
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
+    }
+    return Promise.all(entries.map(async entry => ({
+      name: entry.name,
+      folder: entry.isDirectory() ||
+        (entry.isSymbolicLink() && await stat(join(absDir, entry.name)).then(info => info.isDirectory(), () => false)),
+    })));
+  }
+
   /** Ensure parent directory exists */
   async ensureDir(absoluteOrRelativePath: string): Promise<void> {
     const absPath = absoluteOrRelativePath.startsWith('/')

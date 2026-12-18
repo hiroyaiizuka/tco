@@ -63,7 +63,7 @@ export async function projectAddCommand(
       action: 'project-add',
       project: { path, name: shownName, status: shownStatus, goal, hasInstructions, taskCount, linkValue },
       template: plan.template,
-      room: plan.room,
+      room: plan.room.room,
       warnings: [...plan.warnings, ...detail.warnings],
     };
     console.log(options.json ? formatOutput(result, true) : formatProjectAdded(result));
