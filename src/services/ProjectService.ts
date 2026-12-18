@@ -80,8 +80,8 @@ export interface ProjectDetail {
   ancestors: GoalRef[];
   tasks: ProjectTask[];
   instructions: ProjectInstructions | null;
-  /** The project's memory (readProjectMemory); null too unless showProject is asked for it. */
-  memory: ProjectMemory | null;
+  /** The project's memory (readProjectMemory); left out unless showProject is asked for it. */
+  memory?: ProjectMemory | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }
 
@@ -171,7 +171,7 @@ export class ProjectService {
     const goalNote = set.goals.goals.find(goal => goal.path === project.goal?.path);
     const ancestors = goalNote ? ancestorsOf(goalNote, set.goals.goals) : [];
     const goalChain = new Set([project.goal?.path, ...ancestors.map(goal => goal.path)]);
-    const memory = withMemory ? await readProjectMemory(this.vault, project.path, project.instructionsPath) : { memory: null, warnings: [] };
+    const memory = withMemory ? await readProjectMemory(this.vault, project) : null;
     return {
       project: { ...summarize(project, tasks), frontmatter: project.frontmatter },
       body: project.body,
@@ -179,11 +179,11 @@ export class ProjectService {
       ancestors,
       tasks: tasks.get(project.path) ?? [],
       instructions: project.instructions,
-      memory: memory.memory,
+      ...(memory && { memory: memory.memory }),
       warnings: [
         ...set.setupWarnings,
         ...project.warnings,
-        ...memory.warnings,
+        ...memory?.warnings ?? [],
         ...set.goals.warnings.filter(warning => goalChain.has(warning.path)),
       ],
     };

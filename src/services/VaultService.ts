@@ -217,8 +217,9 @@ export class VaultService {
   }
 
   /**
-   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO, a socket): looked
-   * at before it is opened, and again on the handle it is read from, opened without waiting on a FIFO.
+   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO, a socket): its kind
+   * is looked at before it is opened, and again on the handle, opened without waiting on a FIFO. Where it leads is
+   * checked once, by resolve, as for readFile.
    */
   async readRegularFile(vaultRelativePath: string): Promise<string | null> {
     const absPath = this.resolve(vaultRelativePath);

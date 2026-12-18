@@ -247,7 +247,7 @@ describe('TaskContextService', () => {
       expect(result.context.warnings.map(warning => [warning.code, warning.path])).toEqual([['memory-unreadable', 'Projects/Project - Launch.md']]);
       expect(result.prompt).toBe(prompt);
       const withoutMemory = await contexts.contextOf('tc-task-own');
-      expect([withoutMemory.context.memory, withoutMemory.context.warnings]).toEqual([null, []]);
+      expect(['memory' in withoutMemory.context, withoutMemory.context.warnings]).toEqual([false, []]);
     } finally {
       await chmod(memoryFile, 0o644);
     }

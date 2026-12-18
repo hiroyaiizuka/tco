@@ -390,7 +390,7 @@ describe('ProjectService', () => {
         ) as string,
       }]);
       const withoutMemory = await service.showProject('Launch');
-      expect([withoutMemory.memory, withoutMemory.warnings]).toEqual([null, []]);
+      expect(['memory' in withoutMemory, withoutMemory.warnings]).toEqual([false, []]);
     } finally {
       await chmod(memoryFile, 0o644);
     }

@@ -24,7 +24,7 @@ tco context <taskId> --json
 | `goal` | `{ path, name, source }`。このタスクに効くゴール。`source` は `task`（タスク自身の `goal`）か `project`（プロジェクトのゴールを受け継いだ） |
 | `goalPath` | 効くゴールから上へ最大 3 段を、上から順に。各段は `{ name, purpose, successLine, notePath }`。`purpose` と `successLine` はゴールのノートの「目的」「達成ライン」の節 |
 | `instructions` | `{ path, body }`。プロジェクトの AI への指示（言語・やってはいけないこと・決まり） |
-| `memory` | `{ path, body }`。プロジェクトのメモリ（AI の部屋の `MEMORY.md`。前の作業から分かったこと）。空なら `body` は `""`。部屋に無ければ `null` |
+| `memory` | `{ path, body }`。プロジェクトのメモリ（AI の部屋の `AGENTS.md` の隣の `MEMORY.md`。前の作業から分かったこと）。空なら `body` は `""`。部屋に無い・指示が古い形のノート・Vault の外へ出る時は `null`。読めない時も `null` で、`warnings` に `memory-unreadable` が出る（その時は無いと決めつけず、本人に伝える） |
 | `recipe` | `{ path }`。AI タスクのレシピのノート |
 | `warnings` | リンク切れなど。あれば本人に伝える |
 

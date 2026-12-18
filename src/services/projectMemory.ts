@@ -3,7 +3,7 @@
  * plugin's besideNote finds it (roomBeside) and read as the instructions are. Reads only.
  */
 import type { VaultService } from './VaultService.js';
-import type { ProjectWarning } from './ProjectService.js';
+import type { LoadedProject, ProjectWarning } from './ProjectService.js';
 import { instructionsText } from './projectConfig.js';
 import { roomBeside } from './roomFolder.js';
 import { isMissing } from '../utils/unreadable.js';
@@ -16,17 +16,18 @@ export interface ProjectMemory {
 }
 
 /**
- * The memory of the project note `projectPath`, whose `ai_instructions` leads to `instructionsPath`. An empty
+ * The memory of `project` (none for no project), whose `ai_instructions` leads to its `instructionsPath`. An empty
  * `MEMORY.md` is still the memory. Null when the link leads to another note or nowhere, when there is no `MEMORY.md`
  * (also one gone before it is read) or what is there is not a regular file (a FIFO), and when it or its folder
  * leads out of the vault, or it leads nowhere (a symlink); null with a memory-unreadable warning when it or its
  * folder cannot be read.
  */
 export async function readProjectMemory(
-  vault: VaultService, projectPath: string, instructionsPath: string | null,
+  vault: VaultService, project: Pick<LoadedProject, 'path' | 'instructionsPath'> | null,
 ): Promise<{ memory: ProjectMemory | null; warnings: ProjectWarning[] }> {
   const none = { memory: null, warnings: [] };
-  if (instructionsPath === null) return none;
+  const instructionsPath = project?.instructionsPath ?? null;
+  if (project === null || instructionsPath === null) return none;
   try {
     const { memory: path } = await roomBeside(vault, instructionsPath);
     const text = path === null ? null : await vault.readRegularFile(path);
@@ -38,7 +39,7 @@ export async function readProjectMemory(
     const reason = err instanceof Error ? err.message : String(err);
     return {
       memory: null,
-      warnings: [{ code: 'memory-unreadable', path: projectPath, message: `The memory beside "${instructionsPath}" could not be read: ${reason}` }],
+      warnings: [{ code: 'memory-unreadable', path: project.path, message: `The memory beside "${instructionsPath}" could not be read: ${reason}` }],
     };
   }
 }

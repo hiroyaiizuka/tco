@@ -31,7 +31,8 @@ export interface TaskContext {
   /** The effective goal and the goals above it, top-level goal first. */
   goalPath: GoalPathEntry[];
   instructions: ProjectInstructions | null;
-  memory: ProjectMemory | null;
+  /** Left out unless contextOf is asked for it. */
+  memory?: ProjectMemory | null;
   recipe: { path: string } | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }
@@ -65,9 +66,7 @@ export class TaskContextService {
     const resolved = await this.goalService.resolveTaskGoal(filePath, frontmatter, goals);
     const goalPath = resolved ? await this.readGoalPath(resolved.goal, goals) : [];
     const project = await this.projectService.projectOfTask(filePath, frontmatter, goals);
-    const memory = project && withMemory
-      ? await readProjectMemory(this.vault, project.path, project.instructionsPath)
-      : { memory: null, warnings: [] };
+    const memory = withMemory ? await readProjectMemory(this.vault, project) : null;
     const recipe = isAiTask(frontmatter) ? readRecipe(frontmatter) : null;
     // The plugin asks for progress unless the run carries a recipe (RecipeContextProvider.getSnapshot).
     const askForProgress = !(this.settingsService.getSettings().recipeFeatureEnabled === true && readRecipe(frontmatter) !== null);
@@ -85,12 +84,12 @@ export class TaskContextService {
       goal: resolved && { path: resolved.goal.path, name: resolved.goal.name, source: resolved.source },
       goalPath,
       instructions: project?.instructions ?? null,
-      memory: memory.memory,
+      ...(memory && { memory: memory.memory }),
       recipe: recipe === null ? null : { path: recipe },
       warnings: [
         ...goals.warnings.filter(warning => GOAL_SETUP_WARNINGS.has(warning.code) || onPath.has(warning.path)),
         ...(project?.warnings ?? []),
-        ...memory.warnings,
+        ...memory?.warnings ?? [],
       ],
     };
     return { context, prompt: this.prompt(goalPath, askForProgress, project) };
