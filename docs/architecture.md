@@ -37,13 +37,14 @@ src/
 │   ├─ GoalCreateService    goal add（ゴールノートをプラグインの `GoalRepository.create` と同じ名前・` 2` 始まりの採番・`processFrontMatter`・テンプレートで作り、途中失敗時はロールバックする）
 │   ├─ GoalEditService      goal edit（ゴールノートの `parent_goal`・`status`・`due`・`order` を行単位で書き換え、循環親を拒否し、目的・達成ラインの節置換と `GoalRepository.move` 準拠の兄弟並び替えを行う）
 │   ├─ noteEdits.ts         goal edit / project edit が読んだノートの版と、書いた物の取り消し（自分が書いた版のままの時だけ戻す）
-│   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値。`projectConfig.ts`）
+│   ├─ ProjectService       project list / project show（プロジェクトノートの状態・ゴール・AI への指示・つながるタスク・`project` に書く値・show のメモリ。`projectConfig.ts`・`projectMemory.ts`）
 │   ├─ ProjectCreateService project add（プロジェクトのノートを、プラグインのボードの `createProject` と同じ名前・中身で作る。frontmatter の書き換えは `utils/obsidianFrontmatter.ts`）
 │   ├─ ProjectEditService   project edit（プロジェクトノートの status・goal・ai_instructions を行単位で書き換え、AI への指示を部屋へ書く・移行する）
 │   ├─ projectRoom      project add / project edit が使う AI の部屋の名前・中身・`ai_instructions`・`legacyToAgents`・`replaceBody`（プラグインの `ProjectInstructionsStore` の写し）
 │   ├─ roomPlan.ts      AI の部屋をどのフォルダーにし、何を足すか（プラグイン #400 の `createRoom`・`ensureRoom`・`fillRoom`）。足りない物だけ作り、ある物は変えない
-│   ├─ roomFolder.ts    部屋のフォルダーの選び方（`pickRoomFolder`・`folderState`・`otherClaims`）と、`AGENTS.md` の横の `MEMORY.md`・`sources/`（`roomBeside`、プラグインの `besideNote`）。talk と、この後の `project show`・`context`（LEV-512）が同じ物を使う
-│   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
+│   ├─ roomFolder.ts    部屋のフォルダーの選び方（`pickRoomFolder`・`folderState`・`otherClaims`）と、`AGENTS.md` の横の `MEMORY.md`・`sources/`（`roomBeside`、プラグインの `besideNote`）。talk と `project show`・`context`（LEV-512）が同じ物を使う
+│   ├─ projectMemory.ts     プロジェクトのメモリ（`AGENTS.md` の横の `MEMORY.md`。`roomBeside` で探し、AI への指示と同じに読む。読むだけ。LEV-512）
+│   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・メモリ・レシピ。メモリは `--format prompt` の時は読まない。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ TalkService          goal talk / project talk（壁打ち・進める用の日本語 AI 依頼文。文面組み立ては `goalTalkPrompt.ts`、案A の `tco` コマンドは `talkCommands.ts`、Obsidian YAML 1.2 読み込みは `talkVault.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）

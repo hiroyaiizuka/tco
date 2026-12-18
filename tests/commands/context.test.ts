@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { contextCommand } from '../../src/commands/context';
 import { createServices } from '../../src/cli';
+import { itWithPosixPermissions } from '../permissions';
 
 const INTRO = 'このタスクは、下のゴールに向けたものです。いちばん上のゴールから、このタスクのゴールまで順に並べています。作業中は常に意識し、詳しく知りたいときはゴールのノートを読んでください。';
 
@@ -22,6 +23,7 @@ describe('contextCommand', () => {
     write('Goals/Goal - Launch.md', '---\nparent_goal: "[[Goal - Top]]"\n---\n## 達成ライン\n12/23 公開\n');
     write('Projects/Project - Site.md', '---\nstatus: todo\ngoal: "[[Goal - Launch]]"\nai_instructions: "[[TaskChute/AI/Projects/Project - Site/AGENTS]]"\n---\n');
     write('TaskChute/AI/Projects/Project - Site/AGENTS.md', '日本語で答える。\n');
+    write('TaskChute/AI/Projects/Project - Site/MEMORY.md', '---\nupdated: 2026-12-18\n---\n告知は火曜に出す。\n');
     write('TaskChute/Task/write.md', '---\ntaskId: tc-task-write\ntitle: 告知文\nproject: "[[Project - Site]]"\n---\n');
     write('TaskChute/Task/alone.md', '---\ntaskId: tc-task-alone\n---\n');
   });
@@ -50,7 +52,7 @@ describe('contextCommand', () => {
 
     expect(exit).not.toHaveBeenCalled();
     const out = JSON.parse(printed()) as Record<string, unknown>;
-    expect(Object.keys(out)).toEqual(['success', 'task', 'project', 'goal', 'goalPath', 'instructions', 'recipe', 'warnings']);
+    expect(Object.keys(out)).toEqual(['success', 'task', 'project', 'goal', 'goalPath', 'instructions', 'memory', 'recipe', 'warnings']);
     expect(out).toEqual({
       success: true,
       task: { taskId: 'tc-task-write', path: 'TaskChute/Task/write.md', name: '告知文', targetDate: null, isAiTask: false },
@@ -61,12 +63,13 @@ describe('contextCommand', () => {
         { name: 'Launch', purpose: '', successLine: '12/23 公開', notePath: 'Goals/Goal - Launch.md' },
       ],
       instructions: { path: 'TaskChute/AI/Projects/Project - Site/AGENTS.md', body: '日本語で答える。' },
+      memory: { path: 'TaskChute/AI/Projects/Project - Site/MEMORY.md', body: '告知は火曜に出す。' },
       recipe: null,
       warnings: [],
     });
   });
 
-  it('prints only the text the plugin puts ahead of the request with --format prompt', async () => {
+  it('prints only the text the plugin puts ahead of the request with --format prompt, the memory left out', async () => {
     await run('tc-task-write', { json: false, format: 'prompt' });
 
     expect(exit).not.toHaveBeenCalled();
@@ -115,6 +118,19 @@ describe('contextCommand', () => {
     expect(error.mock.calls[0][0]).toBe('tco: 1 warning(s): run it without --format prompt to see them.');
   });
 
+  itWithPosixPermissions('reads no memory for --format prompt, so one that cannot be read adds no warning on stderr', async () => {
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Site/MEMORY.md');
+    chmodSync(memoryFile, 0o000);
+    try {
+      await run('tc-task-write', { json: false, format: 'prompt' });
+    } finally {
+      chmodSync(memoryFile, 0o644);
+    }
+
+    expect(printed().endsWith('\n\n日本語で答える。')).toBe(true);
+    expect(error).not.toHaveBeenCalled();
+  });
+
   it('writes nothing on stderr for a prompt without warnings', async () => {
     await run('tc-task-write', { json: false, format: 'prompt' });
 
@@ -131,6 +147,7 @@ describe('contextCommand', () => {
       goal: null,
       goalPath: [],
       instructions: null,
+      memory: null,
       recipe: null,
       warnings: [],
     });
@@ -145,7 +162,7 @@ describe('contextCommand', () => {
     expect(printed()).toBe('# Project instructions\n\nStanding instructions for the project "Site". Follow them throughout this task.\n\n日本語で答える。');
   });
 
-  it('summarizes the task, project, goal path, instructions and recipe for people', async () => {
+  it('summarizes the task, project, goal path, instructions, memory and recipe for people', async () => {
     await run('tc-task-write', { json: false });
 
     expect(printed()).toBe([
@@ -157,6 +174,7 @@ describe('contextCommand', () => {
       '  project       Site (Projects/Project - Site.md)',
       '  goal path     Top > Launch (from the project)',
       '  instructions  TaskChute/AI/Projects/Project - Site/AGENTS.md',
+      '  memory        TaskChute/AI/Projects/Project - Site/MEMORY.md',
       '  recipe        -',
       '',
       'Add --format prompt for the goal path and instructions as the plugin words them for an AI run.',

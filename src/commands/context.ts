@@ -22,7 +22,7 @@ function checkOptions(options: ContextOptions): void {
 }
 
 /**
- * What one task is for: its goal path, project, AI instructions and recipe.
+ * What one task is for: its goal path, project, AI instructions, project memory and recipe.
  * `--format prompt` prints the goal path and project instructions the plugin
  * puts ahead of an AI task's own request when it runs it, and nothing else: not
  * the progress request the plugin adds when the run has no recipe. Reads only;
@@ -37,7 +37,8 @@ export async function contextCommand(
   try {
     checkOptions(options);
     const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId);
+    // The prompt leaves the memory out (LEV-597), so it is not read for it.
+    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId, { withMemory: options.format !== PROMPT_FORMAT });
     if (options.format === PROMPT_FORMAT) {
       console.log(prompt);
       const warned = context.warnings.length > 0
@@ -49,8 +50,8 @@ export async function contextCommand(
         console.error(`tco:${warned}`);
       }
     } else if (options.json) {
-      const { task, project, goal, goalPath, instructions, recipe, warnings } = context;
-      console.log(formatOutput({ success: true, task, project, goal, goalPath, instructions, recipe, warnings }, true));
+      const { task, project, goal, goalPath, instructions, memory, recipe, warnings } = context;
+      console.log(formatOutput({ success: true, task, project, goal, goalPath, instructions, memory, recipe, warnings }, true));
     } else {
       console.log(formatContext(context));
     }
@@ -60,7 +61,7 @@ export async function contextCommand(
 }
 
 function formatContext(context: TaskContext): string {
-  const { task, project, goal, goalPath, instructions, recipe } = context;
+  const { task, project, goal, goalPath, instructions, memory, recipe } = context;
   const field = (label: string, value: string): string => `  ${label.padEnd(14)}${value}`;
   const names = goalPath.map(entry => entry.name).join(' > ');
   return [
@@ -72,6 +73,7 @@ function formatContext(context: TaskContext): string {
     field('project', project ? `${project.name} (${project.path})` : '-'),
     field('goal path', goal ? `${names}${goal.source === 'project' ? ' (from the project)' : ''}` : '-'),
     field('instructions', instructions?.path ?? 'none'),
+    field('memory', memory?.path ?? 'none'),
     field('recipe', recipe?.path ?? '-'),
     '',
     `Add --format ${PROMPT_FORMAT} for the goal path and instructions as the plugin words them for an AI run.`,

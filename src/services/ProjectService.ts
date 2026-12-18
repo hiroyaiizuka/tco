@@ -27,6 +27,7 @@ import {
   readProjectInstructionsLink,
   readProjectStatus,
 } from './projectConfig.js';
+import { readProjectMemory, type ProjectMemory } from './projectMemory.js';
 import { countNoteNames, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { projectName } from '../utils/projectName.js';
@@ -54,7 +55,8 @@ export type ProjectWarningCode =
   | 'projects-folder-missing' |
   'invalid-frontmatter' |
   'goal-not-found' |
-  'instructions-not-found';
+  'instructions-not-found' |
+  'memory-unreadable';
 
 export interface ProjectWarning {
   code: ProjectWarningCode;
@@ -78,12 +80,16 @@ export interface ProjectDetail {
   ancestors: GoalRef[];
   tasks: ProjectTask[];
   instructions: ProjectInstructions | null;
+  /** The project's memory (readProjectMemory); left out unless showProject is asked for it. */
+  memory?: ProjectMemory | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }
 
 /** One project note as read, before its tasks are counted. */
 export interface LoadedProject extends Omit<ProjectSummary, 'hasInstructions' | 'taskCount'> {
   instructions: ProjectInstructions | null;
+  /** The file `ai_instructions` leads to, with text or without; null when it leads nowhere. */
+  instructionsPath: string | null;
   frontmatter: Record<string, unknown>;
   body: string;
   warnings: ProjectWarning[];
@@ -155,9 +161,9 @@ export class ProjectService {
 
   /**
    * One project named by its vault path, note name, or display name. Throws
-   * ProjectLookupError when none matches or several do.
+   * ProjectLookupError when none matches or several do. `withMemory` reads its memory too.
    */
-  async showProject(query: string): Promise<ProjectDetail> {
+  async showProject(query: string, { withMemory = false }: { withMemory?: boolean } = {}): Promise<ProjectDetail> {
     const set = await this.loadProjects();
     const missingFolder = set.setupWarnings.find(warning => warning.code === 'projects-folder-missing');
     const project = findProject(set.projects, query, missingFolder?.message);
@@ -165,6 +171,7 @@ export class ProjectService {
     const goalNote = set.goals.goals.find(goal => goal.path === project.goal?.path);
     const ancestors = goalNote ? ancestorsOf(goalNote, set.goals.goals) : [];
     const goalChain = new Set([project.goal?.path, ...ancestors.map(goal => goal.path)]);
+    const memory = withMemory ? await readProjectMemory(this.vault, project) : null;
     return {
       project: { ...summarize(project, tasks), frontmatter: project.frontmatter },
       body: project.body,
@@ -172,7 +179,13 @@ export class ProjectService {
       ancestors,
       tasks: tasks.get(project.path) ?? [],
       instructions: project.instructions,
-      warnings: [...set.setupWarnings, ...project.warnings, ...set.goals.warnings.filter(warning => goalChain.has(warning.path))],
+      ...(memory && { memory: memory.memory }),
+      warnings: [
+        ...set.setupWarnings,
+        ...project.warnings,
+        ...memory?.warnings ?? [],
+        ...set.goals.warnings.filter(warning => goalChain.has(warning.path)),
+      ],
     };
   }
 
@@ -247,12 +260,15 @@ export class ProjectService {
     if (isProjectInstructionsFrontmatter(frontmatter)) return null;
 
     const prefix = this.settingsService.getSettings().projectTitlePrefix ?? DEFAULT_PROJECT_TITLE_PREFIX;
+    const goal = this.linkedGoal(path, frontmatter, goals, vaultFiles, warnings);
+    const instructionsPath = this.instructionsPath(path, frontmatter, vaultFiles, warnings);
     return {
       path,
       name: projectName(taskNoteName(path), frontmatter, prefix),
       status: readProjectStatus(frontmatter),
-      goal: this.linkedGoal(path, frontmatter, goals, vaultFiles, warnings),
-      instructions: await this.readInstructions(path, frontmatter, vaultFiles, warnings, readText),
+      goal,
+      instructions: instructionsPath === null ? null : await this.readInstructions(path, instructionsPath, warnings, readText),
+      instructionsPath,
       linkValue: projectLinkValue(path, noteNames),
       frontmatter,
       body,
@@ -283,21 +299,29 @@ export class ProjectService {
     return null;
   }
 
-  /** The note `ai_instructions` links to, when it has text (ProjectInstructionsStore.hasInstructions / read). */
-  private async readInstructions(
+  /** The note `ai_instructions` links to; null with a warning when the link leads nowhere. */
+  private instructionsPath(
     path: string,
     frontmatter: Record<string, unknown>,
     vaultFiles: readonly string[],
     warnings: ProjectWarning[],
-    readText: ReadText,
-  ): Promise<ProjectInstructions | null> {
+  ): string | null {
     const link = readProjectInstructionsLink(frontmatter);
     if (!link) return null;
     const target = resolveLink(link, path, vaultFiles);
     if (!target) {
       warnings.push({ code: 'instructions-not-found', path, message: `ai_instructions "${link}" was not found; the project has no AI instructions` });
-      return null;
     }
+    return target;
+  }
+
+  /** The note `ai_instructions` links to, when it has text (ProjectInstructionsStore.hasInstructions / read). */
+  private async readInstructions(
+    path: string,
+    target: string,
+    warnings: ProjectWarning[],
+    readText: ReadText,
+  ): Promise<ProjectInstructions | null> {
     try {
       const body = instructionsText(await readText(target));
       return body ? { path: target, body } : null;

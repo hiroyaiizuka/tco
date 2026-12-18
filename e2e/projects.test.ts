@@ -38,6 +38,7 @@ interface ProjectShowBody {
   ancestors: GoalRef[];
   tasks: Array<{ taskId: string | null; path: string; name: string }>;
   instructions: { path: string; body: string } | null;
+  memory: { path: string; body: string } | null;
   warnings: Warning[];
 }
 
@@ -95,6 +96,7 @@ describe('tco project list / show（LEV-466）', () => {
     ].join('\n'));
     writeVaultFile('TaskChute/AI/Projects/Project - 配布/AGENTS.md', '日本語で答える。\n\nnpm に出す前に必ず聞く。\n');
     writeVaultFile('TaskChute/AI/Projects/Project - 配布/CLAUDE.md', '@AGENTS.md\n');
+    writeVaultFile('TaskChute/AI/Projects/Project - 配布/MEMORY.md', '- 配る前に README を読み直す\n');
 
     writeVaultFile('TaskChute/Projects/Sub/Project - 旧形.md', '---\ntitle: 古い形の指示\nai_instructions: "[[Project - 旧形 の指示]]"\n---\n');
     writeVaultFile(
@@ -223,6 +225,7 @@ describe('tco project list / show（LEV-466）', () => {
         path: 'TaskChute/AI/Projects/Project - 配布/AGENTS.md',
         body: '日本語で答える。\n\nnpm に出す前に必ず聞く。',
       },
+      memory: { path: 'TaskChute/AI/Projects/Project - 配布/MEMORY.md', body: '- 配る前に README を読み直す' },
       warnings: [],
     });
 
@@ -235,16 +238,19 @@ describe('tco project list / show（LEV-466）', () => {
     const legacy = sandbox.json<ProjectShowBody>('project', 'show', '古い形の指示');
     expect(legacy.status).toBe(0);
     expect(legacy.body.instructions).toEqual({ path: 'TaskChute/Projects/Sub/Project - 旧形 の指示.md', body: '古い指示の本文' });
+    expect(legacy.body.memory).toBeNull();
 
     const none = sandbox.json<ProjectShowBody>('project', 'show', '指示なし');
     expect(none.status).toBe(0);
     expect(none.body.instructions).toBeNull();
+    expect(none.body.memory).toBeNull();
     expect(none.body.goal).toBeNull();
     expect(none.body.ancestors).toEqual([]);
 
     const gone = sandbox.json<ProjectShowBody>('project', 'show', '部屋が消えた');
     expect(gone.status).toBe(0);
     expect(gone.body.instructions).toBeNull();
+    expect(gone.body.memory).toBeNull();
     expect(gone.body.warnings.map(w => w.code)).toEqual(['instructions-not-found']);
 
     const human = sandbox.run('project', 'show', '配布');
@@ -252,6 +258,8 @@ describe('tco project list / show（LEV-466）', () => {
     expect(human.stdout).toContain('  goal    講座で見せる > tco を配る (TaskChute/Goals/Goal - tco を配る.md)');
     expect(human.stdout).toContain('  - README を直す  tc-task-e2e-p2');
     expect(human.stdout).toContain('AI instructions (TaskChute/AI/Projects/Project - 配布/AGENTS.md):\n  日本語で答える。');
+    expect(human.stdout).toContain('\n\nMemory (TaskChute/AI/Projects/Project - 配布/MEMORY.md):\n  - 配る前に README を読み直す\n\nBody:\n');
+    expect(sandbox.run('project', 'show', '指示なし').stdout).toContain('\n\nMemory: none\n\nBody:\n');
 
     expect(snapshot()).toEqual(before);
     expect(readdirSync(sandbox.home)).toEqual([]);

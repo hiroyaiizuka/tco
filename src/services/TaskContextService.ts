@@ -3,6 +3,7 @@ import type { SettingsService } from './SettingsService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { GOAL_SETUP_WARNINGS, type GoalNote, type GoalNotesResult, type GoalService, type GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectInstructions, ProjectService, ProjectWarning } from './ProjectService.js';
+import { readProjectMemory, type ProjectMemory } from './projectMemory.js';
 import { DEFAULT_PROJECT_TITLE_PREFIX, goalNameAsListed, type EffectiveGoalSource } from './goalConfig.js';
 import { collectGoalChain, goalSections } from './goalSections.js';
 import { composeContextPrompt } from './aiContextPrompt.js';
@@ -30,6 +31,8 @@ export interface TaskContext {
   /** The effective goal and the goals above it, top-level goal first. */
   goalPath: GoalPathEntry[];
   instructions: ProjectInstructions | null;
+  /** Left out unless contextOf is asked for it. */
+  memory?: ProjectMemory | null;
   recipe: { path: string } | null;
   warnings: Array<ProjectWarning | GoalWarning>;
 }
@@ -43,7 +46,8 @@ export interface TaskContextResult {
 /**
  * TaskContextService - What one task is for: its goal path, project, AI
  * instructions and recipe, read the way the plugin reads them when it starts
- * an AI task. Read-only: never writes to the vault or ~/.tcorc.
+ * an AI task, and the project's memory, which that prompt does not carry yet
+ * (projectMemory.ts). Read-only: never writes to the vault or ~/.tcorc.
  */
 export class TaskContextService {
   constructor(
@@ -54,8 +58,8 @@ export class TaskContextService {
     private readonly projectService: ProjectService,
   ) {}
 
-  /** The context of the first note with `taskId`; throws when there is none. */
-  async contextOf(taskId: string): Promise<TaskContextResult> {
+  /** The context of the first note with `taskId`; throws when there is none. `withMemory` reads the project's memory too. */
+  async contextOf(taskId: string, { withMemory = false }: { withMemory?: boolean } = {}): Promise<TaskContextResult> {
     const found = await this.taskMutationService.findTaskByTaskId(taskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const { filePath, frontmatter } = found;
@@ -63,6 +67,7 @@ export class TaskContextService {
     const resolved = await this.goalService.resolveTaskGoal(filePath, frontmatter, goals);
     const goalPath = resolved ? await this.readGoalPath(resolved.goal, goals) : [];
     const project = await this.projectService.projectOfTask(filePath, frontmatter, goals);
+    const memory = withMemory ? await readProjectMemory(this.vault, project) : null;
     const recipe = isAiTask(frontmatter) ? readRecipe(frontmatter) : null;
     // The plugin asks for progress unless the run carries a recipe (RecipeContextProvider.getSnapshot).
     const askForProgress = !(this.settingsService.getSettings().recipeFeatureEnabled === true && readRecipe(frontmatter) !== null);
@@ -80,10 +85,12 @@ export class TaskContextService {
       goal: resolved && { path: resolved.goal.path, name: resolved.goal.name, source: resolved.source },
       goalPath,
       instructions: project?.instructions ?? null,
+      ...(memory && { memory: memory.memory }),
       recipe: recipe === null ? null : { path: recipe },
       warnings: [
         ...goals.warnings.filter(warning => GOAL_SETUP_WARNINGS.has(warning.code) || onPath.has(warning.path)),
         ...(project?.warnings ?? []),
+        ...memory?.warnings ?? [],
       ],
     };
     return { context, prompt: this.prompt(goalPath, askForProgress, project) };

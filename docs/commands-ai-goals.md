@@ -779,6 +779,7 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
 - 表示名 `name` は frontmatter の `title`、無ければノート名で、どちらも頭の `projectTitlePrefix`（既定 `"Project - "`）を外したもの。`status` は書いてあるとおりの文字列で、無ければ `todo`。`--status` は、この値と完全に一致するものだけを残します。
 - `goal` はプロジェクトの `goal` が `goalsFolder` の中の `.md` に解けるときだけ `{ path, name }`。ゴール機能がオフなら `null`。解けないリンクは `warnings` の `goal-not-found`。ゴール機能がオンなのに `goalsFolder` が未設定・無いときは、`list` も `show` も `warnings` に `goals-folder-unset`／`goals-folder-missing` を出します。
 - AI への指示は `ai_instructions` のリンク先（今の形は AI の部屋 `TaskChute/AI/Projects/<名前>/AGENTS.md`、古い形はプロジェクトの隣の「〈名前〉 の指示」ノート）。ファイル名やフォルダ名では探しません。本文は frontmatter を外して前後の空白を除いたもの（プラグインが AI の実行に渡すのと同じ）。リンクが無い・本文が空なら `instructions: null`・`hasInstructions: false`。リンク先が無いときは `warnings` の `instructions-not-found` を出して exit 0。
+- `show` の `memory` は、プロジェクトのメモリ（`ai_instructions` のリンク先の `AGENTS.md` と同じフォルダの `MEMORY.md`。プラグイン PR #400 の `besideNote` と同じ決め方で、大文字小文字は問わず、ディスクの綴りのまま返します）の `{ path, body }` です。`body` は `instructions` と同じ読み方（frontmatter を外し、前後の空白を除く）。空の `MEMORY.md` は `null` にせず `body: ""` で返します（`instructions` は空なら `null` なので、ここだけ違います。本人が頼んで動かすまとめ役のスキル（LEV-487）が、書き足す先を知れるように）。`body` は `instructions` と同じく縮めずに全文です。リンク先が `AGENTS.md` でない（古い形の指示ノートなど）・リンクが無い・リンク先が無い・隣に `MEMORY.md` が無い時は `null`。シンボリックリンクで Vault の外へ出る・どこにも届かない `MEMORY.md` と、ふつうのファイルでない `MEMORY.md`（FIFO・ソケットなど。開く前に確かめ、待たずに読みません）も `null` です（tco は Vault の外を読みません。警告は出しません）。`MEMORY.md` が読めない時（権限など）は `null` と `warnings` の `memory-unreadable`（`path` はプロジェクトのノート）を出して exit 0。部屋のフォルダの一覧は取れても中に入れない時（`x` の無いフォルダ）は、`tco project talk` と同じく `MEMORY.md` を無い物と見て、警告なしの `null` です（`instructions-not-found` は出ます）。`tco project add`・`tco project edit` はメモリを読まないので、この警告も出しません。読むだけで、無い `MEMORY.md` を作りません。`tco project list` にメモリの有無は出ません。
 - つながるタスクは、タスクのフォルダのノートのうち、`project_path` があればそのパス（大文字小文字まで同じファイルがある時だけ。プラグインと同じ）、無ければ `project` のリンクがこのプロジェクトに解けるもの。並びは `goal_order`、次に表示名の順です。`taskId` は frontmatter の `taskId` の前後の空白を除いた値で、無ければ `null` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。
 - `linkValue` は、タスクの `project` に書けばこのプロジェクトにつながる値です。プラグインと同じ `[[<ノート名>]]` で、Vault に同じノート名がほかにあるときは `[[<パス（.md なし）>]]`。
 - `show` の `ancestors` は、`goal` の上のゴールを根から順に並べたもの（`goal` 自身は含みません）。輪になっていたら止め、その `warnings` を出します。
@@ -813,9 +814,15 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
     "path": "TaskChute/AI/Projects/Project - Launch/AGENTS.md",
     "body": "日本語で答える。\n\nnpm に出す前に必ず聞く。"
   },
+  "memory": {
+    "path": "TaskChute/AI/Projects/Project - Launch/MEMORY.md",
+    "body": "- 告知は火曜に出すと反応が良い"
+  },
   "warnings": []
 }
 ```
+
+人向けの出力（`--json` なし）は、AI への指示の次に `Memory (<パス>):` と本文の頭の 20 行（空なら `(empty)`）、無ければ `Memory: none` を出します。
 
 `tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
 
@@ -1024,7 +1031,8 @@ tco context tc-task-xxx
 - `--format prompt` は「ゴールの道筋」と「Project instructions」を `---` の行でつないだ文字列だけを出します（片方しか無ければ片方）。ゴールのノートと指示のノートは、Vault のフォルダからの絶対パスで書きます。文面はプラグイン（3.1.1）の日本語のもので、Obsidian を英語などで使っている時のプラグインの文面とは違います。長い時の縮め方（道筋は 3000 字を超えたら上のゴールから目的・達成ラインを 160 字に縮め、まだ超えれば外す。指示は 4000 字で切る）はプラグインと同じです。プラグインが自分の実行で足すもの（タスク自身の依頼・レシピの実行契約・終わったら進み具合を書く 1 行）は入りません。ただし進み具合の 1 行は、プラグインと同じく 3000 字に数えてから外します（レシピの機能がオフか、タスクに `recipe` が無い時。プラグインがこの 1 行を足す時と同じ）。どちらも無ければ空の行を 1 つ出し、標準エラーにその旨を 1 行出して exit 0。警告（リンク切れ・フォルダが無いなど）があれば、標準エラーにその数を 1 行で添えます（中身は `--format` を外すと見られます）。
 - 効くゴールは、タスク自身の `goal`、無ければプロジェクトの `goal`（`source` が `task` / `project`）。ゴール機能がオフ、またはゴールが無ければ `goal: null`・`goalPath: []` で、指示だけを返します。
 - `goalPath` は効くゴールから親へ最大 3 段を、いちばん上のゴールから順に並べたもの。`purpose`・`successLine` はノートの見出し `目的`／`Purpose` と `達成ライン`／`Success line` の節（縮めない）、`notePath` は Vault からのパスです。`parent_goal` が輪になっていたら、そこで止めます。
-- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` は `tco project show` と同じ読み方の `{ path, body }`、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。
+- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` と `memory` は `tco project show` と同じ読み方の `{ path, body }`（`memory-unreadable` の警告も同じ。`--format prompt` は `MEMORY.md` を読まないので、この警告も数えません）、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。人向けの要約は `memory` の行にパス（無ければ `none`）を出します。
+- `memory`（プロジェクトの `MEMORY.md`）は `--json` と人向けの要約にだけ出て、`--format prompt` には入りません。プラグイン（3.1.1）の AI タスクの依頼文にもまだ入らないため、1 文字ずつ同じ文面を保ちます。
 - `--json` と `--format prompt` は一緒に使えません（exit 1）。`--format` は `prompt` だけ。無い taskId は exit 1。
 
 **JSON出力例（`tco context tc-task-xxx --json`）：**
@@ -1041,6 +1049,7 @@ tco context tc-task-xxx
     { "name": "集客する", "purpose": "Fill the seats", "successLine": "100 people by 12/23", "notePath": "TaskChute/Goals/Goal - 集客する.md" }
   ],
   "instructions": { "path": "TaskChute/AI/Projects/Project - 配布/AGENTS.md", "body": "日本語で答える。" },
+  "memory": { "path": "TaskChute/AI/Projects/Project - 配布/MEMORY.md", "body": "- 告知は火曜に出す" },
   "recipe": { "path": "TaskChute/Recipes/告知.md" },
   "warnings": []
 }
