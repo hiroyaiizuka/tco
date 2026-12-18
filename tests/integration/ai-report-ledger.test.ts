@@ -86,6 +86,23 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
     });
 
+    it('names a run only in it that started at the same time, by its runId', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun('ai-run-tied', TASK, time('01:00:00')));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}ai-run-tied in the run ledger ${ledgerPath} started at the same time.`);
+    });
+
+    it('tells whose run it is when its log cannot, without a warning', async () => {
+      await box.write(`${MONTH}/moved.md`, ['---', 'task_path: "TaskChute/Task/gone.md"', 'task_name: "gone"', 'host: claude', 'status: succeeded',
+        `run_id: "${RUN}"`, `started_at: "${time('01:00:00')}"`, '---', ''].join('\n'));
+      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'succeeded', at: time('01:05:00'), log: 'saved' }));
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
+    });
+
     it('keeps the logs\' other doubts in the warning', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00')));
       await log('undated', 'ai-run-undated', 'succeeded', '');
@@ -102,6 +119,16 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
 
       expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
       expect(body.error).toBe(`${RUN} is not the current run of digest: the run ledger ${ledgerPath} says ${status}. Nothing was written.`);
+    });
+
+    it('is taken when it was continued and its log, written again, says it ended otherwise', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:00'), log: 'saved' }));
+      await log('own', RUN, 'succeeded', '01:00:00');
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
     });
 
     it('is refused when a newer run of the task started after it, and names the last that did', async () => {
@@ -191,6 +218,15 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
 
       expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
       expect(body).not.toHaveProperty('warning');
+    });
+
+    it('refuses a run whose log has no start by the start it lists, when a run of the task started after it', async () => {
+      await log('own', RUN, 'succeeded', '');
+      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'succeeded', at: time('01:05:00'), log: 'saved' }), ledgerRun(NEWER, TASK, time('02:00:00')));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
     it('refuses a run it lists as at work when another computer logged a run of the task that started after it', async () => {

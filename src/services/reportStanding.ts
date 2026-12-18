@@ -21,7 +21,7 @@ export function ledgerStarts(reading: RunLedgerReading, taskId: string, runId: s
   const ofTask = reading.runs.filter(run => run.taskId === taskId);
   const own = ofTask.find(run => run.runId === runId);
   const runs = ofTask.flatMap(run => (run.runId !== runId && run.startedAt !== null ? [{ runId: run.runId, at: Date.parse(run.startedAt) }] : []));
-  return { path: reading.path, start: own?.startedAt == null ? null : Date.parse(own.startedAt), runs };
+  return { path: reading.path, listed: own !== undefined, start: own?.startedAt == null ? null : Date.parse(own.startedAt), runs };
 }
 
 /**
@@ -39,9 +39,10 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   if (ledger.kind === 'other-task') return { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
 
   const { status, startedAt } = ledger.run;
-  const currentRunId = logs.kind === 'stale' ? logs.currentRunId : null;
-  if (OVER.has(status)) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId };
   if (logs.kind === 'stale') return logs;
+  // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
+  // written again: the ledger tells only of a run with no log yet.
+  if (OVER.has(status) && logs.kind === 'untold' && logs.unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
   // Without a start in the ledger, no run was compared with this one by its time.
   if (startedAt === null) return byLogs(logs, runId);
   // The ledger lists the run on this computer: no log of it is to be expected yet.

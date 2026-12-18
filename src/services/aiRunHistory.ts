@@ -27,7 +27,8 @@ export type RunTask = RunNote & { taskId: string };
  */
 export interface LedgerStarts {
   path: string;
-  /** When the run asked about started, if the ledger lists it as a run of the task. */
+  /** Whether the ledger lists the run asked about as a run of the task, and when it started there. */
+  listed: boolean;
   start: number | null;
   /** The task's other runs in the ledger that started. */
   runs: ReadonlyArray<{ runId: string; at: number }>;
@@ -192,7 +193,7 @@ async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, l
 }
 
 const pathsOf = (logs: readonly LoggedRun[]): string[] => logs.map(({ logPath }) => logPath);
-const placesOf = (rival: Rival): string[] => (rival.listedIn === null ? pathsOf(rival.logs) : [rival.listedIn]);
+const placesOf = (rival: Rival): string[] => (rival.listedIn === null ? pathsOf(rival.logs) : [`${rival.runId} in the run ledger ${rival.listedIn}`]);
 
 /** Why the runs that are neither older than `start` nor newer, for certain, leave a doubt. */
 function doubtsOver(rivals: readonly Rival[], start: Start | null): string[] {
@@ -228,8 +229,9 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: logged[elsewhere].logPath };
   const own = logged.filter((_, i) => owners[i] !== 'other');
   const unlogged = own.length === 0;
-  const listedStart = unlogged ? ledger?.start ?? null : null;
-  const start = listedStart === null ? startOf(own) : { from: listedStart, to: listedStart };
+  const listedStart = ledger?.start ?? null;
+  // The ledger's start stands in for one no log of the run gives.
+  const start = startOf(own) ?? (listedStart === null ? null : { from: listedStart, to: listedStart });
   const rivals = await rivalsAmong(runs.filter(log => log.runId !== runId), ownerOfLog, ledger);
 
   const newer = rivals.find(rival => rival.ours && isAfter(rival.start, start));
@@ -251,7 +253,7 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   if (!unlogged) {
     if (start === null) doubts.push(`its log ${own.find(log => log.at === null)?.logPath} has no valid started_at time`);
     else if (!isOneTime(start)) doubts.push(`its logs disagree on when it started: ${listed(pathsOf(own))}`);
-    else if (!owners.includes('this')) doubts.push(`tco cannot tell from its log ${own[0].logPath} whose run it is`);
+    else if (!owners.includes('this') && ledger?.listed !== true) doubts.push(`tco cannot tell from its log ${own[0].logPath} whose run it is`);
   }
   if (elsewhere !== -1) doubts.push(`${logged[elsewhere].logPath} has the same run_id and is another task's`);
   // A copy a sync left, say, of the log as it was before the run was resumed.
