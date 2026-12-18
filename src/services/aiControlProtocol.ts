@@ -45,6 +45,8 @@ export interface AiRequestRunInfo {
   endedAt: string | null;
   parentRunId: string | null;
   tabOpen: boolean;
+  /** Plugin LEV-607: when a goal or project session's AI CLI ended, which also closed its task timer. */
+  cliEndedAt?: string | null;
 }
 
 export interface AiRequestTimerInfo {

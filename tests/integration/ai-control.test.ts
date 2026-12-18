@@ -570,35 +570,121 @@ describe('tco ai start / stop / close (integration)', () => {
       expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
     });
 
-    it('--run <runId> --timer: active session run without task timer returns conflict without calling stop-timer', async () => {
+    it.each([
+      ['task', null, 'TaskChute/Task/Goal talk.md'],
+      ['task', '   ', 'TaskChute/Task/Goal talk.md'],
+      ['session', null, null],
+    ] as const)('--run <runId> --timer: a %s run whose taskId is %p is refused with not_ai_task and never calls stop-timer', async (kind, taskId, taskPath) => {
       const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
         await writeAtomicAnswer(logFolder, params.requestId, {
           op: 'ai-status',
           ok: true,
-          runs: [sampleRun({ runId: 'ai-run-session', kind: 'session', status: 'running', taskId: null, taskPath: null })],
+          runs: [sampleRun({ runId: 'ai-run-no-task', kind, status: 'running', taskId, taskPath })],
         });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-session', timer: true }, NOW));
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-no-task', timer: true }, NOW));
 
       expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({ success: false, code: 'conflict', reason: 'not_ai_task' });
+      expect(run.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'not_ai_task',
+        error: 'Run ai-run-no-task has no task, so it has no timer to stop; omit --timer to stop its AI run.',
+      });
       expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
     });
 
-    it('--run <runId> --timer: refuses whitespace-only or invalid taskId from ai-status and never calls stop-timer', async () => {
+    it('--run <runId> --timer: refuses a malformed taskId from ai-status with io_error and never calls stop-timer', async () => {
       const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
         await writeAtomicAnswer(logFolder, params.requestId, {
           op: 'ai-status',
           ok: true,
-          runs: [sampleRun({ runId: 'ai-run-blank', kind: 'task', status: 'running', taskId: '   ' })],
+          runs: [sampleRun({ runId: 'ai-run-bad', kind: 'task', status: 'running', taskId: '../escape' })],
         });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-blank', timer: true }, NOW));
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-bad', timer: true }, NOW));
 
       expect(run.exitCode).toBe(1);
       expect(run.body).toMatchObject({ success: false, code: 'io_error' });
+      expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
+    });
+
+    it.each(['task', 'session'] as const)('--run <runId> --timer: a %s run with a taskId (a goal session) stops that task timer with taskId and runId', async kind => {
+      const goalTask = { taskId: 'tc-task-goal-001', path: 'TaskChute/Task/Goal talk.md', name: 'Goal talk' };
+      const goalTimer = { ...goalTask, instanceId: 'goal-inst-1', startedAt: '2026-12-14T01:00:00.000Z' };
+      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+        if (params.op === 'ai-status') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'ai-status',
+            ok: true,
+            runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
+            timers: [goalTimer],
+          });
+        } else if (params.op === 'stop-timer') {
+          await writeAtomicAnswer(logFolder, params.requestId, {
+            op: 'stop-timer',
+            ok: true,
+            task: goalTask,
+            runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
+            timers: [goalTimer],
+          });
+        }
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-goal', timer: true }, NOW));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({
+        success: true,
+        op: 'stop-timer',
+        taskId: goalTask.taskId,
+        runId: 'ai-run-goal',
+        alreadyStopped: false,
+        reason: null,
+        timers: [goalTimer],
+      });
+      expect(dispatcher.dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
+        ['ai-status', undefined, undefined],
+        ['stop-timer', goalTask.taskId, 'ai-run-goal'],
+      ]);
+    });
+
+    it('--run <runId> --timer: a goal session whose CLI ended is already stopped and leaves the reopened session timer running', async () => {
+      const goalTask = { taskId: 'tc-task-goal-001', path: 'TaskChute/Task/Goal talk.md', name: 'Goal talk' };
+      const shellRun = sampleRun({
+        runId: 'ai-run-shell',
+        status: 'running',
+        taskId: goalTask.taskId,
+        taskPath: goalTask.path,
+        cliEndedAt: '2026-12-14T01:05:00.000Z',
+      });
+      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+        await writeAtomicAnswer(logFolder, params.requestId, {
+          op: 'ai-status',
+          ok: true,
+          runs: [
+            shellRun,
+            sampleRun({ runId: 'ai-run-reopened', status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null }),
+          ],
+          timers: [{ ...goalTask, instanceId: 'goal-inst-2', startedAt: '2026-12-14T01:06:00.000Z' }],
+        });
+      });
+
+      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-shell', timer: true }, NOW));
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toMatchObject({
+        success: true,
+        op: 'stop-timer',
+        taskId: goalTask.taskId,
+        runId: 'ai-run-shell',
+        alreadyStopped: true,
+        reason: 'not_running',
+        runs: [shellRun],
+        timers: [],
+      });
       expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
     });
 
