@@ -164,3 +164,58 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect((await box.today(NOW)).exitCode).toBeUndefined();
   });
 });
+
+describe('tco show and tco ai schedule when the month of done runs cannot be read (LEV-625)', () => {
+  const box = new ExecutionSandbox();
+  const AI = { id: 'tc-task-ai-625', path: 'TaskChute/Task/ai-625.md' };
+  const aiNote = `---\ntaskId: "${AI.id}"\ntarget_date: "${DAY}"\ntitle: Digest\nai_task: true\nai_task_host: claude\ntags:\n  - task\n---\n`;
+  const states = (body: Record<string, unknown>): unknown[] => (body.instances as Array<{ state: unknown }>).map(row => row.state);
+  const cutShort = async (): Promise<void> => box.write(snapshotOf(DAY), (await box.readText(snapshotOf(DAY))).slice(0, -1));
+
+  beforeEach(async () => {
+    await box.setUp();
+    if (homedir() !== box.home) throw new Error(`HOME is not the sandbox: ${homedir()}`);
+    await box.write(AI.path, aiNote);
+    await box.write(snapshotOf(DAY), logOf(DAY, run(DAY), run(DAY, AI.id, AI.path)));
+  });
+  afterEach(() => box.tearDown());
+
+  it('does not show a done run as not done when the task is given by its taskId', async () => {
+    expect(states((await box.show(DAILY, NOW)).body)).toEqual(['done']);
+    await cutShort();
+    const before = await box.files();
+
+    expect(await box.show(DAILY, NOW)).toEqual(broken(DAY));
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('does not show the running task without its done runs when it is given as running', async () => {
+    await box.write(snapshotOf(DAY), logOf(DAY));
+    expect((await box.start(AI.id, NOW, undefined, undefined, true)).exitCode).toBeUndefined();
+    expect(states((await box.show('running', NOW)).body)).toEqual(['running']);
+    await cutShort();
+    const before = await box.files();
+
+    expect(await box.show('running', NOW)).toEqual(broken(DAY));
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('does not schedule an AI task that has run today', async () => {
+    const refused = { exitCode: 1, body: { success: false, code: 'conflict', error: 'Digest already has a run today; the plugin starts a scheduled AI task once a day.' } };
+    expect(await box.aiSchedule(AI.id, NOW, '18:00')).toEqual(refused);
+    await cutShort();
+    const before = await box.files();
+
+    expect(await box.aiSchedule(AI.id, NOW, '18:00')).toEqual(broken(DAY));
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('reads only the month of the day it shows or schedules for', async () => {
+    await cutShort();
+
+    expect(await box.show(DAILY, NOW, '2026-01-15')).toMatchObject({ exitCode: undefined, body: { success: true, date: '2026-01-15', instances: [] } });
+    expect(await box.aiSchedule(AI.id, at('2026-03-01', '08:00:00'), '18:00')).toMatchObject({
+      exitCode: undefined, body: { success: true, date: '2026-03-01', scheduledTime: '18:00', changed: true },
+    });
+  });
+});
