@@ -65,6 +65,18 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
     expect(await stderr()).toBe(one('ai-run-failed'));
   });
 
+  it('names a run the ledger lists as running whose CLI ended, as it is at work no more (LEV-607)', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await reported('ai-run-new', time('2026-02-26', '09:40:00'));
+    const start = time('2026-02-26', '08:00:00');
+    placeLedger(box.vault, composeLedger(time('2026-02-26', '09:45:00'), [
+      { ...ledgerRun(RUN, TASK, start), cliEndedAt: time('2026-02-26', '09:30:00') },
+      ledgerRun('ai-run-new', TASK, time('2026-02-26', '09:35:00')),
+    ]));
+
+    expect(await stderr()).toBe(one(RUN));
+  });
+
   it('keeps to the month, the day and the task asked for', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
     await reported('ai-run-yesterday', time('2026-02-25', '09:00:00'));

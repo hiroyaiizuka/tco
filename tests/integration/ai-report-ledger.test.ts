@@ -197,6 +197,37 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
     });
   });
 
+  describe('a run whose CLI ended, still running in the ledger until its tab is closed (LEV-607)', () => {
+    const cliEnded = { ...ledgerRun(RUN, TASK, time('01:00:00')), cliEndedAt: time('01:30:00') };
+
+    it('is refused once a new run of the task is at work, which is named as the current run', async () => {
+      ledger(cliEnded, ledgerRun(NEWER, TASK, time('02:00:00')));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+      expect(body.error).toBe(`${RUN} is not the current run of digest: a newer run of the task, ${NEWER}, is in the run ledger ${ledgerPath}. Nothing was written.`);
+    });
+
+    it('leaves the new run at work to be taken as the newest, without a warning', async () => {
+      ledger(cliEnded, ledgerRun(NEWER, TASK, time('02:00:00')));
+
+      const { body } = await report({ run: NEWER });
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: NEWER });
+      expect(body).not.toHaveProperty('warning');
+    });
+
+    it('is taken while no new run of the task began, without a warning', async () => {
+      ledger(cliEnded);
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
+    });
+  });
+
   describe('the order of the answers, as before the ledger', () => {
     const stopped = () => ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:00'), log: 'saved' }));
     const reported = (outcome: string) => box.write(REPORT, JSON.stringify({ schemaVersion: 1, runId: RUN, taskId: TASK, outcome, summary: DONE.summary, reportedAt: time('01:02:00') }));

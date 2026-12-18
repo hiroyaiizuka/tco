@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
-import { parseRunLedger, RunLedgerService, standingInLedger, type LedgerRun } from '../../src/services/RunLedgerService';
+import { CLI_ENDED_AT_KEY, endedAtOf, parseRunLedger, RunLedgerService, standingInLedger, type LedgerRun } from '../../src/services/RunLedgerService';
 import { runLedgerFile, runLedgerFolder } from '../../src/utils/security';
 import { composeLedger, ledgerRun } from '../runLedger';
 
@@ -54,6 +54,16 @@ describe('reading the run ledger', () => {
     expect(text).toContain('"endsWithProcess":true');
 
     expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [run] });
+  });
+
+  it('reads when the CLI of a run ended, and ends the run then; a time not as the plugin writes it is not read (LEV-607)', () => {
+    const going = ledgerRun('ai-run-2', 'tc-task-a', AT);
+    const cliEnded = { ...going, cliEndedAt: END };
+    const text = composeLedger(END, [cliEnded, { ...going, runId: 'ai-run-odd', cliEndedAt: 'soon' } as LedgerRun]);
+    expect(text).toContain(`"${CLI_ENDED_AT_KEY}":"${END}"`);
+
+    expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [cliEnded, { ...going, runId: 'ai-run-odd' }] });
+    expect([going, cliEnded, { ...run, cliEndedAt: AT }].map(endedAtOf)).toEqual([null, END, END]);
   });
 
   it.each([

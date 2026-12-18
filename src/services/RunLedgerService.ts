@@ -13,6 +13,12 @@ import { runLedgerFile } from '../utils/security.js';
 /** The one version of the ledger's form this tco reads. */
 export const RUN_LEDGER_SCHEMA_VERSION = 1;
 
+/**
+ * The key of the time the AI's CLI ended (LEV-607). A conversation keeps its run `running` until its tab is closed,
+ * but the plugin counts it at work no more from then, and may start another run of the task.
+ */
+export const CLI_ENDED_AT_KEY = 'cliEndedAt';
+
 /** The plugin keeps a week of runs, some kilobytes: a file larger than this is no ledger it wrote. */
 const MAX_LEDGER_BYTES = 8 * 1024 * 1024;
 
@@ -34,6 +40,13 @@ export interface LedgerRun {
   endedAt: string | null;
   /** Null until the run ended; then `saving`, `saved`, `failed` or `none`, as its log note goes. */
   log: string | null;
+  /** When its CLI ended (CLI_ENDED_AT_KEY), if the ledger says so. */
+  cliEndedAt?: string;
+}
+
+/** When the run ended: at `endedAt`, or when its CLI did though the ledger still says it is `running`. */
+export function endedAtOf(run: LedgerRun): string | null {
+  return run.endedAt ?? run.cliEndedAt ?? null;
 }
 
 /** What tco found where the ledger is to be. Only `read` tells anything of the runs. */
@@ -63,7 +76,8 @@ function runOf(value: unknown): LedgerRun | null {
   const { runId, taskId, mode, status, startedAt, endedAt, log } = value;
   if (!isText(runId) || runId === '' || !isNullOr(taskId, isText) || !isText(mode) || !isText(status)) return null;
   if (!isNullOr(startedAt, isTime) || !isNullOr(endedAt, isTime) || !isNullOr(log, isText)) return null;
-  return { runId, taskId, mode, status, startedAt, endedAt, log };
+  const cliEndedAt = value[CLI_ENDED_AT_KEY];
+  return { runId, taskId, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
 }
 
 /** The ledger in `text`, as the plugin's `parseLedger` reads it, but for values it does not know yet. */

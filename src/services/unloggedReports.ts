@@ -1,6 +1,6 @@
 import type { VaultService } from './VaultService.js';
 import { monthFolders, type AiRunLogService } from './AiRunLogService.js';
-import type { RunLedgerService } from './RunLedgerService.js';
+import { endedAtOf, type RunLedgerService } from './RunLedgerService.js';
 import { readAiReport, type AiRunReport } from './aiRunReport.js';
 import { formatDate, getMonthKeyFromDate } from '../utils/date.js';
 
@@ -24,7 +24,8 @@ interface UnloggedServices {
 
 /**
  * The reports in scope whose run has no log, newest first: `tco ai logs` lists runs by their logs, so it shows none of
- * them. A run the ledger lists as still at work, or still saving its log, is left out: its log is to come.
+ * them. A run the ledger lists as still at work, or still saving its log, is left out: its log is to come. One whose CLI
+ * ended is not at work (endedAtOf).
  *
  * The plugin moves a log to the trash once it was last written longer ago than `retentionDays` (0 or less keeps them
  * all). A log is written when its run ends, after the run's report, so only a report made within that time is sure to
@@ -61,7 +62,7 @@ export async function unloggedReports(
 
   // The ledger first: a run that ends while the logs are read is then at work in it, or its log is found.
   const ledger = await runLedgerService.read();
-  const going = new Set(ledger.kind === 'read' ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
+  const going = new Set(ledger.kind === 'read' ? ledger.runs.filter(run => endedAtOf(run) === null || run.log === 'saving').map(run => run.runId) : []);
   const unfound = new Set(reports.map(({ report }) => report.runId).filter(runId => !going.has(runId)));
   for (const month of await monthFolders(vault, logsPath)) {
     if (unfound.size === 0) break;
