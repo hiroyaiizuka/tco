@@ -29,7 +29,7 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
       'status: succeeded', `run_id: "${runId}"`, `started_at: "${startedAt}"`, '---', ''].join('\n'));
   const stderr = async (options: Partial<AiLogsOptions> = {}): Promise<string> =>
     (await box.text(services => aiLogsCommand(services, { json: true, ...options }, NOW))).stderr;
-  const one = (runId: string): string => `Note: no AI run log has the run_id of the report ${LOGS}/${runId}.report.json, so its run is not listed.`;
+  const one = (runId: string): string => `Note: no AI run log has the run_id of the report ${LOGS}/${runId}.report.json, so no run listed shows it.`;
 
   it('says so in one line on stderr, also with --json, and lists the runs as before', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
@@ -39,11 +39,13 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
     expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stderr).toBe(one(RUN));
   });
 
-  it('says nothing of a report whose run is logged, in its month or the one before', async () => {
+  it('says nothing of a report whose run is logged, in its month or any before', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
     await logged('2026-02', RUN, time('2026-02-26', '08:00:00'));
     await reported('ai-run-from-january', time('2026-02-01', '09:00:00'));
     await logged('2026-01', 'ai-run-from-january', time('2026-01-31', '23:00:00'));
+    await reported('ai-run-from-december', time('2026-02-02', '09:00:00'));
+    await logged('2025-12', 'ai-run-from-december', time('2025-12-31', '23:00:00'));
 
     expect(await stderr()).toBe('');
   });
@@ -77,13 +79,16 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
   it('counts them all, and names three, newest first', async () => {
     for (const [i, clock] of ['09:01:00', '09:04:00', '09:02:00', '09:03:00'].entries()) await reported(`ai-run-${i}`, time('2026-02-26', clock));
 
-    expect(await stderr()).toBe('Note: no AI run log has the run_id of 4 reports, so their runs are not listed: ' +
+    expect(await stderr()).toBe('Note: no AI run log has the run_id of 4 reports, so no run listed shows them: ' +
       `${LOGS}/ai-run-1.report.json, ${LOGS}/ai-run-3.report.json, ${LOGS}/ai-run-2.report.json and 1 more.`);
   });
 
-  it('leaves out a file that is no report of its name', async () => {
-    await box.write(`${LOGS}/ai-run-x.report.json`, JSON.stringify({ schemaVersion: 1, runId: 'ai-run-y', taskId: TASK, outcome: 'succeeded', summary: 'done', reportedAt: time('2026-02-26', '09:00:00') }));
+  it('leaves out a file that is no report of its name, and one in a sub folder', async () => {
+    const report = (runId: string): string =>
+      JSON.stringify({ schemaVersion: 1, runId, taskId: TASK, outcome: 'succeeded', summary: 'done', reportedAt: time('2026-02-26', '09:00:00') });
+    await box.write(`${LOGS}/ai-run-x.report.json`, report('ai-run-y'));
     await box.write(`${LOGS}/notes.json`, '{}');
+    await box.write(`${LOGS}/2026-02/ai-run-z.report.json`, report('ai-run-z'));
 
     expect(await stderr()).toBe('');
   });

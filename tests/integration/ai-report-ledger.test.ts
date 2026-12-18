@@ -116,15 +116,42 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect(body).not.toHaveProperty('warning');
     });
 
-    it('names no current run when a log has one newer that the ledger does not list, as another computer\'s', async () => {
+    it('names as the current run one another computer logged after the ledger\'s newest, by the time each started', async () => {
       await log('own', RUN, 'stopped', '01:00:00');
       await log('elsewhere', 'ai-run-elsewhere', 'succeeded', '03:00:00');
       ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:00'), log: 'saved' }), ledgerRun(NEWER, TASK, time('02:00:00')));
 
-      expect(stale(await nothingWritten(() => report()))).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
-
-      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:00'), log: 'saved' }));
       expect(stale(await nothingWritten(() => report()))).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: 'ai-run-elsewhere' });
+
+      await log('elsewhere', 'ai-run-elsewhere', 'succeeded', '01:30:00');
+      expect(stale(await nothingWritten(() => report()))).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+    });
+
+    it('names no current run when a log of the task cannot be read', async () => {
+      await box.write(`${MONTH}/broken.md`, '---\nstatus: [\n---\n');
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun(NEWER, TASK, time('02:00:00')));
+
+      expect(stale(await nothingWritten(() => report()))).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: null });
+    });
+
+    it('refuses a run it does not list, still going, when it lists a run of the task that started after its log\'s start', async () => {
+      await log('own', RUN, 'succeeded', '01:00:00');
+      ledger(ledgerRun(NEWER, TASK, time('02:00:00')));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+      expect(body.error).toBe(`${RUN} is not the current run of digest: a newer run of the task, ${NEWER}, is in the run ledger ${ledgerPath}. Nothing was written.`);
+    });
+
+    it('refuses a run it lists as at work when another computer logged a run of the task that started after it', async () => {
+      await log('elsewhere', 'ai-run-elsewhere', 'succeeded', '02:00:00');
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: 'ai-run-elsewhere' });
+      expect(body.error).toBe(`${RUN} is not the current run of digest: a newer run of the task is logged in ${MONTH}/elsewhere.md. Nothing was written.`);
     });
 
     it('names the ledger\'s newest when the logs name it too', async () => {

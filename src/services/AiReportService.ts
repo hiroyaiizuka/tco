@@ -5,7 +5,7 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { standingOf, type RunTask } from './aiRunHistory.js';
 import type { RunLedgerService } from './RunLedgerService.js';
-import { reportStanding } from './reportStanding.js';
+import { ledgerStarts, reportStanding } from './reportStanding.js';
 import {
   aiReportPath, aiReportText, isReportRunId, isSameContent, readAiReport,
   type AiReportContent, type AiReportOutcome, type AiRunReport,
@@ -139,8 +139,9 @@ export class AiReportService {
     }
     const { vault, pathService, frontmatterService } = this;
     // Read again on every look, the one under the lock too: a run may have begun meanwhile.
-    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId);
-    const standing = reportStanding(logs, await this.ledger.read(), task.taskId, runId);
+    const ledger = await this.ledger.read();
+    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId, ledgerStarts(ledger, task.taskId, runId));
+    const standing = reportStanding(logs, ledger, task.taskId, runId);
     if (standing.kind === 'other-task') throw otherTask(runId, task, standing.because);
     if (before) {
       if (isSameContent(before, content)) return { kind: 'settled', result: { title, report: before, changed: false, reportPath } };

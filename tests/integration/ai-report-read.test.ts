@@ -94,7 +94,7 @@ describe('the report of a run in tco show and tco ai logs', () => {
 
     await log('090000', {});
     await box.write(REPORT, reportOf());
-    expect(await read()).toEqual({ show: { runId: null, ...NONE }, logs: [{ runId: null, ...NONE }], warnings: [`Note: no AI run log has the run_id of the report ${REPORT}, so its run is not listed.`] });
+    expect(await read()).toEqual({ show: { runId: null, ...NONE }, logs: [{ runId: null, ...NONE }], warnings: [`Note: no AI run log has the run_id of the report ${REPORT}, so no run listed shows it.`] });
   });
 
   it.each([
@@ -216,7 +216,7 @@ describe('the report of a run in tco show and tco ai logs', () => {
     await log('090000', { run: `../Logs/${RUN}` });
     await box.write(REPORT, reportOf());
 
-    expect(await read()).toEqual({ show: { runId: `../Logs/${RUN}`, ...NONE }, logs: [{ runId: `../Logs/${RUN}`, ...NONE }], warnings: [`Note: no AI run log has the run_id of the report ${REPORT}, so its run is not listed.`] });
+    expect(await read()).toEqual({ show: { runId: `../Logs/${RUN}`, ...NONE }, logs: [{ runId: `../Logs/${RUN}`, ...NONE }], warnings: [`Note: no AI run log has the run_id of the report ${REPORT}, so no run listed shows it.`] });
   });
 
   it('is in the human output of both', async () => {
