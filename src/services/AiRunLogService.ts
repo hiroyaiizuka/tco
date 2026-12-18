@@ -118,7 +118,7 @@ export async function monthFolders(vault: Pick<VaultService, 'listFolders'>, log
 }
 
 /** The notes right in a month folder, where the plugin writes its logs (a subfolder is not read). */
-async function monthLogFiles(vault: VaultService, logsPath: string, month: string): Promise<string[]> {
+export async function monthLogFiles(vault: VaultService, logsPath: string, month: string): Promise<string[]> {
   return vault.listMarkdownFiles(`${logsPath}/${month}`, { recursive: false });
 }
 
@@ -221,6 +221,11 @@ export class AiRunLogService {
       // A log not named after the note is not its run in --task (isLogOf), so it has no taskId either.
       return filePath === null || !logFileName(taskNoteName(filePath).normalize('NFC')).test(logFileNameOf(run.logPath)) ? null : taskIdAt(filePath);
     }));
+  }
+
+  /** The run the log note at `logPath` tells of; null when its frontmatter does not parse or has no `started_at` date. */
+  async entryAt(logPath: string): Promise<AiRunLogEntry | null> {
+    return (await this.readLog(logPath)).entry;
   }
 
   private async readLog(logPath: string): Promise<ReadLog> {

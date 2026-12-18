@@ -21,6 +21,12 @@ export const RUN_LEDGER_SCHEMA_VERSION = 1;
 export const CLI_ENDED_AT_KEY = 'cliEndedAt';
 
 /**
+ * The key the plugin sets to true on a run whose AI process is its work (LEV-607, a talk with the AI in a terminal):
+ * that run ends when the CLI does, whatever it reported before.
+ */
+export const ENDS_WITH_PROCESS_KEY = 'endsWithProcess';
+
+/**
  * The plugin writes the ledger every 30 s (BEAT_MS) while a run is not settled. One quiet for longer than this may be
  * from a plugin at work no more (LEV-538: Obsidian quit, AI tasks turned off, an older version): what it says of runs
  * at work is no longer known to be so.
@@ -58,6 +64,8 @@ export interface LedgerRun {
   log: string | null;
   /** When its CLI ended (CLI_ENDED_AT_KEY), if the ledger says so. */
   cliEndedAt?: string;
+  /** ENDS_WITH_PROCESS_KEY, when the ledger says so. */
+  endsWithProcess?: true;
 }
 
 /** When the run ended: at `endedAt`, or when its CLI did though the ledger still says it is `running` (LEV-607). */
@@ -96,7 +104,11 @@ function runOf(value: unknown): LedgerRun | null {
   const cliEndedAt = value[CLI_ENDED_AT_KEY];
   // A blank taskId is none, as tco reads one in a note (ownersAmong).
   const task = taskId === null || taskId.trim() === '' ? null : taskId;
-  return { runId, taskId: task, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
+  return {
+    runId, taskId: task, mode, status, startedAt, endedAt, log,
+    ...(isTime(cliEndedAt) ? { cliEndedAt } : {}),
+    ...(value[ENDS_WITH_PROCESS_KEY] === true ? { endsWithProcess: true as const } : {}),
+  };
 }
 
 /** The ledger in `text`, as the plugin's `parseLedger` reads it, but for values it does not know yet. */

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import { join } from 'node:path';
-import { CLI_ENDED_AT_KEY, endedAtOf, parseRunLedger, RunLedgerService, standingInLedger, type LedgerRun } from '../../src/services/RunLedgerService';
+import { CLI_ENDED_AT_KEY, endedAtOf, ENDS_WITH_PROCESS_KEY, parseRunLedger, RunLedgerService, standingInLedger, type LedgerRun } from '../../src/services/RunLedgerService';
 import { runLedgerFile, runLedgerFolder } from '../../src/utils/security';
 import { composeLedger, ledgerRun } from '../runLedger';
 
@@ -53,11 +53,20 @@ describe('reading the run ledger', () => {
     expect(parseRunLedger(composeLedger(END, [{ ...run, taskId: ' ' }]))).toEqual({ kind: 'read', updatedAt: END, runs: [{ ...run, taskId: null }] });
   });
 
-  it('reads a run with a key it does not know, as the plugin adds endsWithProcess (LEV-607)', () => {
-    const text = composeLedger(END, [{ ...run, endsWithProcess: true } as LedgerRun]);
-    expect(text).toContain('"endsWithProcess":true');
+  it('reads a run with a key it does not know, as the plugin may add one', () => {
+    const text = composeLedger(END, [{ ...run, pid: 4242 } as LedgerRun]);
+    expect(text).toContain('"pid":4242');
 
     expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [run] });
+  });
+
+  it('reads a run that ends with its process (LEV-607), and only true as so', () => {
+    const marked = (value: unknown): string => composeLedger(END, [{ ...run, [ENDS_WITH_PROCESS_KEY]: value } as LedgerRun]);
+    expect(marked(true)).toContain('"endsWithProcess":true');
+
+    expect(parseRunLedger(marked(true))).toEqual({ kind: 'read', updatedAt: END, runs: [{ ...run, endsWithProcess: true }] });
+    expect([false, 'true', 1, null].map(value => parseRunLedger(marked(value))))
+      .toEqual(Array(4).fill({ kind: 'read', updatedAt: END, runs: [run] }));
   });
 
   it('reads when the CLI of a run ended, and ends the run then (LEV-607)', () => {
