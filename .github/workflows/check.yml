@@ -73,6 +73,8 @@ jobs:
           file=$(npm pack --json --pack-destination "$RUNNER_TEMP" | node -p 'JSON.parse(require("fs").readFileSync(0, "utf8"))[0].filename')
           echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "tarball=$RUNNER_TEMP\\$file" >> "$GITHUB_OUTPUT"
+          # 実機で試す人に渡す tgz と同じ物かを、この値と見比べられるように出す
+          sha256sum "$RUNNER_TEMP/$file"
       - name: Windows PowerShell 5.1
         if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
         shell: powershell

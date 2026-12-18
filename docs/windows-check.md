@@ -2,11 +2,11 @@
 
 講座（2026-12-23）の受講生が Windows で「Node.js を入れる → tco を入れる → `tco init` → `tco doctor` → Claude Code に頼む」まで詰まらずに進めるかを、Windows 11 の実機で確かめるための台本です。受講生と同じ順に並べてあります。上から順に、コマンドをコピーして貼り、Enter を押してください。
 
-- かかる時間は 60〜80 分くらいです（OneDrive の手順 10 を除くと 50〜60 分）。
+- かかる時間は 80〜90 分くらいです（OneDrive の手順 10 を除くと 70〜80 分）。
 - 結果は、いちばん下の「結果の表」に ○・×・― で書き込みます。× の時は、画面のスクリーンショットと、出た文字（コピーできれば文字のまま）を添えてください。
-- 打つ場所は 2 つあります。**PowerShell**（スタートメニューで「PowerShell」と打って出る「Windows PowerShell」。管理者ではなく普通に開く）と **Git Bash**（Git for Windows に入っている）。Git for Windows が無い PC では、Git Bash の列は ― にしてください。
-- コマンドの塊に「PowerShell」「Git Bash」と書いてある時は、その窓で打ちます。書いていない物は、どちらで打っても同じです。
-- 手順 1 で PowerShell の `npm -v` が止まった人は、PowerShell を開き直すたびに、手順 1 の `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` を先に打ちます（手順 2 で止まるのを見る時と、手順 9 を除く）。
+- 打つ場所は 3 つあります。**PowerShell**（スタートメニューで「PowerShell」と打って出る「Windows PowerShell」。管理者ではなく普通に開く）、**Git Bash**（Git for Windows に入っている）、**コマンドプロンプト**（README が受講生に案内している場所。手順 1・2・4・5 だけ）。Git for Windows が無い PC では、Git Bash の列は ― にしてください。
+- コマンドのブロックに「PowerShell」「Git Bash」「コマンドプロンプト」と書いてある時は、そのウィンドウで打ちます。
+- 手順 1 で PowerShell の `npm -v` が止まった人は、PowerShell を開き直すたびに、手順 1 の `Set-ExecutionPolicy -Scope Process RemoteSigned -Force` を先に打ちます（手順 2 で止まるのを見る時を除く）。
 
 ## 守ること
 
@@ -23,11 +23,12 @@
 | PowerShell の実行ポリシー | 新しい Windows の既定（Restricted）では、npm が作る `npm.ps1`・`tco.ps1` が「スクリプトの実行が無効」で止まる | 手順 1 の `npm -v`、手順 2 の `tco --version`・`tco.cmd --version`、手順 9 の PowerShell ツール |
 | 日本語の文字化け | tco は UTF-8 で出す。PowerShell が出力を受け取る時は、コンソールの文字コード（日本語の Windows では Shift_JIS）で読むので化けることがある | 手順 5 の最後の 1 行、手順 9 の PowerShell ツール |
 | Git Bash のパス | `/c/Users/...` の形のパスが渡る | 手順 4 の Git Bash（`/c/...` と `C:/...` の両方） |
+| コマンドプロンプト | README は Windows の受講生にコマンドプロンプトで打つよう案内している。ここでは `tco.cmd` が動く | 手順 1・2・4・5 のコマンドプロンプト |
 | ファイルの置き換え | tco は一時ファイルを書いてから置き換える。ウイルス対策や OneDrive がファイルをつかんでいると、`EPERM`・`EBUSY` で止まることがある。tco はやり直さない | 手順 7 のくり返し、手順 10 |
-| OneDrive | 「ドキュメント」が OneDrive に入っている人が多い。クラウドにだけあるファイルもある | 手順 10 |
+| OneDrive | 「ドキュメント」が OneDrive に入っている人が多い。クラウドにだけあるファイルもある | 手順 10（「空き領域を増やす」でクラウドにだけ置いたノートも読む） |
 | 改行 | Windows のエディタで書いたノートは改行が CRLF のことがある | 手順 8 の後の「CRLF のノート」 |
 | パスの名前 | ユーザー名や Vault の名前に日本語・空白が入る | 手順 3〜8（Vault の名前 `tco 確認 Vault`） |
-| 長い出力 | `--json` の出力が長いと、受け取る側で途中で切れることがある | 手順 9（41 個のタスク） |
+| 長い出力 | `--json` の出力が長いと、受け取る側で途中で切れることがある | 手順 9（41 個、Git Bash が無い PC では 37 個のタスク） |
 
 ## 手順 0. 始める前に（5 分）
 
@@ -49,10 +50,12 @@ Get-ExecutionPolicy -List
 [Environment]::GetFolderPath('MyDocuments')
 $env:USERNAME
 Test-Path "$HOME\.tcorc"
+Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら先に知らせてください。
+- `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
 Rename-Item "$HOME\.tcorc" .tcorc.before-check
@@ -62,7 +65,7 @@ Rename-Item "$HOME\.tcorc" .tcorc.before-check
 
 1. <https://nodejs.org/ja> から LTS（推奨版）の Windows Installer（`.msi`）を入れます。途中の選択はすべて既定のまま進めます。もう入っている人は入れ直しません（版だけ書きます）。
 2. 開いていた PowerShell と Git Bash を、全部閉じてから開き直します（開き直さないと `node` が見つかりません）。
-3. PowerShell と Git Bash の両方で打ちます。
+3. PowerShell・Git Bash・コマンドプロンプトの 3 つで打ちます。
 
 ```bash
 node -v
@@ -72,13 +75,13 @@ npm -v
 確かめる所：
 
 - `node -v` が `v18` 以上を出す。
-- PowerShell の `npm -v` が「このシステムではスクリプトの実行が無効になっているため、ファイル ...\npm.ps1 を読み込むことができません」で止まるか。**止まったら、その文をそのまま「結果の表」に写してから**、次の 1 行を打ち、`npm -v` をもう一度打ちます。この 1 行は、今の PowerShell の窓の中だけでスクリプトを動かせるようにします。PC の設定は変えません（手順 9 で、受講生と同じ既定の設定のまま Claude Code が tco を打つところを見るためです）。PowerShell を閉じて開き直した時は、もう一度打ちます。
+- PowerShell の `npm -v` が「このシステムではスクリプトの実行が無効になっているため、ファイル ...\npm.ps1 を読み込むことができません」で止まるか。**止まったら、その文をそのまま「結果の表」に写してから**、次の 1 行を打ち、`npm -v` をもう一度打ちます。この 1 行は、今の PowerShell のウィンドウの中だけでスクリプトを動かせるようにします。PC の設定は変えません（手順 9 で、受講生と同じ既定の設定のまま Claude Code が tco を打つところを見るためです）。PowerShell を閉じて開き直した時は、もう一度打ちます。
 
 ```powershell
 Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 ```
 
-## 手順 2. tco を入れる（5 分）
+## 手順 2. tco を入れる（8 分）
 
 PowerShell：
 
@@ -101,6 +104,14 @@ tco --help
 which tco
 ```
 
+コマンドプロンプト（入れ直さずに、入った tco を打ちます）：
+
+```bat
+tco --version
+tco --help
+where tco
+```
+
 確かめる所：
 
 - `tco --version` が `0.1.0`、`tco --help` が `Usage: tco` で始まる説明を出す。
@@ -115,7 +126,7 @@ which tco
 4. TaskChute の画面で、今日のタスクを 2 つ（例：`朝のメール`・`資料を読む`）、プロジェクトを 1 つ（例：`講座の準備`）、ゴールを 1 つ（例：`講座を成功させる`）作ります。`資料を読む` をゴールにつなぎます。
 5. エクスプローラーで Vault のフォルダを開き、`TaskChute\Tasks` と `TaskChute\Logs` があることを見ます（新しい Vault なので、名前は複数形です）。
 
-## 手順 4. `tco init` → `tco doctor`（5 分）
+## 手順 4. `tco init` → `tco doctor`（8 分）
 
 エクスプローラーで Vault のフォルダを開き、アドレス欄のパスをコピーします。以下の `C:\Users\<名前>\tco 確認 Vault` は、コピーしたパスに置き換えて打ちます。
 
@@ -127,13 +138,20 @@ tco doctor
 tco doctor --json
 ```
 
-Git Bash（同じ Vault を、パスの 2 つの書き方で指します）：
+Git Bash（同じ Vault を、パスの 2 つの書き方で指します。`/c/...` の形は、コピーしたパスの `C:\` を `/c/` に、残りの `\` を `/` に変えた物です）：
 
 ```bash
 tco init "/c/Users/<名前>/tco 確認 Vault"
 tco doctor --json
 tco init "C:/Users/<名前>/tco 確認 Vault"
 tco doctor --json
+```
+
+コマンドプロンプト：
+
+```bat
+tco init "C:\Users\<名前>\tco 確認 Vault"
+tco doctor
 ```
 
 確かめる所：
@@ -145,7 +163,7 @@ tco doctor --json
 
 ## 手順 5. `tco list`（5 分）
 
-PowerShell と Git Bash の両方で打ちます。
+PowerShell・Git Bash・コマンドプロンプトの 3 つで打ちます。
 
 ```bash
 tco list
@@ -161,7 +179,7 @@ tco list --json | Out-String | ConvertFrom-Json | Select-Object -ExpandProperty 
 確かめる所：
 
 - `朝のメール`・`資料を読む` が化けずに出る。
-- PowerShell の最後の 1 行で名前が化けた時は、化けた様子を写してから、次の 1 行を打ってもう一度最後の 1 行を打ち、直るかを書きます。
+- PowerShell の最後の 1 行で名前が化けた時や、エラーになった時は、その様子を写してから、次の 1 行を打ってもう一度最後の 1 行を打ち、直るかを書きます。
 
 ```powershell
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -255,20 +273,20 @@ tco edit "title:改行 CRLF" --estimate 15
 ## 手順 9. Claude Code に頼む（15 分）
 
 1. README の「Claude Code に使い方を教える」のとおり、`~/.claude/skills/tco/SKILL.md` を作ります。README の該当のブロックを Claude Code に貼り、「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼みます（[README の「Claude Code に使い方を教える」](https://github.com/hiroyaiizuka/tco/blob/main/README.md#claude-code-に使い方を教える)）。
-2. 30 件以上のタスクで長い出力も見るため、PowerShell で次の 1 行を打ってタスクを 30 個足します（1〜2 分かかります）。
+2. 30 件以上のタスクで長い出力も見るため、手順 8 まで使った PowerShell のウィンドウで、次の 1 行を打ってタスクを 30 個足します（1〜2 分かかります）。
 
    ```powershell
    1..30 | ForEach-Object { tco add "長い一覧 $_" }
    ```
 
-3. PowerShell で `cd ~` してから `claude` で Claude Code を開き、次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
+3. PowerShell を新しく開き、`cd ~` してから `claude` で Claude Code を開いて、次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
    - 「今日のタスクを見て」
-   - 「tco list --json を PowerShell ツールで打って、今日のタスクの数と、名前が『長い一覧』で始まるタスクの数を数えて」（Git for Windows がある PC では、Claude Code は普段 Git Bash で打ちます。PowerShell で受けた時を見るため、ツールを名指しします）
+   - 「tco list --json を PowerShell ツールで打って、今日のタスクの数と、名前が『長い一覧』で始まるタスクの数を数えて」（どちらのツールを使うかは Claude Code が決めます。PowerShell で受けた時を必ず見るため、ツールを名指しします）
    - 「tco list --json を Bash ツールで打って、同じく数えて」（Git for Windows が無い PC では ―）
-4. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったか、止まった時に Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）を書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、受講生と同じ条件です。
-5. 数が合うかを見ます。今日のタスクは、手順 3 の 2 つ・手順 6 の 2 つ・手順 7 のくり返し 6 つ・CRLF のノート 1 つ・長い一覧 30 個で、41 個です（タスクを足し引きした時は、その分を足し引きします）。
+4. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったかを書きます。Claude Code の公式文書には、PowerShell ツールは実行ポリシーを Bypass にして PowerShell を起動するとあるので、止まらないはずです。止まった時は、Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）も書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、受講生と同じ条件です。
+5. 数が合うかを見ます。今日のタスクは、手順 3 の 2 つ・手順 6 の 2 つ・手順 7 のくり返し 6 つ・CRLF のノート 1 つ・長い一覧 30 個で、41 個です。Git Bash が無い PC では、手順 6・7 の Git Bash の分（4 つ）が無いので 37 個です（タスクを足し引きした時は、その分を足し引きします）。
 
-## 手順 10. OneDrive の中の Vault（10 分）
+## 手順 10. OneDrive の中の Vault（12 分）
 
 手順 0 で `MyDocuments` が OneDrive の下だった人だけです。そうでない人は「結果の表」を ― にします。
 
@@ -285,7 +303,14 @@ tco stop "title:OneDrive テスト" --comment "OneDrive の中で止めた"
 1..3 | ForEach-Object { tco add "OneDrive くり返し $_"; tco start "title:OneDrive くり返し $_"; tco stop "title:OneDrive くり返し $_" }
 ```
 
-確かめる所：手順 4〜7 と同じです。`EPERM`・`EBUSY`・`EACCES` が出たら、その文を写してください。
+続けて、クラウドにだけあるノートを読めるかを見ます。エクスプローラーでこの Vault の `TaskChute\Tasks` を開き、`OneDrive テスト.md` を右クリック →「空き領域を増やす」を選びます（アイコンが雲だけになります）。それから PowerShell で打ちます。
+
+```powershell
+tco list --json
+tco show "title:OneDrive テスト"
+```
+
+確かめる所：手順 4〜7 と同じです。`EPERM`・`EBUSY`・`EACCES` が出たら、その文を写してください。「空き領域を増やす」の後も、`tco list` と `tco show` が `OneDrive テスト` を出すかを書きます。
 
 ## 手順 11. 片づける（3 分）
 
@@ -297,13 +322,13 @@ Remove-Item "$HOME\.tcorc"
 ```
 
 - 手順 0 で `.tcorc` を退避した人は、続けて `Rename-Item "$HOME\.tcorc.before-check" .tcorc` で戻します。
-- 手順 1 の実行ポリシーは、PowerShell の窓を閉じれば元に戻っています。
+- 手順 1 の実行ポリシーは、PowerShell のウィンドウを閉じれば元に戻っています。
 - 試しに作った Vault（`tco 確認 Vault`・`tco OneDrive Vault`）は、Obsidian の「保管庫を管理」から外し、フォルダを消してかまいません。
 - `~/.claude/skills/tco/SKILL.md` は、残しても消してもかまいません。
 
 ## CI で先に通している所
 
-実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。
+実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。Git Bash では `/tmp/...`・`/c/...`・`C:/...` の 3 つの形で `tco init` します。PowerShell からは、コマンドプロンプト（`cmd.exe`）でも `tco init`・`tco doctor`・`tco add`・`tco list` を日本語の名前で打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。CI のログには、作った tgz の SHA-256 も出るので、実機に渡す tgz と同じ物かを見比べられます。
 
 CI の PowerShell は、出力を UTF-8 で受け取る設定で動いています。日本語の Windows と同じ Shift_JIS（コードページ 932）に切り替えて `tco list --json` を受け取ると、Windows PowerShell 5.1 でも PowerShell 7 でも日本語の名前が化けました（2026-12-18 の CI。CI はこれを落ちとせず、記録だけします）。実機の手順 5 の最後の 1 行と、手順 9 の PowerShell ツールで、同じことが起きるかを見てください。
 
@@ -329,19 +354,19 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 
 結果（○ 通った・× 止まった・― 試していない）：
 
-| 手順 | PowerShell | Git Bash | Claude Code | メモ（× の時は出た文字とスクリーンショット） |
-| --- | --- | --- | --- | --- |
-| 1. Node.js（`node -v`・`npm -v`、実行ポリシーで止まったか） | | | ― | |
-| 2. tco を入れる（`--version`・`--help`、`tco.ps1` か `tco.cmd` か） | | | ― | |
-| 3. 新しい Vault・TaskChute・ゴール機能オン | ― | ― | ― | Obsidian の画面で |
-| 4. `tco init` → `tco doctor`（Git Bash は `/c/...` と `C:/...`） | | | ― | |
-| 5. `tco list`（画面・`--json`・PowerShell が受け取った時） | | | ― | |
-| 6. `tco add`（`--dry-run` で増えない・増えたら画面に出る） | | | ― | |
-| 7. `tco start` → `tco stop`（画面とログ・3 回のくり返し） | | | ― | |
-| 8. `tco goal tree`・`tco context --format prompt` | | | ― | |
-| 9. 「今日のタスクを見て」 | ― | ― | | どのツールで打ったか |
-| 9. PowerShell ツールで 41 個を数える（実行ポリシーで止まったか） | ― | ― | | |
-| 9. Bash ツールで 41 個を数える | ― | ― | | |
-| 10. OneDrive の中の Vault で 4〜7 | | ― | ― | |
-| CRLF のノート（`tco show`・`tco edit`） | | ― | ― | |
-| 11. 片づけ | | ― | ― | |
+| 手順 | PowerShell | Git Bash | コマンドプロンプト | Claude Code | メモ（× の時は出た文字とスクリーンショット） |
+| --- | --- | --- | --- | --- | --- |
+| 1. Node.js（`node -v`・`npm -v`、実行ポリシーで止まったか） | | | | ― | |
+| 2. tco を入れる（`--version`・`--help`、`tco.ps1` か `tco.cmd` か） | | | | ― | |
+| 3. 新しい Vault・TaskChute・ゴール機能オン | ― | ― | ― | ― | Obsidian の画面で |
+| 4. `tco init` → `tco doctor`（Git Bash は `/c/...` と `C:/...`） | | | | ― | |
+| 5. `tco list`（画面・`--json`・PowerShell が受け取った時） | | | | ― | |
+| 6. `tco add`（`--dry-run` で増えない・増えたら画面に出る） | | | ― | ― | |
+| 7. `tco start` → `tco stop`（画面とログ・3 回のくり返し） | | | ― | ― | |
+| 8. `tco goal tree`・`tco context --format prompt` | | | ― | ― | |
+| 9. 「今日のタスクを見て」（化けたか） | ― | ― | ― | | どのツールで打ったか |
+| 9. PowerShell ツールで 41 個（37 個）を数える（実行ポリシーで止まったか） | ― | ― | ― | | |
+| 9. Bash ツールで 41 個を数える | ― | ― | ― | | |
+| 10. OneDrive の中の Vault で 4〜7、「空き領域を増やす」の後の `list`・`show` | | ― | ― | ― | |
+| CRLF のノート（`tco show`・`tco edit`） | | ― | ― | ― | |
+| 11. 片づけ | | ― | ― | ― | |

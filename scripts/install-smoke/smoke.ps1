@@ -9,7 +9,9 @@
 # No --vault and no TCO_VAULT_PATH, on purpose: doctor has to find the vault through
 # the ~/.tcorc that init wrote, as a student's does. The temp HOME and USERPROFILE and
 # the home-folder check keep the real ~/.tcorc out of reach. The temp folder is left in
-# place for a look after a failure.
+# place for a look after a failure. Run by hand, use a PowerShell window you close
+# afterwards: HOME, USERPROFILE, PATH, the npm settings and the execution policy of the
+# window stay pointed at the temp folder.
 #
 #   scripts/install-smoke/smoke.ps1 -Tarball <tco tarball> -Version <expected version>
 param(
@@ -81,6 +83,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Restricted -Force
 $blocked = $false
 try { $ErrorActionPreference = 'Stop'; tco --version | Out-Null } catch { $blocked = $true; Write-Host "with Restricted, tco says: $($_.Exception.Message)" } finally { $ErrorActionPreference = 'Continue' }
 if ($viaScript) { Check 'with Restricted, tco (tco.ps1) is refused as a student on a new Windows sees it' { $blocked } }
+else { Write-Host 'tco does not resolve to tco.ps1, so Restricted cannot stop it' }
 $npmBlocked = $false
 try { $ErrorActionPreference = 'Stop'; npm -v | Out-Null } catch { $npmBlocked = $true } finally { $ErrorActionPreference = 'Continue' }
 Write-Host "with Restricted, npm is refused: $npmBlocked"
@@ -120,6 +123,22 @@ Check 'the comment is in the log in UTF-8' {
   @(Get-ChildItem -LiteralPath $logs -Recurse -File | Where-Object { (Utf8 $_.FullName).Contains($comment) }).Count -gt 0
 }
 
+# README tells Windows students to type in the Command Prompt: cmd.exe runs tco.cmd.
+# The Japanese words reach cmd.exe through environment variables, so the batch file
+# itself stays ASCII whatever code page cmd.exe reads it in.
+Write-Host '== Command Prompt'
+$batch = Join-Path $root 'step.cmd'
+function InCmd([string]$line) {
+  [IO.File]::WriteAllText($batch, "@call $line`r`n")
+  cmd /d /c $batch
+}
+$env:SMOKE_VAULT = $vault
+$env:SMOKE_NAME = 'コマンドプロンプト のタスク'
+Check 'tco init in the Command Prompt takes the Japanese path' { (InCmd 'tco init "%SMOKE_VAULT%" --json' | Json).vaultPath -eq $vault }
+Check 'tco doctor in the Command Prompt finds the vault' { (InCmd 'tco doctor --json' | Json).vault.path -eq $vault }
+Check 'tco add in the Command Prompt takes the Japanese name' { (InCmd 'tco add "%SMOKE_NAME%" --json' | Json).name -eq $env:SMOKE_NAME }
+Check 'tco list in the Command Prompt carries it' { @((InCmd 'tco list --json' | Json).tasks | Where-Object { $_.name -eq $env:SMOKE_NAME }).Count -eq 1 }
+
 Write-Host '== file replacement, three more times'
 foreach ($n in 1..3) {
   $again = (tco add "くり返し $n" --json | Json).taskId
@@ -131,8 +150,11 @@ $crlfName = '改行 CRLF'
 tco add $crlfName --json | Out-Null
 $crlf = Join-Path $tasks "$crlfName.md"
 [IO.File]::WriteAllText($crlf, ((Utf8 $crlf) -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $false))
+Check 'the note has CRLF line ends' { (Utf8 $crlf).Contains("`r`n") }
 Check 'tco show reads a CRLF note' { (tco show "title:$crlfName" --json | Json).name -eq $crlfName }
-Check 'tco edit writes a CRLF note' { (tco edit "title:$crlfName" --estimate 15 --json | Json).success }
+Check 'tco edit writes a CRLF note' {
+  (tco edit "title:$crlfName" --estimate 15 --json | Json).success -and (tco show "title:$crlfName" --json | Json).estimatedMinutes -eq 15
+}
 
 Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }

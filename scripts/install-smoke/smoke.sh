@@ -81,7 +81,7 @@ fi
 doctor=$(tco doctor --json)
 check 'tco doctor finds the vault through ~/.tcorc' '[ "$(field .vault.source <<<"$doctor")" = "~/.tcorc" ] && [ "$(field .vault.path <<<"$doctor")" = "$want" ]'
 check 'tco doctor reads TaskChute/Tasks of a new vault' '[ "$(field .plugin.taskFolder <<<"$doctor")" = "{\"path\":\"TaskChute/Tasks\",\"exists\":true}" ]'
-check 'tco doctor has no NG check' '[ "$(node -e "process.stdout.write(String(JSON.parse(process.argv[1]).checks.every(c => c.ok)))" "$doctor")" = true ]'
+check 'tco doctor has no NG check' '[ "$(node -e "process.stdout.write(String(JSON.parse(process.argv[1]).checks.length > 0 && JSON.parse(process.argv[1]).checks.every(c => c.ok)))" "$doctor")" = true ]'
 
 echo "== 6. add"
 check 'tco add --dry-run writes nothing' 'tco add "テスト" --dry-run --json | field .dryRun | grep -qx true && [ -z "$(ls "$vault/TaskChute/Tasks")" ]'
@@ -107,8 +107,9 @@ echo "== CRLF note"
 crlf="$vault/TaskChute/Tasks/改行 CRLF.md"
 tco add "改行 CRLF" --json >/dev/null
 node -e 'const fs = require("fs"); const p = process.argv[1]; fs.writeFileSync(p, fs.readFileSync(p, "utf8").replace(/\r?\n/g, "\r\n"));' "$(native "$crlf")"
+check 'the note has CRLF line ends' 'grep -q "$(printf "\r")" "$crlf"'
 check 'tco show reads a CRLF note' 'tco show "title:改行 CRLF" --json | field .name | grep -qxF "改行 CRLF"'
-check 'tco edit writes a CRLF note' 'tco edit "title:改行 CRLF" --estimate 15 --json | field .success | grep -qx true'
+check 'tco edit writes a CRLF note' 'tco edit "title:改行 CRLF" --estimate 15 --json | field .success | grep -qx true && tco show "title:改行 CRLF" --json | field .estimatedMinutes | grep -qx 15'
 
 echo "== long output"
 for n in $(seq 1 30); do tco add "長い一覧 $n" --json >/dev/null; done
