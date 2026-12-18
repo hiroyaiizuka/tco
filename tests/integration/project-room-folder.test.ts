@@ -95,6 +95,14 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(talked.body.prompt).not.toContain(SOURCES_HEAD);
     });
 
+    it('leaves out a MEMORY.md that is a symlink leading nowhere', async () => {
+      await project(LAUNCH, `${ROOM}/AGENTS`);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      await symlink(box.path(`${ROOM}/gone.md`), box.path(`${ROOM}/MEMORY.md`));
+
+      expect((await tco('project', 'talk', 'Launch')).body.prompt).not.toContain(MEMORY_HEAD);
+    });
+
     it('leaves out what is not there or of another kind, and makes nothing', async () => {
       await project(LAUNCH, `${ROOM}/AGENTS`);
       await box.write(`${ROOM}/AGENTS.md`, '');
@@ -189,6 +197,16 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Other\'s rules\n');
     });
 
+    it('passes over a folder whose AGENTS.md is a symlink leading nowhere', async () => {
+      await box.write(`${ROOM}/CLAUDE.md`, '@AGENTS.md\n');
+      await symlink(box.path(`${ROOM}/gone.md`), box.path(`${ROOM}/AGENTS.md`));
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('');
+    });
+
     it('passes over a folder of its name that leads out of the vault', async () => {
       await mkdir(join(box.workDir, 'elsewhere'));
       await box.write(`${ROOMS}/.keep`, '');
@@ -255,6 +273,18 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(edited.exitCode).toBeUndefined();
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
       expect(await readdir(join(box.workDir, 'shared', 'Old'))).toEqual([]);
+    });
+
+    it('takes its own note under the path of a symlinked projects folder for no other note', async () => {
+      await project('Work/Projects/Project - Launch.md', `${ROOM}/AGENTS`);
+      await mkdir(box.path('TaskChute'), { recursive: true });
+      await symlink(box.path('Work/Projects'), box.path(PROJECTS));
+
+      const edited = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(edited.exitCode).toBeUndefined();
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
+      expect(box.exists(`${ROOM} 2`)).toBe(false);
     });
 
     it('passes over a folder whose AGENTS.md has text, leaving it as it was', async () => {

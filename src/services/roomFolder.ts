@@ -10,7 +10,7 @@
 import type { VaultService } from './VaultService.js';
 import { obsidianNormalizePath, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { isMissing } from '../utils/unreadable.js';
-import { TcoError } from '../utils/tcoError.js';
+import { nodeErrnoOf, TcoError } from '../utils/tcoError.js';
 import { resolveLink } from '../utils/wikilink.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 
@@ -101,7 +101,8 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
   if (foldPath(name) !== foldPath(ROOM_INSTRUCTIONS_FILE)) return { memory: null, sources: null };
   const beside = async (entryName: string, isFolder: boolean): Promise<string | null> => {
     const found = await entryIn(vault, folder, entryName);
-    return found?.folder === isFolder ? found.path : null;
+    // A symlink that leads nowhere is listed as a file.
+    return found?.folder === isFolder && (isFolder || vault.fileExists(found.path)) ? found.path : null;
   };
   return { memory: await beside(ROOM_MEMORY_FILE, false), sources: await beside(ROOM_SOURCES_FOLDER, true) };
 }
@@ -119,7 +120,7 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
  * The walk does not enter a symlinked folder, as Obsidian does: planRoom then uses no folder that is there.
  */
 export async function otherClaims(vault: VaultService, files: readonly string[], except: string | null): Promise<string[]> {
-  const others = files.filter(file => file !== except);
+  const others = files.filter(file => except === null || !isOwnNote(vault, file, except));
   const claims: string[] = [];
   for (let start = 0; start < others.length; start += READS_AT_ONCE) {
     const batch = others.slice(start, start + READS_AT_ONCE);
@@ -128,6 +129,13 @@ export async function otherClaims(vault: VaultService, files: readonly string[],
     }
   }
   return claims;
+}
+
+/** Whether `file` is the project note `own`, under this spelling or another (a symlinked folder keeps its names). */
+function isOwnNote(vault: VaultService, file: string, own: string): boolean {
+  if (file === own) return true;
+  const nameOf = (path: string): string => foldPath(path.slice(path.lastIndexOf('/') + 1));
+  return nameOf(file) === nameOf(own) && vault.isSameFile(file, own);
 }
 
 /** Notes read at once: a vault of 10,000 notes is read in half the time it takes one by one. */
@@ -166,8 +174,8 @@ function claimMayTargetExistingFolder(claim: string, inside: string): boolean {
 
 /**
  * Whether `folder` can be a room: `taken` when another note's link points into it (or, for one on disk, may), when
- * something other than a folder is there, or its AGENTS.md is a folder, or, with `blank`, has text. Also when it or its
- * AGENTS.md leads out of the vault (a symlink), which tco neither reads nor writes.
+ * something other than a folder is there, or its AGENTS.md is a folder, or, with `blank`, has text. Also when tco cannot
+ * read it or its AGENTS.md (a symlink that leads out of the vault or nowhere, say), which it then does not write in.
  */
 export async function folderState(
   vault: VaultService, claims: readonly string[], folder: string, blank: boolean,
@@ -182,10 +190,11 @@ export async function folderState(
     const agents = await entryIn(vault, entry.path, ROOM_INSTRUCTIONS_FILE);
     if (!agents) return 'usable';
     if (agents.folder) return 'taken';
-    vault.resolve(agents.path);
-    return blank && (await vault.readFile(agents.path)).trim() ? 'taken' : 'usable';
+    const text = await vault.readFile(agents.path);
+    return blank && text.trim() ? 'taken' : 'usable';
   } catch (error) {
-    if (error instanceof TcoError && error.code === 'invalid_argument') return 'taken';
+    // Not one tco can read: an AGENTS.md that is a symlink leading nowhere, or out of the vault, as the folder may.
+    if ((error instanceof TcoError && error.code === 'invalid_argument') || nodeErrnoOf(error) !== undefined) return 'taken';
     throw error;
   }
 }
