@@ -258,7 +258,7 @@ export class AiControlService {
       op: 'stop-timer' as const,
       requestId: stopResponse.requestId,
       taskId: stopResponse.task?.taskId ?? resolvedTaskId,
-      runId: stopResponse.runs[0]?.runId ?? matched.runId,
+      runId: matched.runId,
       timer: true,
       alreadyStopped: stopResponse.reason === 'not_running',
       reason: stopResponse.reason ?? null,

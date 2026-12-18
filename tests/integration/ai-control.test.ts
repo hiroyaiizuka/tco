@@ -673,6 +673,7 @@ describe('tco ai start / stop / close (integration)', () => {
       async function stopShellRun(
         statusTimers: AiRequestResponse['timers'],
         stopTimers: AiRequestResponse['timers'] = statusTimers,
+        stopRuns: AiRequestRunInfo[] = [shellRun],
       ): Promise<{ run: Awaited<ReturnType<typeof runCommand>>; dispatched: ParsedUri[] }> {
         const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
           if (params.op === 'ai-status') {
@@ -687,7 +688,7 @@ describe('tco ai start / stop / close (integration)', () => {
               op: 'stop-timer',
               ok: true,
               task: goalTask,
-              runs: [shellRun],
+              runs: stopRuns,
               timers: stopTimers,
             });
           }
@@ -733,6 +734,13 @@ describe('tco ai start / stop / close (integration)', () => {
           ['ai-status', undefined, undefined],
           ['stop-timer', goalTask.taskId, 'ai-run-shell'],
         ]);
+      });
+
+      it('names the run it was asked to stop when stop-timer lists the reopened session first', async () => {
+        const { run } = await stopShellRun([olderTimer], [olderTimer], [reopenedRun, shellRun]);
+
+        expect(run.exitCode).toBeUndefined();
+        expect(run.body).toMatchObject({ success: true, runId: 'ai-run-shell', runs: [reopenedRun, shellRun] });
       });
 
       it('reports run_replaced when stop-timer also stopped a timer started after its CLI ended', async () => {
