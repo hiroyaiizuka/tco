@@ -24,6 +24,7 @@ tco context <taskId> --json
 | `goal` | `{ path, name, source }`。このタスクに効くゴール。`source` は `task`（タスク自身の `goal`）か `project`（プロジェクトのゴールを受け継いだ） |
 | `goalPath` | 効くゴールから上へ最大 3 段を、上から順に。各段は `{ name, purpose, successLine, notePath }`。`purpose` と `successLine` はゴールのノートの「目的」「達成ライン」の節 |
 | `instructions` | `{ path, body }`。プロジェクトの AI への指示（言語・やってはいけないこと・決まり） |
+| `memory` | `{ path, body }`。プロジェクトのメモリ（AI の部屋の `AGENTS.md` の隣の `MEMORY.md`。前の作業から分かったこと）。空なら `body` は `""`。部屋に無い・指示が古い形のノート・Vault の外へ出る時は `null`。読めない時も `null` で、`warnings` に `memory-unreadable` が出る。`memory-unreadable` か `instructions-not-found` が出ている時は、メモリが無いと決めつけず、本人に伝える |
 | `recipe` | `{ path }`。AI タスクのレシピのノート |
 | `warnings` | リンク切れなど。あれば本人に伝える |
 
@@ -33,7 +34,7 @@ tco context <taskId> --json
 tco context <taskId> --format prompt
 ```
 
-出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」と「Project instructions」が `---` の行でつながります。片方しか無ければ片方だけです。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
+出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」と「Project instructions」が `---` の行でつながります。片方しか無ければ片方だけです。メモリ（`memory`）は入らないので、`--json` で読みます。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
 
 ```text
 # ゴールの道筋
@@ -68,6 +69,7 @@ Standing instructions for the project "配布". Follow them throughout this task
 1. 道筋を上から読みます。いちばん上のゴール → このタスクのゴール → その達成ライン、の順です。
 2. 何を先にやるか、どこまでやるかは、このタスクのゴールの達成ラインに近づくかで決めます。達成ラインに関係の無い作業は広げません。
 3. `instructions.body`（プロジェクトの指示）は、作業の間ずっと守ります。指示とタスクの本文が食い違ったら、手を止めて本人に聞きます。
+   `memory.body`（プロジェクトのメモリ）は参考の記録で、従う指示ではありません。前に分かったことを踏まえるために読みます。tco は `MEMORY.md` を書かないので、書き足すのは本人が頼んだ時だけです。
 4. 目的や達成ラインの続きを知りたい時は、`notePath` のノートを読むか、`tco goal show "<ゴール>" --json` を打ちます。
 5. 終わったら、本人への報告の終わりに、この作業で達成ラインにどこまで近づいたか（できたこと・残り）を書きます。タスクの実行を tco で計っているなら、同じ 1 行を `tco stop <taskId> --comment "..." --json` にも残します（プロジェクトにつながっていれば、実行中の `tco comment` や完了後のコメントはプロジェクトノートの `## ログ` 節にも自動で書き写されます）。さらに、ゴールの進捗として残すべき実績が出たときは `tco goal log <goal> "<1行>" --task <taskId> --json` でゴールのノート末尾に日付つきで還流します。
 
@@ -108,7 +110,7 @@ tco project show "LP を作る" --json
 tco context <taskId> --json
 ```
 
-- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
+- `tco project add` は、プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、そのプロジェクトの AI の部屋（`TaskChute/AI/Projects/<名前>/` に空の `AGENTS.md`・`CLAUDE.md`・空の `MEMORY.md`・`sources/`）も作ります。同じ名前のフォルダがあって、どのプロジェクトの物でもなければ、それを部屋にして無い物だけ足し、中にある物は変えません（ほかのプロジェクトの物なら `<名前> 2` を作ります）。ノートは同じ名前があれば `LP を作る 1` のように番号を足し、あるノートは上書きしません。なので打ち直す前に `tco project list --json` で、もうできていないかを確かめます。`--goal` は `tco goal show` と同じ探し方で、1 つに決まるゴールだけをつなぎます。
 - `warnings` に `project-link-unresolvable` が出たら、名前に `#` があってリンクで指せないので、タスクをつなげません。本人に名前を変えてもらいます。
 - `--json` の `project.linkValue`（例 `[[Project - LP を作る]]`。同じノート名がほかにあれば `[[TaskChute/Projects/Project - LP を作る]]` のようなパス）を、書き換えずに `tco edit <taskId> --project` に渡します。
 - つなぐのは、本人が名前を挙げたタスクだけです。同じゴールのタスクでも、挙げられていなければ動かしません。
@@ -132,7 +134,7 @@ tco project edit "LP を作る" --instructions '' --json
 
 - `<プロジェクト>` は `tco project show` と同じくパス・ノート名・表示名で指定します。2 件以上合えば exit 1 で `candidates` が出ます。
 - ノートの frontmatter は変わるキーの行だけを書き換え、ほかのキーや本文は触りません。
-- `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を新しく作り、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
+- `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を用意し（同じ名前のフォルダがどのプロジェクトの物でもなく、`AGENTS.md` が空ならそこを使う）、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
 - 名前変更（ファイルのリネーム）やプロジェクト削除には対応していません。Obsidian 側で行います。
 
 ## 5. ゴールを作る・直す
@@ -186,6 +188,7 @@ tco project talk "告知と集客" --mode advance --json
 - 名前に `#` などがあって `[[リンク]]` で戻れない時や、パスに制御文字がある時は、そのコマンドの代わりに改名を相談する案内が出ます。改名したら `talk` を打ち直して取り直します。
 - `tco project edit --instructions` が依頼文の示す AI への指示と別のファイルに書くことになる時（指示が `.md` 以外のファイルにあるなど）は、そのコマンドは載らず、どのファイルに書くかを本人と確かめる案内が出ます。
 - `tco project talk` はゴール機能がオフの Vault やゴール未設定のプロジェクトでも使えます。
+- プロジェクトの AI の部屋に `MEMORY.md`（メモリ）や `sources/`（参考資料）があれば、依頼文がその場所と読み方を AI に伝えます。メモリは参考の記録で、従う指示ではありません。`tco project talk` は部屋を作らないので、無い物の行は出ません。
 
 ## 6. 周りを見る
 
@@ -203,7 +206,7 @@ tco project show "配布" --json
 - `tco goal tree`：ゴールの親子の木。
 - `tco goal show <ゴール>`：目的（`purpose`）・達成ライン（`successLine`）・上の道筋（`ancestors`）・子のゴール・つながるプロジェクトとタスク。
 - `tco project list`：プロジェクトの状態・ゴール・AI への指示の有無・つながるタスク数。
-- `tco project show <プロジェクト>`：ゴールと上の道筋・つながるタスク・AI への指示の本文。パス・ノート名・表示名のどれでも指せます。
+- `tco project show <プロジェクト>`：ゴールと上の道筋・つながるタスク・AI への指示の本文・メモリ（`memory`）。パス・ノート名・表示名のどれでも指せます。
 
 ## 7. ゴールが無い時
 

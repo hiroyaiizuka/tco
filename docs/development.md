@@ -26,6 +26,8 @@ npm link
 tco --help
 ```
 
+この repo のオーナーの Mac では、`tco` は nodenv に手で張ったリンクで本番（`~/tco`）を指しています。そこでは `npm link` も `npm rm -g tco` も打ちません（本番へのリンクに当たるか、外してしまいます）。本番の更新は [harness.md の「リリース手順」](harness.md#リリース手順) の 8 です。
+
 Claude Code のスキルは、clone したフォルダから写せます（中身は README の「[Claude Code に使い方を教える](../README.md#claude-code-に使い方を教える)」と同じ）。
 
 ```bash

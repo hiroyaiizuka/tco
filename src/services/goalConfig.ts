@@ -3,6 +3,7 @@
  * Mirrors the TaskChute plugin's GoalConfig.ts / EffectiveGoal.ts / ProjectInstructionsConfig.ts (v3.1.1).
  */
 import type { TaskChuteSettings } from '../types/index.js';
+import type { VaultService } from './VaultService.js';
 import { obsidianNormalizePath } from '../utils/obsidianFrontmatter.js';
 import { findVaultFile, readWikilinkPath, resolveLink } from '../utils/wikilink.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -198,6 +199,18 @@ export function pickEffectiveGoal<T>(taskGoal: T | null, projectGoal: T | null):
  */
 export function inVaultSpelling(folderFiles: readonly string[], vaultFiles: readonly string[]): string[] {
   return folderFiles.map(file => findVaultFile(file, vaultFiles, { anyCase: true }) ?? file).sort();
+}
+
+/**
+ * The files a link can lead to besides the Markdown notes, of every other kind (getFirstLinkpathDest gives any
+ * TFile): the complement of listMarkdownFiles, which keeps only names ending in lower-case `.md`, so `AGENTS.MD` is
+ * here. Walked from the root and `folders` (the root walk does not enter a symlinked folder), sorted.
+ */
+export async function listOtherFiles(vault: Pick<VaultService, 'listFiles'>, folders: readonly string[]): Promise<string[]> {
+  const [root, ...walked] = await Promise.all(['', ...folders].map(folder => vault.listFiles(folder)));
+  // A folder set in another case lists its files in that case on a case-insensitive disk: take the vault's own.
+  const files = new Set([root, ...walked.map(folder => inVaultSpelling(folder, root))].flat());
+  return [...files].filter(file => !file.endsWith('.md')).sort();
 }
 
 /**

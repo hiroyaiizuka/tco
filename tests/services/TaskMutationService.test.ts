@@ -564,6 +564,7 @@ describe('TaskMutationService', () => {
         }),
       };
       const dayStateService = {
+        loadDay: jest.fn().mockResolvedValue(createMockDayState()),
         updateDay: jest.fn(),
       };
 
@@ -596,6 +597,7 @@ describe('TaskMutationService', () => {
         }),
       };
       const dayStateService = {
+        loadDay: jest.fn().mockResolvedValue(createMockDayState()),
         updateDay: jest.fn().mockResolvedValue(createMockDayState()),
       };
 
@@ -635,6 +637,7 @@ describe('TaskMutationService', () => {
         }),
       };
       const dayStateService = {
+        loadDay: jest.fn().mockResolvedValue(createMockDayState()),
         updateDay: jest.fn().mockRejectedValue(new Error('daystate write failed')),
       };
 

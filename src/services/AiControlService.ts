@@ -14,9 +14,11 @@ import {
 } from './aiControlProtocol.js';
 import {
   attachWarningsToError,
+  buildCliEndedConflict,
   buildRunReplacedError,
   exchangeAiRequest,
   expectedTimerInstanceIds,
+  timersAtCliEnd,
   withWarnings,
   type ExchangeConfig,
   type RequestExchangeResult,
@@ -180,30 +182,29 @@ export class AiControlService {
         statusExchange.warnings,
       );
     }
-    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) {
-      return withWarnings({
-        op: 'stop-timer' as const,
-        requestId: statusResponse.requestId,
-        taskId: matched.taskId,
-        runId: matched.runId,
-        timer: true,
-        alreadyStopped: true,
-        reason: 'not_running' as const,
-        runs: [matched],
-        timers: [],
-        handledAt: statusResponse.handledAt,
-      }, statusExchange.warnings);
-    }
-    if (matched.kind !== 'task') {
+    const alreadyStopped = (): AiStopResult => withWarnings({
+      op: 'stop-timer' as const,
+      requestId: statusResponse.requestId,
+      taskId: matched.taskId,
+      runId: matched.runId,
+      timer: true,
+      alreadyStopped: true,
+      reason: 'not_running' as const,
+      runs: [matched],
+      timers: [],
+      handledAt: statusResponse.handledAt,
+    }, statusExchange.warnings);
+    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) return alreadyStopped();
+
+    const resolvedTaskId = matched.taskId?.trim() ?? '';
+    if (resolvedTaskId === '') {
       throw attachWarningsToError(
-        new TcoError('conflict', `Run ${runId} is a session without a task timer; omit --timer to stop its AI run.`, {
+        new TcoError('conflict', `Run ${runId} has no taskId, so tco cannot stop its timer; omit --timer to stop its AI run, and stop the timer in Obsidian.`, {
           details: { reason: 'not_ai_task', requestId: statusResponse.requestId },
         }),
         statusExchange.warnings,
       );
     }
-
-    const resolvedTaskId = typeof matched.taskId === 'string' ? matched.taskId.trim() : '';
     if (!isValidTaskId(resolvedTaskId)) {
       throw attachWarningsToError(
         new TcoError('io_error', `TaskChute returned an invalid taskId for active run ${runId}.`, {
@@ -214,6 +215,16 @@ export class AiControlService {
     }
 
     const expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
+    if (typeof matched.cliEndedAt === 'string') {
+      const atCliEnd = timersAtCliEnd(statusResponse, resolvedTaskId, matched, matched.cliEndedAt);
+      if (atCliEnd.kind === 'none') return alreadyStopped();
+      if (atCliEnd.kind !== 'left') {
+        throw attachWarningsToError(
+          buildCliEndedConflict(statusResponse, matched, resolvedTaskId, matched.cliEndedAt, atCliEnd),
+          statusExchange.warnings,
+        );
+      }
+    }
     let stopExchange: RequestExchangeResult;
     try {
       stopExchange = await this.send('stop-timer', { taskId: resolvedTaskId, runId: matched.runId });
@@ -232,7 +243,7 @@ export class AiControlService {
       op: 'stop-timer' as const,
       requestId: stopResponse.requestId,
       taskId: stopResponse.task?.taskId ?? resolvedTaskId,
-      runId: stopResponse.runs[0]?.runId ?? matched.runId,
+      runId: matched.runId,
       timer: true,
       alreadyStopped: stopResponse.reason === 'not_running',
       reason: stopResponse.reason ?? null,

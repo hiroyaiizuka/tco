@@ -189,9 +189,9 @@ describe('tco project add（LEV-471）', () => {
     expect(result.stdout).toContain('tco edit <taskId> --project \'[[Project - Bob\'\\\'\'s launch]]\'');
   });
 
-  it('numbers a taken note name from 1 and a taken room name from 2, and never touches what is there', () => {
-    writeVaultFile('TaskChute/Projects/Project - Launch.md', '---\nstatus: done\n---\n# kept\n');
-    writeVaultFile(`${ROOMS}/Project - Launch/AGENTS.md`, '既存の指示\n');
+  it('numbers a taken note name from 1 and a room another note links to from 2, and never touches what is there', () => {
+    const kept = `---\nstatus: done\nai_instructions: "[[${ROOMS}/Project - Launch 1/AGENTS]]"\n---\n# kept\n`;
+    writeVaultFile('TaskChute/Projects/Project - Launch.md', kept);
     writeVaultFile(`${ROOMS}/Project - Launch 1/AGENTS.md`, '残った部屋\n');
 
     const first = sandbox.json<AddedBody>('project', 'add', 'Launch').body;
@@ -202,9 +202,22 @@ describe('tco project add（LEV-471）', () => {
       'TaskChute/Projects/Project - Launch 2.md',
     ]);
     expect([first.room.path, second.room.path]).toEqual([`${ROOMS}/Project - Launch 1 2`, `${ROOMS}/Project - Launch 2`]);
-    expect(read('TaskChute/Projects/Project - Launch.md')).toBe('---\nstatus: done\n---\n# kept\n');
-    expect([read(`${ROOMS}/Project - Launch/AGENTS.md`), read(`${ROOMS}/Project - Launch 1/AGENTS.md`)]).toEqual(['既存の指示\n', '残った部屋\n']);
+    expect(read('TaskChute/Projects/Project - Launch.md')).toBe(kept);
+    expect(read(`${ROOMS}/Project - Launch 1/AGENTS.md`)).toBe('残った部屋\n');
     expect(sandbox.json<ShownBody>('project', 'show', first.project.path).body.instructions).toBeNull();
+  });
+
+  it('uses a room folder of its name that no note links to, adding only what it lacks (LEV-581)', () => {
+    writeVaultFile(`${ROOMS}/Project - Solo/AGENTS.md`, '既存の指示\n');
+    writeVaultFile(`${ROOMS}/Project - Solo/MEMORY.md`, '覚えたこと\n');
+
+    const added = sandbox.json<AddedBody>('project', 'add', 'Solo').body;
+
+    expect(added.room.path).toBe(`${ROOMS}/Project - Solo`);
+    expect([read(`${ROOMS}/Project - Solo/AGENTS.md`), read(`${ROOMS}/Project - Solo/MEMORY.md`), read(`${ROOMS}/Project - Solo/CLAUDE.md`)])
+      .toEqual(['既存の指示\n', '覚えたこと\n', '@AGENTS.md\n']);
+    expect(existsSync(sandbox.path(`${ROOMS}/Project - Solo/sources`))).toBe(true);
+    expect(sandbox.json<ShownBody>('project', 'show', added.project.path).body.instructions).toMatchObject({ body: '既存の指示' });
   });
 
   it('puts the note in an old vault\'s Project folder, and a new vault\'s Projects folder', () => {

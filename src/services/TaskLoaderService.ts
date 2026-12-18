@@ -93,18 +93,21 @@ export class TaskLoaderService {
    * were built from, and the runs among them whose task the log does not tell (refuseUndecidedRun). With `versions`,
    * each task note holds the version read (TaskData.read), for a command that writes one.
    * With `strictLog`, an execution log that is there but cannot be read throws (ExecutionLogService.loadMonth), for a
-   * command that writes by what the log says was done, or a task chosen by its title; else the day is shown as if
-   * nothing had been.
+   * command that writes by what the log says was done, a task chosen by its title, or a list that tells what is done
+   * (`list`, `today`); else the day is shown as if nothing had been.
    */
   async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false }: { versions?: boolean; strictLog?: boolean } = {}): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
     othersRanAt: Set<string>;
   }> {
-    const dayState = await this.dayStateService.loadDay(dateKey);
+    // A stop writes the log and then drops the timer: one made after the log is read and before the timers are is seen in
+    // neither, so nothing is read between the two. Of a log and a state tco cannot read, the log is the error told.
+    const [stateRead] = await Promise.allSettled([this.dayStateService.loadDay(dateKey)]);
     const tasks = await this.loadTaskNotes(versions);
-
-    // Done rows first: a task with a visible execution that day gets no idle row.
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
+    if (stateRead.status === 'rejected') throw stateRead.reason;
+    const dayState = stateRead.value;
+    // Done rows first: a task with a visible execution that day gets no idle row.
     const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
     for (const task of tasks) {

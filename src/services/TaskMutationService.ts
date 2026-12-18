@@ -271,8 +271,9 @@ export class TaskMutationService {
     const instanceId = generateInstanceId(taskId, dateKey);
     let trashedPath: string | undefined;
 
-    // Permanent deletion: move file to trash first so failed move does not leave stale tombstones.
+    // Permanent deletion: validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     if (permanent) {
+      await this.dayStateService.loadDay(dateKey);
       trashedPath = await this.vault.moveToTrash(filePath, read);
     }
 

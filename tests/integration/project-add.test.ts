@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { projectAddCommand } from '../../src/commands/projectAdd';
 import { ProjectService } from '../../src/services/ProjectService';
+import { VaultService } from '../../src/services/VaultService';
 import * as dates from '../../src/utils/date';
 import { ExecutionSandbox } from './execution-sandbox';
 
@@ -275,6 +276,17 @@ describe('tco project add (LEV-471)', () => {
     expect(plain.stdout).toContain(`  AI room  ${ROOMS}/Project - Release\n\n` +
       `AI instructions for its tasks go in ${ROOMS}/Project - Release/AGENTS.md (or the project's Edit dialog in Obsidian).\n` +
       'To link a task to it: tco edit <taskId> --project \'[[Project - Release]]\'');
+
+    await box.write(`${ROOMS}/Project - Notes/AGENTS.md`, 'Rules written before\n');
+    const adopted = await box.text(services => projectAddCommand(services, 'Notes', { json: false }));
+    expect(adopted.stdout).toContain(`  AI room  ${ROOMS}/Project - Notes\n\n` +
+      `The AI room was there already: the instructions in ${ROOMS}/Project - Notes/AGENTS.md now go to every AI run of its tasks.\n`);
+
+    await box.write(`${ROOMS}/Project - Log/MEMORY.md`, 'Learned before\n');
+    const blank = await box.text(services => projectAddCommand(services, 'Log', { json: false }));
+    expect(blank.stdout).toContain(`  AI room  ${ROOMS}/Project - Log\n\n` +
+      'The AI room was there already and is used with what is in it. ' +
+      `AI instructions for its tasks go in ${ROOMS}/Project - Log/AGENTS.md (or the project's Edit dialog in Obsidian).\n`);
   });
 
   it('refuses a template that would make an AI instructions note, which no project list shows, writing nothing', async () => {
@@ -286,6 +298,23 @@ describe('tco project add (LEV-471)', () => {
     expect(refused.exitCode).toBe(1);
     expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions'), code: 'conflict' });
     nothingMade();
+  });
+
+  it('reads no memory, so gives none and no memory warning: only project show and context give it (LEV-512)', async () => {
+    const unreadable = jest.spyOn(VaultService.prototype, 'readRegularFile')
+      .mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+    try {
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.exitCode).toBeUndefined();
+      expect(added.body).not.toHaveProperty('memory');
+      expect(added.body.warnings).toEqual([]);
+      const shown = await tco('project', 'show', 'Launch');
+      expect(shown.body.memory).toBeNull();
+      expect((shown.body.warnings as Array<{ code: string }>).map(warning => warning.code)).toContain('memory-unreadable');
+    } finally {
+      unreadable.mockRestore();
+    }
   });
 
   it('says the note was made when reading it back fails, so it is not made twice', async () => {

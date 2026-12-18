@@ -79,7 +79,7 @@ tco ai stop --run ai-run-001 --timer --json
 ```
 
 - 既定（`--timer` なし）は AI プロセスだけを止めます（`op=stop-ai`）。`--timer` を付けると TaskChute のタイマーも一緒に止めます（`op=stop-timer`）。
-- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。`ai-status` 時点で既に終了済みの `runId` では `op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になり、ゴール／プロジェクトの壁打ちセッションなどタスクタイマーを持たない実行は `code: "conflict"`（`reason: "not_ai_task"`）で拒否します。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます。このとき、`stop-timer` 応答の活動中 `runs` に別 `runId` が返った場合や、`ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`（`reason: "run_replaced"`・exit 1）で報告します（ただし新試行の AI プロセスがすでに終了して `runs: []` となり `instanceId` でも区別できない場合は、プラグイン側の `stop-timer` に原子的 `runId` 照合が入るまではクライアント事後検証だけでは識別できない限界があります）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
+- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。止めるのは、`ai-status` の返りで `taskId` を持つ実行の計測だけです。`kind` にかかわらず、`taskId` が無い実行（シェル端末や、`taskId` の行が無いノートの実行）は `op=stop-timer` を送らず `code: "conflict"`（`reason: "not_ai_task"`）・exit 1 で断ります。ゴール／プロジェクトの壁打ちの実行も、`taskId` を持っていればほかの AI タスクと同じにそのタスクの計測を止めます。`ai-status` 時点で既に終了済みの `runId` では、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になります。AI の CLI が終わった壁打ちの実行（`cliEndedAt` がある物）は、シェルとして `running` のままです。プラグインはその計測を CLI が終わった後に止めますが、少し遅れて止め、止め損ねることもあります。そこで `ai-status` に載ったそのタスクの計測を、始まった時刻で `cliEndedAt` と比べます。`cliEndedAt` 以前に始まった計測が無ければ（開き直した回の新しい計測だけが動いている時も）、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 です。`cliEndedAt` 以前に始まった計測だけが残っていれば、それを `op=stop-timer` で止めます。この時、記録に残る終わりの時刻は `cliEndedAt` でなく止めた時刻です（`op=stop-timer` は終わりの時刻を受け取りません）。`cliEndedAt` 以前の計測と開き直した回の新しい計測が両方動いている時は、`op=stop-timer` が両方を止めてしまうので、**何も止めずに** `code: "conflict"`（`reason: "run_replaced"`・exit 1）を返します。始まった時刻が読めない計測がある時や、`cliEndedAt` が日付として読めない時（そのタスクの計測がある時）も同じです。古い計測は Obsidian で止めるか、新しい回が終わってから打ち直してください。それでも断られる時は、`tco ai stop <taskId> --timer` でそのタスクの計測を全部止めます。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます。このとき、`stop-timer` 応答の活動中 `runs` に別 `runId` が返った場合や、`ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`（`reason: "run_replaced"`・exit 1）で報告します（ただし新試行の AI プロセスがすでに終了して `runs: []` となり `instanceId` でも区別できない場合は、プラグイン側の `stop-timer` に原子的 `runId` 照合が入るまではクライアント事後検証だけでは識別できない限界があります）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
 - 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。プラグイン 3.1.5 の `op=stop-timer` は、`taskId` で最初に見つけたノートのタイマーを止め、渡した `runId` を見ないので、別のノートのタイマーに当たることがあります。
 - `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
@@ -193,10 +193,11 @@ tco ai close --run ai-run-001 --json
    - 単独シェル端末や壁打ちセッションの終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
 4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
    - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
-   - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`ai-status` 時点で終了済みなら `alreadyStopped: true` で戻ります。2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、`stop-timer` 応答の `runs` に別 `runId` が返った場合や `ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`・`reason: "run_replaced"` を返しますが、新試行がすでに終了して `runs: []` かつ `instanceId` でも区別できないケースは事後検証では識別できません。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
+   - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`taskId` を持つ実行の計測だけを止めます。`taskId` の無い実行は `reason: "not_ai_task"` で断り、`ai-status` 時点で終了済みの実行は `alreadyStopped: true` で戻ります。AI の CLI が終わった壁打ちの実行（`cliEndedAt` がある物）は、それ以前に始まった計測が残っていれば止め、無ければ `alreadyStopped: true` で戻ります。開き直した回の新しい計測が同じタスクで動いている時は、何も止めずに `reason: "run_replaced"` を返します。2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、`stop-timer` 応答の `runs` に別 `runId` が返った場合や `ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`・`reason: "run_replaced"` を返しますが、新試行がすでに終了して `runs: []` かつ `instanceId` でも区別できないケースは事後検証では識別できません。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
 5. **エラー時のリトライ方針を合わせる**：
    - `code: "conflict"`・`reason: "obsidian_not_running"` なら Obsidian が閉じているので起動せず見送ります。
    - `code: "io_error"`・`reason: "timeout"` になった場合、Obsidian 側は URI を直列キュー（`registerAiRequestProtocol.ts`）で処理しているため、タイムアウト後に遅れて実行される可能性があります。同じ `start` / `stop --timer` を無条件に即リトライせず、次回巡回で `tco list --json` や `tco ai logs --json` で実状態を確認してから判断してください。
+   - `code: "conflict"`・`reason: "run_replaced"` の時は、`timers` を止まった物と見なさず、`tco list --json` で実際の状態を確かめます（何も止めずに断った時も、止めた後に新しい回に気付いた時も、同じ `reason` です）。
 
 ---
 
@@ -794,6 +795,7 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
 - 表示名 `name` は frontmatter の `title`、無ければノート名で、どちらも頭の `projectTitlePrefix`（既定 `"Project - "`）を外したもの。`status` は書いてあるとおりの文字列で、無ければ `todo`。`--status` は、この値と完全に一致するものだけを残します。
 - `goal` はプロジェクトの `goal` が `goalsFolder` の中の `.md` に解けるときだけ `{ path, name }`。ゴール機能がオフなら `null`。解けないリンクは `warnings` の `goal-not-found`。ゴール機能がオンなのに `goalsFolder` が未設定・無いときは、`list` も `show` も `warnings` に `goals-folder-unset`／`goals-folder-missing` を出します。
 - AI への指示は `ai_instructions` のリンク先（今の形は AI の部屋 `TaskChute/AI/Projects/<名前>/AGENTS.md`、古い形はプロジェクトの隣の「〈名前〉 の指示」ノート）。ファイル名やフォルダ名では探しません。本文は frontmatter を外して前後の空白を除いたもの（プラグインが AI の実行に渡すのと同じ）。リンクが無い・本文が空なら `instructions: null`・`hasInstructions: false`。リンク先が無いときは `warnings` の `instructions-not-found` を出して exit 0。
+- `show` の `memory` は、プロジェクトのメモリ（`ai_instructions` のリンク先の `AGENTS.md` と同じフォルダの `MEMORY.md`。プラグイン PR #400 の `besideNote` と同じ決め方で、大文字小文字は問わず、ディスクの綴りのまま返します）の `{ path, body }` です。`body` は `instructions` と同じ読み方（frontmatter を外し、前後の空白を除く）。空の `MEMORY.md` は `null` にせず `body: ""` で返します（`instructions` は空なら `null` なので、ここだけ違います。本人が頼んで動かすまとめ役のスキル（LEV-487）が、書き足す先を知れるように）。`body` は `instructions` と同じく縮めずに全文です。リンク先が `AGENTS.md` でない（古い形の指示ノートなど）・リンクが無い・リンク先が無い・隣に `MEMORY.md` が無い時は `null`。シンボリックリンクで Vault の外へ出る・どこにも届かない `MEMORY.md` と、ふつうのファイルでない `MEMORY.md`（FIFO・ソケットなど。開く前に確かめ、待たずに読みません）も `null` です（tco は Vault の外を読みません。警告は出しません）。`MEMORY.md` が読めない時（権限など）は `null` と `warnings` の `memory-unreadable`（`path` はプロジェクトのノート）を出して exit 0。部屋のフォルダの一覧は取れても中に入れない時（`x` の無いフォルダ）は、`tco project talk` と同じく `MEMORY.md` を無い物と見て、警告なしの `null` です（`instructions-not-found` は出ます）。`tco project add`・`tco project edit` はメモリを読まないので、この警告も出しません。読むだけで、無い `MEMORY.md` を作りません。`tco project list` にメモリの有無は出ません。
 - つながるタスクは、タスクのフォルダのノートのうち、`project_path` があればそのパス（大文字小文字まで同じファイルがある時だけ。プラグインと同じ）、無ければ `project` のリンクがこのプロジェクトに解けるもの。並びは `goal_order`、次に表示名の順です。`taskId` は frontmatter の `taskId` の前後の空白を除いた値で、無ければ `null` です（ほかのコマンドと同じく、古いキー `taskchuteId` は読みません）。
 - `linkValue` は、タスクの `project` に書けばこのプロジェクトにつながる値です。プラグインと同じ `[[<ノート名>]]` で、Vault に同じノート名がほかにあるときは `[[<パス（.md なし）>]]`。
 - `show` の `ancestors` は、`goal` の上のゴールを根から順に並べたもの（`goal` 自身は含みません）。輪になっていたら止め、その `warnings` を出します。
@@ -828,15 +830,21 @@ tco project show "TaskChute/Projects/Project - Launch.md" --json
     "path": "TaskChute/AI/Projects/Project - Launch/AGENTS.md",
     "body": "日本語で答える。\n\nnpm に出す前に必ず聞く。"
   },
+  "memory": {
+    "path": "TaskChute/AI/Projects/Project - Launch/MEMORY.md",
+    "body": "- 告知は火曜に出すと反応が良い"
+  },
   "warnings": []
 }
 ```
+
+人向けの出力（`--json` なし）は、AI への指示の次に `Memory (<パス>):` と本文の頭の 20 行（空なら `(empty)`）、無ければ `Memory: none` を出します。
 
 `tco project list --json` は `{ success, projectsFolder, projects: [{ path, name, status, goal, hasInstructions, taskCount, linkValue }], warnings }` を返します。
 
 ## `tco project add <名前>` - プロジェクトのノートを作り、タスクをつなぐ
 
-プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、プラグインが AI への指示を初めて保存した時と同じ形で、そのプロジェクトの AI の部屋も作ります。書くのはそのノートと部屋（と、無ければそれぞれのフォルダ）だけです。
+プラグインのプロジェクトボードの「新しいプロジェクト」と同じノートを 1 つ作り、プラグインが壁打ちを始める時と同じ形で、そのプロジェクトの AI の部屋も用意します。書くのはそのノートと部屋（と、無ければそれぞれのフォルダ）だけです。
 
 ```bash
 # 名前だけ（状態は todo）
@@ -852,14 +860,16 @@ tco project add "Launch" --goal "新機能公開" --dry-run --json
 - ノートの置き場は `tco project list` と同じプロジェクトのフォルダです。ノート名は、名前の前後の空白を除き、頭に `projectTitlePrefix`（既定 `"Project - "`）が無ければ足して、ファイル名に使えない文字（`\ / : | < > ? * "` と制御文字）を除いたもの。同じ名前のノートがあれば `<名前> 1`、`<名前> 2`…にします。あるノートは上書きしません。
 - 中身は、設定 `projectTemplatePath` のノートがあればその写し、無ければ `status` と `start` だけの frontmatter です。どちらもプラグインと同じく、frontmatter の `title`・`priority`・`order`・`completed`・`created`・`updated` を消し、`status`（`--status`、既定 `todo`）と `start`（今日）を書きます。テンプレートの本文とほかのキーはそのまま残ります。テンプレートが Vault に無いときは、プラグインと同じくテンプレート無しで作り、`warnings` に `template-not-found` を出します。
 - `--goal` は、1 つに決まるゴールだけをプラグインと同じ `goal: "[[Goal - 新機能公開]]"` で書きます。無い・2 つ以上合う（`candidates`）・ゴール機能がオフなら exit 1 で、何も書きません。
-- AI の部屋は `<土台>/TaskChute/AI/Projects/<部屋の名前>/`（プラグインの `getAiProjectsPath`）です。部屋の名前はノート名から `\ / : * ? " < > | # ^ [ ]` を空白にして空白を 1 つにまとめたもの（空なら `Project`）で、取られていれば `<名前> 2`、`<名前> 3`…にします（ノートの ` 1` からとは違い、プラグインと同じく 2 から）。あるファイルとフォルダは上書きしません。
-- 部屋の中身は、空の `AGENTS.md`、`@AGENTS.md` だけの `CLAUDE.md`、空の `MEMORY.md`、空の `sources/` です。ノートの frontmatter の最後に `ai_instructions: "[[<部屋>/AGENTS]]"` を足します（`status` → `start` → `goal` → `ai_instructions` の順。プラグインの `ProjectInstructionsStore` と同じ）。
-- AI への指示は `<部屋>/AGENTS.md` に書くか、Obsidian のプロジェクトの編集画面から書きます。空のうちは指示なしです（`tco project show` の `instructions` は `null`、`hasInstructions` は `false`。プラグインも依頼文に付けません。ただしプラグインのボードには 📜（指示あり）の印が出ます。プラグインが自分で空にした部屋と同じです）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入ります。`MEMORY.md` はプラグインは読みません。
-- 書く順は、プロジェクトのフォルダ → 部屋 → 部屋のファイル → `sources/` → 最後にノートです。途中で失敗したら、その回に作ったファイルとフォルダ（元から無かった物だけ）を消してから exit 1 にします。消せなかった物は `error` に並べます。部屋までの途中にファイルがある（例：`TaskChute/AI` がファイル）時も exit 1 で、何も残しません。
+- AI の部屋は `<土台>/TaskChute/AI/Projects/<部屋の名前>/`（プラグインの `getAiProjectsPath`）です。部屋の名前はノート名から `\ / : * ? " < > | # ^ [ ]` を空白にして空白を 1 つにまとめたもの（空なら `Project`）です。
+- 同じ名前のフォルダがもうあって、どのプロジェクトの物でもなければ、それを部屋にします（プラグイン PR #400 の `pickRoomFolder` と同じ）。中にある物は 1 文字も変えず、無い物だけを足します。`AGENTS.md` に指示が書いてあれば、それがこのプロジェクトの指示になります（`hasInstructions` が `true`。人向けの出力も、部屋が元からあり、その指示がタスクの AI の実行に入ることを 1 行で伝えます）。`AGENTS.md` が空でも、部屋のフォルダが元からあった時は、人向けの出力で、中の物ごと使ったことを 1 行で伝えます（`MEMORY.md` などに前の中身が残っていることがあるため。`--json` の形は同じです）。名前は大文字小文字を問わずに探し、ディスクの綴りのまま使います。
+- ほかのノートの `ai_instructions` がそのフォルダの中を指していれば（`.md` 以外のファイルへのリンクも、リンク先が消えていても）、そのプロジェクトの物と見て使わず、`<名前> 2`、`<名前> 3`…へ進みます（ノートの ` 1` からとは違い、プラグインと同じく 2 から）。読めないノート、どこにも当たらない `[[AGENTS]]` だけのリンク、ノートに当たりうるシンボリックリンク（tco は辿らず、Obsidian は辿る）がある時は、ある全部のフォルダを使いません。フォルダではなくファイルがある、`AGENTS.md` がフォルダ、番号つきのフォルダの `AGENTS.md` に指示がある、フォルダか `AGENTS.md` がシンボリックリンクで Vault の外へ出る、の時も次へ進みます。ほかのノートを調べるため、Vault の全部のノート（とプロジェクトのフォルダのノート）の frontmatter を読みます。そのため、10,000 ノートの Vault では、前の版より約 0.5 秒遅くなります（計った時は 0.40 秒 → 0.88 秒）。拡張子が大文字の `.MD` のノートは、tco のほかのコマンドと同じく読みません（Obsidian が `.MD` を Markdown のノートと見る時は、そのノートのリンクだけプラグインと見方が違います。実機では確かめていません）。同じく、フォルダの中の、ファイルへのシンボリックリンクで `.md` でない物は tco の一覧に入らないので、それをほかのプロジェクトが指していても、そのプロジェクトの物とは見ません（Obsidian は辿るので、プラグインとは見方が違います。実機では確かめていません）。
+- 足す物は、空の `AGENTS.md`、`@AGENTS.md` だけの `CLAUDE.md`、空の `MEMORY.md`、空の `sources/` のうち、無い物です。同じ名前で種類の違う物（`MEMORY.md` という名前のフォルダなど）があれば、それには触れません。その時 `--json` の `room` のその項目は、部屋の既定の名前（`<部屋>/MEMORY.md` など）のパスです（ディスクにその物はありません）。ノートの frontmatter の最後に `ai_instructions: "[[<部屋>/AGENTS]]"` を足します（`status` → `start` → `goal` → `ai_instructions` の順。プラグインの `ProjectInstructionsStore` と同じ）。
+- AI への指示は `<部屋>/AGENTS.md` に書くか、Obsidian のプロジェクトの編集画面から書きます。空のうちは指示なしです（`tco project show` の `instructions` は `null`、`hasInstructions` は `false`。プラグインも依頼文に付けません。ただしプラグインのボードには 📜（指示あり）の印が出ます。プラグインが自分で空にした部屋と同じです）。1 文字でも書くと、そのプロジェクトのタスクを AI で動かすたびに依頼文に入ります。`MEMORY.md` と `sources/` は、壁打ち・進める（`tco project talk`、プラグイン PR #400 の後のプロジェクトの「AI ▾」）の依頼文に場所が出ます。
+- 書く順は、プロジェクトのフォルダ → 部屋 → 部屋のファイル → `sources/` → 最後にノートです。途中で失敗したら、その回に作ったファイルとフォルダ（元から無かった物だけ）を消してから exit 1 にします。元からあった部屋と中の物は残します。消せなかった物は `error` に並べます。片づける時にもう別のノートの `ai_instructions` がその部屋を指していれば（同じ名前で並べて打った別の `project add` がその部屋を使った時など。Vault を読めずに確かめられない時も）、部屋は消さずに残し、`io_error` の `error` でそう伝えます。部屋までの途中にファイルがある（例：`TaskChute/AI` がファイル）時も exit 1 で、何も残しません。
 - 空の名前・`--status` が `todo` / `in-progress` / `done` 以外・プロジェクトのフォルダが Vault の外・テンプレートの frontmatter が YAML として読めない・テンプレートが AI への指示のノート（`taskchute_kind: project-instructions`。プロジェクトの一覧に出ない）を作るときは exit 1 で、何も書きません。
 - 名前に `#` があると、ノートは作りますが `[[…]]` のリンクで指せず、`tco edit --project` でタスクをつなげません。`warnings` に `project-link-unresolvable` を出し、人向けの出力からつなぎ方の 1 行を外します。
 - 同じ名前でも打つたびに新しいノートを作ります（プラグインのボードと同じ）。打ち直す前に `tco project list` で確かめてください。書いた後で読み戻しに失敗したときは、ノートを作ったことを `error` に書いて exit 1 にします。
-- `--dry-run` は `dryRun: true` と `plannedWrites`（プロジェクトのフォルダが無ければ `mkdir`、部屋の `mkdir`、`AGENTS.md`・`CLAUDE.md`・`MEMORY.md` の `create`、`sources` の `mkdir`、ノートの `create`）を出し、何も書きません。`TCO_READONLY=1` は exit 1 と `plannedWrites` を出します。
+- `--dry-run` は `dryRun: true` と `plannedWrites`（プロジェクトのフォルダが無ければ `mkdir`、部屋が無ければ `mkdir`、`AGENTS.md`・`CLAUDE.md`・`MEMORY.md` のうち無い物の `create`、`sources` が無ければ `mkdir`、ノートの `create`）を出し、何も書きません。`TCO_READONLY=1` は exit 1 と `plannedWrites` を出します。
 
 **JSON出力例（`tco project add "Launch" --status in-progress --goal "新機能公開" --json`）：**
 
@@ -888,7 +898,7 @@ tco project add "Launch" --goal "新機能公開" --dry-run --json
 }
 ```
 
-`project` は、作った後の Vault から読んだ `tco project list` の 1 件と同じ形です。`template` は使ったテンプレートのパス（無ければ `null`）、`room` は作った部屋とその中身の Vault からのパスです。
+`project` は、作った後の Vault から読んだ `tco project list` の 1 件と同じ形です。`template` は使ったテンプレートのパス（無ければ `null`）、`room` は部屋とその中身の Vault からのパスです（元からあったフォルダを使った時も同じ形）。
 
 **タスクをつなぐ。** つなぐためのオプションはありません。`project.linkValue` をそのまま `tco edit --project` に渡します。
 
@@ -929,11 +939,12 @@ tco project edit "Launch" --status done --dry-run --json
 - `--goal <goal>` / `--no-goal` は `tco edit` と同じ規則で、`goal: "[[<linktext>]]"` を書く／`goal` 行を消します。ゴール機能がオフ・ゴールが見つからない・2 件以上合う（`candidates`）・`--goal` と `--no-goal` の同時指定は exit 1 で何も書きません。既に同じゴールに解けるリンクがある時は表記が違っても書き換えません。
 - `--instructions <text>` / `--instructions-file <path|->` はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
   - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
-  - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：新しい AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を作り、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
-  - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ新しい AI の部屋を作って `ai_instructions` を足します。
+  - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を用意し、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
+  - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ AI の部屋を用意して `ai_instructions` を足します。
+  - 部屋にするフォルダは `tco project add` と同じ決め方です。ただし書く指示があるので、プラグインの指示の保存と同じく、`AGENTS.md` に何か書いてあるフォルダは使わず次の番号へ進みます。`AGENTS.md` が空（空白だけ）なら、そこに書きます。リンク先が無く、リンクの指すフォルダが `TaskChute/AI/Projects` の下に残っていれば、そのフォルダを先に使います。
   - `--instructions-file` の中身が空・空白のみの時は誤消去防止のため exit 1 です（消す時は `--instructions ''` を使います）。`\0` を含むテキスト・`--instructions` と `--instructions-file` の同時指定・`ai_instructions` が自分自身や別のプロジェクトノートを指している時も exit 1 で何も書きません。この判定は、`project edit` が Markdown のノートの一覧から解決できたリンク先について、自分または別のプロジェクトのノートとディスク上の実体が同じかで比べます。そのため、シンボリックリンクのフォルダを通して同じノートに届くリンク（例：プロジェクトのフォルダの設定が `RealProjects` へのシンボリックリンクの `LinkedProjects` で、リンクが `[[RealProjects/Alpha]]`）も断ります。シンボリックリンク側の綴りで書いたリンク（同じ例で `[[LinkedProjects/Alpha]]`）は、この一覧に無いことがあります（Vault 全体の一覧はシンボリックリンクのフォルダの中に入りません）。その時はリンク先が無い時と同じく、新しい AI の部屋を作って `ai_instructions` をそこへ向ける計画になります（プロジェクトのノートの本文は置き換えません）。
 - 編集オプションが 1 つも無い時は exit 1 です。既に同じ値で書き込みが 0 件の時は `changed: false`・`changedFields: []` で exit 0（`TCO_READONLY=1` でも exit 0）。
-- 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。書き換えた後にほかの誰かが変えたノートは戻さず、エラーにパスを出します（それがプロジェクトのノートなら、新しい部屋も残します）。
+- 途中で書き込みに失敗した時は、その回に作った部屋ファイル・フォルダを消し、必要なら書き換えたノートを元に戻してから exit 1 にします。書き換えた後にほかの誰かが変えたノートは戻さず、エラーにパスを出します（それがプロジェクトのノートなら、新しい部屋も残します）。その時にもう別のノートの `ai_instructions` が部屋を指していれば（Vault を読めずに確かめられない時も）、部屋に作った物は消さずに残し（この回が書いた指示の文は `AGENTS.md` から外します）、`io_error` でそう伝えます。
 
 **JSON出力例（`tco project edit "Launch" --status in-progress --goal "新機能公開" --instructions "日本語で答える。" --json`）：**
 
@@ -961,11 +972,11 @@ tco project edit "Launch" --status done --dry-run --json
 }
 ```
 
-`room` は部屋を新しく作った時（部屋なしからの作成・旧指示ノートからの移行）だけ `{ path, agents, claude, memory, sources }` になり、既存の部屋を更新しただけ・変更なしの時は `null` です。
+`room` は部屋を用意した時（部屋なしからの作成・旧指示ノートからの移行。元からあったフォルダを使った時も）だけ `{ path, agents, claude, memory, sources }` になり、既存の部屋を更新しただけ・変更なしの時は `null` です。
 
 ## `tco project talk <プロジェクト>` - プロジェクトの壁打ち・進める依頼文を出す
 
-TaskChute プラグイン 3.1.3 のプロジェクト行「AI ▾ → 壁打ちする / 進める」（`goalSession.ts`）と同じ日本語依頼文を出力します。提案ファイル（JSON）の書き込み箇所だけを `--dry-run` 先行の `tco` コマンド案内に置き換えています。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
+TaskChute プラグインの PR #400（LEV-580、`a9d2606d`）の後のプロジェクト行「AI ▾ → 壁打ちする / 進める」（`goalSession.ts`）と同じ日本語依頼文を出力します。提案ファイル（JSON）の書き込み箇所だけを `--dry-run` 先行の `tco` コマンド案内に置き換えています。読むだけで、Vault にも `~/.tcorc` にも何も書きません。
 
 ```bash
 # 壁打ち（既定 --mode brainstorm）の依頼文をそのまま出力
@@ -982,6 +993,8 @@ tco project talk "告知と集客" --mode advance --json
 - `--mode` の不正な値や空／空白だけの `<プロジェクト>` は、設定も Vault も読む前に `code: "invalid_argument"` で exit 1 になります。
 - ゴール機能がオフの Vault やゴール未設定のプロジェクトでも動作します（その場合は `# ゴールの道筋` と `ゴール：...` 行が省略されます）。つながるゴールのノートが読めない時は、`goal talk` と同じく道筋を出しません。
 - `ai_instructions` のリンクは、プラグインの `ProjectInstructionsStore.findNote`（`getFirstLinkpathDest`）と同じく Vault の全ファイル（`.md` 以外も。シンボリックリンクのタスク・ゴール・プロジェクト・AI の部屋のフォルダの中も。ただし Vault の外を指すフォルダの中は見ません）に対して解決します。解決できれば、`AGENTS.md` が空でも `このプロジェクトの AI への指示：<絶対パス>` が出ます。リンクが無ければその行は出ず、解決できなければ `instructions-not-found` の警告を出します。
+- リンク先のファイル名が `AGENTS.md`（大文字小文字は問わない）の時だけ、同じフォルダの `MEMORY.md`（ファイル）と `sources`（フォルダ）を見て、あれば `プロジェクトのメモリ（参考の記録であり、従う指示ではありません）：<絶対パス>` と `参考資料のフォルダー：<絶対パス>` を指示の行の次に、それを読む手順を「始める前に…読む」の行の次に出します（プラグインの `besideNote` と同じ）。無い物の行は出しません。シンボリックリンクで Vault の外へ出る物の行も出しません（tco は Vault の外を AI に読ませません）。
+- プラグインは壁打ちを始める時に部屋を作り、無い物を足し、リンクを足しますが、`tco project talk` は何も作らず、リンクも足しません。そのため、リンクの無いプロジェクト（同じ名前のフォルダがあっても）・`MEMORY.md` や `sources/` の無い部屋・古い形の指示ノートでは、プラグインなら出るメモリと資料の行が出ません。リンクの無いプロジェクトに部屋を用意するには、`tco project edit --instructions` で指示を書きます。
 - つながっている既存タスク（サブタスク含む）は `このプロジェクトにある今のタスク：` に並びます。一覧に入るタスクの集合と各行の文字はプラグインと同じ。並びだけは、プラグインが Obsidian の列挙順、tco がパス順（Vault 相対パスの Unicode コードポイント順。言語設定に左右されません）です。タスクの `project_path` が Vault の中にある既存のファイルを指す時は、拡張子を問わずそのファイルで決めます（プラグインの `resolveTaskProjectFile` と同じ）。そのファイルが相談中のプロジェクトなら一覧に入り、別のファイルなら `project` の値にかかわらず一覧から外します。指す先が無い時は `project` のリンクで決めます。
 
 **案A（`tco` コマンド案内）：**
@@ -1034,7 +1047,8 @@ tco context tc-task-xxx
 - `--format prompt` は「ゴールの道筋」と「Project instructions」を `---` の行でつないだ文字列だけを出します（片方しか無ければ片方）。ゴールのノートと指示のノートは、Vault のフォルダからの絶対パスで書きます。文面はプラグイン（3.1.1）の日本語のもので、Obsidian を英語などで使っている時のプラグインの文面とは違います。長い時の縮め方（道筋は 3000 字を超えたら上のゴールから目的・達成ラインを 160 字に縮め、まだ超えれば外す。指示は 4000 字で切る）はプラグインと同じです。プラグインが自分の実行で足すもの（タスク自身の依頼・レシピの実行契約・終わったら進み具合を書く 1 行）は入りません。ただし進み具合の 1 行は、プラグインと同じく 3000 字に数えてから外します（レシピの機能がオフか、タスクに `recipe` が無い時。プラグインがこの 1 行を足す時と同じ）。どちらも無ければ空の行を 1 つ出し、標準エラーにその旨を 1 行出して exit 0。警告（リンク切れ・フォルダが無いなど）があれば、標準エラーにその数を 1 行で添えます（中身は `--format` を外すと見られます）。
 - 効くゴールは、タスク自身の `goal`、無ければプロジェクトの `goal`（`source` が `task` / `project`）。ゴール機能がオフ、またはゴールが無ければ `goal: null`・`goalPath: []` で、指示だけを返します。
 - `goalPath` は効くゴールから親へ最大 3 段を、いちばん上のゴールから順に並べたもの。`purpose`・`successLine` はノートの見出し `目的`／`Purpose` と `達成ライン`／`Success line` の節（縮めない）、`notePath` は Vault からのパスです。`parent_goal` が輪になっていたら、そこで止めます。
-- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` は `tco project show` と同じ読み方の `{ path, body }`、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。
+- `project` はタスクの `project_path`、無ければ `project` のリンク先（`name` は `tco project list` と同じく `title` から）。依頼文の中のプロジェクト名は、プラグインと同じくノート名から `projectTitlePrefix` を外したものです。`instructions` と `memory` は `tco project show` と同じ読み方の `{ path, body }`（`memory-unreadable` の警告も同じ。`--format prompt` は `MEMORY.md` を読まないので、この警告も数えません）、`recipe` は AI タスクのレシピのノートのパス。無いものは `null`。人向けの要約は `memory` の行にパス（無ければ `none`）を出します。
+- `memory`（プロジェクトの `MEMORY.md`）は `--json` と人向けの要約にだけ出て、`--format prompt` には入りません。プラグイン（3.1.1）の AI タスクの依頼文にもまだ入らないため、1 文字ずつ同じ文面を保ちます。
 - `--json` と `--format prompt` は一緒に使えません（exit 1）。`--format` は `prompt` だけ。無い taskId は exit 1。
 
 **JSON出力例（`tco context tc-task-xxx --json`）：**
@@ -1051,6 +1065,7 @@ tco context tc-task-xxx
     { "name": "集客する", "purpose": "Fill the seats", "successLine": "100 people by 12/23", "notePath": "TaskChute/Goals/Goal - 集客する.md" }
   ],
   "instructions": { "path": "TaskChute/AI/Projects/Project - 配布/AGENTS.md", "body": "日本語で答える。" },
+  "memory": { "path": "TaskChute/AI/Projects/Project - 配布/MEMORY.md", "body": "- 告知は火曜に出す" },
   "recipe": { "path": "TaskChute/Recipes/告知.md" },
   "warnings": []
 }

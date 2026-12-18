@@ -3,7 +3,8 @@
  * ProjectBoardService.createProject makes one (src/services/projects/ProjectBoardService.ts,
  * 3.1.1, the release plugin-e2e runs), then linked to a goal as its project dialog links
  * one (saveProjectGoal, then setNoteGoal), with an AI room made for it as
- * ProjectInstructionsStore makes one (projectRoom.ts). Everything is decided
+ * ProjectInstructionsStore makes one when an AI session starts (roomPlan.ts: a folder
+ * of its name that is nobody's is used as it is). Everything is decided
  * before anything is written, so a refusal leaves the vault as it was; a write
  * that fails partway is undone (what this run made is removed again).
  */
@@ -11,12 +12,14 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { SettingsService } from './SettingsService.js';
 import type { GoalRef, GoalService } from './GoalService.js';
-import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY, isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
+import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY, inVaultSpelling, isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
 import { projectLinkValue } from './projectConfig.js';
 import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } from './taskGoal.js';
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { countNoteNames, findVaultFile } from '../utils/wikilink.js';
-import { projectRoom, roomFiles, withRoomLink, type ProjectRoom } from './projectRoom.js';
+import { withRoomLink } from './projectRoom.js';
+import { madeOutside, planRoom, removeMade, undoOutcome, whyKeepRoom, writeRoom, type MadeInVault, type RoomPlan } from './roomPlan.js';
+import { NoteWrites } from './noteEdits.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
 /** The plugin's ProjectBoardStatus. */
@@ -50,8 +53,8 @@ export interface ProjectNotePlan {
   /** The template the note was made from, or null. */
   template: string | null;
   goal: GoalRef | null;
-  /** The AI room made with the note, which the note links to with ai_instructions. */
-  room: ProjectRoom;
+  /** The AI room made or completed with the note, which the note links to with ai_instructions. */
+  room: RoomPlan;
   warnings: ProjectCreateWarning[];
 }
 
@@ -135,8 +138,17 @@ export class ProjectCreateService {
         'which no project list shows, not a project; nothing was written.');
     }
     if (choice?.goal) content = withGoal(content, choice, path);
-    const room = projectRoom(roomsRoot, path.slice(path.lastIndexOf('/') + 1, -'.md'.length), taken => this.vault.fileExists(taken));
-    content = withRoomLink(content, room);
+    const room = await planRoom(this.vault, {
+      root: roomsRoot,
+      basename: path.slice(path.lastIndexOf('/') + 1, -'.md'.length),
+      projectPath: null,
+      // The projects folder's notes too: the vault-wide walk skips a symlinked one, which Obsidian follows.
+      vaultFiles: [...new Set([...files, ...inVaultSpelling(await this.vault.listMarkdownFiles(folder), files)])].sort(),
+      brokenLink: null,
+      agentsText: '',
+      writesText: false,
+    });
+    content = withRoomLink(content, room.room);
     const withNote = [...files, path];
     if (resolveTaskProjectPath(path, { project: projectLinkValue(path, countNoteNames(withNote)) }, withNote) !== path) {
       warnings.push({
@@ -158,35 +170,30 @@ export class ProjectCreateService {
   }
 
   /**
-   * Makes the missing folders, the room and its files, and the note last, so
+   * Makes the missing folders, what the room lacks, and the note last, so
    * no note links to a room that is not there. Never replaces anything; when
-   * a step fails, removes what the earlier steps made and rethrows.
+   * a step fails, removes what the earlier steps made and rethrows, but leaves
+   * the room when another note may link into it by then (whyKeepRoom).
    */
   async write(plan: ProjectNotePlan): Promise<void> {
-    const files: Array<[path: string, content: string]> = [];
-    const folders: string[] = [];
-    const create = async (path: string, content: string): Promise<void> => {
-      if (!(await this.vault.createFile(path, content))) {
-        throw new TcoError('conflict', `${path} appeared while the project was being made; run the command again.`);
-      }
-      files.push([path, content]);
-    };
+    const made: MadeInVault = { files: [], folders: [], filled: false };
+    const notes = new NoteWrites(this.vault);
     try {
-      await this.vault.ensureVaultDir(plan.folder, folders);
-      await this.vault.ensureVaultDir(plan.room.path, folders);
-      for (const [path, content] of roomFiles(plan.room)) await create(path, content);
-      await this.vault.ensureVaultDir(plan.room.sources, folders);
-      await create(plan.path, plan.content);
+      await this.vault.ensureVaultDir(plan.folder, made.folders);
+      await writeRoom(this.vault, plan.room, made, notes);
+      if (!(await this.vault.createFile(plan.path, plan.content))) {
+        throw new TcoError('conflict', `${plan.path} appeared while the project was being made; run the command again.`);
+      }
     } catch (err) {
-      if (files.length === 0 && folders.length === 0) throw err;
-      const left: string[] = [];
-      for (const [path, content] of files.reverse()) await this.vault.removeMadeFile(path, content).catch(() => left.push(path));
-      for (const path of folders.reverse()) await this.vault.removeMadeFolder(path).catch(() => left.push(path));
+      const notRestored = await notes.takeBack();
+      if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
+      const room = plan.room.room.path;
+      // No note of this run is there: the one at plan.path, if any, is another run's.
+      const why = await whyKeepRoom(this.vault, plan.room, made, { root: this.pathService.getAiProjectsPath(), projects: plan.folder, except: null });
+      const left = [...notRestored, ...await removeMade(this.vault, why === null ? made : madeOutside(made, room))];
       const msg = err instanceof Error ? err.message : String(err);
-      const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
-      throw new TcoError(code, left.length === 0
-        ? `${msg} Nothing this run made is left.`
-        : `${msg} What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
+      const code = left.length === 0 && why === null && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';
+      throw new TcoError(code, `${msg} ${undoOutcome(why === null ? null : { room, why }, left)}`);
     }
   }
 

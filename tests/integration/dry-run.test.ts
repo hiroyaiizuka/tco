@@ -61,7 +61,7 @@ describe('--dry-run and TCO_READONLY', () => {
     exit.mockClear();
     const spies = options.countWrites
       ? [
-          ...ASYNC_FS_WRITES.map(name => jest.spyOn(fsp, name)),
+          ...ASYNC_FS_WRITES.map(name => jest.spyOn(fsp, name).mockName(name)),
           ...SYNC_FS_WRITES.map(name => jest.spyOn(fs, name)),
           ...VAULT_WRITES.map(name => jest.spyOn(VaultService.prototype, name)),
           jest.spyOn(UriDispatchService.prototype, 'dispatch'),
@@ -71,7 +71,10 @@ describe('--dry-run and TCO_READONLY', () => {
     try {
       await runCli(['node', 'tco', ...args, '--vault', sandbox.vault, '--json']);
     } finally {
-      diskWrites = spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+      // An open for reading only ('r', the default) writes nothing: reading the frontmatter of every note opens each.
+      const writing = (spy: jest.SpyInstance): unknown[][] => spy.mock.calls.filter(call =>
+        !(spy.getMockName() === 'open' && (call[1] === undefined || call[1] === 'r')));
+      diskWrites = spies.reduce((sum, spy) => sum + writing(spy).length, 0);
       for (const spy of spies) spy.mockRestore();
     }
     const printed = log.mock.calls.at(-1)?.[0] as string | undefined;
