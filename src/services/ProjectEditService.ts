@@ -174,18 +174,18 @@ export class ProjectEditService {
     action: Extract<InstructionsWriteAction, { room: RoomPlan }>,
     notes: NoteWrites,
   ): Promise<void> {
-    const made: MadeInVault = { files: [], folders: [] };
+    const made: MadeInVault = { files: [], folders: [], filled: [] };
     try {
       await writeRoom(this.vault, action.room, made, notes);
       await notes.write(project);
       if (action.kind === 'migrate-legacy') await this.vault.moveToTrash(action.note.path, action.note.read);
     } catch (err) {
       const notRestored = await notes.takeBack();
-      if (notRestored.length > 0) {
+      if (notRestored.includes(project.path)) {
         throw afterUndo(err, false, `Could not restore ${notRestored.join(', ')}; the AI room ${action.room.room.path} was kept so ai_instructions stays valid. Look at them as they are now.`);
       }
-      if (made.files.length === 0 && made.folders.length === 0) throw err;
-      const left = await removeMade(this.vault, made);
+      if (made.files.length === 0 && made.folders.length === 0 && made.filled.length === 0) throw err;
+      const left = [...notRestored, ...await removeMade(this.vault, made)];
       throw afterUndo(err, left.length === 0, left.length === 0
         ? 'Nothing this run made is left.'
         : `What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);
@@ -245,7 +245,7 @@ export class ProjectEditService {
           : `ai_instructions in ${projectPath} links to another project note (${target.path}); refusing to overwrite a project note. Nothing was written.`);
       case 'legacy-note': {
         const { path, read } = target;
-        const room = await this.planRoom(projectPath, null, replaceBody(legacyToAgents(read.content), body));
+        const room = await this.planRoom(projectPath, vaultFiles, null, replaceBody(legacyToAgents(read.content), body));
         return { kind: 'migrate-legacy', note: { path, read, next: read.content }, room };
       }
       case 'in-place': {
@@ -257,17 +257,19 @@ export class ProjectEditService {
         // No room yet (ai_instructions unset or target does not exist):
         // empty text makes nothing (ProjectInstructionsStore.saveNow).
         if (!body) return { kind: 'none' };
-        return { kind: 'create-room', room: await this.planRoom(projectPath, target.brokenLink, `${body}\n`) };
+        return { kind: 'create-room', room: await this.planRoom(projectPath, vaultFiles, target.brokenLink, `${body}\n`) };
       }
     }
   }
 
   /** The room `agentsText` is saved to, as the plugin's save picks it: a broken link's folder first, when it is left. */
-  private async planRoom(projectPath: string, brokenLink: string | null, agentsText: string): Promise<RoomPlan> {
+  private async planRoom(
+    projectPath: string, vaultFiles: readonly string[], brokenLink: string | null, agentsText: string,
+  ): Promise<RoomPlan> {
     const root = this.pathService.getAiProjectsPath();
     this.vault.resolve(root);
     const basename = projectPath.slice(projectPath.lastIndexOf('/') + 1, -'.md'.length);
-    return planRoom(this.vault, { root, basename, projectPath, brokenLink, agentsText, writesText: true });
+    return planRoom(this.vault, { root, basename, projectPath, vaultFiles, brokenLink, agentsText, writesText: true });
   }
 
   private isLegacyInstructionsNote(content: string): boolean {

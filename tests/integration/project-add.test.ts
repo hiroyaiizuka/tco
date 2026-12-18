@@ -275,6 +275,11 @@ describe('tco project add (LEV-471)', () => {
     expect(plain.stdout).toContain(`  AI room  ${ROOMS}/Project - Release\n\n` +
       `AI instructions for its tasks go in ${ROOMS}/Project - Release/AGENTS.md (or the project's Edit dialog in Obsidian).\n` +
       'To link a task to it: tco edit <taskId> --project \'[[Project - Release]]\'');
+
+    await box.write(`${ROOMS}/Project - Notes/AGENTS.md`, 'Rules written before\n');
+    const adopted = await box.text(services => projectAddCommand(services, 'Notes', { json: false }));
+    expect(adopted.stdout).toContain(`  AI room  ${ROOMS}/Project - Notes\n\n` +
+      `The AI room was there already: the instructions in ${ROOMS}/Project - Notes/AGENTS.md now go to every AI run of its tasks.\n`);
   });
 
   it('refuses a template that would make an AI instructions note, which no project list shows, writing nothing', async () => {

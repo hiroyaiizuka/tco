@@ -142,6 +142,7 @@ export class ProjectCreateService {
       root: roomsRoot,
       basename: path.slice(path.lastIndexOf('/') + 1, -'.md'.length),
       projectPath: null,
+      vaultFiles: files,
       brokenLink: null,
       agentsText: '',
       writesText: false,
@@ -173,7 +174,7 @@ export class ProjectCreateService {
    * a step fails, removes what the earlier steps made and rethrows.
    */
   async write(plan: ProjectNotePlan): Promise<void> {
-    const made: MadeInVault = { files: [], folders: [] };
+    const made: MadeInVault = { files: [], folders: [], filled: [] };
     try {
       await this.vault.ensureVaultDir(plan.folder, made.folders);
       await writeRoom(this.vault, plan.room, made, new NoteWrites(this.vault));

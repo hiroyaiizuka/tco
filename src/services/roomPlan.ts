@@ -35,6 +35,8 @@ export interface RoomPlanRequest {
   basename: string;
   /** The project note, whose own link is no other note's claim; null for one not made yet. */
   projectPath: string | null;
+  /** Every Markdown note in the vault, sorted, whose `ai_instructions` are read (otherClaims). */
+  vaultFiles: readonly string[];
   /** The project's `ai_instructions` when it leads nowhere; null when it has none. */
   brokenLink: string | null;
   /** What a missing AGENTS.md is made with. */
@@ -52,9 +54,8 @@ export interface RoomPlanRequest {
  * as fillRoom leaves it.
  */
 export async function planRoom(vault: VaultService, request: RoomPlanRequest): Promise<RoomPlan> {
-  const { root, basename, projectPath, brokenLink, agentsText, writesText } = request;
-  const files = (await vault.listMarkdownFiles('')).sort();
-  const claims = await otherClaims(vault, files, projectPath);
+  const { root, basename, projectPath, vaultFiles, brokenLink, agentsText, writesText } = request;
+  const claims = await otherClaims(vault, vaultFiles, projectPath);
   const link = brokenLink === null ? null : linkPathOf(brokenLink) || null;
   const picked = await pickRoomFolder(vault, { root, name: roomName(basename), link, blank: writesText, claims });
   const at = await diskSpelling(vault, picked);
@@ -72,7 +73,7 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
   ];
   for (const [key, name, content] of items) {
     const there = await entryIn(vault, at, name);
-    plan.room[key] = there?.path ?? `${at}/${name}`;
+    plan.room[key] = there && there.folder === (content === null) ? there.path : `${at}/${name}`;
     if (there) continue;
     if (content === null) plan.makeSources = true;
     else plan.files.push([plan.room[key], content]);
@@ -88,10 +89,11 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
   return plan;
 }
 
-/** The files and folders a run made, to take back when a later step fails. */
+/** The files and folders a run made, and the blank AGENTS.md it filled, to take back when a later step fails. */
 export interface MadeInVault {
   files: Array<[path: string, content: string]>;
   folders: string[];
+  filled: string[];
 }
 
 /** Makes what `plan` lacks and fills its blank AGENTS.md through `notes`, noting in `made` what it made. */
@@ -103,7 +105,10 @@ export async function writeRoom(vault: VaultService, plan: RoomPlan, made: MadeI
     }
     made.files.push([path, content]);
   }
-  if (plan.fill) await notes.write(plan.fill);
+  if (plan.fill) {
+    await notes.write(plan.fill);
+    made.filled.push(plan.fill.path);
+  }
   if (plan.makeSources) await vault.ensureVaultDir(plan.room.sources, made.folders);
 }
 

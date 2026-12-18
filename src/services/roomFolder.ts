@@ -9,6 +9,7 @@
  */
 import type { VaultService } from './VaultService.js';
 import { obsidianNormalizePath, readFrontMatter } from '../utils/obsidianFrontmatter.js';
+import { isMissing } from '../utils/unreadable.js';
 import { resolveLink } from '../utils/wikilink.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 
@@ -134,8 +135,9 @@ async function claimOf(vault: VaultService, file: string, files: readonly string
   let text: string;
   try {
     text = await vault.readFrontmatterText(file);
-  } catch {
-    return '';
+  } catch (error) {
+    // Gone since the vault was listed (a sync, a rename): it points nowhere now.
+    return isMissing(error) ? null : '';
   }
   if (!text.includes(PROJECT_INSTRUCTIONS_LINK_KEY)) return null;
   let link: string | null;

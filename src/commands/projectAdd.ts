@@ -22,7 +22,10 @@ export interface ProjectAddResult {
   /** As tco project list shows it, read from the vault after the note was made. */
   project: ProjectSummary;
   template: string | null;
-  /** The AI room made for it; AGENTS.md is empty until someone writes the project's instructions in it. */
+  /**
+   * Its AI room: made, or a folder of its name that no note linked to, completed. A new AGENTS.md is empty until
+   * someone writes the project's instructions in it; one that was there is kept as it is (project.hasInstructions).
+   */
   room: ProjectRoom;
   warnings: Array<ProjectCreateWarning | ProjectWarning | GoalWarning>;
 }
@@ -83,7 +86,9 @@ function formatProjectAdded({ project, template, room, warnings }: ProjectAddRes
     ...(template ? [field('template', template)] : []),
     field('AI room', room.path),
     '',
-    `AI instructions for its tasks go in ${room.agents} (or the project's Edit dialog in Obsidian).`,
+    project.hasInstructions
+      ? `The AI room was there already: the instructions in ${room.agents} now go to every AI run of its tasks.`
+      : `AI instructions for its tasks go in ${room.agents} (or the project's Edit dialog in Obsidian).`,
     ...(warnings.some(warning => warning.code === 'project-link-unresolvable')
       ? []
       : [`To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`]),

@@ -32,11 +32,12 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
     await mkdir(join(vaultPath, path), { recursive: true });
   }
 
-  function plan(request: Partial<RoomPlanRequest> = {}) {
+  async function plan(request: Partial<RoomPlanRequest> = {}) {
     return planRoom(vault, {
       root: ROOT,
       basename: 'Launch',
       projectPath: null,
+      vaultFiles: (await vault.listMarkdownFiles('')).sort(),
       brokenLink: null,
       agentsText: '',
       writesText: false,
@@ -108,6 +109,12 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
     expect((await plan()).room.path).toBe(`${ROOM} 2`);
   });
 
+  it('reads no claim from a note gone since the vault was listed', async () => {
+    await folder(ROOM);
+
+    expect((await plan({ vaultFiles: ['Gone.md', 'Gone/Note.md'] })).room.path).toBe(ROOM);
+  });
+
   it('reads no claim from frontmatter that is not YAML, nor from the project\'s own note', async () => {
     await folder(ROOM);
     await put('Broken.md', `---\nai_instructions: "[[${ROOM}/AGENTS]]"\n: : bad\n---\n`);
@@ -139,14 +146,22 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
     expect(picked.files).toEqual([[`${ROOT}/launch/CLAUDE.md`, '@AGENTS.md\n']]);
   });
 
-  it('leaves what is there under a room file\'s name but of another kind alone', async () => {
-    await folder(`${ROOM}/MEMORY.md`);
-    await put(`${ROOM}/sources`, 'a file\n');
+  it('leaves what is there under a room file\'s name but of another kind alone, naming the room path for it', async () => {
+    await folder(`${ROOM}/memory.md`);
+    await put(`${ROOM}/Sources`, 'a file\n');
+    await put(`${ROOM}/claude.md`, 'custom\n');
 
     const picked = await plan();
 
-    expect(picked.files).toEqual([[`${ROOM}/AGENTS.md`, ''], [`${ROOM}/CLAUDE.md`, '@AGENTS.md\n']]);
+    expect(picked.files).toEqual([[`${ROOM}/AGENTS.md`, '']]);
     expect(picked.makeSources).toBe(false);
+    expect(picked.room).toEqual({
+      path: ROOM,
+      agents: `${ROOM}/AGENTS.md`,
+      claude: `${ROOM}/claude.md`,
+      memory: `${ROOM}/MEMORY.md`,
+      sources: `${ROOM}/sources`,
+    });
   });
 
   it('uses the folder a broken link names first, while it is left under the rooms root', async () => {

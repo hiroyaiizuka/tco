@@ -228,5 +228,26 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
       expect(await readdir(join(box.vault, ROOM))).toEqual(['AGENTS.md']);
     });
+
+    it('names the AGENTS.md it could not put back, and still removes the files it made', async () => {
+      await project(LAUNCH, null);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null) {
+        if (path === LAUNCH) throw new Error('project write failed');
+        if (path === `${ROOM}/AGENTS.md` && content === '') throw new Error('restore failed');
+        return realWrite.call(this, path, content, expected);
+      });
+
+      const failed = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(failed.exitCode).toBe(1);
+      expect(failed.body.error).toBe(
+        'project write failed What this run made could not all be removed, or another writer changed it. ' +
+        `Look at what is there now before you run the command again: ${ROOM}/AGENTS.md`,
+      );
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Rules\n');
+      expect(await readdir(join(box.vault, ROOM))).toEqual(['AGENTS.md']);
+    });
   });
 });
