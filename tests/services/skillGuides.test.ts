@@ -77,6 +77,7 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (word === '--') {
+      if (atCommand && spec.subcommands.size > 0) problems.push(`${spec.path}: -- before a command`);
       problems.push(...words.slice(i + 1).filter(after => spec.options.has(after.split('=')[0])).map(after => `${spec.path}: option ${after} after --`));
       break;
     }
@@ -202,6 +203,7 @@ describe('the guide check', () => {
     expect(problemsInGuide('`tco add --date 2026-12-18 --json -- -1日`')).toEqual([]);
     expect(problemsInGuide('`tco add --date 2026-12-18 -- \'-x\' --dry-run`')).toEqual(['tco add: option --dry-run after --']);
     expect(problemsInGuide('`tco add --colour -- \'-x\'`')).toEqual(['tco add: no option --colour']);
+    expect(problemsInGuide('`tco project -- show \'-x\'`')).toEqual(['tco project: -- before a command']);
   });
 
   it('skips words that only contain tco', () => {
