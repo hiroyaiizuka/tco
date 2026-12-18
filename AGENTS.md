@@ -54,7 +54,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 - `dist/`、`node_modules/`、`e2e-results/`、`artifacts/`、`memory/`、`test-vault/`、`tmp/` をコミットしない。
 - タグ打ち・リリース・main への直接 push は本人の指示があるときだけ。
-- 本番の実行ファイルの置き場は `~/tco`（`npm link` ではなく、nodenv の版の `bin/tco` と `lib/node_modules/tco` からシンボリックリンクで指す）。開発は `~/orca/tco` とその worktree で、名前が近いので取り違えない。移す前の置き場 `~/Desktop/tco` も、オーナーが消すまでは本番と同じに扱う。worktree から `~/tco`・`~/Desktop/tco`・nodenv のリンクに触らない（無くても作らない）。更新の手順は `docs/harness.md` の「リリース手順」の 8。
+- 本番の実行ファイルの置き場は `~/tco`（`npm link` ではなく、nodenv の版の `bin/tco` と `lib/node_modules/tco` からシンボリックリンクで指す）。開発は `~/orca/tco` とその worktree で、名前が近いので取り違えない。移す前の置き場 `~/Desktop/tco` も、オーナーが消すまでは本番と同じに扱う。worktree から `~/tco`・`~/Desktop/tco`・nodenv のリンクに触らない（無くても作らない。`npm link`・`npm rm -g tco` もリンクを壊すので打たない）。更新の手順は `docs/harness.md` の「リリース手順」の 8。
 
 ## 開発メモリ
 
