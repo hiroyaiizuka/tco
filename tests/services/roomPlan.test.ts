@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
@@ -183,6 +183,19 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
     expect((await plan({ brokenLink: `${ROOT}/Old name/AGENTS` })).room.path).toBe(`${ROOT}/Old name`);
     expect((await plan({ brokenLink: `${ROOT}/Gone/AGENTS` })).room.path).toBe(ROOM);
     expect((await plan({ brokenLink: 'Notes/Old/AGENTS' })).room.path).toBe(ROOM);
+  });
+
+  it('fails, rather than counting on, when the rooms root leads out of the vault', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'tco-room-outside-'));
+    await rm(join(vaultPath, ROOT), { recursive: true });
+    await symlink(outside, join(vaultPath, ROOT));
+
+    try {
+      await expect(plan()).rejects.toMatchObject({ code: 'invalid_argument', message: `Path traversal detected: "${ROOT}" resolves outside vault` });
+      expect(await readdir(outside)).toEqual([]);
+    } finally {
+      await rm(outside, { recursive: true, force: true });
+    }
   });
 
   it('writes nothing while it plans', async () => {
