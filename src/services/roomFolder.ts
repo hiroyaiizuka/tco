@@ -101,8 +101,14 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
   if (foldPath(name) !== foldPath(ROOM_INSTRUCTIONS_FILE)) return { memory: null, sources: null };
   const beside = async (entryName: string, isFolder: boolean): Promise<string | null> => {
     const found = await entryIn(vault, folder, entryName);
-    // A symlink that leads nowhere is listed as a file.
-    return found?.folder === isFolder && (isFolder || vault.fileExists(found.path)) ? found.path : null;
+    if (found?.folder !== isFolder) return null;
+    try {
+      // A symlink that leads nowhere is listed as a file; resolve throws for one that leads out of the vault.
+      return isFolder || vault.fileExists(found.path) ? (vault.resolve(found.path), found.path) : null;
+    } catch (error) {
+      if (outOfVault(error)) return null;
+      throw error;
+    }
   };
   return { memory: await beside(ROOM_MEMORY_FILE, false), sources: await beside(ROOM_SOURCES_FOLDER, true) };
 }
@@ -182,10 +188,17 @@ export async function folderState(
 ): Promise<'missing' | 'usable' | 'taken'> {
   const inside = foldPath(`/${folder}/`);
   if (claims.some(claim => claimTargetsFolder(claim, inside))) return 'taken';
+  let entry: DiskEntry | null;
   try {
-    const entry = await findOnDisk(vault, folder);
-    if (!entry) return 'missing';
-    if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
+    entry = await findOnDisk(vault, folder);
+  } catch (error) {
+    // A folder on the way leads out of the vault. One that cannot be listed throws: every name would be taken.
+    if (outOfVault(error)) return 'taken';
+    throw error;
+  }
+  if (!entry) return 'missing';
+  if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
+  try {
     vault.resolve(entry.path);
     const agents = await entryIn(vault, entry.path, ROOM_INSTRUCTIONS_FILE);
     if (!agents) return 'usable';
@@ -193,10 +206,14 @@ export async function folderState(
     const text = await vault.readFile(agents.path);
     return blank && text.trim() ? 'taken' : 'usable';
   } catch (error) {
-    // Not one tco can read: an AGENTS.md that is a symlink leading nowhere, or out of the vault, as the folder may.
-    if ((error instanceof TcoError && error.code === 'invalid_argument') || nodeErrnoOf(error) !== undefined) return 'taken';
+    // The folder or its AGENTS.md is not one tco can read: it leads out of the vault, or nowhere, or is locked.
+    if (outOfVault(error) || nodeErrnoOf(error) !== undefined) return 'taken';
     throw error;
   }
+}
+
+function outOfVault(error: unknown): boolean {
+  return error instanceof TcoError && error.code === 'invalid_argument';
 }
 
 export interface RoomFolderRequest {

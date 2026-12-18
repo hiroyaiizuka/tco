@@ -175,8 +175,10 @@ export class ProjectEditService {
     notes: NoteWrites,
   ): Promise<void> {
     const made: MadeInVault = { files: [], folders: [], filled: [] };
+    // The filled AGENTS.md is taken back only after the project note: it stays while the note may still link to it.
+    const room = new NoteWrites(this.vault);
     try {
-      await writeRoom(this.vault, action.room, made, notes);
+      await writeRoom(this.vault, action.room, made, room);
       await notes.write(project);
       if (action.kind === 'migrate-legacy') await this.vault.moveToTrash(action.note.path, action.note.read);
     } catch (err) {
@@ -185,7 +187,7 @@ export class ProjectEditService {
         throw afterUndo(err, false, `Could not restore ${notRestored.join(', ')}; the AI room ${action.room.room.path} was kept so ai_instructions stays valid. Look at them as they are now.`);
       }
       if (made.files.length === 0 && made.folders.length === 0 && made.filled.length === 0) throw err;
-      const left = [...notRestored, ...await removeMade(this.vault, made)];
+      const left = [...notRestored, ...await room.takeBack(), ...await removeMade(this.vault, made)];
       throw afterUndo(err, left.length === 0, left.length === 0
         ? 'Nothing this run made is left.'
         : `What this run made could not all be removed, or another writer changed it. Look at what is there now before you run the command again: ${left.join(', ')}`);

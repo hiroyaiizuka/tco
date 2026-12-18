@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat, symlink } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
@@ -93,6 +93,20 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(talked.exitCode).toBeUndefined();
       expect(talked.body.prompt).toContain(`${MEMORY_HEAD}${box.path(`${ROOM}/MEMORY.md`)}\n`);
       expect(talked.body.prompt).not.toContain(SOURCES_HEAD);
+    });
+
+    it('names the sources beside a MEMORY.md that leads out of the vault, which it leaves out', async () => {
+      await project(LAUNCH, `${ROOM}/AGENTS`);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      await box.write(`${ROOM}/sources/a.md`, 'a\n');
+      await mkdir(join(box.workDir, 'elsewhere'));
+      await writeFile(join(box.workDir, 'elsewhere', 'mem.md'), 'Learned\n');
+      await symlink(join(box.workDir, 'elsewhere', 'mem.md'), box.path(`${ROOM}/MEMORY.md`));
+
+      const { prompt } = (await tco('project', 'talk', 'Launch')).body;
+
+      expect(prompt).not.toContain(MEMORY_HEAD);
+      expect(prompt).toContain(`${SOURCES_HEAD}${box.path(`${ROOM}/sources`)}\n`);
     });
 
     it('leaves out a MEMORY.md that is a symlink leading nowhere', async () => {
@@ -205,6 +219,22 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
 
       expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
       expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('');
+    });
+
+    it('fails, and does not count on, when the rooms root cannot be listed', async () => {
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      const realList = VaultService.prototype.listEntries;
+      const lists = jest.spyOn(VaultService.prototype, 'listEntries').mockImplementation(async function (this: VaultService, dir: string) {
+        if (dir === ROOMS) throw Object.assign(new Error(`EACCES: permission denied, scandir '${dir}'`), { code: 'EACCES' });
+        return realList.call(this, dir);
+      });
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.exitCode).toBe(1);
+      expect(added.body.error).toContain('EACCES');
+      expect(lists.mock.calls.filter(([dir]) => dir === ROOMS)).toHaveLength(1);
+      expect(box.exists(LAUNCH)).toBe(false);
     });
 
     it('passes over a folder of its name that leads out of the vault', async () => {
@@ -332,6 +362,26 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(failed.body.error).toContain('project write failed');
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
       expect(await readdir(join(box.vault, ROOM))).toEqual(['AGENTS.md']);
+    });
+
+    it('keeps the filled AGENTS.md when the project note that links to it cannot be put back', async () => {
+      const legacy = `${PROJECTS}/Project - Launch の指示.md`;
+      await project(LAUNCH, legacy.slice(0, -'.md'.length));
+      await box.write(legacy, '---\ntaskchute_kind: project-instructions\n---\nOld\n');
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      const realWrite = VaultService.prototype.writeFileIfUnchanged;
+      jest.spyOn(VaultService.prototype, 'moveToTrash').mockRejectedValue(new Error('trash failed'));
+      jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null) {
+        if (path === LAUNCH && !content.includes(ROOM)) throw new Error('restore failed');
+        return realWrite.call(this, path, content, expected);
+      });
+
+      const failed = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(failed.exitCode).toBe(1);
+      expect(failed.body.error).toContain(`the AI room ${ROOM} was kept so ai_instructions stays valid`);
+      expect(await box.readText(LAUNCH)).toContain(`ai_instructions: "[[${ROOM}/AGENTS]]"`);
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toContain('Rules\n');
     });
 
     it('names the AGENTS.md it could not put back, and still removes the files it made', async () => {
