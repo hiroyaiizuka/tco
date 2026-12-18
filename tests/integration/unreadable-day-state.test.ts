@@ -212,8 +212,10 @@ describe('a day state file that has the wrong shape or cannot be read (LEV-569)'
           for (const run of [comment, listed]) {
             expect(run.exitCode).toBe(1);
             expect(run.body).toMatchObject({ success: false, code: 'io_error' });
-            expect(String(run.body.error)).toContain(STATE);
           }
+          expect(String(comment.body.error)).toContain(STATE);
+          // tco list reads the execution log too (LEV-532), and of the two, the log is the error told.
+          expect(String(listed.body.error)).toContain(target === STATE ? STATE : `${LOG}/2026-02-tasks.json`);
         } finally {
           await chmod(abs, mode);
         }

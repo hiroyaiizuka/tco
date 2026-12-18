@@ -181,7 +181,7 @@ describe('the month\'s day state file has the wrong shape or cannot be read (CLI
 
     const cases: Array<[string, string[][]]> = [
       [stateRel, [['list', today], ['comment', '--day', 'hello'], ['stop', taskId], ['start', taskId]]],
-      ['TaskChute/Log', [['list', today], ['comment', '--day', 'hello'], ['duplicate', taskId], ['delete', taskId]]],
+      ['TaskChute/Log', [['comment', '--day', 'hello'], ['duplicate', taskId], ['delete', taskId]]],
     ];
     for (const [locked, commands] of cases) {
       const before = files();
@@ -197,6 +197,20 @@ describe('the month\'s day state file has the wrong shape or cannot be read (CLI
       for (const run of results) expect(run).toEqual(refusal(stateRel));
       expect(files()).toEqual(before);
     }
+
+    // tco list reads the execution log too (LEV-532), and of a log and a state it cannot read, the log is the error told.
+    const before = files();
+    const log = box.path('TaskChute/Log');
+    const { mode } = statSync(log);
+    chmodSync(log, 0);
+    let listed: Array<{ status: number | null; body: Json }>;
+    try {
+      listed = runs(['list', today]);
+    } finally {
+      chmodSync(log, mode);
+    }
+    for (const run of listed) expect(run).toEqual(refusal(`TaskChute/Log/${today.slice(0, 7)}-tasks.json`));
+    expect(files()).toEqual(before);
   });
 });
 
