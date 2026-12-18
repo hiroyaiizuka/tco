@@ -45,8 +45,9 @@ export interface TaskContextResult {
 
 /**
  * TaskContextService - What one task is for: its goal path, project, AI
- * instructions, project memory and recipe, read the way the plugin reads them when it starts
- * an AI task. Read-only: never writes to the vault or ~/.tcorc.
+ * instructions and recipe, read the way the plugin reads them when it starts
+ * an AI task, and the project's memory, which that prompt does not carry yet
+ * (projectMemory.ts). Read-only: never writes to the vault or ~/.tcorc.
  */
 export class TaskContextService {
   constructor(

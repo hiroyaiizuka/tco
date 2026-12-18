@@ -19,15 +19,15 @@ export interface ProjectMemory {
  * The memory of `project` (none for no project), whose `ai_instructions` leads to its `instructionsPath`. An empty
  * `MEMORY.md` is still the memory. Null when the link leads to another note or nowhere, when there is no `MEMORY.md`
  * (also one gone before it is read) or what is there is not a regular file (a FIFO), and when it or its folder
- * leads out of the vault, or it leads nowhere (a symlink); null with a memory-unreadable warning when it or its
- * folder cannot be read.
+ * leads out of the vault, or it leads nowhere (a symlink); null with a memory-unreadable warning when it cannot be
+ * read. A MEMORY.md in a folder that can be listed but not entered is taken as not there (roomBeside's fileExists).
  */
 export async function readProjectMemory(
   vault: VaultService, project: Pick<LoadedProject, 'path' | 'instructionsPath'> | null,
 ): Promise<{ memory: ProjectMemory | null; warnings: ProjectWarning[] }> {
   const none = { memory: null, warnings: [] };
-  const instructionsPath = project?.instructionsPath ?? null;
-  if (project === null || instructionsPath === null) return none;
+  if (project === null || project.instructionsPath === null) return none;
+  const { instructionsPath } = project;
   try {
     const { memory: path } = await roomBeside(vault, instructionsPath);
     const text = path === null ? null : await vault.readRegularFile(path);
