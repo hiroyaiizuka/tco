@@ -10,7 +10,7 @@ export async function listCommand(
   options: { json: boolean; slot?: string; ai?: boolean; human?: boolean } = { json: false },
 ): Promise<void> {
   const dateKey = resolveDate(dateArg);
-  let instances = await services.taskLoaderService.loadTasksForDate(dateKey);
+  let { instances } = await services.taskLoaderService.loadDay(dateKey, new Date(), { strictLog: true });
   const comments = normalizeDayComments((await services.dayStateService.loadDay(dateKey)).comments);
 
   // Filter by slot if specified

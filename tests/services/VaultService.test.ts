@@ -4,6 +4,8 @@ import { resolve as pathResolve } from 'path';
 import fsPromises, { chmod, lstat, mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:net';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 describe('VaultService', () => {
@@ -81,6 +83,36 @@ describe('VaultService', () => {
       await expect(vault.readFrontmatterText('../a.md')).rejects.toThrow('Path traversal detected');
       await expect(vault.readFrontmatterText('a.md')).rejects.toMatchObject({ code: 'ENOENT' });
     });
+  });
+
+  describe('readRegularFile', () => {
+    let dir: string;
+    beforeEach(async () => {
+      // Short: a socket path has to fit in about 100 bytes.
+      dir = await mkdtemp(join(process.platform === 'win32' ? tmpdir() : '/tmp', 'tco-rf-'));
+    });
+    afterEach(() => rm(dir, { recursive: true, force: true }));
+
+    it('reads a regular file, and gives null for a folder', async () => {
+      await writeFile(join(dir, 'a.md'), 'あ\n');
+      await mkdir(join(dir, 'f.md'));
+      const vault = new VaultService(dir);
+
+      expect([await vault.readRegularFile('a.md'), await vault.readRegularFile('f.md')]).toEqual(['あ\n', null]);
+      await expect(vault.readRegularFile('none.md')).rejects.toMatchObject({ code: 'ENOENT' });
+    });
+
+    itWithPosixPermissions('gives null, without waiting, for a FIFO and a socket', async () => {
+      expect(spawnSync('mkfifo', [join(dir, 'p.md')]).status).toBe(0);
+      const server = createServer();
+      await new Promise<void>(done => server.listen(join(dir, 's.md'), done));
+      try {
+        const vault = new VaultService(dir);
+        expect([await vault.readRegularFile('p.md'), await vault.readRegularFile('s.md')]).toEqual([null, null]);
+      } finally {
+        await new Promise(done => server.close(done));
+      }
+    }, 10_000);
   });
 
   describe('resolve - path traversal prevention', () => {

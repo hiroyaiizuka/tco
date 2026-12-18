@@ -481,6 +481,25 @@ describe('tco project edit (LEV-471)', () => {
     });
   });
 
+  it('reads no memory, so gives none and no memory warning: only project show and context give it (LEV-512)', async () => {
+    expect((await tco('project', 'add', 'Launch')).exitCode).toBeUndefined();
+    const unreadable = jest.spyOn(VaultService.prototype, 'readRegularFile')
+      .mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+    try {
+      const edited = await tco('project', 'edit', 'Launch', '--status', 'in-progress');
+
+      expect(edited.exitCode).toBeUndefined();
+      expect(edited.body).toMatchObject({ changed: true, changedFields: ['status'] });
+      expect(edited.body).not.toHaveProperty('memory');
+      expect(edited.body.warnings).toEqual([]);
+      const shown = await tco('project', 'show', 'Launch');
+      expect(shown.body.memory).toBeNull();
+      expect((shown.body.warnings as Array<{ code: string }>).map(warning => warning.code)).toContain('memory-unreadable');
+    } finally {
+      unreadable.mockRestore();
+    }
+  });
+
   it('prints human-readable summaries for changed and unchanged edits', async () => {
     await enableGoals();
     await box.write(LAUNCH, '---\nstatus: todo\n---\n');

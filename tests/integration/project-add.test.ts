@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { projectAddCommand } from '../../src/commands/projectAdd';
 import { ProjectService } from '../../src/services/ProjectService';
+import { VaultService } from '../../src/services/VaultService';
 import * as dates from '../../src/utils/date';
 import { ExecutionSandbox } from './execution-sandbox';
 
@@ -297,6 +298,23 @@ describe('tco project add (LEV-471)', () => {
     expect(refused.exitCode).toBe(1);
     expect(refused.body).toEqual({ success: false, error: expect.stringContaining('project-instructions'), code: 'conflict' });
     nothingMade();
+  });
+
+  it('reads no memory, so gives none and no memory warning: only project show and context give it (LEV-512)', async () => {
+    const unreadable = jest.spyOn(VaultService.prototype, 'readRegularFile')
+      .mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+    try {
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.exitCode).toBeUndefined();
+      expect(added.body).not.toHaveProperty('memory');
+      expect(added.body.warnings).toEqual([]);
+      const shown = await tco('project', 'show', 'Launch');
+      expect(shown.body.memory).toBeNull();
+      expect((shown.body.warnings as Array<{ code: string }>).map(warning => warning.code)).toContain('memory-unreadable');
+    } finally {
+      unreadable.mockRestore();
+    }
   });
 
   it('says the note was made when reading it back fails, so it is not made twice', async () => {

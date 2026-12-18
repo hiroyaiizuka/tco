@@ -167,11 +167,11 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco goal edit <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-edit-ゴール---ゴールを直す) | ゴールの親・状態・期限・目的・達成ライン・兄弟の並び順を直す（`--parent`/`--no-parent` `--status` `--due`/`--no-due` `--purpose` `--success-line` `--order`） |
 | [`tco goal log <ゴール> <内容>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-log-ゴール-内容---ゴールの記録に日付つきで追記する) | ゴールの記録末尾に日付つきで 1 行追記する（`--task <taskId>` でタスクへリンク） |
 | [`tco goal talk <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-talk-ゴール---ゴールの壁打ち進める依頼文を出す) | ゴールの壁打ち・進める用 AI 依頼文を出す（`--mode brainstorm\|advance`）。添える `tco` コマンドは依頼文を作った Vault に `--vault` で固定。読むだけ |
-| [`tco project list` / `tco project show`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-list--tco-project-show---プロジェクトの状態ゴールai-への指示を読む) | プロジェクトの状態・ゴール・AI への指示を出す。読むだけ |
+| [`tco project list` / `tco project show`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-list--tco-project-show---プロジェクトの状態ゴールai-への指示を読む) | プロジェクトの状態・ゴール・AI への指示を出す（`show` はメモリも）。読むだけ |
 | [`tco project add <名前>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-add-名前---プロジェクトのノートを作りタスクをつなぐ) | プロジェクトのノートと AI の部屋（`AGENTS.md` に指示を書く）を作る（`--status` `--goal`）。タスクは `project.linkValue` を `tco edit <taskId> --project` に渡してつなぐ |
 | [`tco project edit <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-edit-プロジェクト---プロジェクトの状態ゴールai-への指示を直す) | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） |
 | [`tco project talk <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-talk-プロジェクト---プロジェクトの壁打ち進める依頼文を出す) | プロジェクトの壁打ち・進める用 AI 依頼文を出す（`--mode brainstorm\|advance`）。添える `tco` コマンドは依頼文を作った Vault に `--vault` で固定。読むだけ |
-| [`tco context <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-context-taskid---このタスクは何のためゴールの道筋と-ai-への指示) | タスクが何のためにあるか（ゴールの道筋と AI への指示）を出す。読むだけ |
+| [`tco context <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-context-taskid---このタスクは何のためゴールの道筋と-ai-への指示) | タスクが何のためにあるか（ゴールの道筋と AI への指示・メモリ）を出す。読むだけ |
 | [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引き（`tco`・`goals`・`calendar`・`import`）を出す。Vault を使わない |
 
 ## もっと詳しく

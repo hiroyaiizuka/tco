@@ -334,7 +334,7 @@ export function createProgram(): Command {
   // tco context <taskId>
   program
     .command('context')
-    .description('Show what one task is for: its goal path, project, AI instructions and recipe. --format prompt prints ' +
+    .description('Show what one task is for: its goal path, project, AI instructions, project memory and recipe. --format prompt prints ' +
       'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, in ' +
       'Japanese as the plugin writes them when Obsidian is in Japanese, without the progress request it adds when ' +
       'the run has no recipe (reads only)')
@@ -821,7 +821,7 @@ export function createProgram(): Command {
   // tco project show <project>
   project
     .command('show')
-    .description('Show one project: its note, its goal and the goals above it, its tasks, and its AI instructions (reads only)')
+    .description('Show one project: its note, its goal and the goals above it, its tasks, its AI instructions, and its memory (reads only)')
     .argument('<project>', 'Vault path, note name, or display name of the project')
     .action(async (query: string) => {
       await withServices(program, async (services, { json }) => {

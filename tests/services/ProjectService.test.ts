@@ -1,5 +1,6 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
 import { VaultService } from '../../src/services/VaultService';
 import { SettingsService } from '../../src/services/SettingsService';
@@ -10,6 +11,7 @@ import { ProjectService } from '../../src/services/ProjectService';
 import { instructionsText, projectLinkValue, readProjectStatus } from '../../src/services/projectConfig';
 import { countNoteNames } from '../../src/utils/wikilink';
 import { projectName } from '../../src/utils/projectName';
+import { itWithPosixPermissions } from '../permissions';
 
 /**
  * A disk that keeps names in NFD and finds a file by either form, as macOS
@@ -77,6 +79,8 @@ describe('projectConfig helpers', () => {
   });
 });
 
+const MEMORY = { withMemory: true };
+
 describe('ProjectService', () => {
   let tempRoot: string;
   let vaultDir: string;
@@ -139,6 +143,7 @@ describe('ProjectService', () => {
     ].join('\n'));
     await writeVaultFile('TaskChute/AI/Projects/Project - Launch/AGENTS.md', '\n日本語で答える。\n\nテストを先に書く。\n');
     await writeVaultFile('TaskChute/AI/Projects/Project - Launch/CLAUDE.md', '@AGENTS.md\n');
+    await writeVaultFile('TaskChute/AI/Projects/Project - Launch/MEMORY.md', '---\nupdated: 2026-12-18\n---\n\n- 告知は火曜に出す\n\n');
 
     await writeVaultFile('Projects/Sub/Project - Old.md', '---\ntitle: 古い形\nai_instructions: "[[Project - Old の指示]]"\n---\n');
     await writeVaultFile(
@@ -148,6 +153,7 @@ describe('ProjectService', () => {
 
     await writeVaultFile('Projects/Project - Emptied.md', '---\nstatus: done\nai_instructions: "[[TaskChute/AI/Projects/Project - Emptied/AGENTS]]"\n---\n');
     await writeVaultFile('TaskChute/AI/Projects/Project - Emptied/AGENTS.md', '\n');
+    await writeVaultFile('TaskChute/AI/Projects/Project - Emptied/MEMORY.md', '');
 
     await writeVaultFile('Projects/Project - Broken.md', '---\nai_instructions: "[[gone/AGENTS]]"\ngoal: "[[Goal - Nowhere]]"\n---\n');
     await writeVaultFile('Projects/Project - Plain.md', 'no frontmatter\n');
@@ -244,7 +250,7 @@ describe('ProjectService', () => {
     await writeProjects();
     const service = await createService({ goalFeatureEnabled: true, goalsFolder: 'Goals', projectsFolder: 'Projects' });
 
-    const detail = await service.showProject('Launch');
+    const detail = await service.showProject('Launch', MEMORY);
 
     expect(detail).toEqual({
       project: {
@@ -272,8 +278,137 @@ describe('ProjectService', () => {
         path: 'TaskChute/AI/Projects/Project - Launch/AGENTS.md',
         body: '日本語で答える。\n\nテストを先に書く。',
       },
+      memory: {
+        path: 'TaskChute/AI/Projects/Project - Launch/MEMORY.md',
+        body: '- 告知は火曜に出す',
+      },
       warnings: [],
     });
+  });
+
+  it('gives the memory beside AGENTS.md, an empty one with an empty body, and null beside another note or none', async () => {
+    await writeProjects();
+    await writeVaultFile('Projects/Project - Bare.md', '---\nai_instructions: "[[TaskChute/AI/Projects/Project - Bare/AGENTS]]"\n---\n');
+    await writeVaultFile('TaskChute/AI/Projects/Project - Bare/AGENTS.md', '指示\n');
+    await writeVaultFile('Projects/Project - Note.md', '---\nai_instructions: "[[Notes/Note の指示]]"\n---\n');
+    await writeVaultFile('Notes/Note の指示.md', '指示\n');
+    await writeVaultFile('Notes/MEMORY.md', 'beside a note that is not AGENTS.md\n');
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    const memories = await Promise.all(['Emptied', 'Note', 'Bare', 'Broken', 'Plain'].map(async query => {
+      const { memory, warnings } = await service.showProject(query, MEMORY);
+      return [query, memory, warnings.filter(warning => warning.code === 'memory-unreadable')];
+    }));
+    expect(memories).toEqual([
+      ['Emptied', { path: 'TaskChute/AI/Projects/Project - Emptied/MEMORY.md', body: '' }, []],
+      ['Note', null, []],
+      ['Bare', null, []],
+      ['Broken', null, []],
+      ['Plain', null, []],
+    ]);
+  });
+
+  it('finds the memory as the disk spells it, beside an AGENTS.md linked in another letter case', async () => {
+    await writeVaultFile('Projects/Project - Case.md', '---\nai_instructions: "[[Rooms/Case/agents]]"\n---\n');
+    await writeVaultFile('Rooms/Case/AGENTS.md', '指示\n');
+    await writeVaultFile('Rooms/Case/Memory.md', '覚えたこと\n');
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    expect((await service.showProject('Case', MEMORY)).memory).toEqual({ path: 'Rooms/Case/Memory.md', body: '覚えたこと' });
+  });
+
+  it('gives null memory, without a warning, for a MEMORY.md that leads out of the vault or nowhere', async () => {
+    await writeProjects();
+    const outside = join(tempRoot, 'outside.md');
+    await writeFile(outside, '外のメモ\n', 'utf-8');
+    await rm(join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md'));
+    await symlink(outside, join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md'));
+    await rm(join(vaultDir, 'TaskChute/AI/Projects/Project - Emptied/MEMORY.md'));
+    await symlink(join(vaultDir, 'gone.md'), join(vaultDir, 'TaskChute/AI/Projects/Project - Emptied/MEMORY.md'));
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    for (const query of ['Launch', 'Emptied']) {
+      const detail = await service.showProject(query, MEMORY);
+      expect(detail.memory).toBeNull();
+      expect(detail.warnings).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['is gone', async (file: string) => rm(file)],
+    ['leads out of the vault', async (file: string, outside: string) => {
+      await rm(file);
+      await symlink(outside, file);
+    }],
+    ['is a folder', async (file: string) => {
+      await rm(file);
+      await mkdir(file);
+    }],
+  ])('gives null memory, without a warning, for a MEMORY.md that %s between listing and reading', async (_, change) => {
+    await writeProjects();
+    const outside = join(tempRoot, 'outside.md');
+    await writeFile(outside, '外のメモ\n', 'utf-8');
+    class ChangingVault extends VaultService {
+      override async readRegularFile(vaultRelativePath: string): Promise<string | null> {
+        await change(join(vaultDir, vaultRelativePath), outside);
+        return super.readRegularFile(vaultRelativePath);
+      }
+    }
+    const service = await createService({ projectsFolder: 'Projects' }, ChangingVault);
+
+    const detail = await service.showProject('Launch', MEMORY);
+    expect(detail.memory).toBeNull();
+    expect(detail.warnings).toEqual([]);
+  });
+
+  itWithPosixPermissions('gives null memory, without waiting on it, for a MEMORY.md that is a FIFO', async () => {
+    await writeProjects();
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');
+    await rm(memoryFile);
+    expect(spawnSync('mkfifo', [memoryFile]).status).toBe(0);
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    const detail = await service.showProject('Launch', MEMORY);
+    expect([detail.memory, detail.warnings]).toEqual([null, []]);
+  }, 10_000);
+
+  itWithPosixPermissions('gives null memory and a memory-unreadable warning when MEMORY.md cannot be read', async () => {
+    await writeProjects();
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');
+    await chmod(memoryFile, 0o000);
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    try {
+      const detail = await service.showProject('Launch', MEMORY);
+      expect(detail.memory).toBeNull();
+      expect(detail.instructions?.body).toBe('日本語で答える。\n\nテストを先に書く。');
+      expect(detail.warnings).toEqual([{
+        code: 'memory-unreadable',
+        path: 'Projects/Project - Launch.md',
+        message: expect.stringMatching(
+          /^"TaskChute\/AI\/Projects\/Project - Launch\/MEMORY\.md" could not be read: .*EACCES/,
+        ) as string,
+      }]);
+      const withoutMemory = await service.showProject('Launch');
+      expect(['memory' in withoutMemory, withoutMemory.warnings]).toEqual([false, []]);
+    } finally {
+      await chmod(memoryFile, 0o644);
+    }
+  });
+
+  itWithPosixPermissions('gives null memory, without a warning, for a room folder that can be listed but not entered', async () => {
+    await writeProjects();
+    const room = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch');
+    await chmod(room, 0o644);
+    const service = await createService({ projectsFolder: 'Projects' });
+
+    try {
+      const detail = await service.showProject('Launch', MEMORY);
+      expect([detail.instructions, detail.memory]).toEqual([null, null]);
+      expect(detail.warnings.map(warning => warning.code)).toEqual(['instructions-not-found']);
+    } finally {
+      await chmod(room, 0o755);
+    }
   });
 
   it('reads a legacy instructions note and finds a project by path, note name or display name, in any case when nothing matches as written', async () => {
