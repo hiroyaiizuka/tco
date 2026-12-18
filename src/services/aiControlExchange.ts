@@ -2,6 +2,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { buildTaskchuteUri, type UriDispatchService } from './UriDispatchService.js';
 import {
+  ACTIVE_AI_RUN_STATUSES,
   AI_REQUESTS_FOLDER,
   mapPluginFailureToError,
   parseAiRequestResponse,
@@ -134,7 +135,8 @@ export function buildCliEndedConflict(
       expectedRunId: matched.runId,
       requestId: statusResponse.requestId,
       runs: statusResponse.runs.filter(
-        run => run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath),
+        run => ACTIVE_AI_RUN_STATUSES.has(run.status) &&
+          (run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath)),
       ),
       timers: conflict.timers,
     },

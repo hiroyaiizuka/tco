@@ -675,13 +675,14 @@ describe('tco ai start / stop / close (integration)', () => {
         stopTimers: AiRequestResponse['timers'] = statusTimers,
         stopRuns: AiRequestRunInfo[] = [shellRun],
         askedRun: AiRequestRunInfo = shellRun,
+        otherRuns: AiRequestRunInfo[] = [],
       ): Promise<{ run: Awaited<ReturnType<typeof runCommand>>; dispatched: ParsedUri[] }> {
         const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
           if (params.op === 'ai-status') {
             await writeAtomicAnswer(logFolder, params.requestId, {
               op: 'ai-status',
               ok: true,
-              runs: [askedRun, reopenedRun],
+              runs: [askedRun, reopenedRun, ...otherRuns],
               timers: statusTimers,
             });
           } else if (params.op === 'stop-timer') {
@@ -770,6 +771,14 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(run.exitCode).toBe(1);
         expect(run.body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: 'ai-run-shell', timers: [olderTimer] });
         expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
+      });
+
+      it('lists only the active runs of the task when it stops nothing and fails with run_replaced', async () => {
+        const finishedRun = sampleRun({ runId: 'ai-run-earlier', status: 'succeeded', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null });
+        const { run } = await stopShellRun([olderTimer, newerTimer], undefined, undefined, shellRun, [finishedRun]);
+
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({ success: false, reason: 'run_replaced', runs: [shellRun, reopenedRun] });
       });
 
       it('names the run it was asked to stop when stop-timer lists the reopened session first', async () => {
