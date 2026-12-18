@@ -166,7 +166,7 @@ export class ExecutionLogService {
 
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
-   * snapshot that cannot be read or parsed, once more after a moment, or an inbox that cannot be read,
+   * snapshot that cannot be read or parsed (one cut short as JSON is read once more after a moment), or an inbox that cannot be read,
    * throws an error naming the file instead of counting as empty. Only a file that is not there is empty then: one
    * in a folder tco may not search, of which existsSync says "not there", throws too.
    */
