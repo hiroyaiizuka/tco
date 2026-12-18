@@ -39,6 +39,10 @@ describe('VaultService', () => {
       ['a closing line with more behind it', '---\nid: a\n---- x\nother: b\n---\n', { id: 'a' }],
       ['frontmatter longer than what is read first', `---\ngoals:\n${LONG}id: a\n---\nbody`, { goals: Array(900).fill('ゴール/あいうえお.md'), id: 'a' }],
       ['no frontmatter', 'text\n---\nid: a\n---\n', {}],
+      ['a blank line before the opening', '\n---\nid: a\n---\n', {}],
+      ['a space before the opening', ' ---\nid: a\n---\n', {}],
+      ['a BOM and no frontmatter', '\uFEFFtext\n---\nid: a\n---\n', {}],
+      ['only dashes', '--', {}],
       ['a tagged opening', '---yaml\nid: a\n---\n', {}],
       ['four dashes', '----\nid: a\n---\n', {}],
       ['an empty block', '---\n---\nid: a\n', {}],
@@ -63,6 +67,12 @@ describe('VaultService', () => {
       await writeFile(join(dir, 'a.md'), `---\nid: a\n---\n${'x'.repeat(1000)}`);
 
       expect(await new VaultService(dir).readFrontmatterText('a.md')).toBe('---\nid: a\n---');
+    });
+
+    it('reads only the first bytes of a long note that does not open with ---', async () => {
+      await writeFile(join(dir, 'a.md'), `${'x'.repeat(20_000)}\n---\nid: a\n---\n`);
+
+      expect(await new VaultService(dir).readFrontmatterText('a.md')).toBe('');
     });
 
     it('fails outside the vault and for a missing note', async () => {

@@ -42,7 +42,8 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。
   - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
-  - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートと AI の部屋を作る（ある物は上書きしない）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す。
+  - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートを作る。AI の部屋は、同じ名前のフォルダーがどのノートの物でもなければそれを使い（無い物だけ足す）、そうでなければ番号を足して作る（ある物は上書きしない。`docs/architecture.md` の LEV-581）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す。
+  - 例外: `tco project edit --instructions` は、部屋を作る時に使うフォルダーの `AGENTS.md` が空白だけなら、そこに指示を書く（プラグインの保存と同じ。読んだ版のままの時だけ。後の手順が失敗したら元に戻す）。
 - Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`））。パスは `src/utils/security.ts` を通す。
 - ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
 - 依存を足す前に、必要性とバンドルの増え方を PR に書く。

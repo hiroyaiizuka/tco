@@ -17,7 +17,7 @@ import type { ProjectService, ProjectWarning } from './ProjectService.js';
 import type { InstructionsTarget, ProjectEditService } from './ProjectEditService.js';
 import { GOAL_LINK_KEY, inVaultSpelling, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
-import { roomBeside, type RoomBeside } from './roomFolder.js';
+import { roomBeside } from './roomFolder.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
 import {
   buildObsidianGoalPath,
@@ -118,7 +118,7 @@ export class TalkService {
     const otherFiles = this.otherFilesOnce(walkedFolders);
     const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
     const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
-    const { memory, sources } = await this.besideInstructions(instructions);
+    const { memoryPath, sourcesPath } = await this.besideInstructions(instructions);
     // Only brainstorm gives the project edit example this decides on.
     const instructionsElsewhere = mode === 'brainstorm' &&
       await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
@@ -138,8 +138,8 @@ export class TalkService {
         projectName: taskNoteName(target.path),
         projectNotePath: this.vault.resolve(target.path),
         instructionsPath,
-        memoryPath: memory === null ? null : this.vault.resolve(memory),
-        sourcesPath: sources === null ? null : this.vault.resolve(sources),
+        memoryPath,
+        sourcesPath,
         goalName,
         existingTasks,
         goalPath: goalPathBlock,
@@ -234,17 +234,30 @@ export class TalkService {
   /**
    * The memory and reference files beside the instructions the prompt names (roomBeside), read only: unlike the
    * plugin's session start, nothing is made or linked, so what is not there is left out of the prompt, as is what
-   * cannot be listed.
+   * cannot be listed and what leads out of the vault (a symlink): tco points the AI at nothing outside it.
    */
-  private async besideInstructions(instructions: string | null): Promise<RoomBeside> {
-    const none = { memory: null, sources: null };
+  private async besideInstructions(instructions: string | null): Promise<{ memoryPath: string | null; sourcesPath: string | null }> {
+    const none = { memoryPath: null, sourcesPath: null };
+    const unreadable = (error: unknown): boolean =>
+      nodeErrnoOf(error) !== undefined || (error instanceof TcoError && error.code === 'invalid_argument');
     if (instructions === null) return none;
+    let beside;
     try {
-      return await roomBeside(this.vault, instructions);
+      beside = await roomBeside(this.vault, instructions);
     } catch (error) {
-      if (nodeErrnoOf(error) !== undefined) return none;
+      if (unreadable(error)) return none;
       throw error;
     }
+    const inVault = (path: string | null): string | null => {
+      if (path === null) return null;
+      try {
+        return this.vault.resolve(path);
+      } catch (error) {
+        if (unreadable(error)) return null;
+        throw error;
+      }
+    };
+    return { memoryPath: inVault(beside.memory), sourcesPath: inVault(beside.sources) };
   }
 
   /**

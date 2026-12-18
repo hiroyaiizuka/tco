@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, stat, symlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
@@ -81,6 +81,20 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await tree()).toEqual(before);
     });
 
+    it('leaves out a memory and sources that lead out of the vault', async () => {
+      await project(LAUNCH, `${ROOM}/AGENTS`);
+      await box.write(`${ROOM}/AGENTS.md`, '');
+      await mkdir(join(box.workDir, 'refs'));
+      await symlink(join(box.workDir, 'refs'), box.path(`${ROOM}/sources`));
+      await box.write(`${ROOM}/MEMORY.md`, 'Learned\n');
+
+      const talked = await tco('project', 'talk', 'Launch');
+
+      expect(talked.exitCode).toBeUndefined();
+      expect(talked.body.prompt).toContain(`${MEMORY_HEAD}${box.path(`${ROOM}/MEMORY.md`)}\n`);
+      expect(talked.body.prompt).not.toContain(SOURCES_HEAD);
+    });
+
     it('leaves out what is not there or of another kind, and makes nothing', async () => {
       await project(LAUNCH, `${ROOM}/AGENTS`);
       await box.write(`${ROOM}/AGENTS.md`, '');
@@ -152,6 +166,29 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       if (made) expect(await tree(ROOM)).toEqual(before);
     });
 
+    it('takes the claim of a note in a symlinked projects folder, which the vault-wide walk skips', async () => {
+      await project(`.store/Projects/Project - Other.md`, `${ROOM}/AGENTS`);
+      await mkdir(box.path('TaskChute'), { recursive: true });
+      await symlink(box.path('.store/Projects'), box.path(PROJECTS));
+      await box.write(`${ROOM}/AGENTS.md`, 'Other\'s rules\n');
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Other\'s rules\n');
+    });
+
+    it('passes over a folder of its name that leads out of the vault', async () => {
+      await mkdir(join(box.workDir, 'elsewhere'));
+      await box.write(`${ROOMS}/.keep`, '');
+      await symlink(join(box.workDir, 'elsewhere'), box.path(ROOM));
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(await readdir(join(box.workDir, 'elsewhere'))).toEqual([]);
+    });
+
     it('lists under --dry-run only what the folder lacks', async () => {
       await box.write(`${ROOM}/AGENTS.md`, '');
       await box.write(`${ROOM}/MEMORY.md`, 'Learned\n');
@@ -180,6 +217,20 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await box.readText(`${ROOM}/MEMORY.md`)).toBe('Learned\n');
       expect(await box.readText(`${ROOM}/CLAUDE.md`)).toBe('@AGENTS.md\n');
       expect(await box.readText(LAUNCH)).toContain(`ai_instructions: "[[${ROOM}/AGENTS]]"\n`);
+    });
+
+    it('takes the claim of a note in a symlinked projects folder, which the vault-wide walk skips', async () => {
+      await project('.store/Projects/Project - Launch.md', null);
+      await project('.store/Projects/Project - Other.md', `${ROOM}/AGENTS`);
+      await mkdir(box.path('TaskChute'), { recursive: true });
+      await symlink(box.path('.store/Projects'), box.path(PROJECTS));
+      await box.write(`${ROOM}/AGENTS.md`, '');
+
+      const edited = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(edited.exitCode).toBeUndefined();
+      expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
+      expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('Rules\n');
     });
 
     it('passes over a folder whose AGENTS.md has text, leaving it as it was', async () => {

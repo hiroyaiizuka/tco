@@ -12,7 +12,7 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { SettingsService } from './SettingsService.js';
 import type { GoalRef, GoalService } from './GoalService.js';
-import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY, isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
+import { DEFAULT_PROJECT_TITLE_PREFIX, GOAL_LINK_KEY, inVaultSpelling, isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
 import { projectLinkValue } from './projectConfig.js';
 import { chooseTaskGoal, goalLink, goalRef, ownGoalUpdates, type GoalChosen } from './taskGoal.js';
 import { obsidianNormalizePath, processFrontMatter, readFrontMatter } from '../utils/obsidianFrontmatter.js';
@@ -142,7 +142,8 @@ export class ProjectCreateService {
       root: roomsRoot,
       basename: path.slice(path.lastIndexOf('/') + 1, -'.md'.length),
       projectPath: null,
-      vaultFiles: files,
+      // The projects folder's notes too: the vault-wide walk skips a symlinked one, which Obsidian follows.
+      vaultFiles: [...new Set([...files, ...inVaultSpelling(await this.vault.listMarkdownFiles(folder), files)])].sort(),
       brokenLink: null,
       agentsText: '',
       writesText: false,

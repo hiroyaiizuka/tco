@@ -10,6 +10,7 @@
 import type { VaultService } from './VaultService.js';
 import { obsidianNormalizePath, readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { isMissing } from '../utils/unreadable.js';
+import { TcoError } from '../utils/tcoError.js';
 import { resolveLink } from '../utils/wikilink.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 
@@ -164,7 +165,8 @@ function claimMayTargetExistingFolder(claim: string, inside: string): boolean {
 
 /**
  * Whether `folder` can be a room: `taken` when another note's link points into it (or, for one on disk, may), when
- * something other than a folder is there, or its AGENTS.md is a folder, or, with `blank`, has text.
+ * something other than a folder is there, or its AGENTS.md is a folder, or, with `blank`, has text. Also when it or its
+ * AGENTS.md leads out of the vault (a symlink), which tco neither reads nor writes.
  */
 export async function folderState(
   vault: VaultService, claims: readonly string[], folder: string, blank: boolean,
@@ -174,10 +176,17 @@ export async function folderState(
   const entry = await findOnDisk(vault, folder);
   if (!entry) return 'missing';
   if (!entry.folder || claims.some(claim => claimMayTargetExistingFolder(claim, inside))) return 'taken';
-  const agents = await entryIn(vault, entry.path, ROOM_INSTRUCTIONS_FILE);
-  if (!agents) return 'usable';
-  if (agents.folder) return 'taken';
-  return blank && (await vault.readFile(agents.path)).trim() ? 'taken' : 'usable';
+  try {
+    vault.resolve(entry.path);
+    const agents = await entryIn(vault, entry.path, ROOM_INSTRUCTIONS_FILE);
+    if (!agents) return 'usable';
+    if (agents.folder) return 'taken';
+    vault.resolve(agents.path);
+    return blank && (await vault.readFile(agents.path)).trim() ? 'taken' : 'usable';
+  } catch (error) {
+    if (error instanceof TcoError && error.code === 'invalid_argument') return 'taken';
+    throw error;
+  }
 }
 
 export interface RoomFolderRequest {

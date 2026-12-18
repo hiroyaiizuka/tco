@@ -245,7 +245,7 @@ export class ProjectEditService {
           : `ai_instructions in ${projectPath} links to another project note (${target.path}); refusing to overwrite a project note. Nothing was written.`);
       case 'legacy-note': {
         const { path, read } = target;
-        const room = await this.planRoom(projectPath, vaultFiles, null, replaceBody(legacyToAgents(read.content), body));
+        const room = await this.planRoom(projectPath, vaultFiles, projectPaths, null, replaceBody(legacyToAgents(read.content), body));
         return { kind: 'migrate-legacy', note: { path, read, next: read.content }, room };
       }
       case 'in-place': {
@@ -257,19 +257,27 @@ export class ProjectEditService {
         // No room yet (ai_instructions unset or target does not exist):
         // empty text makes nothing (ProjectInstructionsStore.saveNow).
         if (!body) return { kind: 'none' };
-        return { kind: 'create-room', room: await this.planRoom(projectPath, vaultFiles, target.brokenLink, `${body}\n`) };
+        return { kind: 'create-room', room: await this.planRoom(projectPath, vaultFiles, projectPaths, target.brokenLink, `${body}\n`) };
       }
     }
   }
 
-  /** The room `agentsText` is saved to, as the plugin's save picks it: a broken link's folder first, when it is left. */
+  /**
+   * The room `agentsText` is saved to, as the plugin's save picks it: a broken link's folder first, when it is left.
+   * The project notes join the vault's (a symlinked projects folder is one the vault-wide walk skips).
+   */
   private async planRoom(
-    projectPath: string, vaultFiles: readonly string[], brokenLink: string | null, agentsText: string,
+    projectPath: string,
+    vaultFiles: readonly string[],
+    projectPaths: ReadonlySet<string>,
+    brokenLink: string | null,
+    agentsText: string,
   ): Promise<RoomPlan> {
     const root = this.pathService.getAiProjectsPath();
     this.vault.resolve(root);
     const basename = projectPath.slice(projectPath.lastIndexOf('/') + 1, -'.md'.length);
-    return planRoom(this.vault, { root, basename, projectPath, vaultFiles, brokenLink, agentsText, writesText: true });
+    const notes = [...new Set([...vaultFiles, ...projectPaths])].sort();
+    return planRoom(this.vault, { root, basename, projectPath, vaultFiles: notes, brokenLink, agentsText, writesText: true });
   }
 
   private isLegacyInstructionsNote(content: string): boolean {
