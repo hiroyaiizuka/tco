@@ -68,12 +68,33 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
   it('keeps to the month, the day and the task asked for', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
     await reported('ai-run-yesterday', time('2026-02-25', '09:00:00'));
-    await reported('ai-run-of-january', time('2026-01-20', '09:00:00'));
+    await reported('ai-run-of-january', time('2026-01-31', '09:00:00'));
     await reported('ai-run-of-other', time('2026-02-26', '09:30:00'), OTHER);
 
     expect(await stderr({ date: 'today', task: TASK })).toBe(one(RUN));
     expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
     expect(await stderr({ task: OTHER })).toBe(one('ai-run-of-other'));
+  });
+
+  it('says nothing of a report made before the days the plugin keeps a log, unless it keeps them all', async () => {
+    await reported('ai-run-of-january', time('2026-01-20', '09:00:00'));
+    expect(await stderr({ month: '2026-01' })).toBe('');
+
+    const settings = (retention: unknown): Promise<void> => box.write('.obsidian/plugins/taskchute-plus/data.json',
+      JSON.stringify({ useOrderBasedSort: true, slotKeys: {}, locationMode: 'vaultRoot', aiTaskLogRetentionDays: retention }));
+    await settings(40);
+    expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
+    await settings(0);
+    expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
+    await settings(7);
+    expect(await stderr({ month: '2026-01' })).toBe('');
+  });
+
+  it('says nothing when a log of a month it reads cannot be read, as it may be the run\'s', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await box.write(`${LOGS}/2026-02/broken.md`, ['---', `run_id: "${RUN}"`, 'started_at: [', '---', ''].join('\n'));
+
+    expect(await stderr()).not.toContain('Note:');
   });
 
   it('counts them all, and names three, newest first', async () => {

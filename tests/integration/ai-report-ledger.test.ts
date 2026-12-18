@@ -69,6 +69,17 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body).not.toHaveProperty('warning');
     });
 
+    it('is taken when a run it lists before started later by the clock, as after the clock was set back', async () => {
+      ledger(ledgerRun('ai-run-before', TASK, time('01:05:00'), { status: 'succeeded', at: time('01:06:00'), log: 'saved' }),
+        ledgerRun(RUN, TASK, time('01:01:00')));
+      await log('before', 'ai-run-before', 'succeeded', '01:05:00');
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
+    });
+
     it('keeps the logs\' other doubts in the warning', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00')));
       await log('undated', 'ai-run-undated', 'succeeded', '');
@@ -142,6 +153,17 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
 
       expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
       expect(body.error).toBe(`${RUN} is not the current run of digest: a newer run of the task, ${NEWER}, is in the run ledger ${ledgerPath}. Nothing was written.`);
+    });
+
+    it('refuses a run it does not list when it lists as of the task a newer run whose log tco cannot tell the task of', async () => {
+      await log('own', RUN, 'succeeded', '01:00:00');
+      await box.write(`${MONTH}/moved.md`, ['---', 'task_path: "TaskChute/Task/gone.md"', 'task_name: "gone"', 'host: claude', 'status: succeeded',
+        `run_id: "${NEWER}"`, `started_at: "${time('02:00:00')}"`, '---', ''].join('\n'));
+      ledger(ledgerRun(NEWER, TASK, time('02:00:00'), { status: 'succeeded', at: time('02:05:00'), log: 'saved' }));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
     it('refuses a run it lists as at work when another computer logged a run of the task that started after it', async () => {

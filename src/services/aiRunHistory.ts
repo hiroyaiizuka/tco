@@ -29,8 +29,10 @@ export interface LedgerStarts {
   path: string;
   /** When the run asked about started, if the ledger lists it as a run of the task. */
   start: number | null;
-  /** The task's other runs in the ledger that started. */
+  /** The task's other runs in the ledger that started, after the run asked about if it lists that. */
   runs: ReadonlyArray<{ runId: string; at: number }>;
+  /** The runs it lists before the run asked about: older, whatever the clock said when they started. */
+  older: readonly string[];
 }
 
 /** What a log says of its run; `at` (started_at) is null unless it is a time as the plugin writes it. */
@@ -174,9 +176,15 @@ async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, l
     rival.ours ||= owner === 'this';
     rivals.set(key, rival);
   }
-  const dated = [...rivals.values()].map(rival => ({ ...rival, start: startOf(rival.logs) }));
+  const older = new Set(ledger?.older);
+  const dated = [...rivals.values()]
+    .filter(({ runId }) => runId === null || !older.has(runId))
+    .map(rival => ({ ...rival, start: startOf(rival.logs) }));
   for (const { runId, at } of ledger?.runs ?? []) {
-    if (!rivals.has(`run ${runId}`)) dated.push({ runId, logs: [], ours: true, start: { from: at, to: at }, listedIn: ledger!.path });
+    const logged = dated.find(rival => rival.runId === runId);
+    // The ledger says whose run it is, and when it started if its logs do not.
+    if (logged === undefined) dated.push({ runId, logs: [], ours: true, start: { from: at, to: at }, listedIn: ledger!.path });
+    else Object.assign(logged, { ours: true, start: logged.start ?? { from: at, to: at } });
   }
   const order = ({ start }: Rival): number => start?.from ?? Number.MIN_SAFE_INTEGER;
   return dated.sort((a, b) => order(b) - order(a));

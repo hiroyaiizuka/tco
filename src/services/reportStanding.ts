@@ -12,13 +12,18 @@ export type ReportStanding =
 /** The ledger's word for a run that is over. `stopping` is not: the run may still end its work and report it. */
 const OVER = new Set(['stopped', 'interrupted']);
 
-/** The starts the ledger adds to the logs (standingOf): none from a ledger tco cannot read. */
+/**
+ * The starts the ledger adds to the logs (standingOf): none from a ledger tco cannot read. When it lists the run as one
+ * of the task, the runs it lists before are older, so only those after it are compared by time.
+ */
 export function ledgerStarts(reading: RunLedgerReading, taskId: string, runId: string): LedgerStarts | undefined {
   if (reading.kind !== 'read') return undefined;
-  const at = (time: string | null): number | null => (time === null ? null : Date.parse(time));
-  const own = reading.runs.find(run => run.runId === runId && run.taskId === taskId);
-  const runs = reading.runs.flatMap(run => (run.runId !== runId && run.taskId === taskId && run.startedAt !== null ? [{ runId: run.runId, at: Date.parse(run.startedAt) }] : []));
-  return { path: reading.path, start: at(own?.startedAt ?? null), runs };
+  const ofTask = reading.runs.filter(run => run.taskId === taskId);
+  const index = ofTask.findIndex(run => run.runId === runId);
+  const own = index < 0 ? null : ofTask[index];
+  const runs = ofTask.slice(index + 1).flatMap(run => (run.runId !== runId && run.startedAt !== null ? [{ runId: run.runId, at: Date.parse(run.startedAt) }] : []));
+  const older = index < 0 ? [] : ofTask.slice(0, index).map(run => run.runId);
+  return { path: reading.path, start: own?.startedAt == null ? null : Date.parse(own.startedAt), runs, older };
 }
 
 /**

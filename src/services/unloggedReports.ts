@@ -5,6 +5,9 @@ import { readAiReport, type AiRunReport } from './aiRunReport.js';
 import { formatDate, getMonthKeyFromDate } from '../utils/date.js';
 
 const REPORT_SUFFIX = '.report.json';
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** The plugin's DEFAULT_LOG_RETENTION_DAYS (ai-task/index.ts), for a data.json that sets none. */
+const DEFAULT_RETENTION_DAYS = 30;
 
 /** Which reports `tco ai logs` asks about: those made in its month, or on its day, and of its task. */
 export interface ReportScope {
@@ -21,16 +24,25 @@ interface UnloggedServices {
 
 /**
  * The reports in scope whose run has no log, newest first: `tco ai logs` lists runs by their logs, so it shows none of
- * them. A run the ledger lists as still at work, or still saving its log, is left out: its log is to come. A run is
- * logged in the month it started, which may be any month up to the one its report was made in; the plugin moves logs
- * older than its retention (30 days by default) to the trash, so there are few to read.
+ * them. A run the ledger lists as still at work, or still saving its log, is left out: its log is to come.
+ *
+ * The plugin moves a log to the trash once it was last written longer ago than `retentionDays` (0 or less keeps them
+ * all). A log is written when its run ends, after the run's report, so only a report made within that time is sure to
+ * have lost no log. A run is logged in the month it started, any month up to the one of its report, so the months are
+ * read newest first until every run is found. A log tco cannot read may be any run's, and then no report is named.
  */
-export async function unloggedReports({ vault, aiRunLogService, runLedgerService }: UnloggedServices, scope: ReportScope): Promise<string[]> {
+export async function unloggedReports(
+  { vault, aiRunLogService, runLedgerService }: UnloggedServices,
+  scope: ReportScope,
+  now: Date,
+  retentionDays: number = DEFAULT_RETENTION_DAYS,
+): Promise<string[]> {
   const { logsPath } = aiRunLogService;
+  const since = retentionDays > 0 ? now.getTime() - retentionDays * DAY_MS : -Infinity;
   const inScope = (report: AiRunReport): boolean => {
     const madeAt = new Date(report.reportedAt);
-    return getMonthKeyFromDate(madeAt) === scope.month && (scope.date === undefined || formatDate(madeAt) === scope.date) &&
-      (scope.taskId === undefined || report.taskId === scope.taskId);
+    return madeAt.getTime() >= since && getMonthKeyFromDate(madeAt) === scope.month &&
+      (scope.date === undefined || formatDate(madeAt) === scope.date) && (scope.taskId === undefined || report.taskId === scope.taskId);
   };
   const reports: Array<{ path: string; report: AiRunReport }> = [];
   for (const path of await vault.listFiles(logsPath, { recursive: false })) {
@@ -42,15 +54,19 @@ export async function unloggedReports({ vault, aiRunLogService, runLedgerService
   }
   if (reports.length === 0) return [];
 
-  const logged = new Set<string | null>();
-  for (const month of await monthFolders(vault, logsPath)) {
-    if (month > scope.month) continue;
-    for (const { runId } of (await aiRunLogService.monthRuns(month)).runs) logged.add(runId);
-  }
+  // The ledger first: a run that ends while the logs are read is then at work in it, or its log is found.
   const ledger = await runLedgerService.read();
   const going = new Set(ledger.kind === 'read' ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
+  const unfound = new Set(reports.map(({ report }) => report.runId).filter(runId => !going.has(runId)));
+  for (const month of await monthFolders(vault, logsPath)) {
+    if (unfound.size === 0) break;
+    if (month > scope.month) continue;
+    const { runs, skipped } = await aiRunLogService.monthRuns(month);
+    if (skipped.length > 0) return [];
+    for (const { runId } of runs) if (runId !== null) unfound.delete(runId);
+  }
   return reports
-    .filter(({ report }) => !logged.has(report.runId) && !going.has(report.runId))
+    .filter(({ report }) => unfound.has(report.runId))
     .sort((a, b) => b.report.reportedAt.localeCompare(a.report.reportedAt))
     .map(({ path }) => path);
 }

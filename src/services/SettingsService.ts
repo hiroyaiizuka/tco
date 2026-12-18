@@ -26,6 +26,7 @@ const ALLOWED_SETTINGS_KEYS = new Set([
   'recipeFeatureEnabled',
   'folderNames',
   'useOrderBasedSort', 'slotKeys', 'customSections', 'defaultReminderMinutes',
+  'aiTaskLogRetentionDays',
 ]);
 
 function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskChuteSettings> {
@@ -107,6 +108,11 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
   if (typeof raw.defaultReminderMinutes === 'number' &&
     raw.defaultReminderMinutes >= 0 && raw.defaultReminderMinutes <= MAX_REMIND_MINUTES) {
     result.defaultReminderMinutes = raw.defaultReminderMinutes;
+  }
+
+  // As the plugin reads it (ai-task getRetentionDays): a finite number, whatever its sign; 0 or less keeps every log.
+  if (typeof raw.aiTaskLogRetentionDays === 'number' && Number.isFinite(raw.aiTaskLogRetentionDays)) {
+    result.aiTaskLogRetentionDays = raw.aiTaskLogRetentionDays;
   }
 
   return result;
