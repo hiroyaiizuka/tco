@@ -8,7 +8,7 @@ import type { LastAiRun, LastAiRunService } from './LastAiRunService.js';
 import type { GoalNote, GoalService, GoalWarning } from './GoalService.js';
 import type { LoadedProject, ProjectService, ProjectWarning } from './ProjectService.js';
 import type { GoalStatus } from './goalConfig.js';
-import { notesOfRecords } from './notesOfRecords.js';
+import { notesOfRecords, type TaskRecord } from './notesOfRecords.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
 import { goalSections } from './goalSections.js';
 import { shortenGoalField } from './aiContextPrompt.js';
@@ -366,25 +366,27 @@ export class TodayService {
     now: Date,
   ): Promise<TodayUnfinishedTask[]> {
     const yesterdayState = await this.dayStateService.loadDay(yesterdayKey);
+    const notesOf = (records: TaskRecord[]): Set<string | undefined> =>
+      new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
+    const doneOrOpenToday = notesOf([
+      ...today.executions,
+      ...today.instances.filter(row => row.state === 'idle')
+        .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
+    ]);
     const candidates = today.tasks.filter(task =>
       task.isRoutine !== true &&
       this.taskLoaderService.isDueOn(task, yesterdayKey, now) &&
       !this.taskLoaderService.isTakenOffOn(task, yesterdayKey, yesterdayState) &&
+      !doneOrOpenToday.has(task.filePath) &&
       !runningRecords.some(run => run.taskPath === task.filePath || (Boolean(task.taskId) && run.taskId === task.taskId)));
-    // The log only says which of these are done: with none, a month of yesterday that cannot be read changes nothing.
+    // Yesterday's log only says which of these are done: with none, a month of yesterday that cannot be read changes nothing.
     if (candidates.length === 0) return [];
 
-    const records = [
-      ...today.executions,
-      ...await this.executionLogService.loadExecutionsForDate(yesterdayKey, { strict: true }),
-      ...today.instances.filter(row => row.state === 'idle')
-        .map(({ task }) => ({ taskPath: task.filePath, taskId: task.taskId })),
-    ];
-    const doneOrOpenToday = new Set(notesOfRecords(records, today.tasks).map(note => note?.filePath));
+    const doneYesterday = notesOf(await this.executionLogService.loadExecutionsForDate(yesterdayKey, { strict: true }));
     const unfinished: TodayUnfinishedTask[] = [];
 
     for (const task of candidates) {
-      if (doneOrOpenToday.has(task.filePath)) continue;
+      if (doneYesterday.has(task.filePath)) continue;
 
       unfinished.push({
         taskId: task.taskId ?? null,

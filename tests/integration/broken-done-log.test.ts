@@ -101,6 +101,16 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect(await box.files()).toEqual(before);
   });
 
+  it('shows today on the first of a month when the month of yesterday cannot be read but the task of yesterday was done today', async () => {
+    const [yesterday, today] = ['2026-02-28', '2026-03-01'];
+    const lastDay = { id: 'tc-task-last-day', path: 'TaskChute/Task/last-day.md' };
+    await box.write(lastDay.path, `---\ntarget_date: "${yesterday}"\ntaskId: "${lastDay.id}"\ntags:\n  - task\n---\n`);
+    await box.write(snapshotOf(today), logOf(today, run(today, lastDay.id, lastDay.path)));
+    await box.write(snapshotOf(DAY), logOf(DAY).slice(0, -1));
+
+    expect(await box.today(at(today, '12:00:00'))).toMatchObject({ exitCode: undefined, body: { success: true, yesterdayUnfinished: [] } });
+  });
+
   it('does not show a done run of today as not done on the first of a month when only this month cannot be read', async () => {
     const today = '2026-03-01';
     await box.write(snapshotOf(today), logOf(today).slice(0, -1));
