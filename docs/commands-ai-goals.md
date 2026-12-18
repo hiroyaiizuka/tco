@@ -529,7 +529,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
 | `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
 
-人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末の回は `reported, its terminal still open`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
 
 ### 終了コード
 

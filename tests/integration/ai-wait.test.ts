@@ -1,3 +1,4 @@
+import { aiWaitCommand } from '../../src/commands/aiWait';
 import { AiWaitService, type WaitClock } from '../../src/services/AiWaitService';
 import type { LedgerRun, RunLedgerReading } from '../../src/services/RunLedgerService';
 import { runLedgerFile } from '../../src/utils/security';
@@ -476,6 +477,30 @@ describe('tco ai wait (LEV-483)', () => {
       }]);
     });
 
+    it('reads again next look a log another program held, though it stays as it is', async () => {
+      const services = await box.services();
+      await log('a', RUN, TASK);
+      const read = services.vault.readFrontmatterText.bind(services.vault);
+      let held = true;
+      jest.spyOn(services.vault, 'readFrontmatterText').mockImplementation(async (...args: Parameters<typeof read>) => {
+        if (args[0] === `${MONTH}/a.md` && held) {
+          held = false;
+          throw new Error('EBUSY: resource busy or locked');
+        }
+        return read(...args);
+      });
+      const service = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await service.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+      });
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: 0.12 });
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
     it('reads a log it cannot take once while it stays as it is', async () => {
       const services = await box.services();
       await box.write(`${MONTH}/broken.md`, '---\nstatus: succeeded\n---\n');
@@ -491,6 +516,29 @@ describe('tco ai wait (LEV-483)', () => {
 
       expect(kind).toBe('timed-out');
       expect(entryAt.mock.calls.map(([path]) => path).sort()).toEqual([`${MONTH}/a.md`, `${MONTH}/broken.md`]);
+    });
+  });
+
+  describe('as people read it', () => {
+    const text = (options: { run?: string } = {}) =>
+      box.text(services => aiWaitCommand(services, [TASK], { json: false, timeout: '1', ...options }, { clock, note: line => notes.push(line) }, NOW));
+
+    it('says a terminal run that reported is reported with its terminal still open, not ended', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+      await report(RUN, TASK);
+
+      expect((await text()).stdout).toBe([
+        `digest (${RUN}): reported, its terminal still open`,
+        '  reported succeeded: 3 件を要約した',
+        '  Warning: The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+      ].join('\n'));
+    });
+
+    it('prints no control character a ledger holds', async () => {
+      ledger(ledgerRun(RUN, 'tc-task-\u001b]0;x\u0007', time('01:00:00')));
+
+      expect((await text({ run: RUN })).stderr)
+        .toBe(`Error: digest (${TASK}) has no run ${RUN}: ${RUN} is a run of tc-task-]0;x in the run ledger ${runLedgerFile(box.vault)}.`);
     });
   });
 });

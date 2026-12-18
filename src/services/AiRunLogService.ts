@@ -223,15 +223,26 @@ export class AiRunLogService {
     }));
   }
 
-  /** The run the log note at `logPath` tells of; null when its frontmatter does not parse or has no `started_at` date. */
+  /**
+   * The run the log note at `logPath` tells of; null when its frontmatter does not parse or has no `started_at` date.
+   * Throws when the note cannot be read, which may pass (a file another program holds).
+   */
   async entryAt(logPath: string): Promise<AiRunLogEntry | null> {
-    return (await this.readLog(logPath)).entry;
+    return this.logOf(logPath, await this.vault.readFrontmatterText(logPath)).entry;
   }
 
   private async readLog(logPath: string): Promise<ReadLog> {
+    try {
+      return this.logOf(logPath, await this.vault.readFrontmatterText(logPath));
+    } catch {
+      return { logPath, claim: null, entry: null };
+    }
+  }
+
+  private logOf(logPath: string, noteText: string): ReadLog {
     let frontmatter: Record<string, unknown>;
     try {
-      frontmatter = this.frontmatter.noteFromText(await this.vault.readFrontmatterText(logPath)).frontmatter;
+      frontmatter = this.frontmatter.noteFromText(noteText).frontmatter;
     } catch {
       return { logPath, claim: null, entry: null };
     }

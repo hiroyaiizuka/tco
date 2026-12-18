@@ -71,13 +71,14 @@ export async function aiWaitCommand(
       console.log(formatOutput({ success: true, action: 'ai-wait', runs: result.runs }, true));
       return;
     }
-    console.log(runLines(result.runs));
+    console.log(printable(runLines(result.runs)));
   } catch (err) {
+    // The messages carry ids and paths read from the ledger, logs and reports: no control character reaches a terminal.
     failCommand(err, {
       json: options.json,
       help: options.help,
-      ...(err instanceof TcoError && Array.isArray(err.details?.runs)
-        ? { humanMessage: `Error: ${err.message}\n${runLines(err.details.runs as WaitRun[])}` }
+      ...(err instanceof TcoError
+        ? { humanMessage: printable(`Error: ${err.message}${Array.isArray(err.details?.runs) ? `\n${runLines(err.details.runs as WaitRun[])}` : ''}`) }
         : {}),
     });
   }
@@ -119,12 +120,12 @@ const SUMMARY_LENGTH = 100;
 /** The runs as people read them: one line each, then what it reported, a newer run, and its warnings. */
 function runLines(runs: WaitRun[]): string {
   return runs.flatMap(run => {
-    const head = `${printable(run.title)} (${run.runId}): ${stateOf(run)}`;
+    const head = `${run.title} (${run.runId}): ${stateOf(run)}`;
     const cost = run.costUsd === null ? '' : `, $${run.costUsd}`;
     const time = run.durationSec === null ? '' : `, ${run.durationSec}s`;
     return [
       `${head}${run.done ? `${time}${cost}` : ''}`,
-      ...(run.outcome === null ? [] : [`  reported ${run.outcome}: ${truncate(printable((run.summary ?? '').replace(/\s+/g, ' ')), SUMMARY_LENGTH)}`]),
+      ...(run.outcome === null ? [] : [`  reported ${run.outcome}: ${truncate((run.summary ?? '').replace(/\s+/g, ' '), SUMMARY_LENGTH)}`]),
       ...(run.newRunId === null ? [] : [`  a newer run of the task: ${run.newRunId}`]),
       ...(run.warnings ?? []).map(warning => `  Warning: ${warning.message}`),
     ];
@@ -132,6 +133,7 @@ function runLines(runs: WaitRun[]): string {
 }
 
 function stateOf(run: WaitRun): string {
+  if (run.warnings?.some(({ code }) => code === 'terminal-still-open')) return 'reported, its terminal still open';
   if (run.done) return `ended ${run.status ?? '(no status)'}`;
   if (run.queued) return 'queued';
   if (run.newRunId !== null) return `replaced, ${run.status ?? 'no status'}`;

@@ -113,7 +113,14 @@ class RunLogs {
     }
     const known = this.known.get(logPath);
     if (known?.stamp === stamp) return known.entry;
-    const entry = await this.logs.entryAt(logPath).catch(() => null);
+    let entry: AiRunLogEntry | null;
+    try {
+      entry = await this.logs.entryAt(logPath);
+    } catch {
+      // Not read (another program holds it): read again next look.
+      this.known.delete(logPath);
+      return null;
+    }
     // One read while the plugin writes it is read again once the plugin is done, as its stamp then differs.
     this.known.set(logPath, { stamp, entry });
     return entry;
