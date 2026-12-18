@@ -757,9 +757,21 @@ describe('tco ai start / stop / close (integration)', () => {
       });
 
       it.each([
-        ['a reopened session timer runs beside the one left from before its CLI ended', [olderTimer, newerTimer], 'a newer run is timing the same task'],
-        ['a timer start time cannot be read', [{ ...olderTimer, startedAt: null }], 'a timer of the same task started at a time tco cannot place before or after it'],
-        ['a timer start time is not a date', [{ ...olderTimer, startedAt: 'yesterday' }], 'a timer of the same task started at a time tco cannot place before or after it'],
+        [
+          'a reopened session timer runs beside the one left from before its CLI ended',
+          [olderTimer, newerTimer],
+          'a newer run is timing the same task (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.',
+        ],
+        [
+          'a timer start time cannot be read',
+          [{ ...olderTimer, startedAt: null }],
+          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.',
+        ],
+        [
+          'a timer start time is not a date',
+          [{ ...olderTimer, startedAt: 'yesterday' }],
+          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.',
+        ],
       ])('when %s, stops nothing and fails with run_replaced', async (_label, timers, why) => {
         const { run, dispatched } = await stopShellRun(timers);
 
@@ -769,9 +781,9 @@ describe('tco ai start / stop / close (integration)', () => {
           code: 'conflict',
           reason: 'run_replaced',
           expectedRunId: 'ai-run-shell',
-          runs: [shellRun],
+          runs: [shellRun, reopenedRun],
           timers,
-          error: `Run ai-run-shell ended its CLI at 2026-12-14T01:05:00.000Z, but ${why} (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
+          error: `Run ai-run-shell ended its CLI at 2026-12-14T01:05:00.000Z, but ${why}`,
         });
         expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
       });

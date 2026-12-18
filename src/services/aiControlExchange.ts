@@ -117,6 +117,30 @@ export function timersAtCliEnd(
   return { kind: 'left', expectedInstanceIds: instanceIdsOf(left) };
 }
 
+/** Refuse before `stop-timer` when it would also stop a timer that is not this run's to stop. */
+export function buildCliEndedConflict(
+  statusResponse: AiRequestResponse,
+  matched: AiRequestRunInfo,
+  resolvedTaskId: string,
+  cliEndedAt: string,
+  conflict: Extract<CliEndedTimers, { timers: AiRequestTimerInfo[] }>,
+): TcoError {
+  const because = conflict.kind === 'newer'
+    ? `a newer run is timing the same task (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`
+    : `a timer of the same task (${resolvedTaskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`;
+  return new TcoError('conflict', `Run ${matched.runId} ended its CLI at ${cliEndedAt}, but ${because}`, {
+    details: {
+      reason: 'run_replaced',
+      expectedRunId: matched.runId,
+      requestId: statusResponse.requestId,
+      runs: statusResponse.runs.filter(
+        run => run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath),
+      ),
+      timers: conflict.timers,
+    },
+  });
+}
+
 /**
  * Detect whether a newer run or timer instance replaced `expectedRunId` between
  * step-1 `ai-status` and step-2 `stop-timer`.

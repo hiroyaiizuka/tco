@@ -14,6 +14,7 @@ import {
 } from './aiControlProtocol.js';
 import {
   attachWarningsToError,
+  buildCliEndedConflict,
   buildRunReplacedError,
   exchangeAiRequest,
   expectedTimerInstanceIds,
@@ -218,23 +219,8 @@ export class AiControlService {
       const atCliEnd = timersAtCliEnd(statusResponse, resolvedTaskId, matched, matched.cliEndedAt);
       if (atCliEnd.kind === 'none') return alreadyStopped();
       if (atCliEnd.kind !== 'left') {
-        const which = atCliEnd.kind === 'newer'
-          ? 'a newer run is timing the same task'
-          : 'a timer of the same task started at a time tco cannot place before or after it';
         throw attachWarningsToError(
-          new TcoError(
-            'conflict',
-            `Run ${runId} ended its CLI at ${matched.cliEndedAt}, but ${which} (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
-            {
-              details: {
-                reason: 'run_replaced',
-                expectedRunId: runId,
-                requestId: statusResponse.requestId,
-                runs: [matched],
-                timers: atCliEnd.timers,
-              },
-            },
-          ),
+          buildCliEndedConflict(statusResponse, matched, resolvedTaskId, matched.cliEndedAt, atCliEnd),
           statusExchange.warnings,
         );
       }
