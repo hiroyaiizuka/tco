@@ -193,6 +193,14 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
     });
 
+    it('is refused by the start of a run only in it that it lists before it, with no log of either', async () => {
+      ledger(ledgerRun(NEWER, TASK, time('02:00:00'), { status: 'succeeded', at: time('02:05:00'), log: 'saved' }), ledgerRun(RUN, TASK, time('01:00:00')));
+
+      const body = await nothingWritten(() => report());
+
+      expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+    });
+
     it('is not refused for a run after it that has not started, nor one of another task or of none', async () => {
       ledger(
         ledgerRun(RUN, TASK, time('01:00:00')),
