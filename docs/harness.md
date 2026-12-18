@@ -220,7 +220,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    ```
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
-7. 6 で push した版のコミットで、CI の 8 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
+7. 6 で push した版のコミットで、CI の 8 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
 8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone）を本人が更新する。開発用の `~/orca/tco` とは別の clone。`tco` コマンドは `npm link` ではなく、nodenv の 2 つの版に手で張ったシンボリックリンクで本番を指す（22.23.4 の `bin/tco` → `~/tco/dist/tco.js`、20.8.0 の `lib/node_modules/tco` → `~/tco`。最初の 1 行を打つまでは、2 本とも `~/Desktop/tco` を指している）。残りの 2 本、22.23.4 の `lib/node_modules/tco`（→ 20.8.0 の `lib/node_modules/tco`）と 20.8.0 の `bin/tco`（→ `../lib/node_modules/tco/dist/tco.js`）は、この 2 本をたどるので張り替えなくてよい（20.8.0 を消すと、22.23.4 の `lib/node_modules/tco` は切れる）。`<SHA>` を反映するコミットの SHA にして（`main` などのブランチの名前は、fetch で動かない手元のブランチを指すので使わない）、次の 1 行を打つ（`~/tco` が無ければ clone から始める。同じ 1 行を何度打っても壊れない）。
 
    ```sh
@@ -235,7 +235,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    - 前のコミットに戻す時は、同じ 1 行を前の `<SHA>` で打つ。前の SHA は `git -C ~/tco reflog -3` で見られる。`~/Desktop/tco` から移した直後に古い置き場へ戻す時は、次の 1 行（`~/Desktop/tco` を消すまで使える）。
 
      ```sh
-     OLD=~/Desktop/tco V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 && "$OLD/dist/tco.js" --version && ln -sfn "$OLD/dist/tco.js" "$V22/bin/tco" && ln -sfn "$OLD" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && "$V22/bin/tco" --version && "$V20/bin/tco" --version && tco --version
+     (OLD=~/Desktop/tco V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 && "$OLD/dist/tco.js" --version && ln -sfn "$OLD/dist/tco.js" "$V22/bin/tco" && ln -sfn "$OLD" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && "$V22/bin/tco" --version && "$V20/bin/tco" --version && tco --version)
      ```
 
    - 古い `~/Desktop/tco` は、`~/tco` で動くのを確かめた後にオーナーが別に消す。それまでは本番と同じに触らない。`~/tco` には何も置かない（古い置き場の `.claude/`・`.codex/` を写さない）。
