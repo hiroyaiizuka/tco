@@ -117,6 +117,14 @@ describe('reading the run ledger', () => {
       expect(await new RunLedgerService(vault).read()).toEqual({ kind: 'unreadable', path, reason: `${path} is larger than 8388608 bytes` });
     });
 
+    // Windows lets only an administrator make a link to a file.
+    (process.platform === 'win32' ? it.skip : it)('does not follow a link in its place to a file elsewhere', async () => {
+      const elsewhere = join(vault, 'elsewhere.json');
+      fs.writeFileSync(elsewhere, composeLedger(END, [run]));
+      const path = place(file => fs.symlinkSync(elsewhere, file));
+      expect(await new RunLedgerService(vault).read()).toEqual({ kind: 'unreadable', path, reason: `${path} is not a regular file` });
+    });
+
     it('cannot tell where it is when the vault is gone', async () => {
       expect(await new RunLedgerService(join(vault, 'gone')).read()).toEqual({ kind: 'unreadable', path: null, reason: expect.stringContaining('real path') });
     });
@@ -137,8 +145,8 @@ describe('where a run stands in the ledger', () => {
     ['not listed', 'ai-run-9', A, { kind: 'unlisted' }],
     ['of no task', 'ai-run-5', A, { kind: 'unlisted' }],
     ['another task\'s', 'ai-run-2', A, { kind: 'other-task', run: runs[1] }],
-    ['followed by a started run of its task', 'ai-run-1', A, { kind: 'listed', run: runs[0], newest: runs[2] }],
-    ['followed only by one waiting for its turn', 'ai-run-3', A, { kind: 'listed', run: runs[2], newest: null }],
+    ['listed as a run of its task', 'ai-run-1', A, { kind: 'listed', run: runs[0] }],
+    ['listed as one waiting for its turn', 'ai-run-4', A, { kind: 'listed', run: runs[3] }],
   ])('is %s', (_name, runId, taskId, standing) => {
     expect(standingInLedger(runs, taskId, runId)).toEqual(standing);
   });

@@ -69,7 +69,7 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body).not.toHaveProperty('warning');
     });
 
-    it('is taken when a run it lists before started later by the clock, as after the clock was set back', async () => {
+    it('is taken with a warning when a run it lists before started after it, as the order and the times disagree', async () => {
       ledger(ledgerRun('ai-run-before', TASK, time('01:05:00'), { status: 'succeeded', at: time('01:06:00'), log: 'saved' }),
         ledgerRun(RUN, TASK, time('01:01:00')));
       await log('before', 'ai-run-before', 'succeeded', '01:05:00');
@@ -77,7 +77,16 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       const { body } = await report();
 
       expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
-      expect(body).not.toHaveProperty('warning');
+      expect(body.warning).toBe(`${UNTOLD}the run ledger ${ledgerPath} lists ai-run-before in another order than when they started.`);
+    });
+
+    it('is taken with a warning when a run it lists after it started before it, as a window adds its runs last', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:05:00')), ledgerRun('ai-run-kept', TASK, time('01:00:00'), { status: 'succeeded', at: time('01:02:00'), log: 'saved' }));
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body.warning).toBe(`${UNTOLD}the run ledger ${ledgerPath} lists ai-run-kept in another order than when they started.`);
     });
 
     it('keeps the logs\' other doubts in the warning', async () => {

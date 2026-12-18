@@ -17,7 +17,7 @@ export interface ReportScope {
 }
 
 interface UnloggedServices {
-  vault: Pick<VaultService, 'listFiles' | 'listFolders' | 'readFileBytes'>;
+  vault: Pick<VaultService, 'listFiles' | 'listFolders' | 'readFileBytes' | 'stat'>;
   aiRunLogService: Pick<AiRunLogService, 'logsPath' | 'monthRuns'>;
   runLedgerService: Pick<RunLedgerService, 'read'>;
 }
@@ -44,10 +44,15 @@ export async function unloggedReports(
     return madeAt.getTime() >= since && getMonthKeyFromDate(madeAt) === scope.month &&
       (scope.date === undefined || formatDate(madeAt) === scope.date) && (scope.taskId === undefined || report.taskId === scope.taskId);
   };
+  // A report is written once, at or after its reportedAt: one last written before the time asked about is not read.
+  const [year, month] = scope.month.split('-').map(Number);
+  const from = Math.max(since, new Date(year, month - 1, 1).getTime());
   const reports: Array<{ path: string; report: AiRunReport }> = [];
   for (const path of await vault.listFiles(logsPath, { recursive: false })) {
     const name = path.slice(logsPath.length + 1);
     if (!name.endsWith(REPORT_SUFFIX)) continue;
+    const written = (await vault.stat(path).catch(() => null))?.mtime;
+    if (written !== undefined && written < from) continue;
     // One that cannot be read is told of where the runs it would join are listed (AiReportService.fieldsOf).
     const report = await readAiReport(vault, path).catch(() => null);
     if (report !== null && report.runId === name.slice(0, -REPORT_SUFFIX.length) && inScope(report)) reports.push({ path, report });

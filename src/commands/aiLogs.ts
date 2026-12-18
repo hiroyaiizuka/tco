@@ -119,13 +119,13 @@ export async function aiLogsCommand(
 
 const PATHS_SHOWN = 3;
 
-/** One line for the reports no row shows, as no log has their run_id (it was not saved, say). */
+/** One line for the reports no row shows, as no log has their run_id: it was not saved, say, or its run is still going. */
 function unloggedNote(paths: string[]): string {
   const rest = paths.length - PATHS_SHOWN;
   const named = `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
   return paths.length === 1
-    ? `Note: no AI run log has the run_id of the report ${named}, so no run listed shows it.`
-    : `Note: no AI run log has the run_id of ${paths.length} reports, so no run listed shows them: ${named}.`;
+    ? `Note: no AI run log has the run_id of the report ${named} yet, so no run listed shows it.`
+    : `Note: no AI run log has the run_id of ${paths.length} reports yet, so no run listed shows them: ${named}.`;
 }
 
 function parseLimit(value: string | undefined): number {

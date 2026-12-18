@@ -29,7 +29,7 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
       'status: succeeded', `run_id: "${runId}"`, `started_at: "${startedAt}"`, '---', ''].join('\n'));
   const stderr = async (options: Partial<AiLogsOptions> = {}): Promise<string> =>
     (await box.text(services => aiLogsCommand(services, { json: true, ...options }, NOW))).stderr;
-  const one = (runId: string): string => `Note: no AI run log has the run_id of the report ${LOGS}/${runId}.report.json, so no run listed shows it.`;
+  const one = (runId: string): string => `Note: no AI run log has the run_id of the report ${LOGS}/${runId}.report.json yet, so no run listed shows it.`;
 
   it('says so in one line on stderr, also with --json, and lists the runs as before', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
@@ -100,7 +100,7 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
   it('counts them all, and names three, newest first', async () => {
     for (const [i, clock] of ['09:01:00', '09:04:00', '09:02:00', '09:03:00'].entries()) await reported(`ai-run-${i}`, time('2026-02-26', clock));
 
-    expect(await stderr()).toBe('Note: no AI run log has the run_id of 4 reports, so no run listed shows them: ' +
+    expect(await stderr()).toBe('Note: no AI run log has the run_id of 4 reports yet, so no run listed shows them: ' +
       `${LOGS}/ai-run-1.report.json, ${LOGS}/ai-run-3.report.json, ${LOGS}/ai-run-2.report.json and 1 more.`);
   });
 

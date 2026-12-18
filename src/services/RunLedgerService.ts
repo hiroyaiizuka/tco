@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile } from 'node:fs/promises';
 import { utcTimeOf } from '../utils/date.js';
 import { isObject } from '../utils/object.js';
 import { runLedgerFile } from '../utils/security.js';
@@ -88,16 +88,17 @@ export type LedgerStanding =
   /** Not in it, or in it with no task: the ledger does not tell. */
   | { kind: 'unlisted' } |
   { kind: 'other-task'; run: LedgerRun & { taskId: string } } |
-  /** `newest`: the last run of the task listed after it that has started, if any; the ledger lists them in order. */
-  { kind: 'listed'; run: LedgerRun; newest: LedgerRun | null };
+  { kind: 'listed'; run: LedgerRun };
 
+/**
+ * Where the ledger lists a run. Which run of a task is newer it does not tell by its order: the plugin puts the runs a
+ * window kept while it could not open the file after those already in it (RunLedger.tryToOpen), so the times tell.
+ */
 export function standingInLedger(runs: readonly LedgerRun[], taskId: string, runId: string): LedgerStanding {
-  const at = runs.findIndex(run => run.runId === runId);
-  const run = runs[at];
+  const run = runs.find(one => one.runId === runId);
   if (run === undefined || run.taskId === null) return { kind: 'unlisted' };
   if (run.taskId !== taskId) return { kind: 'other-task', run: { ...run, taskId: run.taskId } };
-  const later = runs.slice(at + 1).filter(other => other.taskId === taskId && other.startedAt !== null);
-  return { kind: 'listed', run, newest: later.at(-1) ?? null };
+  return { kind: 'listed', run };
 }
 
 /** Reads the run ledger of one vault; never writes it, nor anything beside it (its lock, its draft). */
@@ -123,17 +124,23 @@ export class RunLedgerService {
 
 /**
  * The file's text, or null when there is none. Read without blocking: a FIFO put there is no ledger, and is not waited
- * on. Never opened in a way that could make or change a file.
+ * on. A link is not followed, as tco reads no other file outside the vault (the plugin renames a real file into place).
+ * Never opened in a way that could make or change a file.
  */
 async function readLedgerText(path: string): Promise<string | null> {
   let stats;
   try {
-    stats = await stat(path);
+    stats = await lstat(path);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
+  const tooLarge = (): Error => new Error(`${path} is larger than ${MAX_LEDGER_BYTES} bytes`);
   if (!stats.isFile()) throw new Error(`${path} is not a regular file`);
-  if (stats.size > MAX_LEDGER_BYTES) throw new Error(`${path} is larger than ${MAX_LEDGER_BYTES} bytes`);
-  return readFile(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NONBLOCK });
+  if (stats.size > MAX_LEDGER_BYTES) throw tooLarge();
+  // O_NOFOLLOW is not on Windows, where lstat above has told a link already.
+  const text = await readFile(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NONBLOCK | (constants.O_NOFOLLOW ?? 0) });
+  // It may have grown since lstat.
+  if (Buffer.byteLength(text, 'utf8') > MAX_LEDGER_BYTES) throw tooLarge();
+  return text;
 }
