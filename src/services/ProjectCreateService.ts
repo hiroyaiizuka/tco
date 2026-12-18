@@ -175,7 +175,7 @@ export class ProjectCreateService {
    * a step fails, removes what the earlier steps made and rethrows.
    */
   async write(plan: ProjectNotePlan): Promise<void> {
-    const made: MadeInVault = { files: [], folders: [], filled: [] };
+    const made: MadeInVault = { files: [], folders: [], filled: false };
     const notes = new NoteWrites(this.vault);
     try {
       await this.vault.ensureVaultDir(plan.folder, made.folders);
@@ -185,7 +185,7 @@ export class ProjectCreateService {
       }
     } catch (err) {
       const notRestored = await notes.takeBack();
-      if (made.files.length === 0 && made.folders.length === 0 && made.filled.length === 0) throw err;
+      if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
       const left = [...notRestored, ...await removeMade(this.vault, made)];
       const msg = err instanceof Error ? err.message : String(err);
       const code = left.length === 0 && classifyError(err).code === 'conflict' ? 'conflict' : 'io_error';

@@ -174,7 +174,7 @@ export class ProjectEditService {
     action: Extract<InstructionsWriteAction, { room: RoomPlan }>,
     notes: NoteWrites,
   ): Promise<void> {
-    const made: MadeInVault = { files: [], folders: [], filled: [] };
+    const made: MadeInVault = { files: [], folders: [], filled: false };
     // The filled AGENTS.md is taken back only after the project note: it stays while the note may still link to it.
     const room = new NoteWrites(this.vault);
     try {
@@ -186,7 +186,7 @@ export class ProjectEditService {
       if (notRestored.includes(project.path)) {
         throw afterUndo(err, false, `Could not restore ${notRestored.join(', ')}; the AI room ${action.room.room.path} was kept so ai_instructions stays valid. Look at them as they are now.`);
       }
-      if (made.files.length === 0 && made.folders.length === 0 && made.filled.length === 0) throw err;
+      if (made.files.length === 0 && made.folders.length === 0 && !made.filled) throw err;
       const left = [...notRestored, ...await room.takeBack(), ...await removeMade(this.vault, made)];
       throw afterUndo(err, left.length === 0, left.length === 0
         ? 'Nothing this run made is left.'

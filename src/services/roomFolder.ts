@@ -12,6 +12,7 @@ import { obsidianNormalizePath, readFrontMatter } from '../utils/obsidianFrontma
 import { isMissing } from '../utils/unreadable.js';
 import { nodeErrnoOf, TcoError } from '../utils/tcoError.js';
 import { resolveLink } from '../utils/wikilink.js';
+import { listOtherFiles } from './goalConfig.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY, readProjectInstructionsLink } from './projectConfig.js';
 
 export const ROOM_INSTRUCTIONS_FILE = 'AGENTS.md';
@@ -115,8 +116,9 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
 
 /**
  * Where the `ai_instructions` of the notes in `files` other than `except` point, as folded `/path`s: to the file the
- * link reaches, or as written when it reaches none. A note that cannot be read may point anywhere, which '' stands
- * for; one whose frontmatter is not YAML points nowhere, as Obsidian's cache has no frontmatter for it.
+ * link reaches, a note or a file of another kind as getFirstLinkpathDest finds it (the others listed from the root
+ * and `folders`, listOtherFiles), or as written when it reaches none. A note that cannot be read may point anywhere,
+ * which '' stands for; one whose frontmatter is not YAML points nowhere, as Obsidian's cache has no frontmatter for it.
  *
  * The plugin reads only the notes that may matter: those Obsidian's link index has linking into the rooms root (or
  * with a link that leads nowhere and may), those in the projects folder and those in the project's folder. tco has
@@ -125,14 +127,25 @@ export async function roomBeside(vault: VaultService, instructionsPath: string):
  * `Projects/Launch/AGENTS.md`, and the room `Launch`) or they cannot be read: then tco takes the room for theirs.
  * The walk does not enter a symlinked folder, as Obsidian does: planRoom then uses no folder that is there.
  */
-export async function otherClaims(vault: VaultService, files: readonly string[], except: string | null): Promise<string[]> {
+export async function otherClaims(
+  vault: VaultService, files: readonly string[], except: string | null, folders: readonly string[],
+): Promise<string[]> {
   const others = files.filter(file => except === null || !isOwnNote(vault, file, except));
+  const links: Array<[file: string, link: string]> = [];
   const claims: string[] = [];
   for (let start = 0; start < others.length; start += READS_AT_ONCE) {
     const batch = others.slice(start, start + READS_AT_ONCE);
-    for (const claim of await Promise.all(batch.map(file => claimOf(vault, file, files)))) {
-      if (claim !== null) claims.push(claim);
+    const read = await Promise.all(batch.map(async file => [file, await linkOf(vault, file)] as const));
+    for (const [file, link] of read) {
+      if (link === '') claims.push('');
+      else if (link !== null) links.push([file, link]);
     }
+  }
+  if (links.length === 0) return claims;
+  const targets = [...files, ...await listOtherFiles(vault, folders)].sort();
+  for (const [file, link] of links) {
+    const normalized = linkPathOf(resolveLink(link, file, targets) ?? link);
+    if (normalized) claims.push(foldPath(`/${normalized}`));
   }
   return claims;
 }
@@ -147,7 +160,8 @@ function isOwnNote(vault: VaultService, file: string, own: string): boolean {
 /** Notes read at once: a vault of 10,000 notes is read in half the time it takes one by one. */
 const READS_AT_ONCE = 32;
 
-async function claimOf(vault: VaultService, file: string, files: readonly string[]): Promise<string | null> {
+/** The `ai_instructions` link of `file`: null when it has none, '' when it cannot be read. */
+async function linkOf(vault: VaultService, file: string): Promise<string | null> {
   let text: string;
   try {
     text = await vault.readFrontmatterText(file);
@@ -156,15 +170,11 @@ async function claimOf(vault: VaultService, file: string, files: readonly string
     return isMissing(error) ? null : '';
   }
   if (!text.includes(PROJECT_INSTRUCTIONS_LINK_KEY)) return null;
-  let link: string | null;
   try {
-    link = readProjectInstructionsLink(readFrontMatter(text.replace(/^\uFEFF/, '')));
+    return readProjectInstructionsLink(readFrontMatter(text.replace(/^\uFEFF/, ''))) || null;
   } catch {
     return null;
   }
-  if (!link) return null;
-  const normalized = linkPathOf(resolveLink(link, file, files) ?? link);
-  return normalized ? foldPath(`/${normalized}`) : null;
 }
 
 function claimTargetsFolder(claim: string, inside: string): boolean {

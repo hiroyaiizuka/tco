@@ -69,13 +69,13 @@ export async function projectAddCommand(
       room: plan.room.room,
       warnings: [...plan.warnings, ...detail.warnings],
     };
-    console.log(options.json ? formatOutput(result, true) : formatProjectAdded(result));
+    console.log(options.json ? formatOutput(result, true) : formatProjectAdded(result, plan.room.wasThere));
   } catch (err) {
     failCommand(err, { json: options.json });
   }
 }
 
-function formatProjectAdded({ project, template, room, warnings }: ProjectAddResult): string {
+function formatProjectAdded({ project, template, room, warnings }: ProjectAddResult, roomWasThere: boolean): string {
   const field = (label: string, value: string): string => `  ${label.padEnd(9)}${value}`;
   return [
     `Created project "${project.name}"`,
@@ -88,7 +88,8 @@ function formatProjectAdded({ project, template, room, warnings }: ProjectAddRes
     '',
     project.hasInstructions
       ? `The AI room was there already: the instructions in ${room.agents} now go to every AI run of its tasks.`
-      : `AI instructions for its tasks go in ${room.agents} (or the project's Edit dialog in Obsidian).`,
+      : `${roomWasThere ? 'The AI room was there already and is used with what is in it. ' : ''}` +
+        `AI instructions for its tasks go in ${room.agents} (or the project's Edit dialog in Obsidian).`,
     ...(warnings.some(warning => warning.code === 'project-link-unresolvable')
       ? []
       : [`To link a task to it: tco edit <taskId> --project ${shellQuoted(project.linkValue)}`]),

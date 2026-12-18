@@ -48,6 +48,7 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
   it('lays out a new room: AGENTS.md with the text, CLAUDE.md pointing at it, an empty MEMORY.md and sources/', async () => {
     expect(await plan({ agentsText: 'Rules.\n', writesText: true })).toEqual({
       room: { path: ROOM, agents: `${ROOM}/AGENTS.md`, claude: `${ROOM}/CLAUDE.md`, memory: `${ROOM}/MEMORY.md`, sources: `${ROOM}/sources` },
+      wasThere: false,
       files: [[`${ROOM}/AGENTS.md`, 'Rules.\n'], [`${ROOM}/CLAUDE.md`, '@AGENTS.md\n'], [`${ROOM}/MEMORY.md`, '']],
       makeSources: true,
       fill: null,
@@ -89,6 +90,17 @@ describe('the AI room folder, picked as the plugin PR #400 picks it (roomFolder.
     ['its link names the folder by its last part only', '[[Launch/AGENTS]]', false],
   ])('does not use a folder another note claims: %s', async (_, link, made) => {
     if (made) await put(`${ROOM}/AGENTS.md`);
+    await put('TaskChute/Projects/Other.md', `---\nai_instructions: "${link}"\n---\n`);
+
+    expect((await plan()).room.path).toBe(`${ROOM} 2`);
+  });
+
+  it.each([
+    ['a relative link', '[[../AI/Projects/Launch/AGENTS]]', `${ROOM}/AGENTS.md`],
+    ['a short link to a note of another name', '[[rules]]', `${ROOM}/rules.md`],
+    ['a short link to a file that is not a note', '[[guide.txt]]', `${ROOM}/guide.txt`],
+  ])('does not use a folder another note reaches into by %s', async (_, link, file) => {
+    await put(file);
     await put('TaskChute/Projects/Other.md', `---\nai_instructions: "${link}"\n---\n`);
 
     expect((await plan()).room.path).toBe(`${ROOM} 2`);

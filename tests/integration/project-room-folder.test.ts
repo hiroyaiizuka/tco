@@ -200,6 +200,27 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('Other\'s rules\n');
     });
 
+    it('takes the claim of a note in a symlinked projects folder on a room that is gone', async () => {
+      await project(`.store/Projects/Project - Other.md`, `${ROOM}/AGENTS`);
+      await mkdir(box.path('TaskChute'), { recursive: true });
+      await symlink(box.path('.store/Projects'), box.path(PROJECTS));
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(box.exists(ROOM)).toBe(false);
+    });
+
+    it('numbers its room when another project links to a file in it that is not a note', async () => {
+      await project(`${PROJECTS}/Project - Other.md`, 'guide.txt');
+      await box.write(`${ROOM}/guide.txt`, 'Other\'s guide\n');
+
+      const added = await tco('project', 'add', 'Launch');
+
+      expect(added.body).toMatchObject({ room: { path: `${ROOM} 2` } });
+      expect(await readdir(box.path(ROOM))).toEqual(['guide.txt']);
+    });
+
     it('uses no folder that is there while a symlinked folder may hold a note linking into it', async () => {
       await project('.store/Archive/Project - Other.md', `${ROOM}/AGENTS`);
       await symlink(box.path('.store/Archive'), box.path('Archive'));
@@ -289,6 +310,19 @@ describe('project rooms as the plugin PR #400 makes and reads them (LEV-581)', (
 
       expect(edited.exitCode).toBeUndefined();
       expect(await box.readText(`${ROOM}/AGENTS.md`)).toBe('');
+      expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('Rules\n');
+    });
+
+    it('takes the claim of a note in a symlinked projects folder on a room that is gone', async () => {
+      await project('.store/Projects/Project - Launch.md', null);
+      await project('.store/Projects/Project - Other.md', `${ROOM}/AGENTS`);
+      await mkdir(box.path('TaskChute'), { recursive: true });
+      await symlink(box.path('.store/Projects'), box.path(PROJECTS));
+
+      const edited = await tco('project', 'edit', 'Launch', '--instructions', 'Rules');
+
+      expect(edited.exitCode).toBeUndefined();
+      expect(box.exists(ROOM)).toBe(false);
       expect(await box.readText(`${ROOM} 2/AGENTS.md`)).toBe('Rules\n');
     });
 

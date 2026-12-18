@@ -15,7 +15,7 @@ import type { PathService } from './PathService.js';
 import { GOAL_SETUP_WARNINGS, type GoalService, type GoalWarning } from './GoalService.js';
 import type { ProjectService, ProjectWarning } from './ProjectService.js';
 import type { InstructionsTarget, ProjectEditService } from './ProjectEditService.js';
-import { GOAL_LINK_KEY, inVaultSpelling, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
+import { GOAL_LINK_KEY, listOtherFiles, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
 import { roomBeside } from './roomFolder.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
@@ -188,19 +188,13 @@ export class TalkService {
   }
 
   /**
-   * The files that are not in vaultFiles, of every other kind: the complement of listMarkdownFiles (which keeps only
-   * names ending in lower-case `.md`, so `AGENTS.MD` is here). Walked from the root and the folders vaultFiles was
-   * walked from, so both lists cover the same folders; listed once, and only when first asked for.
+   * The files that are not in vaultFiles (listOtherFiles), from the folders vaultFiles was walked from, so both lists
+   * cover the same folders; listed once, and only when first asked for.
    */
   private otherFilesOnce(walkedFolders: readonly string[]): () => Promise<readonly string[]> {
     let listed: Promise<readonly string[]> | null = null;
     return () => {
-      listed ??= Promise.all(['', ...walkedFolders].map(folder => this.vault.listFiles(folder)))
-        .then(([root, ...folders]) => {
-          // A folder set in another case lists its files in that case on a case-insensitive disk: take the vault's own.
-          const files = new Set([root, ...folders.map(folder => inVaultSpelling(folder, root))].flat());
-          return [...files].filter(file => !file.endsWith('.md')).sort();
-        });
+      listed ??= listOtherFiles(this.vault, walkedFolders);
       return listed;
     };
   }

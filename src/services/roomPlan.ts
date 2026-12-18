@@ -8,6 +8,7 @@ import { UnreadableError } from '../utils/unreadable.js';
 import type { NoteEdit, NoteWrites } from './noteEdits.js';
 import { ROOM_CLAUDE_CONTENT, roomName, type ProjectRoom } from './projectRoom.js';
 import {
+  type DiskEntry,
   diskSpelling,
   entryIn,
   findOnDisk,
@@ -23,6 +24,8 @@ import type { VaultService } from './VaultService.js';
 /** A room decided before anything is written: what to make in it, and the blank AGENTS.md to fill, if any. */
 export interface RoomPlan {
   room: ProjectRoom;
+  /** Whether the room's folder was there before: one no note claims, used with what is in it. */
+  wasThere: boolean;
   /** The files to make, in the plugin's order: [path, content]. */
   files: Array<[path: string, content: string]>;
   makeSources: boolean;
@@ -60,7 +63,7 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
   const link = brokenLink === null ? null : linkPathOf(brokenLink) || null;
   const pick = (claims: readonly string[]): Promise<string> =>
     pickRoomFolder(vault, { root, name: roomName(basename), link, blank: writesText, claims });
-  const claims = await otherClaims(vault, vaultFiles, projectPath);
+  const claims = await otherClaims(vault, vaultFiles, projectPath, [root]);
   let picked = await pick(claims);
   // A folder that is there is used only when every note was read. The walk passes over a link (a symlinked folder or
   // note, which Obsidian follows): a note behind it may point anywhere, as one that cannot be read may ('').
@@ -68,6 +71,7 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
   const at = await diskSpelling(vault, picked);
   const plan: RoomPlan = {
     room: { path: at, agents: '', claude: '', memory: '', sources: '' },
+    wasThere: (await findOnDisk(vault, at)) !== null,
     files: [],
     makeSources: false,
     fill: null,
@@ -78,14 +82,15 @@ export async function planRoom(vault: VaultService, request: RoomPlanRequest): P
     ['memory', ROOM_MEMORY_FILE, ''],
     ['sources', ROOM_SOURCES_FOLDER, null],
   ];
+  let agents: DiskEntry | null = null;
   for (const [key, name, content] of items) {
     const there = await entryIn(vault, at, name);
+    if (key === 'agents') agents = there;
     plan.room[key] = there && there.folder === (content === null) ? there.path : `${at}/${name}`;
     if (there) continue;
     if (content === null) plan.makeSources = true;
     else plan.files.push([plan.room[key], content]);
   }
-  const agents = await entryIn(vault, at, ROOM_INSTRUCTIONS_FILE);
   if (writesText && agents && !agents.folder) {
     const read = await vault.readNote(agents.path);
     if (read.content.trim()) {
@@ -107,11 +112,11 @@ async function everyNoteListed(vault: VaultService): Promise<boolean> {
   }
 }
 
-/** The files and folders a run made, and the blank AGENTS.md it filled, to take back when a later step fails. */
+/** The files and folders a run made, and whether it filled a blank AGENTS.md, to take back when a later step fails. */
 export interface MadeInVault {
   files: Array<[path: string, content: string]>;
   folders: string[];
-  filled: string[];
+  filled: boolean;
 }
 
 /** Makes what `plan` lacks and fills its blank AGENTS.md through `notes`, noting in `made` what it made. */
@@ -125,7 +130,7 @@ export async function writeRoom(vault: VaultService, plan: RoomPlan, made: MadeI
   }
   if (plan.fill) {
     await notes.write(plan.fill);
-    made.filled.push(plan.fill.path);
+    made.filled = true;
   }
   if (plan.makeSources) await vault.ensureVaultDir(plan.room.sources, made.folders);
 }

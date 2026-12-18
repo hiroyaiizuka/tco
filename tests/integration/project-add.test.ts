@@ -280,6 +280,12 @@ describe('tco project add (LEV-471)', () => {
     const adopted = await box.text(services => projectAddCommand(services, 'Notes', { json: false }));
     expect(adopted.stdout).toContain(`  AI room  ${ROOMS}/Project - Notes\n\n` +
       `The AI room was there already: the instructions in ${ROOMS}/Project - Notes/AGENTS.md now go to every AI run of its tasks.\n`);
+
+    await box.write(`${ROOMS}/Project - Log/MEMORY.md`, 'Learned before\n');
+    const blank = await box.text(services => projectAddCommand(services, 'Log', { json: false }));
+    expect(blank.stdout).toContain(`  AI room  ${ROOMS}/Project - Log\n\n` +
+      'The AI room was there already and is used with what is in it. ' +
+      `AI instructions for its tasks go in ${ROOMS}/Project - Log/AGENTS.md (or the project's Edit dialog in Obsidian).\n`);
   });
 
   it('refuses a template that would make an AI instructions note, which no project list shows, writing nothing', async () => {
