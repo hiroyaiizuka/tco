@@ -95,7 +95,6 @@ EOF
 ```sh
 # 日付を付けずに打ち、返った date を今日にする（7 節）
 tco list --json
-tco list 2026-12-18 --json
 tco list 2026-12-17 --json
 # 2026-12-16 から 2026-12-12 も、1 日ずつ同じように読む
 tco list 2026-12-11 --json
