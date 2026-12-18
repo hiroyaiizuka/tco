@@ -185,8 +185,8 @@ async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, l
   }
   const dated = [...rivals.values()].map(rival => ({ ...rival, start: startOf(rival.logs) }));
   for (const { runId, at } of ledger?.runs ?? []) {
-    // The log says whose run it is first, as `tco ai logs` reads it.
-    if (others.has(runId) && !rivals.has(`run ${runId}`)) continue;
+    // A log says whose run it is first, as `tco ai logs` reads it: one of another task leaves it to the logs.
+    if (others.has(runId)) continue;
     const logged = dated.find(rival => rival.runId === runId);
     // The ledger says whose run it is.
     if (logged === undefined) dated.push({ runId, logs: [], ours: true, start: { from: at, to: at }, listedIn: ledger!.path });

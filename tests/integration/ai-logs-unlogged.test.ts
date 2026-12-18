@@ -65,6 +65,14 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
     expect(await stderr()).toBe(one('ai-run-failed'));
   });
 
+  it('says nothing of a report made after it read the ledger, as its run may have begun after', async () => {
+    // By the clock, as the AI writes it: a minute after the command reads the ledger.
+    const later = new Date(Date.now() + 60_000);
+    await reported('ai-run-to-come', later.toISOString());
+
+    expect(await stderr({ month: `${later.getFullYear()}-${String(later.getMonth() + 1).padStart(2, '0')}` })).toBe('');
+  });
+
   it('names a run at work in a ledger the plugin stopped writing, as it may be at work no more', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
     placeLedger(box.vault, composeLedger(time('2026-02-26', '09:56:59'), [ledgerRun(RUN, TASK, time('2026-02-26', '08:00:00'))]));

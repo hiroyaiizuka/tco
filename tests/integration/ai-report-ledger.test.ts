@@ -124,10 +124,12 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
     });
 
-    it('keeps the warning that no log has its run_id when the ledger was written later than now', async () => {
+    it('takes a ledger written just after the report began, but not one from much later, as of a clock set back', async () => {
       placeLedger(box.vault, composeLedger(new Date(NOW.getTime() + 60_000).toISOString(), [ledgerRun(RUN, TASK, time('01:00:00'))]));
+      expect((await report()).body).not.toHaveProperty('warning');
 
-      expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() + 181_000).toISOString(), [ledgerRun(NEWER, TASK, time('02:00:00'))]));
+      expect((await report({ run: NEWER })).body.warning).toBe(`${UNTOLD.replace(RUN, NEWER)}no AI run log has run_id ${NEWER}.`);
     });
 
     it('keeps the doubt of a log without a start of another run of the task, which it lists', async () => {
@@ -262,6 +264,20 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       const body = await nothingWritten(() => report());
 
       expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+    });
+
+    it('leaves to the logs a run it lists as of the task when one of its logs is another task\'s, beside a copy of none', async () => {
+      await log('own', RUN, 'succeeded', '01:00:00');
+      const theirs = (file: string, owner: string[]): Promise<void> => box.write(`${MONTH}/${file}.md`, ['---', ...owner, 'host: claude', 'status: succeeded',
+        `run_id: "${NEWER}"`, `started_at: "${time('02:00:00')}"`, '---', ''].join('\n'));
+      await theirs('theirs', [`task_id: ${OTHER}`, 'task_path: "TaskChute/Task/other.md"', 'task_name: "other"']);
+      await theirs('theirs-copy', ['task_path: "TaskChute/Task/gone.md"', 'task_name: "gone"']);
+      ledger(ledgerRun(NEWER, TASK, time('02:00:00'), { status: 'succeeded', at: time('02:05:00'), log: 'saved' }));
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body.warning).toBe(`${UNTOLD}${MONTH}/theirs-copy.md did not start before it, and tco cannot tell whose run that is.`);
     });
 
     it('refuses a run it lists as at work when another computer logged a run of the task that started after it', async () => {

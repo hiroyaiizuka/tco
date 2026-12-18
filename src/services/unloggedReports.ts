@@ -27,8 +27,9 @@ interface UnloggedServices {
  * `isUnsettled`). So is a conversation whose CLI ended but whose tab is open (LEV-607): its run ends when the tab closes.
  * A ledger the plugin stopped writing (isAlive) tells of no run at work.
  *
- * `ledger` is to be read before any log, the cached ones `tco ai logs` lists too: a run that ends meanwhile is then at
- * work in it, or its log is found.
+ * `ledger` is to be read, at `readAt`, before any log, the cached ones `tco ai logs` lists too: a run that ends
+ * meanwhile is then at work in it, or its log is found. A report made after it was read is left out: its run may have
+ * begun after, and not be in it.
  *
  * The plugin moves a log to the trash once it was last written longer ago than `retentionDays`. A log is written when
  * its run ends, after the run's report, so only a report made within that time is sure to have lost no log. A run is
@@ -37,7 +38,7 @@ interface UnloggedServices {
  */
 export async function unloggedReports(
   { vault, aiRunLogService }: UnloggedServices,
-  ledger: RunLedgerReading,
+  ledger: { reading: RunLedgerReading; readAt: number },
   scope: ReportScope,
   now: Date,
   retentionDays: number = DEFAULT_RETENTION_DAYS,
@@ -46,7 +47,7 @@ export async function unloggedReports(
   const since = now.getTime() - retentionDays * DAY_MS;
   const inScope = (report: AiRunReport): boolean => {
     const madeAt = new Date(report.reportedAt);
-    return madeAt.getTime() >= since && getMonthKeyFromDate(madeAt) === scope.month &&
+    return madeAt.getTime() >= since && madeAt.getTime() <= ledger.readAt && getMonthKeyFromDate(madeAt) === scope.month &&
       (scope.date === undefined || formatDate(madeAt) === scope.date) && (scope.taskId === undefined || report.taskId === scope.taskId);
   };
   // A report is written once, at or after its reportedAt: one last written before the time asked about is not read.
@@ -64,7 +65,8 @@ export async function unloggedReports(
   }
   if (reports.length === 0) return [];
 
-  const going = new Set(ledger.kind === 'read' && isAlive(ledger.updatedAt, now) ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
+  const { reading } = ledger;
+  const going = new Set(reading.kind === 'read' && isAlive(reading.updatedAt, now) ? reading.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
   const unfound = new Set(reports.map(({ report }) => report.runId).filter(runId => !going.has(runId)));
   for (const month of await monthFolders(vault, logsPath)) {
     if (unfound.size === 0) break;
