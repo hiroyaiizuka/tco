@@ -247,9 +247,12 @@ export interface RoomFolderRequest {
 /**
  * The folder for a project without a room: the one its broken link names while it is still there under the root,
  * else `<name>`, `<name> 2`, … under the root, the first that no other note points into. A numbered one whose
- * AGENTS.md has text is always passed over: its name says nothing about whose it was.
+ * AGENTS.md has text is always passed over: its name says nothing about whose it was. Throws when the root leads out
+ * of the vault, as under another letter case, which the callers' resolve of the setting's spelling does not see: every
+ * folder under it would be taken.
  */
 export async function pickRoomFolder(vault: VaultService, { root, name, link, blank, claims }: RoomFolderRequest): Promise<string> {
+  vault.resolve(await diskSpelling(vault, root));
   const left = link ? parentPath(link) : '';
   if (isRoomPath(root, `${left}/${ROOM_INSTRUCTIONS_FILE}`) && (await folderState(vault, claims, left, blank)) === 'usable') {
     return left;
