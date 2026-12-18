@@ -36,14 +36,15 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   const ledger = standingInLedger(reading.runs, taskId, runId);
   if (ledger.kind === 'unlisted') return byLogs(logs, runId);
   const { path } = reading;
-  // Whose run it is a log tells first, as for every other run (rivalsAmong); the ledger, of a run with none yet.
+  // Whose run it is a log tells first; the ledger, when no log of the run can (none yet, or one without a task).
   const unlogged = logs.kind === 'untold' && logs.unlogged;
   if (ledger.kind === 'other-task') {
-    return unlogged ? { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` } : byLogs(logs, runId);
+    const owned = logs.kind === 'newest' || logs.owned;
+    return owned ? byLogs(logs, runId) : { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
   }
 
   const { status, startedAt } = ledger.run;
-  if (logs.kind === 'stale') return logs;
+  if (logs.kind === 'stale') return stale(logs);
   // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
   // written again: the ledger tells only of a run with no log yet.
   if (OVER.has(status) && unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
@@ -54,8 +55,11 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   return { kind: 'untold', because: logs.doubts.join('; ') };
 }
 
+const stale = ({ because, currentRunId }: Extract<RunStanding, { kind: 'stale' }>): ReportStanding => ({ kind: 'stale', because, currentRunId });
+
 /** The logs' answer, with no word from the ledger on the run itself. */
 function byLogs(logs: Exclude<RunStanding, { kind: 'other-task' }>, runId: string): ReportStanding {
+  if (logs.kind === 'stale') return stale(logs);
   if (logs.kind !== 'untold') return logs;
   const doubts = logs.unlogged ? [`no AI run log has run_id ${runId}`, ...logs.doubts] : logs.doubts;
   return { kind: 'untold', because: doubts.join('; ') };

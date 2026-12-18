@@ -313,6 +313,14 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect(body).not.toHaveProperty('warning');
     });
 
+    it('refuses a run the ledger lists as another task\'s when its log cannot tell whose run it is', async () => {
+      await box.write(`${MONTH}/moved.md`, ['---', 'task_path: "TaskChute/Task/gone.md"', 'task_name: "gone"', 'host: claude', 'status: succeeded',
+        `run_id: "${RUN}"`, `started_at: "${time('01:00:00')}"`, '---', ''].join('\n'));
+      ledger(ledgerRun(RUN, OTHER, time('01:00:00'), { status: 'succeeded', at: time('01:05:00'), log: 'saved' }));
+
+      expect(await nothingWritten(() => report())).toMatchObject({ code: 'conflict', reason: 'run_task_mismatch' });
+    });
+
     it('refuses a run the ledger lists as another task\'s first, also when its report is there', async () => {
       ledger(ledgerRun(RUN, OTHER, time('01:00:00')));
       await reported('succeeded');

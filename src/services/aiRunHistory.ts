@@ -13,10 +13,13 @@ export type RunStanding =
   | { kind: 'newest' } |
   /** A log with this run_id is another task's, or no task's (a shell session). */
   { kind: 'other-task'; logPath: string } |
-  /** Over: stopped, or followed by a newer run of the task. `currentRunId` is the one sure to be the newest, else null. */
-  { kind: 'stale'; because: string; currentRunId: string | null } |
+  /**
+   * Over: stopped, or followed by a newer run of the task. `currentRunId` is the one sure to be the newest, else null.
+   * `owned`, here and below: a log of the run says it is of the task.
+   */
+  { kind: 'stale'; because: string; currentRunId: string | null; owned: boolean } |
   /** The logs do not settle it: `unlogged` when no log has this run_id (it is still going, say), and why else. */
-  { kind: 'untold'; unlogged: boolean; doubts: string[] };
+  { kind: 'untold'; unlogged: boolean; owned: boolean; doubts: string[] };
 
 /** The task a run is said to be of. */
 export type RunTask = RunNote & { taskId: string };
@@ -229,6 +232,7 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   if (elsewhere !== -1 && !owners.includes('this')) return { kind: 'other-task', logPath: logged[elsewhere].logPath };
   const own = logged.filter((_, i) => owners[i] !== 'other');
   const unlogged = own.length === 0;
+  const owned = owners.includes('this');
   const listedStart = ledger?.start ?? null;
   // The ledger's start stands in when no log of the run gives one; one log without it among others is still a doubt.
   const start = own.some(log => log.at !== null) || listedStart === null ? startOf(own) : { from: listedStart, to: listedStart };
@@ -240,25 +244,25 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   const currentRunId = isNewest ? newer.runId : null;
   const over = own.filter(log => OVER.has(log.status));
   if (over.length > 0 && over.length === own.length) {
-    return { kind: 'stale', because: `its log ${over[0].logPath} says ${String(over[0].status)}`, currentRunId };
+    return { kind: 'stale', because: `its log ${over[0].logPath} says ${String(over[0].status)}`, currentRunId, owned };
   }
   if (newer) {
     const because = newer.listedIn === null
       ? `a newer run of the task is logged in ${newer.logs[0].logPath}`
       : `a newer run of the task, ${newer.runId}, is in the run ledger ${newer.listedIn}`;
-    return { kind: 'stale', because, currentRunId };
+    return { kind: 'stale', because, currentRunId, owned };
   }
 
   const doubts: string[] = [];
   if (!unlogged) {
     if (start === null) doubts.push(`its log ${own.find(log => log.at === null)?.logPath} has no valid started_at time`);
     else if (!isOneTime(start)) doubts.push(`its logs disagree on when it started: ${listed(pathsOf(own))}`);
-    else if (!owners.includes('this') && ledger?.listed !== true) doubts.push(`tco cannot tell from its log ${own[0].logPath} whose run it is`);
+    else if (!owned && ledger?.listed !== true) doubts.push(`tco cannot tell from its log ${own[0].logPath} whose run it is`);
   }
   if (elsewhere !== -1) doubts.push(`${logged[elsewhere].logPath} has the same run_id and is another task's`);
   // A copy a sync left, say, of the log as it was before the run was resumed.
   if (over.length > 0) doubts.push(`its logs disagree on whether it was stopped: ${listed(pathsOf(over))}`);
   if (unreadable.length > 0) doubts.push(`tco could not read ${listed(unreadable)}`);
   doubts.push(...doubtsOver(rivals, start));
-  return unlogged || doubts.length > 0 ? { kind: 'untold', unlogged, doubts } : { kind: 'newest' };
+  return unlogged || doubts.length > 0 ? { kind: 'untold', unlogged, owned, doubts } : { kind: 'newest' };
 }
