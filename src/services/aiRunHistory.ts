@@ -165,9 +165,13 @@ interface Rival {
  */
 async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, ledger: LedgerStarts | undefined): Promise<Rival[]> {
   const rivals = new Map<string, Rival>();
+  const others = new Set<string>();
   for (const log of logs) {
     const owner = await ownerOfLog(log);
-    if (owner === 'other') continue;
+    if (owner === 'other') {
+      if (log.runId !== null) others.add(log.runId);
+      continue;
+    }
     const key = log.runId === null ? `log ${log.logPath}` : `run ${log.runId}`;
     const rival = rivals.get(key) ?? { runId: log.runId, logs: [], ours: false, start: null, listedIn: null };
     rival.logs.push(log);
@@ -176,6 +180,8 @@ async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, l
   }
   const dated = [...rivals.values()].map(rival => ({ ...rival, start: startOf(rival.logs) }));
   for (const { runId, at } of ledger?.runs ?? []) {
+    // The log says whose run it is first, as `tco ai logs` reads it.
+    if (others.has(runId) && !rivals.has(`run ${runId}`)) continue;
     const logged = dated.find(rival => rival.runId === runId);
     // The ledger says whose run it is, and when it started if its logs do not.
     if (logged === undefined) dated.push({ runId, logs: [], ours: true, start: { from: at, to: at }, listedIn: ledger!.path });

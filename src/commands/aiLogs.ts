@@ -75,6 +75,8 @@ export async function aiLogsCommand(
     if (taskId !== undefined && !found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const note = found ? { taskId, filePath: found.filePath, name: taskNoteName(found.filePath) } : undefined;
 
+    // Before the logs, for the note of the reports with none (unloggedReports); it never throws.
+    const ledger = await services.runLedgerService.read();
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);
@@ -101,7 +103,7 @@ export async function aiLogsCommand(
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
     // Only a note: a folder that cannot be read here fails no listing.
     const retention = services.settingsService.getSettings().aiTaskLogRetentionDays;
-    const unlogged = await unloggedReports(services, { month, date, taskId }, now, retention).catch(() => []);
+    const unlogged = await unloggedReports(services, ledger, { month, date, taskId }, now, retention).catch(() => []);
     if (unlogged.length > 0) console.error(unloggedNote(unlogged));
 
     if (options.json) {

@@ -1,6 +1,6 @@
 import type { VaultService } from './VaultService.js';
 import { monthFolders, type AiRunLogService } from './AiRunLogService.js';
-import type { RunLedgerService } from './RunLedgerService.js';
+import type { RunLedgerReading } from './RunLedgerService.js';
 import { readAiReport, type AiRunReport } from './aiRunReport.js';
 import { formatDate, getMonthKeyFromDate } from '../utils/date.js';
 
@@ -19,7 +19,6 @@ export interface ReportScope {
 interface UnloggedServices {
   vault: Pick<VaultService, 'listFiles' | 'listFolders' | 'readFileBytes' | 'stat'>;
   aiRunLogService: Pick<AiRunLogService, 'logsPath' | 'monthRuns'>;
-  runLedgerService: Pick<RunLedgerService, 'read'>;
 }
 
 /**
@@ -27,19 +26,23 @@ interface UnloggedServices {
  * them. A run the ledger lists as not ended, or still saving its log, is left out: its log is to come (the plugin's
  * `isUnsettled`). So is a conversation whose CLI ended but whose tab is open (LEV-607): its run ends when the tab closes.
  *
- * The plugin moves a log to the trash once it was last written longer ago than `retentionDays` (0 or less keeps them
- * all). A log is written when its run ends, after the run's report, so only a report made within that time is sure to
- * have lost no log. A run is logged in the month it started, any month up to the one of its report, so the months are
- * read newest first until every run is found. A log tco cannot read may be any run's, and then no report is named.
+ * `ledger` is to be read before any log, the cached ones `tco ai logs` lists too: a run that ends meanwhile is then at
+ * work in it, or its log is found.
+ *
+ * The plugin moves a log to the trash once it was last written longer ago than `retentionDays`. A log is written when
+ * its run ends, after the run's report, so only a report made within that time is sure to have lost no log. A run is
+ * logged in the month its last turn started, before or after its report, so the months are read newest first until
+ * every run is found. A log tco cannot read may be any run's, and then no report is named.
  */
 export async function unloggedReports(
-  { vault, aiRunLogService, runLedgerService }: UnloggedServices,
+  { vault, aiRunLogService }: UnloggedServices,
+  ledger: RunLedgerReading,
   scope: ReportScope,
   now: Date,
   retentionDays: number = DEFAULT_RETENTION_DAYS,
 ): Promise<string[]> {
   const { logsPath } = aiRunLogService;
-  const since = retentionDays > 0 ? now.getTime() - retentionDays * DAY_MS : -Infinity;
+  const since = now.getTime() - retentionDays * DAY_MS;
   const inScope = (report: AiRunReport): boolean => {
     const madeAt = new Date(report.reportedAt);
     return madeAt.getTime() >= since && getMonthKeyFromDate(madeAt) === scope.month &&
@@ -60,13 +63,10 @@ export async function unloggedReports(
   }
   if (reports.length === 0) return [];
 
-  // The ledger first: a run that ends while the logs are read is then at work in it, or its log is found.
-  const ledger = await runLedgerService.read();
   const going = new Set(ledger.kind === 'read' ? ledger.runs.filter(run => run.endedAt === null || run.log === 'saving').map(run => run.runId) : []);
   const unfound = new Set(reports.map(({ report }) => report.runId).filter(runId => !going.has(runId)));
   for (const month of await monthFolders(vault, logsPath)) {
     if (unfound.size === 0) break;
-    if (month > scope.month) continue;
     const { runs, skipped } = await aiRunLogService.monthRuns(month);
     if (skipped.length > 0) return [];
     for (const { runId } of runs) if (runId !== null) unfound.delete(runId);

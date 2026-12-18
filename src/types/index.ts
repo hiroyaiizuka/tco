@@ -50,7 +50,7 @@ export interface TaskChuteSettings {
   slotKeys: Record<string, string>;
   customSections?: SectionBoundary[];
   defaultReminderMinutes?: number;
-  /** Days the plugin keeps an AI run log before it moves the log to the trash; 0 or less keeps them all. */
+  /** Days, 1 or more, the plugin keeps an AI run log before it moves the log to the trash. */
   aiTaskLogRetentionDays?: number;
 }
 

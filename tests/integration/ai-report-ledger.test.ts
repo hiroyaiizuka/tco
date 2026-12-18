@@ -79,6 +79,13 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect(body).not.toHaveProperty('warning');
     });
 
+    it('keeps the warning that no log has its run_id when it lists no start of it', async () => {
+      ledger(ledgerRun(RUN, TASK, null));
+      await log('newer', NEWER, 'succeeded', '02:00:00');
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
+    });
+
     it('keeps the logs\' other doubts in the warning', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00')));
       await log('undated', 'ai-run-undated', 'succeeded', '');
@@ -172,6 +179,18 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       const body = await nothingWritten(() => report());
 
       expect(stale(body)).toEqual({ code: 'conflict', reason: 'stale_run', currentRunId: NEWER });
+    });
+
+    it('does not count a run it lists as of the task whose log is another task\'s, as the log says whose run it is', async () => {
+      await log('own', RUN, 'succeeded', '01:00:00');
+      await box.write(`${MONTH}/theirs.md`, ['---', `task_id: ${OTHER}`, 'task_path: "TaskChute/Task/other.md"', 'task_name: "other"', 'host: claude',
+        'status: succeeded', `run_id: "${NEWER}"`, `started_at: "${time('02:00:00')}"`, '---', ''].join('\n'));
+      ledger(ledgerRun(NEWER, TASK, time('02:00:00'), { status: 'succeeded', at: time('02:05:00'), log: 'saved' }));
+
+      const { body } = await report();
+
+      expect(body).toMatchObject({ success: true, changed: true, runId: RUN });
+      expect(body).not.toHaveProperty('warning');
     });
 
     it('refuses a run it lists as at work when another computer logged a run of the task that started after it', async () => {

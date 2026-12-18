@@ -110,9 +110,9 @@ function normalizeSettings(raw: Partial<Record<string, unknown>>): Partial<TaskC
     result.defaultReminderMinutes = raw.defaultReminderMinutes;
   }
 
-  // As the plugin reads it (ai-task getRetentionDays): a finite number, whatever its sign; 0 or less keeps every log.
+  // As the plugin's prepareSettings (app/bootstrap.ts) makes it: whole days, at least 1; anything but a number is the default.
   if (typeof raw.aiTaskLogRetentionDays === 'number' && Number.isFinite(raw.aiTaskLogRetentionDays)) {
-    result.aiTaskLogRetentionDays = raw.aiTaskLogRetentionDays;
+    result.aiTaskLogRetentionDays = Math.max(1, Math.round(raw.aiTaskLogRetentionDays));
   }
 
   return result;

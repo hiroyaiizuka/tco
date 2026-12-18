@@ -88,7 +88,7 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
     expect(await stderr({ task: OTHER })).toBe(one('ai-run-of-other'));
   });
 
-  it('says nothing of a report made before the days the plugin keeps a log, unless it keeps them all', async () => {
+  it('says nothing of a report made before the days the plugin keeps a log, read as the plugin reads them', async () => {
     await reported('ai-run-of-january', time('2026-01-20', '09:00:00'));
     expect(await stderr({ month: '2026-01' })).toBe('');
 
@@ -96,10 +96,23 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
       JSON.stringify({ useOrderBasedSort: true, slotKeys: {}, locationMode: 'vaultRoot', aiTaskLogRetentionDays: retention }));
     await settings(40);
     expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
-    await settings(0);
+    // 37 days and an hour before NOW: whole days, as the plugin rounds them.
+    await settings(37.6);
     expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
-    await settings(7);
+    await settings(37.4);
     expect(await stderr({ month: '2026-01' })).toBe('');
+    // At least a day, and the default for what is no number.
+    await settings(0);
+    expect(await stderr({ month: '2026-01' })).toBe('');
+    await settings('40');
+    expect(await stderr({ month: '2026-01' })).toBe('');
+  });
+
+  it('finds the log of a run whose last turn began in a month after its report', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await logged('2026-03', RUN, time('2026-03-01', '09:00:00'));
+
+    expect(await stderr({ month: '2026-02' })).toBe('');
   });
 
   it('says nothing when a log of a month it reads cannot be read, as it may be the run\'s', async () => {

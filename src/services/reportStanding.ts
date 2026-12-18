@@ -38,10 +38,12 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
   const { path } = reading;
   if (ledger.kind === 'other-task') return { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
 
-  const { status } = ledger.run;
+  const { status, startedAt } = ledger.run;
   const currentRunId = logs.kind === 'stale' ? logs.currentRunId : null;
   if (OVER.has(status)) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId };
   if (logs.kind === 'stale') return logs;
+  // Without a start in the ledger, no run was compared with this one by its time.
+  if (startedAt === null) return byLogs(logs, runId);
   // The ledger lists the run on this computer: no log of it is to be expected yet.
   if (logs.kind === 'newest' || logs.doubts.length === 0) return { kind: 'newest' };
   return { kind: 'untold', because: logs.doubts.join('; ') };
