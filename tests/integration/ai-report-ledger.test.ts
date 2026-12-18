@@ -118,6 +118,26 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
       expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
     });
 
+    it('keeps the warning that no log has its run_id once it says the run ended and its log was saved', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'succeeded', at: time('01:05:00'), log: 'saved' }));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
+    });
+
+    it('keeps the warning that no log has its run_id when the ledger was written later than now', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() + 60_000).toISOString(), [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}no AI run log has run_id ${RUN}.`);
+    });
+
+    it('keeps the doubt of a log without a start of another run of the task, which it lists', async () => {
+      ledger(ledgerRun('ai-run-before', TASK, time('00:30:00'), { status: 'succeeded', at: time('00:40:00'), log: 'saved' }), ledgerRun(RUN, TASK, time('01:00:00')));
+      await log('before', 'ai-run-before', 'succeeded', '00:30:00');
+      await log('before-copy', 'ai-run-before', 'succeeded', '');
+
+      expect((await report()).body.warning).toBe(`${UNTOLD}no valid started_at time is in ${MONTH}/before-copy.md.`);
+    });
+
     it('keeps the logs\' other doubts in the warning', async () => {
       ledger(ledgerRun(RUN, TASK, time('01:00:00')));
       await log('undated', 'ai-run-undated', 'succeeded', '');

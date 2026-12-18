@@ -27,9 +27,10 @@ export const CLI_ENDED_AT_KEY = 'cliEndedAt';
  */
 const QUIET_MS = 180_000;
 
-/** Whether the ledger, written at `updatedAt`, still tells which runs are at work at `now`. */
+/** Whether the ledger, written at `updatedAt`, still tells which runs are at work at `now`: not one from later on. */
 export function isAlive(updatedAt: string, now: Date): boolean {
-  return now.getTime() - Date.parse(updatedAt) <= QUIET_MS;
+  const quiet = now.getTime() - Date.parse(updatedAt);
+  return quiet >= 0 && quiet <= QUIET_MS;
 }
 
 /** The plugin keeps a week of runs, some kilobytes: a file larger than this is no ledger it wrote. */

@@ -3,6 +3,7 @@ import { newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js'
 import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
 import { listed } from '../services/aiRunHistory.js';
+import type { RunLedgerReading } from '../services/RunLedgerService.js';
 import { unloggedReports } from '../services/unloggedReports.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
@@ -76,8 +77,9 @@ export async function aiLogsCommand(
     if (taskId !== undefined && !found) throw new TcoError('not_found', `Task not found: ${taskId}`);
     const note = found ? { taskId, filePath: found.filePath, name: taskNoteName(found.filePath) } : undefined;
 
-    // Before the logs, for the note of the reports with none (unloggedReports); it never throws.
-    const ledger = await services.runLedgerService.read();
+    // Before the logs, for the note of the reports with none (unloggedReports), which fails no listing.
+    const ledger = await services.runLedgerService.read()
+      .catch((err: unknown): RunLedgerReading => ({ kind: 'unreadable', path: null, reason: (err as Error).message }));
     const { runs, skipped } = await services.aiRunLogService.monthRuns(month, note);
     if (skipped.length > 0) {
       console.error(`Warning: skipped ${plural(skipped.length, 'AI run log')} whose frontmatter cannot be read or has no started_at date: ${skipped.join(', ')}`);

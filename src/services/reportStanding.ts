@@ -43,15 +43,15 @@ export function reportStanding(logs: RunStanding, reading: RunLedgerReading, tas
     return owned ? byLogs(logs, runId) : { kind: 'other-task', because: `the run ledger ${path} lists it as a run of ${ledger.run.taskId}` };
   }
 
-  const { status, startedAt } = ledger.run;
+  const { status, startedAt, endedAt, log } = ledger.run;
   if (logs.kind === 'stale') return stale(logs);
   // A run continued with its run_id stays over in the ledger (withRunState keeps an ended run), but its log is
   // written again: the ledger tells only of a run with no log yet.
   if (OVER.has(status) && unlogged) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId: null };
-  // Without a start in the ledger, no run was compared with this one by its time; a ledger the plugin no longer
-  // writes cannot tell the run is at work.
-  if (startedAt === null || !isAlive(reading.updatedAt, now)) return byLogs(logs, runId);
-  // The ledger lists the run on this computer: no log of it is to be expected yet.
+  // Its log is still to come only while the run is not settled (the plugin's isUnsettled), in a ledger the plugin still
+  // writes; and without a start in the ledger, no run was compared with this one by its time.
+  const unsettled = endedAt === null || log === 'saving';
+  if (startedAt === null || !unsettled || !isAlive(reading.updatedAt, now)) return byLogs(logs, runId);
   if (logs.kind === 'newest' || logs.doubts.length === 0) return { kind: 'newest' };
   return { kind: 'untold', because: logs.doubts.join('; ') };
 }

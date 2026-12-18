@@ -188,9 +188,10 @@ async function rivalsAmong(logs: readonly LoggedRun[], ownerOfLog: OwnerOfLog, l
     // The log says whose run it is first, as `tco ai logs` reads it.
     if (others.has(runId) && !rivals.has(`run ${runId}`)) continue;
     const logged = dated.find(rival => rival.runId === runId);
-    // The ledger says whose run it is, and when it started if its logs do not.
+    // The ledger says whose run it is.
     if (logged === undefined) dated.push({ runId, logs: [], ours: true, start: { from: at, to: at }, listedIn: ledger!.path });
-    else Object.assign(logged, { ours: true, start: logged.start ?? { from: at, to: at } });
+    // Its start only when no log of it has one, as for the run asked about (standingOf).
+    else Object.assign(logged, { ours: true, start: logged.logs.some(log => log.at !== null) ? logged.start : { from: at, to: at } });
   }
   const order = ({ start }: Rival): number => start?.from ?? Number.MIN_SAFE_INTEGER;
   return dated.sort((a, b) => order(b) - order(a));
