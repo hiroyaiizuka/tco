@@ -1,0 +1,139 @@
+import { constants } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { utcTimeOf } from '../utils/date.js';
+import { isObject } from '../utils/object.js';
+import { runLedgerFile } from '../utils/security.js';
+
+/**
+ * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, from 3.1.9):
+ * which runs are at work, and how the latest ones ended. The plugin writes it; tco only reads it. The form here is the
+ * plugin's `runLedgerFormat.ts` of PR 403 (`f5be493c`).
+ */
+
+/** The one version of the ledger's form this tco reads. */
+export const RUN_LEDGER_SCHEMA_VERSION = 1;
+
+/** The plugin keeps a week of runs, some kilobytes: a file larger than this is no ledger it wrote. */
+const MAX_LEDGER_BYTES = 8 * 1024 * 1024;
+
+/**
+ * One run as the ledger lists it. A value tco does not know (a new `status`, say) is kept as it is: the plugin may add
+ * values without a new version. Times are UTC, as `toISOString` writes them.
+ */
+export interface LedgerRun {
+  runId: string;
+  /** Null for a run of a note without a taskId. */
+  taskId: string | null;
+  /** `headless` or `terminal`. */
+  mode: string;
+  /** `starting`, `running`, `stopping` while at work; `succeeded`, `failed`, `stopped`, `interrupted` once ended. */
+  status: string;
+  /** Null while the run waits for its turn. */
+  startedAt: string | null;
+  /** Null until the run ended. */
+  endedAt: string | null;
+  /** Null until the run ended; then `saving`, `saved`, `failed` or `none`, as its log note goes. */
+  log: string | null;
+}
+
+/** What tco found where the ledger is to be. Only `read` tells anything of the runs. */
+export type RunLedgerReading =
+  /** `runs` oldest first, as the plugin keeps them; a run not of the form is left out. */
+  | { kind: 'read'; path: string; updatedAt: string; runs: LedgerRun[] } |
+  /** No ledger: a plugin before 3.1.9, or one that has not written it yet. */
+  { kind: 'missing'; path: string } |
+  /** `path` is null when not even where it is could be told. */
+  { kind: 'unreadable'; path: string | null; reason: string } |
+  { kind: 'broken'; path: string } |
+  /** Written in a later form than this tco knows. */
+  { kind: 'unknown-version'; path: string; version: number };
+
+/** What the text of a ledger says; RunLedgerReading without where it is. */
+type ParsedLedger =
+  { kind: 'read'; updatedAt: string; runs: LedgerRun[] } |
+  { kind: 'broken' } |
+  { kind: 'unknown-version'; version: number };
+
+const isNullOr = <T>(value: unknown, is: (value: unknown) => value is T): value is T | null => value === null || is(value);
+const isText = (value: unknown): value is string => typeof value === 'string';
+const isTime = (value: unknown): value is string => utcTimeOf(value) !== null;
+
+function runOf(value: unknown): LedgerRun | null {
+  if (!isObject(value)) return null;
+  const { runId, taskId, mode, status, startedAt, endedAt, log } = value;
+  if (!isText(runId) || runId === '' || !isNullOr(taskId, isText) || !isText(mode) || !isText(status)) return null;
+  if (!isNullOr(startedAt, isTime) || !isNullOr(endedAt, isTime) || !isNullOr(log, isText)) return null;
+  return { runId, taskId, mode, status, startedAt, endedAt, log };
+}
+
+/** The ledger in `text`, as the plugin's `parseLedger` reads it, but for values it does not know yet. */
+export function parseRunLedger(text: string): ParsedLedger {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { kind: 'broken' };
+  }
+  if (!isObject(value)) return { kind: 'broken' };
+  const { schemaVersion, updatedAt, runs } = value;
+  if (typeof schemaVersion === 'number' && Number.isInteger(schemaVersion) && schemaVersion > RUN_LEDGER_SCHEMA_VERSION) {
+    return { kind: 'unknown-version', version: schemaVersion };
+  }
+  if (schemaVersion !== RUN_LEDGER_SCHEMA_VERSION || !isTime(updatedAt) || !Array.isArray(runs)) return { kind: 'broken' };
+  return { kind: 'read', updatedAt, runs: runs.flatMap(run => runOf(run) ?? []) };
+}
+
+/** Where a run stands in the ledger, said to be of the task `taskId`. */
+export type LedgerStanding =
+  /** Not in it, or in it with no task: the ledger does not tell. */
+  | { kind: 'unlisted' } |
+  { kind: 'other-task'; run: LedgerRun & { taskId: string } } |
+  /** `newest`: the last run of the task listed after it that has started, if any; the ledger lists them in order. */
+  { kind: 'listed'; run: LedgerRun; newest: LedgerRun | null };
+
+export function standingInLedger(runs: readonly LedgerRun[], taskId: string, runId: string): LedgerStanding {
+  const at = runs.findIndex(run => run.runId === runId);
+  const run = runs[at];
+  if (run === undefined || run.taskId === null) return { kind: 'unlisted' };
+  if (run.taskId !== taskId) return { kind: 'other-task', run: { ...run, taskId: run.taskId } };
+  const later = runs.slice(at + 1).filter(other => other.taskId === taskId && other.startedAt !== null);
+  return { kind: 'listed', run, newest: later.at(-1) ?? null };
+}
+
+/** Reads the run ledger of one vault; never writes it, nor anything beside it (its lock, its draft). */
+export class RunLedgerService {
+  constructor(private readonly vaultPath: string) {}
+
+  async read(): Promise<RunLedgerReading> {
+    let path: string;
+    try {
+      path = runLedgerFile(this.vaultPath);
+    } catch (err) {
+      return { kind: 'unreadable', path: null, reason: `the vault's real path cannot be had: ${(err as Error).message}` };
+    }
+    let text: string | null;
+    try {
+      text = await readLedgerText(path);
+    } catch (err) {
+      return { kind: 'unreadable', path, reason: (err as Error).message };
+    }
+    return text === null ? { kind: 'missing', path } : { path, ...parseRunLedger(text) };
+  }
+}
+
+/**
+ * The file's text, or null when there is none. Read without blocking: a FIFO put there is no ledger, and is not waited
+ * on. Never opened in a way that could make or change a file.
+ */
+async function readLedgerText(path: string): Promise<string | null> {
+  let stats;
+  try {
+    stats = await stat(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+  if (!stats.isFile()) throw new Error(`${path} is not a regular file`);
+  if (stats.size > MAX_LEDGER_BYTES) throw new Error(`${path} is larger than ${MAX_LEDGER_BYTES} bytes`);
+  return readFile(path, { encoding: 'utf8', flag: constants.O_RDONLY | constants.O_NONBLOCK });
+}

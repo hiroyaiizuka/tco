@@ -15,8 +15,8 @@ export type RunStanding =
   { kind: 'other-task'; logPath: string } |
   /** Over: stopped, or followed by a newer run of the task. `currentRunId` is the one sure to be the newest, else null. */
   { kind: 'stale'; because: string; currentRunId: string | null } |
-  /** The logs do not settle it. */
-  { kind: 'untold'; because: string };
+  /** The logs do not settle it: `unlogged` when no log has this run_id (it is still going, say), and why else. */
+  { kind: 'untold'; unlogged: boolean; doubts: string[] };
 
 /** The task a run is said to be of. */
 export type RunTask = RunNote & { taskId: string };
@@ -210,15 +210,17 @@ export async function standingOf(services: HistoryServices, task: RunTask, runId
   }
   if (newer) return { kind: 'stale', because: `a newer run of the task is logged in ${newer.logs[0].logPath}`, currentRunId };
 
+  const unlogged = own.length === 0;
   const doubts: string[] = [];
-  if (own.length === 0) doubts.push(`no AI run log has run_id ${runId}`);
-  else if (start === null) doubts.push(`its log ${own.find(log => log.at === null)?.logPath} has no valid started_at time`);
-  else if (!isOneTime(start)) doubts.push(`its logs disagree on when it started: ${listed(pathsOf(own))}`);
+  // Without a log of its own there is no time of its own to doubt: start is null.
+  if (start === null) {
+    if (!unlogged) doubts.push(`its log ${own.find(log => log.at === null)?.logPath} has no valid started_at time`);
+  } else if (!isOneTime(start)) doubts.push(`its logs disagree on when it started: ${listed(pathsOf(own))}`);
   else if (!owners.includes('this')) doubts.push(`tco cannot tell from its log ${own[0].logPath} whose run it is`);
   if (elsewhere !== -1) doubts.push(`${logged[elsewhere].logPath} has the same run_id and is another task's`);
   // A copy a sync left, say, of the log as it was before the run was resumed.
   if (over.length > 0) doubts.push(`its logs disagree on whether it was stopped: ${listed(pathsOf(over))}`);
   if (unreadable.length > 0) doubts.push(`tco could not read ${listed(unreadable)}`);
   doubts.push(...doubtsOver(rivals, start));
-  return doubts.length > 0 ? { kind: 'untold', because: doubts.join('; ') } : { kind: 'newest' };
+  return unlogged || doubts.length > 0 ? { kind: 'untold', unlogged, doubts } : { kind: 'newest' };
 }

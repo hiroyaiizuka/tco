@@ -25,6 +25,7 @@ import { AiScheduleService } from './services/AiScheduleService.js';
 import { AiRunLogService } from './services/AiRunLogService.js';
 import { AiLinkService } from './services/AiLinkService.js';
 import { AiReportService } from './services/AiReportService.js';
+import { RunLedgerService } from './services/RunLedgerService.js';
 import { LastAiRunService } from './services/LastAiRunService.js';
 import { PlannedUriDispatchService, UriDispatchService } from './services/UriDispatchService.js';
 import { AiControlService } from './services/AiControlService.js';
@@ -104,6 +105,7 @@ export interface ServiceContainer {
   aiScheduleService: AiScheduleService;
   aiLinkService: AiLinkService;
   aiReportService: AiReportService;
+  runLedgerService: RunLedgerService;
   lastAiRunService: LastAiRunService;
   uriDispatchService: UriDispatchService;
   aiControlService: AiControlService;
@@ -170,7 +172,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const projectEditService = new ProjectEditService(vault, pathService, frontmatterService, projectService);
 
   const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
-  const aiReportService = new AiReportService(vault, pathService, frontmatterService, taskMutationService);
+  const runLedgerService = new RunLedgerService(vaultPath);
+  const aiReportService = new AiReportService(vault, pathService, frontmatterService, taskMutationService, runLedgerService);
   const lastAiRunService = new LastAiRunService(aiRunLogService, aiReportService);
   const uriDispatchService = plan ? new PlannedUriDispatchService(plan) : new UriDispatchService();
   const aiControlService = new AiControlService(vault, pathService, taskMutationService, uriDispatchService);
@@ -197,6 +200,7 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
     aiScheduleService: new AiScheduleService(vault, taskLoaderService),
     aiLinkService: new AiLinkService(vault, pathService),
     aiReportService,
+    runLedgerService,
     lastAiRunService,
     uriDispatchService,
     aiControlService,

@@ -157,7 +157,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 
 **実行の終わりを報告する（`tco ai report`、LEV-482）**：プロセスの終わり方（ログの `status`・`exit_code`）と、頼まれた仕事が終わったか（報告の `outcome`）を分けて残す。判定の順は、先にある報告が読めない → `io_error`、タスクが合わない → `run_task_mismatch`、もう報告がある → 同じなら成功・違えば `report_conflict`、古い実行 → `stale_run`、決められない → `warning` 付きで受ける。使い方は `docs/commands-ai-goals.md`、決めた理由と残りは `docs/architecture.md`。
 
-- まだ入っていない物：プラグインの実行台帳を読んで、動いている新しい実行からも古い実行を見分けること（LEV-482 の残り）。それまでは、新しい実行がまだ動いている間の、古い実行からの報告も `warning` 付きで受ける。プラグインがログに `run_id` を書き、タスクから始めた AI に `TCO_TASK_ID`・`TCO_RUN_ID` を渡すこと（LEV-536・LEV-537）は、プラグイン 3.1.5 で入った。
+- 実行台帳も見る（LEV-565）：プラグイン（3.1.9 から）がこの Mac に書く実行台帳 `~/.taskchute/runtime/<Vault の印>.json` を読み、止めた・中断した実行と、後ろに同じタスクの始まった実行がある実行からの初めての報告を、ログがまだ無くても `stale_run` で断る。台帳に今の実行として載っていれば「ログが無い」の `warning` を付けない。台帳が無い・読めない・壊れている・知らない版の時は、ログだけで決める（前と同じ結果）。`tco ai logs` は、ログの無い報告を stderr に 1 行で知らせる。プラグインがログに `run_id` を書き、タスクから始めた AI に `TCO_TASK_ID`・`TCO_RUN_ID` を渡すこと（LEV-536・LEV-537）は、プラグイン 3.1.5 で入った。
 
 **連動する（`tco ai link` / `tco ai unlink`）**：tco は起動しない。起動はプラグインの連動。`tco ai link <aiTaskId> --to <表示名> [--match exact|contains]` は、ノートの frontmatter の `obsidian_sync` だけを行単位で書く（`tco edit` と同じ `utils/noteText.ts` の `editKeys`）。形はプラグインのルーチン編集画面（`ObsidianTaskLinkFields` の値を `processFrontMatter` が書く）と同じ入れ子の map で、`obsidian_sync:` の下に 2 スペース下げて `enabled: true`・`taskTitle: <表示名>`・`matchType: <exact か contains>`。値の書き方は `tco add` と同じ js-yaml の dump で、絵文字はそのまま書く。YAML 1.2（Obsidian）が数として読む文字列（`0o17` など。js-yaml 3 は引用符を付けない）は単一引用符で囲む。`--to` は前後の空白を落とし（プラグインも読む時に落とす）、NFC にする（Obsidian のファイル名は NFC で、プラグインは表示名と `===` で比べる）。書く前に新しいテキストを `aiTaskRead.ts` の `readAiTaskLink`（プラグインの `isObsidianTaskLinkConfig` と同じ判定）で読み戻し、求めた値でなければ書かずに exit 1。`tco ai unlink` は `obsidian_sync` の行を、下の字下げ行ごと外す。プラグインが連動と読めない形（`obsidian_sync: true` など）でも外す。
 
@@ -203,5 +203,5 @@ AI を動かすのは Obsidian の ▶、`tco ai schedule` の予約、連動先
 
 - Obsidian の画面を操作しない・Obsidian を起動しない。プラグインの代わりに画面を出さない。
 - ネットワーク通信（同期・クラウド・テレメトリ）。
-- Vault の外のファイルの読み書き（設定 `~/.tcorc` と、`--body-file`・`--prompt-file`・`--instructions-file` で渡されたテキストの読みを除く）。
+- Vault の外のファイルの読み書き（設定 `~/.tcorc` と、`--body-file`・`--prompt-file`・`--instructions-file` で渡されたテキストの読みと、プラグインの実行台帳 `~/.taskchute/runtime/<Vault の印>.json` の読みを除く）。
 - プラグインの保存形式を独自に広げる（プラグインが読まない項目を足す）。例外は本人が決めたタスクの frontmatter の `external_source`・`external_id`（LEV-474）だけで、プラグインは読まずにそのまま残す。

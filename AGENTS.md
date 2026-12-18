@@ -43,7 +43,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
   - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
   - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートと AI の部屋を作る（ある物は上書きしない）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す。
-- Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`））。パスは `src/utils/security.ts` を通す。
+- Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`）と、プラグインの実行台帳 `~/.taskchute/runtime/<Vault の印>.json` の読み（その 1 ファイルだけ。場所は `src/utils/security.ts` の `runLedgerFolder`・`runLedgerFile` だけが決める。LEV-565））。パスは `src/utils/security.ts` を通す。
 - ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
 - 依存を足す前に、必要性とバンドルの増え方を PR に書く。
 - 整形は eslint（`@stylistic`、2 スペース・シングルクォート・セミコロンあり）が持つ。編集のたびに Claude のフックが、コミットのたびに pre-commit が `eslint --fix` をかける。まとめて整えるのは `npm run format`。

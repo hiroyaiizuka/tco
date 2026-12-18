@@ -4,6 +4,8 @@ import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import { standingOf, type RunTask } from './aiRunHistory.js';
+import type { RunLedgerService } from './RunLedgerService.js';
+import { reportStanding } from './reportStanding.js';
 import {
   aiReportPath, aiReportText, isReportRunId, isSameContent, readAiReport,
   type AiReportContent, type AiReportOutcome, type AiRunReport,
@@ -64,6 +66,7 @@ export class AiReportService {
     private readonly pathService: PathService,
     private readonly frontmatterService: FrontmatterService,
     private readonly tasks: Pick<TaskMutationService, 'findTaskByTaskId'>,
+    private readonly ledger: Pick<RunLedgerService, 'read'>,
   ) {}
 
   async report(request: AiReportRequest, now: Date = new Date(), timing?: LockTiming): Promise<AiReportResult> {
@@ -135,8 +138,10 @@ export class AiReportService {
       throw otherTask(runId, task, `${reportPath} is the report of ${printable(`${before.taskId} (${before.runId})`)}`);
     }
     const { vault, pathService, frontmatterService } = this;
-    const standing = await standingOf({ vault, pathService, frontmatterService }, task, runId);
-    if (standing.kind === 'other-task') throw otherTask(runId, task, `its log ${standing.logPath} is not of that task`);
+    // Read again on every look, the one under the lock too: a run may have begun meanwhile.
+    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId);
+    const standing = reportStanding(logs, await this.ledger.read(), task.taskId, runId);
+    if (standing.kind === 'other-task') throw otherTask(runId, task, standing.because);
     if (before) {
       if (isSameContent(before, content)) return { kind: 'settled', result: { title, report: before, changed: false, reportPath } };
       const { taskId, outcome, summary, artifacts, reportedAt } = before;

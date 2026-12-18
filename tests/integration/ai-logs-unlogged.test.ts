@@ -1,0 +1,90 @@
+import { aiLogsCommand, type AiLogsOptions } from '../../src/commands/aiLogs';
+import { composeLedger, ledgerRun, placeLedger } from '../runLedger';
+import { ExecutionSandbox, at } from './execution-sandbox';
+
+const NOW = at('2026-02-26', '10:00:00');
+const LOGS = 'TaskChute/AI/Logs';
+const TASK = 'tc-task-digest';
+const TASK_PATH = 'TaskChute/Task/digest.md';
+const OTHER = 'tc-task-other';
+const RUN = 'ai-run-1772067600000-1-0000000a';
+const time = (day: string, clock: string): string => at(day, clock).toISOString();
+
+const note = (taskId: string): string => `---\ntaskId: ${taskId}\ntarget_date: "2026-02-26"\nai_task: true\n---\n\n#task\n`;
+
+describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () => {
+  const box = new ExecutionSandbox();
+
+  beforeEach(async () => {
+    await box.setUp();
+    await box.write(TASK_PATH, note(TASK));
+    await box.write('TaskChute/Task/other.md', note(OTHER));
+  });
+  afterEach(() => box.tearDown());
+
+  const reported = (runId: string, reportedAt: string, taskId = TASK): Promise<void> =>
+    box.write(`${LOGS}/${runId}.report.json`, JSON.stringify({ schemaVersion: 1, runId, taskId, outcome: 'succeeded', summary: 'done', reportedAt }));
+  const logged = (month: string, runId: string, startedAt: string): Promise<void> =>
+    box.write(`${LOGS}/${month}/${runId}.md`, ['---', `task_id: ${TASK}`, `task_path: "${TASK_PATH}"`, 'task_name: "digest"', 'host: claude',
+      'status: succeeded', `run_id: "${runId}"`, `started_at: "${startedAt}"`, '---', ''].join('\n'));
+  const stderr = async (options: Partial<AiLogsOptions> = {}): Promise<string> =>
+    (await box.text(services => aiLogsCommand(services, { json: true, ...options }, NOW))).stderr;
+  const one = (runId: string): string => `Note: no AI run log has the run_id of the report ${LOGS}/${runId}.report.json, so its run is not listed.`;
+
+  it('says so in one line on stderr, also with --json, and lists the runs as before', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+
+    expect(await stderr()).toBe(one(RUN));
+    expect((await box.aiLogs(NOW, {})).body).toMatchObject({ success: true, runs: [], count: 0 });
+    expect((await box.text(services => aiLogsCommand(services, { json: false }, NOW))).stderr).toBe(one(RUN));
+  });
+
+  it('says nothing of a report whose run is logged, in its month or the one before', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await logged('2026-02', RUN, time('2026-02-26', '08:00:00'));
+    await reported('ai-run-from-january', time('2026-02-01', '09:00:00'));
+    await logged('2026-01', 'ai-run-from-january', time('2026-01-31', '23:00:00'));
+
+    expect(await stderr()).toBe('');
+  });
+
+  it('says nothing of a run the ledger lists as at work or saving its log, and names one whose log failed', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await reported('ai-run-saving', time('2026-02-26', '09:10:00'));
+    await reported('ai-run-failed', time('2026-02-26', '09:20:00'));
+    const start = time('2026-02-26', '08:00:00');
+    const end = time('2026-02-26', '09:30:00');
+    placeLedger(box.vault, composeLedger(end, [
+      ledgerRun(RUN, TASK, start),
+      ledgerRun('ai-run-saving', TASK, start, { status: 'succeeded', at: end, log: 'saving' }),
+      ledgerRun('ai-run-failed', TASK, start, { status: 'succeeded', at: end, log: 'failed' }),
+    ]));
+
+    expect(await stderr()).toBe(one('ai-run-failed'));
+  });
+
+  it('keeps to the month, the day and the task asked for', async () => {
+    await reported(RUN, time('2026-02-26', '09:00:00'));
+    await reported('ai-run-yesterday', time('2026-02-25', '09:00:00'));
+    await reported('ai-run-of-january', time('2026-01-20', '09:00:00'));
+    await reported('ai-run-of-other', time('2026-02-26', '09:30:00'), OTHER);
+
+    expect(await stderr({ date: 'today', task: TASK })).toBe(one(RUN));
+    expect(await stderr({ month: '2026-01' })).toBe(one('ai-run-of-january'));
+    expect(await stderr({ task: OTHER })).toBe(one('ai-run-of-other'));
+  });
+
+  it('counts them all, and names three, newest first', async () => {
+    for (const [i, clock] of ['09:01:00', '09:04:00', '09:02:00', '09:03:00'].entries()) await reported(`ai-run-${i}`, time('2026-02-26', clock));
+
+    expect(await stderr()).toBe('Note: no AI run log has the run_id of 4 reports, so their runs are not listed: ' +
+      `${LOGS}/ai-run-1.report.json, ${LOGS}/ai-run-3.report.json, ${LOGS}/ai-run-2.report.json and 1 more.`);
+  });
+
+  it('leaves out a file that is no report of its name', async () => {
+    await box.write(`${LOGS}/ai-run-x.report.json`, JSON.stringify({ schemaVersion: 1, runId: 'ai-run-y', taskId: TASK, outcome: 'succeeded', summary: 'done', reportedAt: time('2026-02-26', '09:00:00') }));
+    await box.write(`${LOGS}/notes.json`, '{}');
+
+    expect(await stderr()).toBe('');
+  });
+});

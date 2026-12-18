@@ -2,6 +2,7 @@ import type { ServiceContainer } from '../cli.js';
 import { newestFirst, type AiRunLogEntry } from '../services/AiRunLogService.js';
 import type { AiRunReportFields } from '../services/AiReportService.js';
 import { durationOf, roundOff, totalOf, type AiRunTotal } from '../services/aiRunTotals.js';
+import { unloggedReports } from '../services/unloggedReports.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { formatDate, formatLocalDateTime, getMonthKey, getMonthKeyFromDate, resolveDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
@@ -98,6 +99,8 @@ export async function aiLogsCommand(
     const { fields, warning } = await services.aiReportService.fieldsOf(listed.map(({ runId }, i) => ({ runId, taskId: owners[i] })));
     if (warning !== undefined) console.error(warning);
     const shown = listed.map((entry, i) => runRow(entry, taskIds[i], fields[i]));
+    const unlogged = await unloggedReports(services, { month, date, taskId });
+    if (unlogged.length > 0) console.error(unloggedNote(unlogged));
 
     if (options.json) {
       console.log(formatOutput({
@@ -110,6 +113,17 @@ export async function aiLogsCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+const PATHS_SHOWN = 3;
+
+/** One line for the runs that reported but are not listed, as no log has their run_id (it was not saved, say). */
+function unloggedNote(paths: string[]): string {
+  const rest = paths.length - PATHS_SHOWN;
+  const named = `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+  return paths.length === 1
+    ? `Note: no AI run log has the run_id of the report ${named}, so its run is not listed.`
+    : `Note: no AI run log has the run_id of ${paths.length} reports, so their runs are not listed: ${named}.`;
 }
 
 function parseLimit(value: string | undefined): number {
