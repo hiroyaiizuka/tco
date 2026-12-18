@@ -77,7 +77,7 @@ EOF
 - 前後の空白と改行の形は tco がそろえます。frontmatter は残ります。同じ全文で打ち直しても、変わらなければ何も書きません。
 - 失敗は `tco skills get tco` の失敗の表に従います（`conflict` の `reason: "note_changed"` なら打ち直さずに、その節に従います）。
 - 残さずに毎回聞く時：プロジェクトを決めない取り込み（読む `AGENTS.md` も無い）と、部屋の無いプロジェクト（3 で止まる時）。取り込みのついでに部屋を作りません。
-- 綴りは接続先ごとの物ですが、残す先はプロジェクトごとの部屋です。別のプロジェクトの取り込みで、その部屋に文が無ければ、また聞きます。
+- 綴りは接続先ごとの物ですが、残す先はプロジェクトごとの部屋です。別のプロジェクトの取り込みで、その部屋に文が無ければ、プロジェクトを決めない取り込みと同じに、表に綴りを出して、前に別の綴りに決めたことがあるかを確かめます（直せない時は、また聞きます）。
 
 ## 3. どのプロジェクトの取り込みかを先に決める
 
@@ -248,6 +248,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 - `code: "conflict"` で「Waited」から始まる時は、30 秒待ってもタスクのフォルダのロックが空きませんでした。少し置いて、同じコマンドを打ち直します。続く時は、`error` の文をそのまま利用者に見せます（ロックを手で消せるか、どれを消すかは、その文に書いてある時だけ伝えます）。AI は消しません。
 - `code: "conflict"` で「which tco does not make there」とある時は、tco のロックの場所に tco の作らない物があります。パスを利用者に見せ、要らなければ利用者がタスクのフォルダの外へ移すまで取り込みません。AI は消しも移しもしません。
 - `code: "conflict"` で「The task folder」から始まる時は、取り込みの途中でタスクのフォルダが動かされたか、消されたか、リンクに替えられたか、見られなくなりました。「waited for its lock」なら何も書いていません。「held its lock, after the add wrote its task」なら書いた後、「held its lock, after the add found」なら既にあって何も書いていません（文の中には ID やパスも入るので、この続きの形で見分けます）。どちらもロックのファイルが残っています。どれも利用者に見せ、フォルダを確かめてもらってから打ち直します（書けていれば、打ち直しは `alreadyExists: true` で返ります）。
+- `code: "conflict"` で「already exists; nothing was written」とある時は、名前を決めてから書くまでの間に、同じ名前のノートができました。何も書いていません。同じコマンドを 1 回だけ打ち直します（空いた名前で作られるか、`alreadyExists: true` で返ります）。
 - 上のどれにも当たらない `io_error`・`conflict` は、打ったコマンドと `error` をそのまま利用者に見せ、打ち直さずに止まります。
 - ほかの `code` で止まった `tco add`（`--goal` の `not_found`・`ambiguous`、`goal_feature_off`、`readonly` など）と、`tco move`・`tco edit`・`tco restore`・`tco delete`・`tco project edit` と、読むだけの `tco list`・`tco context`・`tco project show` の失敗は、`tco skills get tco` の失敗の表に従います。
 
