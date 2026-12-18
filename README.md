@@ -116,7 +116,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
 
 ```markdown
-- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
+- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む。コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import` も読む）。
 ```
 
 手引きの中身は `tco skills get tco` で、そのまま見られます（[`tco skills list` / `tco skills get`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き)）。
