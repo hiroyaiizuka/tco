@@ -199,7 +199,7 @@ export class AiControlService {
     const resolvedTaskId = matched.taskId?.trim() ?? '';
     if (resolvedTaskId === '') {
       throw attachWarningsToError(
-        new TcoError('conflict', `Run ${runId} has no task, so it has no timer to stop; omit --timer to stop its AI run.`, {
+        new TcoError('conflict', `Run ${runId} has no taskId, so tco cannot stop its timer; omit --timer to stop its AI run, and stop the timer in Obsidian.`, {
           details: { reason: 'not_ai_task', requestId: statusResponse.requestId },
         }),
         statusExchange.warnings,
@@ -214,7 +214,7 @@ export class AiControlService {
       );
     }
 
-    let expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
+    const expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
     if (typeof matched.cliEndedAt === 'string') {
       const atCliEnd = timersAtCliEnd(statusResponse, resolvedTaskId, matched, matched.cliEndedAt);
       if (atCliEnd.kind === 'none') return alreadyStopped();
@@ -224,7 +224,6 @@ export class AiControlService {
           statusExchange.warnings,
         );
       }
-      expectedInstanceIds = atCliEnd.expectedInstanceIds;
     }
     let stopExchange: RequestExchangeResult;
     try {

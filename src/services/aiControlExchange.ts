@@ -92,7 +92,7 @@ function instanceIdsOf(matching: readonly AiRequestTimerInfo[]): ReadonlySet<str
 
 export type CliEndedTimers =
   | { kind: 'none' } |
-  { kind: 'left'; expectedInstanceIds: ReadonlySet<string> | null } |
+  { kind: 'left' } |
   { kind: 'newer' | 'unreadable'; timers: AiRequestTimerInfo[] };
 
 /**
@@ -114,7 +114,7 @@ export function timersAtCliEnd(
   const left = timers.filter((_, i) => startedAt[i] <= endedAt);
   if (left.length === 0) return { kind: 'none' };
   if (left.length < timers.length) return { kind: 'newer', timers };
-  return { kind: 'left', expectedInstanceIds: instanceIdsOf(left) };
+  return { kind: 'left' };
 }
 
 /** Refuse before `stop-timer` when it would also stop a timer that is not this run's to stop. */
