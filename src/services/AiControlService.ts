@@ -17,6 +17,7 @@ import {
   buildRunReplacedError,
   exchangeAiRequest,
   expectedTimerInstanceIds,
+  timersAtCliEnd,
   withWarnings,
   type ExchangeConfig,
   type RequestExchangeResult,
@@ -180,22 +181,20 @@ export class AiControlService {
         statusExchange.warnings,
       );
     }
-    // A goal session's run goes on as a shell after its CLI ends, but its timer closed then
-    // (plugin LEV-607); reopening the session runs the same task again under a new runId.
-    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status) || typeof matched.cliEndedAt === 'string') {
-      return withWarnings({
-        op: 'stop-timer' as const,
-        requestId: statusResponse.requestId,
-        taskId: matched.taskId,
-        runId: matched.runId,
-        timer: true,
-        alreadyStopped: true,
-        reason: 'not_running' as const,
-        runs: [matched],
-        timers: [],
-        handledAt: statusResponse.handledAt,
-      }, statusExchange.warnings);
-    }
+    const alreadyStopped = (): AiStopResult => withWarnings({
+      op: 'stop-timer' as const,
+      requestId: statusResponse.requestId,
+      taskId: matched.taskId,
+      runId: matched.runId,
+      timer: true,
+      alreadyStopped: true,
+      reason: 'not_running' as const,
+      runs: [matched],
+      timers: [],
+      handledAt: statusResponse.handledAt,
+    }, statusExchange.warnings);
+    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) return alreadyStopped();
+
     const resolvedTaskId = matched.taskId?.trim() ?? '';
     if (resolvedTaskId === '') {
       throw attachWarningsToError(
@@ -214,7 +213,33 @@ export class AiControlService {
       );
     }
 
-    const expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
+    let expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
+    if (typeof matched.cliEndedAt === 'string') {
+      const atCliEnd = timersAtCliEnd(statusResponse, resolvedTaskId, matched, matched.cliEndedAt);
+      if (atCliEnd.kind === 'none') return alreadyStopped();
+      if (atCliEnd.kind !== 'left') {
+        const which = atCliEnd.kind === 'newer'
+          ? 'a newer run is timing the same task'
+          : 'a timer of the same task started at a time tco cannot place before or after it';
+        throw attachWarningsToError(
+          new TcoError(
+            'conflict',
+            `Run ${runId} ended its CLI at ${matched.cliEndedAt}, but ${which} (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
+            {
+              details: {
+                reason: 'run_replaced',
+                expectedRunId: runId,
+                requestId: statusResponse.requestId,
+                runs: [matched],
+                timers: atCliEnd.timers,
+              },
+            },
+          ),
+          statusExchange.warnings,
+        );
+      }
+      expectedInstanceIds = atCliEnd.expectedInstanceIds;
+    }
     let stopExchange: RequestExchangeResult;
     try {
       stopExchange = await this.send('stop-timer', { taskId: resolvedTaskId, runId: matched.runId });

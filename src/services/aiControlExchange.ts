@@ -7,6 +7,7 @@ import {
   parseAiRequestResponse,
   type AiRequestResponse,
   type AiRequestRunInfo,
+  type AiRequestTimerInfo,
 } from './aiControlProtocol.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
@@ -68,14 +69,52 @@ export function expectedTimerInstanceIds(
   resolvedTaskId: string,
   matched: AiRequestRunInfo,
 ): ReadonlySet<string> | null {
-  const matching = (statusResponse.timers ?? []).filter(
+  return instanceIdsOf(timersOfRun(statusResponse, resolvedTaskId, matched));
+}
+
+function timersOfRun(
+  statusResponse: AiRequestResponse,
+  resolvedTaskId: string,
+  matched: AiRequestRunInfo,
+): AiRequestTimerInfo[] {
+  return (statusResponse.timers ?? []).filter(
     timer => timer.taskId === resolvedTaskId || (matched.taskPath !== null && timer.path === matched.taskPath),
   );
+}
+
+function instanceIdsOf(matching: readonly AiRequestTimerInfo[]): ReadonlySet<string> | null {
   if (matching.length === 0) return null;
   if (!matching.every(timer => typeof timer.instanceId === 'string' && timer.instanceId.length > 0)) {
     return null;
   }
   return new Set(matching.map(timer => timer.instanceId!));
+}
+
+export type CliEndedTimers =
+  | { kind: 'none' } |
+  { kind: 'left'; expectedInstanceIds: ReadonlySet<string> | null } |
+  { kind: 'newer' | 'unreadable'; timers: AiRequestTimerInfo[] };
+
+/**
+ * Sort the task's timers in step-1 `ai-status` around a goal session's `cliEndedAt` (plugin
+ * LEV-607). The plugin stops the timers started by then, but later and asynchronously, and a
+ * reopened session times the same task under a newer run, which `stop-timer` would stop too.
+ */
+export function timersAtCliEnd(
+  statusResponse: AiRequestResponse,
+  resolvedTaskId: string,
+  matched: AiRequestRunInfo,
+  cliEndedAt: string,
+): CliEndedTimers {
+  const timers = timersOfRun(statusResponse, resolvedTaskId, matched);
+  if (timers.length === 0) return { kind: 'none' };
+  const endedAt = Date.parse(cliEndedAt);
+  const startedAt = timers.map(timer => (timer.startedAt === null ? Number.NaN : Date.parse(timer.startedAt)));
+  if (Number.isNaN(endedAt) || startedAt.some(Number.isNaN)) return { kind: 'unreadable', timers };
+  const left = timers.filter((_, i) => startedAt[i] <= endedAt);
+  if (left.length === 0) return { kind: 'none' };
+  if (left.length < timers.length) return { kind: 'newer', timers };
+  return { kind: 'left', expectedInstanceIds: instanceIdsOf(left) };
 }
 
 /**

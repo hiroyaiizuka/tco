@@ -651,7 +651,7 @@ describe('tco ai start / stop / close (integration)', () => {
       ]);
     });
 
-    it('--run <runId> --timer: a goal session whose CLI ended is already stopped and leaves the reopened session timer running', async () => {
+    describe('--run <runId> --timer on a goal session whose CLI ended (cliEndedAt)', () => {
       const goalTask = { taskId: 'tc-task-goal-001', path: 'TaskChute/Task/Goal talk.md', name: 'Goal talk' };
       const shellRun = sampleRun({
         runId: 'ai-run-shell',
@@ -660,32 +660,113 @@ describe('tco ai start / stop / close (integration)', () => {
         taskPath: goalTask.path,
         cliEndedAt: '2026-12-14T01:05:00.000Z',
       });
-      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
-        await writeAtomicAnswer(logFolder, params.requestId, {
-          op: 'ai-status',
-          ok: true,
-          runs: [
-            shellRun,
-            sampleRun({ runId: 'ai-run-reopened', status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null }),
-          ],
-          timers: [{ ...goalTask, instanceId: 'goal-inst-2', startedAt: '2026-12-14T01:06:00.000Z' }],
+      const reopenedRun = sampleRun({
+        runId: 'ai-run-reopened',
+        status: 'running',
+        taskId: goalTask.taskId,
+        taskPath: goalTask.path,
+        cliEndedAt: null,
+      });
+      const olderTimer = { ...goalTask, instanceId: 'goal-inst-1', startedAt: '2026-12-14T01:00:00.000Z' };
+      const newerTimer = { ...goalTask, instanceId: 'goal-inst-2', startedAt: '2026-12-14T01:06:00.000Z' };
+
+      async function stopShellRun(
+        statusTimers: AiRequestResponse['timers'],
+        stopTimers: AiRequestResponse['timers'] = statusTimers,
+      ): Promise<{ run: Awaited<ReturnType<typeof runCommand>>; dispatched: ParsedUri[] }> {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          if (params.op === 'ai-status') {
+            await writeAtomicAnswer(logFolder, params.requestId, {
+              op: 'ai-status',
+              ok: true,
+              runs: [shellRun, reopenedRun],
+              timers: statusTimers,
+            });
+          } else if (params.op === 'stop-timer') {
+            await writeAtomicAnswer(logFolder, params.requestId, {
+              op: 'stop-timer',
+              ok: true,
+              task: goalTask,
+              runs: [shellRun],
+              timers: stopTimers,
+            });
+          }
+        });
+        const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-shell', timer: true }, NOW));
+        return { run, dispatched: dispatcher.dispatched };
+      }
+
+      it.each([
+        ['no timer of the task', []],
+        ['only the reopened session timer', [newerTimer]],
+      ])('with %s, is already stopped and never calls stop-timer', async (_label, timers) => {
+        const { run, dispatched } = await stopShellRun(timers);
+
+        expect(run.exitCode).toBeUndefined();
+        expect(run.body).toMatchObject({
+          success: true,
+          op: 'stop-timer',
+          taskId: goalTask.taskId,
+          runId: 'ai-run-shell',
+          alreadyStopped: true,
+          reason: 'not_running',
+          runs: [shellRun],
+          timers: [],
+        });
+        expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
+      });
+
+      it('with a timer started before its CLI ended still running, stops it with taskId and runId', async () => {
+        const { run, dispatched } = await stopShellRun([olderTimer]);
+
+        expect(run.exitCode).toBeUndefined();
+        expect(run.body).toMatchObject({
+          success: true,
+          op: 'stop-timer',
+          taskId: goalTask.taskId,
+          runId: 'ai-run-shell',
+          alreadyStopped: false,
+          reason: null,
+          timers: [olderTimer],
+        });
+        expect(dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
+          ['ai-status', undefined, undefined],
+          ['stop-timer', goalTask.taskId, 'ai-run-shell'],
+        ]);
+      });
+
+      it('reports run_replaced when stop-timer also stopped a timer started after its CLI ended', async () => {
+        const { run } = await stopShellRun([olderTimer], [olderTimer, newerTimer]);
+
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({
+          success: false,
+          code: 'conflict',
+          reason: 'run_replaced',
+          expectedRunId: 'ai-run-shell',
+          timers: [olderTimer, newerTimer],
         });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-shell', timer: true }, NOW));
+      it.each([
+        ['a reopened session timer runs beside the one left from before its CLI ended', [olderTimer, newerTimer], 'a newer run is timing the same task'],
+        ['a timer start time cannot be read', [{ ...olderTimer, startedAt: null }], 'a timer of the same task started at a time tco cannot place before or after it'],
+        ['a timer start time is not a date', [{ ...olderTimer, startedAt: 'yesterday' }], 'a timer of the same task started at a time tco cannot place before or after it'],
+      ])('when %s, stops nothing and fails with run_replaced', async (_label, timers, why) => {
+        const { run, dispatched } = await stopShellRun(timers);
 
-      expect(run.exitCode).toBeUndefined();
-      expect(run.body).toMatchObject({
-        success: true,
-        op: 'stop-timer',
-        taskId: goalTask.taskId,
-        runId: 'ai-run-shell',
-        alreadyStopped: true,
-        reason: 'not_running',
-        runs: [shellRun],
-        timers: [],
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({
+          success: false,
+          code: 'conflict',
+          reason: 'run_replaced',
+          expectedRunId: 'ai-run-shell',
+          runs: [shellRun],
+          timers,
+          error: `Run ai-run-shell ended its CLI at 2026-12-14T01:05:00.000Z, but ${why} (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
+        });
+        expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
       });
-      expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
     });
 
     it('rejects missing target, both targets, and invalid --run without dispatching URI', async () => {
