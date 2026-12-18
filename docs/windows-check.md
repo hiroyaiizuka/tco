@@ -208,7 +208,7 @@ tco add "テスト Git Bash"
 - `--dry-run` の後に下の「今日のタスクを表示」を選んでも、Obsidian の今日の一覧に何も増えない。
 - `--dry-run` を付けずに打った後、下の「今日のタスクを表示」を選ぶと、Obsidian の今日の一覧に `テスト PowerShell`・`テスト Git Bash` が出る。
 
-`tco add` で足したタスクは、開いたままの TaskChute の画面には出ません（Mac でも同じです。プラグインの画面が、日の記録ファイルの変化しか見ていないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面が、日の記録ファイルの変化しか見ていないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
 
 ## 手順 7. `tco start` → `tco stop`（5 分）
 
@@ -287,12 +287,12 @@ tco show "title:改行 CRLF"
    ```
 
 2. PowerShell を新しく開き、**`Set-ExecutionPolicy` は打たずに**、`cd ~` してから `claude` で Claude Code を開きます。手順 1 の 1 行を打ったウィンドウから開くと、その設定が Claude Code にも受け継がれ、受講生と同じ条件で見られません。ここから先は、この Claude Code で進めます。
-3. README の「Claude Code に使い方を教える」のとおり、`~/.claude/skills/tco/SKILL.md` を作ります。README の該当のブロックを Claude Code に貼り、「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼みます（[README の「Claude Code に使い方を教える」](https://github.com/hiroyaiizuka/tco/blob/main/README.md#claude-code-に使い方を教える)）。Claude Code がファイルを作ってよいかを聞いてきたら、許可します（`claude -p` で頼むと、許可を聞く画面が出ずに止まるので、`claude` で開いた対話の画面で頼みます）。
+3. README の「Claude Code に使い方を教える」のとおり、`~/.claude/skills/tco/SKILL.md` を作ります。README の該当のブロックを Claude Code に貼り、「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼みます（[README の「Claude Code に使い方を教える」](https://github.com/hiroyaiizuka/tco/blob/main/README.md#claude-code-に使い方を教える)）。Claude Code がファイルを作ってよいかを聞いてきたら、許可します（`claude -p` で頼むと許可を聞けないので、ファイルを作れずに終わります。`claude` で開いた対話の画面で頼みます）。
 4. 次の 3 つを順に頼みます。それぞれ、Claude Code がどのツール（Bash か PowerShell）で tco を打ったか、日本語のタスク名が化けずに返ってきたかを書きます。
    - 「今日のタスクを見て」
    - 「tco list --json を PowerShell ツールで打って、今日のタスクの数と、名前が『長い一覧』で始まるタスクの数を数えて」（どちらのツールを使うかは Claude Code が決めます。PowerShell で受けた時を必ず見るため、ツールを名指しします）
    - 「tco list --json を Bash ツールで打って、同じく数えて」（Git for Windows が無い PC では ―）
-5. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったかを書きます。Claude Code の公式文書には、PowerShell ツールは実行ポリシーを Bypass にして PowerShell を起動するとあるので、止まらないはずです。止まった時は、Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）も書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、受講生と同じ条件です。
+5. PowerShell ツールで打った時に「スクリプトの実行が無効」で止まったかを書きます。Claude Code の公式文書には、PowerShell ツールは実行ポリシーを Bypass にして PowerShell を起動するとあるので、止まらないはずです。止まった時は、Claude Code が何をしたか（`tco.cmd` に変えた、`Set-ExecutionPolicy` を打とうとした、など）も書きます。手順 0 の `CurrentUser` と `LocalMachine` が `Undefined`・`Restricted` の PC なら、README の「Windows で PowerShell を使う人へ」の 1 行を打っていない受講生と同じ条件です（打った受講生は、`CurrentUser` が `RemoteSigned` になり、Claude Code の外の PowerShell でも止まりません）。
 6. 数が合うかを見ます。今日のタスクは、手順 3 の 2 つ・手順 6 の 2 つ・手順 7 のくり返し 6 つ・CRLF のノート 1 つ・長い一覧 30 個で、41 個です。Git Bash が無い PC では、手順 6・7 の Git Bash の分（4 つ）が無いので 37 個です（タスクを足し引きした時は、その分を足し引きします）。
 
 ## 手順 10. OneDrive の中の Vault（12 分）
