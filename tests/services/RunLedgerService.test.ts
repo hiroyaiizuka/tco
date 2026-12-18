@@ -56,14 +56,26 @@ describe('reading the run ledger', () => {
     expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [run] });
   });
 
-  it('reads when the CLI of a run ended, and ends the run then; a time not as the plugin writes it is not read (LEV-607)', () => {
+  it('reads when the CLI of a run ended, and ends the run then (LEV-607)', () => {
     const going = ledgerRun('ai-run-2', 'tc-task-a', AT);
     const cliEnded = { ...going, cliEndedAt: END };
-    const text = composeLedger(END, [cliEnded, { ...going, runId: 'ai-run-odd', cliEndedAt: 'soon' } as LedgerRun]);
+    const text = composeLedger(END, [cliEnded]);
     expect(text).toContain(`"${CLI_ENDED_AT_KEY}":"${END}"`);
 
-    expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [cliEnded, { ...going, runId: 'ai-run-odd' }] });
-    expect([going, cliEnded, { ...run, cliEndedAt: AT }].map(endedAtOf)).toEqual([null, END, END]);
+    const read = parseRunLedger(text);
+    expect(read).toEqual({ kind: 'read', updatedAt: END, runs: [cliEnded] });
+    expect(read.kind === 'read' ? read.runs.map(endedAtOf) : []).toEqual([END]);
+    expect([going, { ...run, cliEndedAt: AT }].map(endedAtOf)).toEqual([null, END]);
+  });
+
+  it.each([
+    ['null', null], ['a time not as the plugin writes it', 'soon'], ['milliseconds, a form the plugin does not write', Date.parse(END)], ['true', true],
+  ])('reads a run whose CLI end is %s as one without it', (_name, cliEndedAt) => {
+    const going = ledgerRun('ai-run-2', 'tc-task-a', AT);
+    const text = composeLedger(END, [going]).replace('"log":null', `"log":null,"${CLI_ENDED_AT_KEY}":${JSON.stringify(cliEndedAt)}`);
+    expect(text).toContain(CLI_ENDED_AT_KEY);
+
+    expect(parseRunLedger(text)).toEqual({ kind: 'read', updatedAt: END, runs: [going] });
   });
 
   it.each([

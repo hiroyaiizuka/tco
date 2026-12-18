@@ -13,26 +13,15 @@ export type ReportStanding =
 const OVER = new Set(['stopped', 'interrupted']);
 
 /**
- * The starts the ledger adds to the logs (standingOf): none from a ledger tco cannot read. When it lists the run, a
- * run listed before it that started after it, or after it that started before, is set aside: the order and the times
- * disagree, so which is newer cannot be told.
+ * The starts the ledger adds to the logs (standingOf): none from a ledger tco cannot read. Its order is not compared:
+ * the plugin puts the runs a window kept while it could not open the file after those already in it.
  */
 export function ledgerStarts(reading: RunLedgerReading, taskId: string, runId: string): LedgerStarts | undefined {
   if (reading.kind !== 'read') return undefined;
   const ofTask = reading.runs.filter(run => run.taskId === taskId);
-  const index = ofTask.findIndex(run => run.runId === runId);
-  const startOf = (time: string | null): number | null => (time === null ? null : Date.parse(time));
-  const start = index < 0 ? null : startOf(ofTask[index].startedAt);
-  const runs: Array<{ runId: string; at: number }> = [];
-  const aside: string[] = [];
-  ofTask.forEach((run, i) => {
-    const at = startOf(run.startedAt);
-    if (i === index || at === null) return;
-    const disordered = start !== null && (i < index ? at > start : at < start);
-    if (disordered) aside.push(run.runId);
-    else runs.push({ runId: run.runId, at });
-  });
-  return { path: reading.path, start, runs, aside };
+  const own = ofTask.find(run => run.runId === runId);
+  const runs = ofTask.flatMap(run => (run.runId !== runId && run.startedAt !== null ? [{ runId: run.runId, at: Date.parse(run.startedAt) }] : []));
+  return { path: reading.path, start: own?.startedAt == null ? null : Date.parse(own.startedAt), runs };
 }
 
 /**
@@ -41,13 +30,7 @@ export function ledgerStarts(reading: RunLedgerReading, taskId: string, runId: s
  * whether it is another task's or over, and that no log of it is to be expected yet. A ledger tco cannot read leaves
  * the logs' answer as it was.
  */
-export function reportStanding(
-  logs: RunStanding,
-  reading: RunLedgerReading,
-  starts: LedgerStarts | undefined,
-  taskId: string,
-  runId: string,
-): ReportStanding {
+export function reportStanding(logs: RunStanding, reading: RunLedgerReading, taskId: string, runId: string): ReportStanding {
   if (logs.kind === 'other-task') return { kind: 'other-task', because: `its log ${logs.logPath} is not of that task` };
   if (reading.kind !== 'read') return byLogs(logs, runId);
   const ledger = standingInLedger(reading.runs, taskId, runId);
@@ -60,12 +43,8 @@ export function reportStanding(
   if (OVER.has(status)) return { kind: 'stale', because: `the run ledger ${path} says ${status}`, currentRunId };
   if (logs.kind === 'stale') return logs;
   // The ledger lists the run on this computer: no log of it is to be expected yet.
-  const aside = starts?.aside ?? [];
-  const doubts = [
-    ...(logs.kind === 'untold' ? logs.doubts : []),
-    ...(aside.length > 0 ? [`the run ledger ${path} lists ${aside.join(', ')} in another order than when they started`] : []),
-  ];
-  return doubts.length === 0 ? { kind: 'newest' } : { kind: 'untold', because: doubts.join('; ') };
+  if (logs.kind === 'newest' || logs.doubts.length === 0) return { kind: 'newest' };
+  return { kind: 'untold', because: logs.doubts.join('; ') };
 }
 
 /** The logs' answer, with no word from the ledger on the run itself. */

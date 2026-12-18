@@ -140,9 +140,8 @@ export class AiReportService {
     const { vault, pathService, frontmatterService } = this;
     // Read again on every look, the one under the lock too: a run may have begun meanwhile.
     const ledger = await this.ledger.read();
-    const starts = ledgerStarts(ledger, task.taskId, runId);
-    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId, starts);
-    const standing = reportStanding(logs, ledger, starts, task.taskId, runId);
+    const logs = await standingOf({ vault, pathService, frontmatterService }, task, runId, ledgerStarts(ledger, task.taskId, runId));
+    const standing = reportStanding(logs, ledger, task.taskId, runId);
     if (standing.kind === 'other-task') throw otherTask(runId, task, standing.because);
     if (before) {
       if (isSameContent(before, content)) return { kind: 'settled', result: { title, report: before, changed: false, reportPath } };

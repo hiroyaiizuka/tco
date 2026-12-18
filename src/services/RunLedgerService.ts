@@ -44,7 +44,7 @@ export interface LedgerRun {
   cliEndedAt?: string;
 }
 
-/** When the run ended: at `endedAt`, or when its CLI did though the ledger still says it is `running`. */
+/** When the run ended: at `endedAt`, or when its CLI did though the ledger still says it is `running` (LEV-607). */
 export function endedAtOf(run: LedgerRun): string | null {
   return run.endedAt ?? run.cliEndedAt ?? null;
 }
@@ -76,6 +76,7 @@ function runOf(value: unknown): LedgerRun | null {
   const { runId, taskId, mode, status, startedAt, endedAt, log } = value;
   if (!isText(runId) || runId === '' || !isNullOr(taskId, isText) || !isText(mode) || !isText(status)) return null;
   if (!isNullOr(startedAt, isTime) || !isNullOr(endedAt, isTime) || !isNullOr(log, isText)) return null;
+  // A time as the others are, or none: one in another form is the plugin's error, which tco does not read around.
   const cliEndedAt = value[CLI_ENDED_AT_KEY];
   return { runId, taskId, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
 }
