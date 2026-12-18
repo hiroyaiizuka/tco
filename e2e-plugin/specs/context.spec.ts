@@ -9,6 +9,8 @@ import { type ObsidianVault, enableGoalsAndAiTasks, pluginPrompt, writeNotes } f
 // the real plugin (3.1.1, in Japanese) puts at the head of an AI task's first
 // prompt: the goal path and the project's AI instructions. The plugin's prompt
 // is the one its AiTaskManager.prepareRun composes, which starts nothing.
+// LEV-512: the project's MEMORY.md is in --json only; the plugin's first prompt
+// does not carry it yet (LEV-422), so the prompts stay equal with one beside AGENTS.md.
 
 test.use({ vaultSeed: 'fresh', language: 'ja' });
 
@@ -26,6 +28,7 @@ const FILES: Array<[string, string]> = [
     '---\ntitle: 配布の準備\nstatus: in-progress\ngoal: "[[Goal - 集客する]]"\nai_instructions: "[[TaskChute/AI/Projects/Project - 配布/AGENTS]]"\n---\n',
   ],
   ['TaskChute/AI/Projects/Project - 配布/AGENTS.md', `\n${LONG_INSTRUCTIONS}\n`],
+  ['TaskChute/AI/Projects/Project - 配布/MEMORY.md', '- 告知は火曜に出す\n'],
   ['TaskChute/Projects/Project - 単独.md', '---\nai_instructions: "[[TaskChute/AI/Projects/Project - 単独/AGENTS]]"\n---\n'],
   ['TaskChute/AI/Projects/Project - 単独/AGENTS.md', 'npm に出す前に必ず聞く。\n'],
   [
@@ -95,6 +98,10 @@ test('tco context --format prompt is the head of the prompt the plugin gives an 
     // Without a recipe the plugin asks for a progress report at the end of the goal path; tco leaves that line out.
     const progress = '終わったら、最後の報告の終わりに、この作業で「広告」の達成ラインにどこまで近づいたかを書いてください。';
     expect(pluginWithGoals).toBe([`${goalBlock}\n\n${progress}`, instructionsBlock, '広告文の下書きを作る。'].join(SEPARATOR));
+    const json = tco.run('context', 'tc-task-e2e-ctx-1', '--json');
+    expect(json.status, json.stderr).toBe(0);
+    expect((JSON.parse(json.stdout) as { memory: unknown }).memory)
+      .toEqual({ path: 'TaskChute/AI/Projects/Project - 配布/MEMORY.md', body: '- 告知は火曜に出す' });
 
     // Instructions alone: tco's output is the plugin's prompt up to the task's own request.
     const alone = context('tc-task-e2e-ctx-2');

@@ -8,7 +8,7 @@ const PREVIEW_LINES = 20;
 
 /**
  * Show one project: its note, its goal and the goals above it, its linked
- * tasks, and its AI instructions. Reads only; writes nothing to the vault or ~/.tcorc.
+ * tasks, its AI instructions, and its memory. Reads only; writes nothing to the vault or ~/.tcorc.
  */
 export async function projectShowCommand(
   services: ServiceContainer,
@@ -36,7 +36,7 @@ function preview(text: string): string[] {
 }
 
 function formatProjectDetail(detail: ProjectDetail): string {
-  const { project, goal, ancestors, tasks, instructions } = detail;
+  const { project, goal, ancestors, tasks, instructions, memory } = detail;
   const field = (label: string, value: string): string => `  ${label.padEnd(8)}${value}`;
   const goalPath = goal ? [...ancestors, goal].map(g => g.name).join(' > ') : '-';
   const lines = [
@@ -51,6 +51,9 @@ function formatProjectDetail(detail: ProjectDetail): string {
     '',
     instructions ? `AI instructions (${instructions.path}):` : 'AI instructions: none',
     ...(instructions ? preview(instructions.body) : []),
+    '',
+    memory ? `Memory (${memory.path}):` : 'Memory: none',
+    ...(memory ? preview(memory.body) : []),
     '',
     'Body:',
     ...preview(detail.body),

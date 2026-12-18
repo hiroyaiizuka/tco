@@ -75,6 +75,7 @@ describe('TaskContextService', () => {
       '',
     ].join('\n'));
     await writeVaultFile('TaskChute/AI/Projects/Project - Launch/AGENTS.md', '\n日本語で答える。\n');
+    await writeVaultFile('TaskChute/AI/Projects/Project - Launch/MEMORY.md', '- 告知は火曜に出す\n');
 
     await writeVaultFile('TaskChute/Task/own.md', [
       '---',
@@ -105,6 +106,7 @@ describe('TaskContextService', () => {
     ]);
     expect(context.project).toEqual({ path: 'Projects/Project - Launch.md', name: '講座の準備', status: 'in-progress' });
     expect(context.instructions).toEqual({ path: 'TaskChute/AI/Projects/Project - Launch/AGENTS.md', body: '日本語で答える。' });
+    expect(context.memory).toEqual({ path: 'TaskChute/AI/Projects/Project - Launch/MEMORY.md', body: '- 告知は火曜に出す' });
     expect(context.recipe).toEqual({ path: 'TaskChute/Recipes/告知.md' });
     expect(context.warnings).toEqual([]);
   });
@@ -212,6 +214,7 @@ describe('TaskContextService', () => {
         goal: null,
         goalPath: [],
         instructions: null,
+        memory: null,
         recipe: null,
         warnings: [],
       },
@@ -229,6 +232,23 @@ describe('TaskContextService', () => {
       ['goals-folder-missing', 'Goals'],
       ['instructions-not-found', 'Projects/P.md'],
     ]);
+  });
+
+  itWithPosixPermissions('gives null memory with a memory-unreadable warning, and the same prompt, when MEMORY.md cannot be read', async () => {
+    await writeVault();
+    const contexts = await service(GOALS_ON);
+    const { prompt } = await contexts.contextOf('tc-task-own');
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');
+    await chmod(memoryFile, 0o000);
+
+    try {
+      const result = await contexts.contextOf('tc-task-own');
+      expect(result.context.memory).toBeNull();
+      expect(result.context.warnings.map(warning => [warning.code, warning.path])).toEqual([['memory-unreadable', 'Projects/Project - Launch.md']]);
+      expect(result.prompt).toBe(prompt);
+    } finally {
+      await chmod(memoryFile, 0o644);
+    }
   });
 
   it('fails for a taskId no note has, and writes nothing to the vault', async () => {

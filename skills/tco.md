@@ -221,7 +221,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - 予約の AI タスクの `lastRun` は、最後の実行のログと報告です。`status` は AI のプロセスの終わり方で、仕事の結果ではありません（仕事を終えた後にタブを閉じると `stopped`）。仕事の結果は `outcome` と `summary` で見ます。`outcome` が `null` の実行を、`status` だけで成功・失敗と伝えません。
 - `yesterdayUnfinished` には、予定日（`target_date`）が無く前日に作ったタスクも入ります。`targetDate` はやり残した日（いつも前日）で、ノートに予定日がある印ではありません。ノートの予定日は `tco show <taskId> --json` の `targetDate` で見ます。
 - `tco list --json` の各行の `state` は `idle`（未実行）・`running`（実行中）・`done`（終えた）です。日付を付けると別の日（`tco list tomorrow --json`）。
-- `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示）を出します。読み方は `tco skills get goals`。
+- `tco context` は、そのタスクが何のためにあるか（ゴールの道筋とプロジェクトの指示・メモリ）を出します。読み方は `tco skills get goals`。
 - `--focus` と `--energy` は 0〜5 の整数です。止めた後に直すなら `tco review <taskId> --comment "..." --focus 3 --json`。
 - `error` に `running-task.json` とある時は、打ち直す前に、下の「エラーに `running-task.json` とある時」を見ます。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
@@ -317,7 +317,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco today` | 今日の全体像（ゴール → プロジェクト別のタスク・実行中・予約 AI・昨日のやり残し） | |
 | `tco list [date]` | その日のタスク（`--slot`、`--ai` / `--human`） | |
 | `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・親子タスク・その日の状態、`--date`） | |
-| `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示、`--format prompt`） | |
+| `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示とメモリ、`--format prompt`） | |
 | `tco log [date]` | その日の実行記録とサマリー（`--month <YYYY-MM>` で月） | |
 | `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`、取り込み元の目印 `--source` `--source-id`） | ○ |
 | `tco edit <taskId>` | 表示名・時刻・見積・プロジェクト・ゴール・親タスク（`--parent` `--no-parent`）・開始時アクション・本文・AI の設定を直す（`--action-url` `--open-in` `--action-ai` `--no-action`、`--ai` `--no-ai` `--host` など） | ○ |
@@ -348,7 +348,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco goal log <goal> <text>` | ゴールの記録末尾に日付つきで 1 行追記する（`--task <taskId>` でタスクへリンク） | ○ |
 | `tco goal talk <goal>` | ゴールの壁打ち・進める用 AI 依頼文を出す（`--mode`） | |
 | `tco project list` | プロジェクトの一覧（`--status`） | |
-| `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示 | |
+| `tco project show <project>` | プロジェクト 1 つのゴール・タスク・AI への指示・メモリ | |
 | `tco project add <name>` | プロジェクトのノートと AI の部屋を作る（`--status` `--goal`）。タスクは `tco edit <taskId> --project <linkValue>` でつなぐ | ○ |
 | `tco project edit <project>` | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） | ○ |
 | `tco project talk <project>` | プロジェクトの壁打ち・進める用 AI 依頼文を出す（`--mode`） | |
