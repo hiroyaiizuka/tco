@@ -177,6 +177,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   const pathService = new PathService(settings, vault);
   const month = getMonthKeyFromDate(options.now);
   const runningTaskService = new RunningTaskService(vault, pathService);
+  const dayStateService = new DayStateService(vault, pathService);
   const executionLogService = new ExecutionLogService(vault, pathService, async () => deviceId);
 
   let plugin: NonNullable<DoctorReport['plugin']>;
@@ -195,7 +196,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     report.plugin = plugin;
     log = {
       month,
-      stateJson: fileStatus(vault, new DayStateService(vault, pathService).getStatePath(month)),
+      stateJson: fileStatus(vault, dayStateService.getStatePath(month)),
       tasksJson: fileStatus(vault, executionLogService.getSnapshotPath(month)),
       runningTaskJson: fileStatus(vault, runningTaskService.dataPath),
       runningRecords: null,
@@ -260,10 +261,14 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     check('running-task-json', false, errorMessage(err));
   }
 
-  for (const [id, file] of [['state-json', stateJson], ['tasks-json', tasksJson]] as const) {
-    const problem = file.exists ? await jsonObjectProblem(vault, file.path) : null;
-    check(id, problem === null, problem ?? (file.exists ? `${file.path} parses` : `${file.path} not present yet`));
+  try {
+    const stateStatus = await dayStateService.inspectMonth(month);
+    check('state-json', true, stateStatus === 'present' ? `${stateJson.path} parses` : `${stateJson.path} not present yet`);
+  } catch (err) {
+    check('state-json', false, errorMessage(err));
   }
+  const tasksProblem = tasksJson.exists ? await jsonObjectProblem(vault, tasksJson.path) : null;
+  check('tasks-json', tasksProblem === null, tasksProblem ?? (tasksJson.exists ? `${tasksJson.path} parses` : `${tasksJson.path} not present yet`));
 
   if (deviceId) {
     try {

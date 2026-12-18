@@ -1,10 +1,11 @@
-import { DayStateService } from '../../src/services/DayStateService';
+import { DayStateService, findStateShapeProblem } from '../../src/services/DayStateService';
 import { VaultService } from '../../src/services/VaultService';
 import { PathService } from '../../src/services/PathService';
 import { resolve, join } from 'path';
 import type { DeletedInstance, HiddenRoutine } from '../../src/types';
-import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { itWithPosixPermissions } from '../permissions';
 
 const FIXTURE_VAULT = resolve(__dirname, '../fixtures/vault');
 
@@ -105,13 +106,80 @@ describe('DayStateService', () => {
         const savedByPlugin = { days: { '2026-12-01': { comments: [{ id: 'p', at: 1, text: 'from the plugin', updatedAt: 1 }] } }, metadata: { version: '1.0', lastUpdated: 'x' } };
         const vaultService = new VaultService(workDir);
         // The plugin saves the month right after tco found no file there.
-        jest.spyOn(vaultService, 'fileExists').mockImplementationOnce(() => false);
+        const enoent = Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+        jest.spyOn(vaultService, 'readFileBytes').mockRejectedValueOnce(enoent);
         await writeFile(path, JSON.stringify(savedByPlugin));
         const now = new Date('2026-12-02T00:00:00.000Z');
 
         expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', now)).toBe(true);
 
         expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ ...savedByPlugin, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it.each([
+      ['wrong days shape with metadata', JSON.stringify({ days: [1, 2, 3], metadata: { version: '1.0', lastUpdated: 'x' } })],
+      ['wrong day value with metadata', JSON.stringify({ days: { '2026-12-01': 'bad' }, metadata: { version: '1.0', lastUpdated: 'x' } })],
+      ['root array', '[{"keep":"me"}]'],
+      ['empty object without metadata', '{}'],
+    ])('leaves a state file untouched and returns false when it has %s', async (_label, content) => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-touch-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const path = join(logDir, '2026-12-state.json');
+        await writeFile(path, content, 'utf-8');
+        const service = new DayStateService(new VaultService(workDir), pathService);
+
+        expect(await service.touchMonth('2026-12', new Date('2026-12-02T00:00:00.000Z'))).toBe(false);
+        expect(await readFile(path, 'utf-8')).toBe(content);
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
+    it('leaves a directory or invalid UTF-8 file untouched and returns false', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-touch-bad-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const path = join(logDir, '2026-12-state.json');
+        const service = new DayStateService(new VaultService(workDir), pathService);
+
+        await mkdir(path);
+        expect(await service.touchMonth('2026-12', new Date('2026-12-02T00:00:00.000Z'))).toBe(false);
+        expect((await stat(path)).isDirectory()).toBe(true);
+
+        await rm(path, { recursive: true });
+        const invalidUtf8 = Buffer.concat([
+          Buffer.from('{"days":{},"metadata":{"version":"1.0","lastUpdated":"', 'utf-8'),
+          Buffer.from([0xff]),
+          Buffer.from('"}}', 'utf-8'),
+        ]);
+        await writeFile(path, invalidUtf8);
+        expect(await service.touchMonth('2026-12', new Date('2026-12-02T00:00:00.000Z'))).toBe(false);
+        expect((await readFile(path)).equals(invalidUtf8)).toBe(true);
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
+      }
+    });
+
+    itWithPosixPermissions('returns false without trying to create a file when the Log folder cannot be searched', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-touch-perm-'));
+      const logDir = join(workDir, 'TaskChute', 'Log');
+      try {
+        await mkdir(logDir, { recursive: true });
+        const { mode } = await stat(logDir);
+        await chmod(logDir, 0);
+        try {
+          const service = new DayStateService(new VaultService(workDir), pathService);
+          expect(await service.touchMonth('2026-12', new Date('2026-12-02T00:00:00.000Z'))).toBe(false);
+        } finally {
+          await chmod(logDir, mode);
+        }
+        expect(await readdir(logDir)).toEqual([]);
       } finally {
         await rm(workDir, { recursive: true, force: true });
       }
@@ -303,6 +371,60 @@ describe('DayStateService', () => {
         expect(after).toBe(corrupted);
       } finally {
         await rm(tempRoot, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('shape validation and backward/forward compatibility (LEV-569)', () => {
+    it.each([
+      ['empty object', {}],
+      ['days omitted', { metadata: { version: '1.0' } }],
+      ['metadata omitted', { days: {} }],
+      ['empty day object', { days: { '2026-02-26': {} } }],
+      ['comments null', { days: { '2026-02-26': { comments: null } } }],
+      ['legacy string hiddenRoutines', { days: { '2026-02-26': { hiddenRoutines: ['TaskChute/Task/r.md'] } } }],
+      ['unknown top-level, day, and metadata keys', {
+        days: { '2026-02-26': { comments: [], recipeProgress: { r: { step: 1 } }, futureDayField: [1, 2] } },
+        metadata: { version: '1.0', lastUpdated: 'x', futureMeta: true },
+        futureRoot: 'kept',
+      }],
+    ])('accepts valid compatible shape: %s', (_label, state) => {
+      expect(findStateShapeProblem(state)).toBeNull();
+    });
+
+    it.each([
+      ['root array', [{ keep: 'me' }], 'root must be a JSON object'],
+      ['root null', null, 'root must be a JSON object'],
+      ['days array', { days: [] }, 'days must be a JSON object'],
+      ['metadata null', { metadata: null }, 'metadata must be a JSON object'],
+      ['day string', { days: { '2026-02-26': 'bad' } }, 'days.2026-02-26 must be a JSON object'],
+      ['invalid day key', { days: { foo: {} } }, 'days.foo is not a valid date key (expected YYYY-MM-DD)'],
+      ['hiddenRoutines not array', { days: { '2026-02-26': { hiddenRoutines: {} } } }, 'days.2026-02-26.hiddenRoutines must be a JSON array'],
+      ['comments object', { days: { '2026-02-26': { comments: {} } } }, 'days.2026-02-26.comments must be a JSON array'],
+      ['slotOverrides array', { days: { '2026-02-26': { slotOverrides: [] } } }, 'days.2026-02-26.slotOverrides must be a JSON object'],
+      ['orders array', { days: { '2026-02-26': { orders: [] } } }, 'days.2026-02-26.orders must be a JSON object'],
+      ['recipeProgress null', { days: { '2026-02-26': { recipeProgress: null } } }, 'days.2026-02-26.recipeProgress must be a JSON object'],
+    ])('rejects invalid shape (%s)', (_label, state, expected) => {
+      expect(findStateShapeProblem(state)).toBe(expected);
+    });
+
+    it('inspectMonth distinguishes missing, present, and invalid/unreadable files', async () => {
+      const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-inspect-'));
+      try {
+        const logDir = join(workDir, 'TaskChute', 'Log');
+        await mkdir(logDir, { recursive: true });
+        const service = new DayStateService(new VaultService(workDir), pathService);
+
+        expect(await service.inspectMonth('2026-02')).toBe('missing');
+
+        const stateFile = join(logDir, '2026-02-state.json');
+        await writeFile(stateFile, '{}', 'utf-8');
+        expect(await service.inspectMonth('2026-02')).toBe('present');
+
+        await writeFile(stateFile, '[{"keep":"me"}]', 'utf-8');
+        await expect(service.inspectMonth('2026-02')).rejects.toThrow('root must be a JSON object');
+      } finally {
+        await rm(workDir, { recursive: true, force: true });
       }
     });
   });

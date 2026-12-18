@@ -334,7 +334,7 @@ export function createProgram(): Command {
   // tco context <taskId>
   program
     .command('context')
-    .description('Show what one task is for: its goal path, project, AI instructions and recipe. --format prompt prints ' +
+    .description('Show what one task is for: its goal path, project, AI instructions, project memory and recipe. --format prompt prints ' +
       'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, in ' +
       'Japanese as the plugin writes them when Obsidian is in Japanese, without the progress request it adds when ' +
       'the run has no recipe (reads only)')
@@ -773,7 +773,9 @@ export function createProgram(): Command {
       'title prefix, from projectTemplatePath when set. Prints the link a task\'s project uses ' +
       '(tco edit <taskId> --project <link>). Also makes the project\'s AI room as the plugin does ' +
       '(TaskChute/AI/Projects/<name>/: an empty AGENTS.md for its AI instructions, CLAUDE.md, an empty MEMORY.md, sources/). ' +
-      'Writes only the note, the room and the folders they need; a failure partway removes what it made')
+      'A folder of that name that no note links to is used as it is, with only what it lacks added. ' +
+      'Writes only the note, the room and the folders they need; a failure partway removes what it made, ' +
+      'but keeps the room when another note may link into it by then')
     .argument('<name>', 'Project name (the title prefix is added unless it is there)')
     .option('--status <status>', 'todo, in-progress or done (default: todo)')
     .option('--goal <goal>', 'Link the project to an existing goal, named by its note\'s vault path, note name or ' +
@@ -819,7 +821,7 @@ export function createProgram(): Command {
   // tco project show <project>
   project
     .command('show')
-    .description('Show one project: its note, its goal and the goals above it, its tasks, and its AI instructions (reads only)')
+    .description('Show one project: its note, its goal and the goals above it, its tasks, its AI instructions, and its memory (reads only)')
     .argument('<project>', 'Vault path, note name, or display name of the project')
     .action(async (query: string) => {
       await withServices(program, async (services, { json }) => {

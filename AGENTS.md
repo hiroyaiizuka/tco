@@ -11,6 +11,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 - ソースから入れる・開発の流れ：`docs/development.md`
 - 層と設計判断・プラグインのデータ形式の要約：`docs/architecture.md`
 - 検証の手順と E2E ケース：`docs/harness.md`
+- Windows の実機で受講生の手順を通す台本：`docs/windows-check.md`
 - チケットと PR の進め方：`docs/linear-workflow.md`
 - README は利用者向けの短い入口（何ができるか → インストール → Vault の指定 → `tco doctor` → 最初の操作 → ゴール機能の前提 → コマンド早見表 → docs へのリンク）だけにする。コマンドを足したら、早見表と `docs/commands*.md` に足す。README から docs へは GitHub の絶対 URL で張る（npm のページでも切れないように。`tests/docs/markdownLinks.test.ts` が見る）。
 
@@ -42,7 +43,8 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。
   - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
-  - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートと AI の部屋を作る（ある物は上書きしない）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す。
+  - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートを作る。AI の部屋は、同じ名前のフォルダーがどのノートの物でもなければそれを使い（無い物だけ足す）、そうでなければ番号を足して作る（ある物は上書きしない。`docs/architecture.md` の LEV-581）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す（その部屋を別のノートが指しているかもしれない時は、部屋は残す）。
+  - 例外: `tco project edit --instructions` は、部屋を作る時に使うフォルダーの `AGENTS.md` が空白だけなら、そこに指示を書く（プラグインの保存と同じ。読んだ版のままの時だけ。後の手順が失敗したら元に戻す）。
 - Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`））。パスは `src/utils/security.ts` を通す。
 - ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
 - 依存を足す前に、必要性とバンドルの増え方を PR に書く。
@@ -52,7 +54,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 - `dist/`、`node_modules/`、`e2e-results/`、`artifacts/`、`memory/`、`test-vault/`、`tmp/` をコミットしない。
 - タグ打ち・リリース・main への直接 push は本人の指示があるときだけ。
-- `/Users/hiroyaiizuka/Desktop/tco` は本番の実行ファイルの置き場（`npm link` 元）。worktree から触らない。
+- 本番の実行ファイルの置き場は `~/tco`（`npm link` ではなく、nodenv の版の `bin/tco` と `lib/node_modules/tco` からシンボリックリンクで指す）。開発は `~/orca/tco` と、その worktree（`~/orca/workspaces/tco/` の下）で、名前が近いので取り違えない。移す前の置き場 `~/Desktop/tco` も、オーナーが消すまでは本番と同じに扱う。worktree から `~/tco`・`~/Desktop/tco`・nodenv のリンクに触らない（無くても作らない。`npm link`・`npm rm -g tco` も、本番のリンクに当たるか外すので打たない）。更新の手順は `docs/harness.md` の「リリース手順」の 8。
 
 ## 開発メモリ
 
@@ -64,6 +66,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 
 - 本物の Vault（`~/Desktop/Evergreens`、`~/Documents/株式会社Levers` など）に tco を書き込みで動かさない。Evergreens の bot が毎日 tco を使っている。`~/.tcorc` の `vaultPath` は本物の Vault を指しているので、裸の `tco` / `node dist/tco.js` を打たない。試すときは必ず `--vault <一時フォルダの見本 Vault>` を付け、`TCO_VAULT_PATH` と `HOME` も一時フォルダに向ける。
 - 書くコマンドを試す時は、`--dry-run` か `TCO_READONLY=1` を使う（`--vault` などを一時フォルダに向けた上で。まず `tco doctor` で使う Vault を確かめる）。
+  - 例外: `e2e/package.test.ts` と `scripts/install-smoke/`（LEV-480・LEV-494）は、受講生と同じく `tco init` が書いた `~/.tcorc` から Vault を見つける道を通すため、`--vault`・`TCO_VAULT_PATH`・`--dry-run` を付けずに、一時フォルダに作った Vault へ書く。`HOME`・`USERPROFILE` を一時フォルダにし、`os.homedir()` がそこを指さなければ何も入れずに止まる。
 - テストは一時フォルダに複製した見本 Vault（`tests/fixtures/vault` の複製）だけで回す。
 - 手元（この Mac）で Obsidian を起動しない。`~/.obsidian-cli.sock` に触れない。実機で確かめるのは CI の `plugin-e2e` だけ（専用の一時 HOME で起動する）。
 - 保存形式の正本は TaskChute プラグインのコード（`~/orca/taskchute-for-obsidian`、読むだけ）。形式で迷ったらそこを読み、推測で書かない。

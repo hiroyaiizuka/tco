@@ -19,6 +19,7 @@ export interface VaultFileSnapshot {
 /** How much of a note readFrontmatterText reads first: more than the frontmatter of a run log holds. */
 const FRONTMATTER_READ_BYTES = 16 * 1024;
 const FRONTMATTER_END = '\n---';
+const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
 /** A note, and the version of it a command read. */
 export interface NoteRead {
@@ -216,15 +217,34 @@ export class VaultService {
   }
 
   /**
+   * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO, a socket): its kind
+   * is looked at before it is opened, and again on the handle, opened without waiting on a FIFO. Where it leads is
+   * checked once, by resolve, as for readFile.
+   */
+  async readRegularFile(vaultRelativePath: string): Promise<string | null> {
+    const absPath = this.resolve(vaultRelativePath);
+    if (!(await stat(absPath)).isFile()) return null;
+    const handle = await open(absPath, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+    try {
+      return (await handle.stat()).isFile() ? await handle.readFile('utf-8') : null;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /**
    * The start of a note, with its whole frontmatter: FrontmatterService reads the same from it as from the note, which
    * a run log's transcript can make half a megabyte. The frontmatter ends (grayMatter.ts) at the first line but the
-   * first that begins with `---`; a note without one among its first bytes is read whole.
+   * first that begins with `---`; a note without one among its first bytes is read whole, unless it does not open
+   * with `---` (after a BOM): then it has no frontmatter for gray-matter nor readFrontMatter, and this gives ''.
    */
   async readFrontmatterText(vaultRelativePath: string): Promise<string> {
     const file = await open(this.resolve(vaultRelativePath), 'r');
     try {
       const head = Buffer.alloc(FRONTMATTER_READ_BYTES);
       const { bytesRead } = await file.read(head, 0, head.length, 0);
+      const start = head.subarray(0, 3).equals(UTF8_BOM) ? UTF8_BOM.length : 0;
+      if (bytesRead < start + 3 || head.toString('latin1', start, start + 3) !== '---') return '';
       const end = head.subarray(0, bytesRead).indexOf(FRONTMATTER_END);
       if (end !== -1) return head.toString('utf-8', 0, end + FRONTMATTER_END.length);
     } finally {
@@ -622,6 +642,26 @@ export class VaultService {
     const absDir = this.resolve(vaultRelativeDir);
     if (!existsSync(absDir)) return [];
     return (await readdir(absDir, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  }
+
+  /**
+   * What is right inside a folder, dot entries too, each by its name as the disk spells it and whether it is a folder
+   * (a link counts as what it leads to, as Obsidian's adapter.list sees it); null when nothing is there or it is no folder.
+   */
+  async listEntries(vaultRelativeDir: string): Promise<Array<{ name: string; folder: boolean }> | null> {
+    const absDir = this.resolve(vaultRelativeDir);
+    let entries;
+    try {
+      entries = await readdir(absDir, { withFileTypes: true });
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
+    }
+    return Promise.all(entries.map(async entry => ({
+      name: entry.name,
+      folder: entry.isDirectory() ||
+        (entry.isSymbolicLink() && await stat(join(absDir, entry.name)).then(info => info.isDirectory(), () => false)),
+    })));
   }
 
   /** Ensure parent directory exists */

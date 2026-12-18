@@ -75,6 +75,7 @@ describe('TaskContextService', () => {
       '',
     ].join('\n'));
     await writeVaultFile('TaskChute/AI/Projects/Project - Launch/AGENTS.md', '\n日本語で答える。\n');
+    await writeVaultFile('TaskChute/AI/Projects/Project - Launch/MEMORY.md', '- 告知は火曜に出す\n');
 
     await writeVaultFile('TaskChute/Task/own.md', [
       '---',
@@ -94,7 +95,7 @@ describe('TaskContextService', () => {
 
   it('gives the task\'s own goal and the two above it, top-down, with sections read from each note', async () => {
     await writeVault();
-    const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own');
+    const { context } = await (await service(GOALS_ON)).contextOf('tc-task-own', { withMemory: true });
 
     expect(context.task).toEqual({ taskId: 'tc-task-own', path: 'TaskChute/Task/own.md', name: '告知文を書く', targetDate: '2026-12-09', isAiTask: true });
     expect(context.goal).toEqual({ path: 'Goals/Goal - Leaf.md', name: 'Leaf', source: 'task' });
@@ -105,6 +106,7 @@ describe('TaskContextService', () => {
     ]);
     expect(context.project).toEqual({ path: 'Projects/Project - Launch.md', name: '講座の準備', status: 'in-progress' });
     expect(context.instructions).toEqual({ path: 'TaskChute/AI/Projects/Project - Launch/AGENTS.md', body: '日本語で答える。' });
+    expect(context.memory).toEqual({ path: 'TaskChute/AI/Projects/Project - Launch/MEMORY.md', body: '- 告知は火曜に出す' });
     expect(context.recipe).toEqual({ path: 'TaskChute/Recipes/告知.md' });
     expect(context.warnings).toEqual([]);
   });
@@ -203,7 +205,7 @@ describe('TaskContextService', () => {
 
   it('gives nulls, an empty goal path and an empty prompt for a task with neither goal nor project', async () => {
     await writeVault();
-    const result = await (await service(GOALS_ON)).contextOf('tc-task-alone');
+    const result = await (await service(GOALS_ON)).contextOf('tc-task-alone', { withMemory: true });
 
     expect(result).toEqual({
       context: {
@@ -212,6 +214,7 @@ describe('TaskContextService', () => {
         goal: null,
         goalPath: [],
         instructions: null,
+        memory: null,
         recipe: null,
         warnings: [],
       },
@@ -229,6 +232,25 @@ describe('TaskContextService', () => {
       ['goals-folder-missing', 'Goals'],
       ['instructions-not-found', 'Projects/P.md'],
     ]);
+  });
+
+  itWithPosixPermissions('gives null memory with a memory-unreadable warning, and the same prompt, when MEMORY.md cannot be read', async () => {
+    await writeVault();
+    const contexts = await service(GOALS_ON);
+    const { prompt } = await contexts.contextOf('tc-task-own');
+    const memoryFile = join(vaultDir, 'TaskChute/AI/Projects/Project - Launch/MEMORY.md');
+    await chmod(memoryFile, 0o000);
+
+    try {
+      const result = await contexts.contextOf('tc-task-own', { withMemory: true });
+      expect(result.context.memory).toBeNull();
+      expect(result.context.warnings.map(warning => [warning.code, warning.path])).toEqual([['memory-unreadable', 'Projects/Project - Launch.md']]);
+      expect(result.prompt).toBe(prompt);
+      const withoutMemory = await contexts.contextOf('tc-task-own');
+      expect(['memory' in withoutMemory.context, withoutMemory.context.warnings]).toEqual([false, []]);
+    } finally {
+      await chmod(memoryFile, 0o644);
+    }
   });
 
   it('fails for a taskId no note has, and writes nothing to the vault', async () => {

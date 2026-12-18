@@ -5,16 +5,19 @@
  * same note, candidates, `ambiguous` and `not_found` there and here. What the
  * prompt says about the target (its goal path, links, tasks) is read the way the
  * TaskChute plugin v3.1.3 reads it (goalSession.ts / GoalPath.ts /
- * ProjectInstructionsStore.findNote, Obsidian YAML 1.2 frontmatter). Read-only:
- * never writes to the vault or ~/.tcorc.
+ * ProjectInstructionsStore.findNote, Obsidian YAML 1.2 frontmatter), and the memory
+ * and reference files beside AGENTS.md as PR #400's besideNote finds them
+ * (roomFolder.ts roomBeside). Read-only: never writes to the vault or ~/.tcorc,
+ * so unlike the plugin's session start it makes and links no room.
  */
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { GOAL_SETUP_WARNINGS, type GoalService, type GoalWarning } from './GoalService.js';
 import type { ProjectService, ProjectWarning } from './ProjectService.js';
 import type { InstructionsTarget, ProjectEditService } from './ProjectEditService.js';
-import { GOAL_LINK_KEY, inVaultSpelling, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
+import { GOAL_LINK_KEY, listOtherFiles, readLinkedGoalPath, resolveTaskProjectPath } from './goalConfig.js';
 import { readProjectInstructionsLink } from './projectConfig.js';
+import { roomBeside } from './roomFolder.js';
 import { buildGoalTalkPrompt, buildProjectTalkPrompt, isTalkMode, TALK_MODES, type TalkMode } from './goalTalkPrompt.js';
 import {
   buildObsidianGoalPath,
@@ -115,6 +118,7 @@ export class TalkService {
     const otherFiles = this.otherFilesOnce(walkedFolders);
     const instructions = await this.resolveInstructionsPath(target.path, note.frontmatter, vaultFiles, otherFiles, warnings);
     const instructionsPath = instructions === null ? null : this.vault.resolve(instructions);
+    const { memoryPath, sourcesPath } = await this.besideInstructions(instructions);
     // Only brainstorm gives the project edit example this decides on.
     const instructionsElsewhere = mode === 'brainstorm' &&
       await this.writesInstructionsElsewhere(note, target.path, instructions, editVaultFiles, projectPaths);
@@ -134,6 +138,8 @@ export class TalkService {
         projectName: taskNoteName(target.path),
         projectNotePath: this.vault.resolve(target.path),
         instructionsPath,
+        memoryPath,
+        sourcesPath,
         goalName,
         existingTasks,
         goalPath: goalPathBlock,
@@ -182,19 +188,13 @@ export class TalkService {
   }
 
   /**
-   * The files that are not in vaultFiles, of every other kind: the complement of listMarkdownFiles (which keeps only
-   * names ending in lower-case `.md`, so `AGENTS.MD` is here). Walked from the root and the folders vaultFiles was
-   * walked from, so both lists cover the same folders; listed once, and only when first asked for.
+   * The files that are not in vaultFiles (listOtherFiles), from the folders vaultFiles was walked from, so both lists
+   * cover the same folders; listed once, and only when first asked for.
    */
   private otherFilesOnce(walkedFolders: readonly string[]): () => Promise<readonly string[]> {
     let listed: Promise<readonly string[]> | null = null;
     return () => {
-      listed ??= Promise.all(['', ...walkedFolders].map(folder => this.vault.listFiles(folder)))
-        .then(([root, ...folders]) => {
-          // A folder set in another case lists its files in that case on a case-insensitive disk: take the vault's own.
-          const files = new Set([root, ...folders.map(folder => inVaultSpelling(folder, root))].flat());
-          return [...files].filter(file => !file.endsWith('.md')).sort();
-        });
+      listed ??= listOtherFiles(this.vault, walkedFolders);
       return listed;
     };
   }
@@ -223,6 +223,35 @@ export class TalkService {
       return null;
     }
     return target;
+  }
+
+  /**
+   * The memory and reference files beside the instructions the prompt names (roomBeside), read only: unlike the
+   * plugin's session start, nothing is made or linked, so what is not there is left out of the prompt, as is what
+   * cannot be listed and what leads out of the vault (a symlink): tco points the AI at nothing outside it.
+   */
+  private async besideInstructions(instructions: string | null): Promise<{ memoryPath: string | null; sourcesPath: string | null }> {
+    const none = { memoryPath: null, sourcesPath: null };
+    const unreadable = (error: unknown): boolean =>
+      nodeErrnoOf(error) !== undefined || (error instanceof TcoError && error.code === 'invalid_argument');
+    if (instructions === null) return none;
+    let beside;
+    try {
+      beside = await roomBeside(this.vault, instructions);
+    } catch (error) {
+      if (unreadable(error)) return none;
+      throw error;
+    }
+    const inVault = (path: string | null): string | null => {
+      if (path === null) return null;
+      try {
+        return this.vault.resolve(path);
+      } catch (error) {
+        if (unreadable(error)) return null;
+        throw error;
+      }
+    };
+    return { memoryPath: inVault(beside.memory), sourcesPath: inVault(beside.sources) };
   }
 
   /**

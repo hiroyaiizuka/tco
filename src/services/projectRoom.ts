@@ -1,17 +1,17 @@
 /**
- * A project's AI room as the TaskChute plugin's ProjectInstructionsStore.createRoom
- * makes one (src/features/project/instructions/ProjectInstructionsStore.ts, the same
- * in 3.1.1 and 3.1.2): `<rooms root>/<name>/` with AGENTS.md, CLAUDE.md and
- * sources/, which the project note links to with `ai_instructions`. tco adds an
- * empty MEMORY.md, which the plugin does not read.
+ * A project's AI room and its texts, as the TaskChute plugin's ProjectInstructionsStore has them in PR #400 (LEV-580,
+ * commit a9d2606d; src/features/project/instructions/ProjectInstructionsStore.ts): `<rooms root>/<name>/` with
+ * AGENTS.md, CLAUDE.md, MEMORY.md and sources/, which the project note links to with `ai_instructions`. Which folder,
+ * and what is made in it, is roomPlan.ts.
  */
 import { processFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { PROJECT_INSTRUCTIONS_LINK_KEY } from './projectConfig.js';
+import { linkPathOf } from './roomFolder.js';
 
-/** CLAUDE.md only points Claude Code at AGENTS.md (ROOM_CLAUDE_CONTENT). */
-const ROOM_CLAUDE_CONTENT = '@AGENTS.md\n';
+/** CLAUDE.md only points Claude Code at AGENTS.md, so the rules live in one place. */
+export const ROOM_CLAUDE_CONTENT = '@AGENTS.md\n';
 
-/** Vault paths of a room and what is made in it. */
+/** Vault paths of a room and what is in it, as the disk spells them. */
 export interface ProjectRoom {
   path: string;
   agents: string;
@@ -26,39 +26,9 @@ export function roomName(projectBasename: string): string {
   return cleaned || 'Project';
 }
 
-/** The plugin's pickFreeFolderPath: `<root>/<name>`, else `<name> 2`, `<name> 3`, …. */
-export function pickFreeFolderPath(root: string, name: string, isTaken: (path: string) => boolean): string {
-  const prefix = root ? `${root}/` : '';
-  let candidate = `${prefix}${name}`;
-  for (let n = 2; isTaken(candidate); n += 1) {
-    candidate = `${prefix}${name} ${n}`;
-  }
-  return candidate;
-}
-
-/** The room the project note `projectBasename` gets under `root`; `isTaken` says whether anything is at a path. */
-export function projectRoom(root: string, projectBasename: string, isTaken: (path: string) => boolean): ProjectRoom {
-  const path = pickFreeFolderPath(root, roomName(projectBasename), isTaken);
-  return {
-    path,
-    agents: `${path}/AGENTS.md`,
-    claude: `${path}/CLAUDE.md`,
-    memory: `${path}/MEMORY.md`,
-    sources: `${path}/sources`,
-  };
-}
-
-/**
- * The room's files and what each starts with. AGENTS.md defaults to empty: the
- * plugin hands any text in it to every run of the project's tasks as instructions.
- */
-export function roomFiles(room: ProjectRoom, agentsContent = ''): Array<[path: string, content: string]> {
-  return [[room.agents, agentsContent], [room.claude, ROOM_CLAUDE_CONTENT], [room.memory, '']];
-}
-
-/** The wikilink written into a project note's `ai_instructions` for `room`. */
+/** The wikilink written into a project note's `ai_instructions` for `room`, as the plugin's link writes it. */
 export function roomLinkValue(room: ProjectRoom): string {
-  return `[[${room.agents.replace(/\.md$/, '')}]]`;
+  return `[[${linkPathOf(room.agents)}]]`;
 }
 
 /** The project note's text with `ai_instructions` pointing at the room's AGENTS.md, as createRoom sets it. */

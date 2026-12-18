@@ -16,6 +16,7 @@ interface ContextBody {
   goal: { path: string; name: string; source: 'task' | 'project' } | null;
   goalPath: GoalPathEntry[];
   instructions: { path: string; body: string } | null;
+  memory: { path: string; body: string } | null;
   recipe: { path: string } | null;
   warnings: unknown[];
 }
@@ -57,7 +58,7 @@ describe('tco context（LEV-467）', () => {
 
   /**
    * Four goals in a line (会社 > 講座 > 集客 > 広告), a project under 集客 with
-   * AI instructions in its room, a task whose own goal is 広告, one that
+   * AI instructions and a memory in its room, a task whose own goal is 広告, one that
    * inherits 集客 from the project, and an AI task with a recipe and nothing else.
    */
   function writeVault(): void {
@@ -83,6 +84,7 @@ describe('tco context（LEV-467）', () => {
       '',
     ].join('\n'));
     writeVaultFile('TaskChute/AI/Projects/Project - 配布/AGENTS.md', '\n日本語で答える。\n\nnpm に出す前に必ず聞く。\n');
+    writeVaultFile('TaskChute/AI/Projects/Project - 配布/MEMORY.md', '\n- 告知は火曜に出す\n');
 
     writeVaultFile('TaskChute/Task/広告を出す.md', [
       '---',
@@ -118,7 +120,7 @@ describe('tco context（LEV-467）', () => {
     return ['', `## ${index}. ${name}`, ...fields.flatMap(field => ['', field]), '', `ノート：${sandbox.path(note)}`];
   }
 
-  it('gives a task its own goal and the two above it, its project, and the instructions, as JSON', () => {
+  it('gives a task its own goal and the two above it, its project, the instructions and the memory, as JSON', () => {
     const { status, body } = sandbox.json<ContextBody>('context', 'tc-task-e2e-c1');
 
     expect(status).toBe(0);
@@ -133,12 +135,13 @@ describe('tco context（LEV-467）', () => {
         { name: '広告', purpose: '', successLine: '', notePath: 'TaskChute/Goals/Goal - 広告.md' },
       ],
       instructions: { path: 'TaskChute/AI/Projects/Project - 配布/AGENTS.md', body: '日本語で答える。\n\nnpm に出す前に必ず聞く。' },
+      memory: { path: 'TaskChute/AI/Projects/Project - 配布/MEMORY.md', body: '- 告知は火曜に出す' },
       recipe: null,
       warnings: [],
     });
   });
 
-  it('prints the goal path and the instructions the plugin puts ahead of the request with --format prompt', () => {
+  it('prints the goal path and the instructions the plugin puts ahead of the request with --format prompt, and not the memory', () => {
     const result = sandbox.run('context', 'tc-task-e2e-c1', '--format', 'prompt');
 
     expect(result.status).toBe(0);
@@ -177,6 +180,7 @@ describe('tco context（LEV-467）', () => {
       goal: null,
       goalPath: [],
       instructions: null,
+      memory: null,
       recipe: { path: 'TaskChute/Recipes/下書き.md' },
     });
 
@@ -192,6 +196,7 @@ describe('tco context（LEV-467）', () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('  goal path     会社を伸ばす > 講座を出す > 集客する (from the project)\n');
     expect(result.stdout).toContain('  instructions  TaskChute/AI/Projects/Project - 配布/AGENTS.md\n');
+    expect(result.stdout).toContain('  memory        TaskChute/AI/Projects/Project - 配布/MEMORY.md\n');
     expect(result.stdout).toContain('Add --format prompt for the goal path and instructions as the plugin words them for an AI run.');
   });
 
