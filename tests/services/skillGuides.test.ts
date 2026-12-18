@@ -145,7 +145,7 @@ describe('the bundled guides', () => {
 
     expect(sample).toMatch(/^---\nname: tco\ndescription: \S.*\n---\n/);
     expect(sample).toContain(`---\n<!-- tco-skill ${TCO_VERSION} -->\n`);
-    expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals']]);
+    expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals'], ['skills', 'get', 'import'], ['skills', 'get', 'calendar']]);
     expect(problemsInGuide(sample)).toEqual([]);
   });
 

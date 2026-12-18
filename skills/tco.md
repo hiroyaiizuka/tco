@@ -360,5 +360,6 @@ tco add "レポート提出" --date tomorrow --json
 - 各コマンドのオプションと意味は `tco <コマンド> --help`（例：`tco stop --help`）。
 - ゴールのあるタスクを進める時は `tco skills get goals`。
 - カレンダーの予定の取り込みは `tco skills get calendar`。
+- コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import`。
 - 手引きの一覧は `tco skills list`。
 - 失敗の `error` の文が分からない時は、打ったコマンドと `error` をそのまま本人に見せて聞きます。推測で別のコマンドを重ねて打ちません。
