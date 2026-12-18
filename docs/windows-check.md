@@ -208,7 +208,7 @@ tco add "テスト Git Bash"
 - `--dry-run` の後に下の「今日のタスクを表示」を選んでも、Obsidian の今日の一覧に何も増えない。
 - `--dry-run` を付けずに打った後、下の「今日のタスクを表示」を選ぶと、Obsidian の今日の一覧に `テスト PowerShell`・`テスト Git Bash` が出る。
 
-`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面が、日の記録ファイルの変化しか見ていないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面が、ログのフォルダの月の状態ファイル（`YYYY-MM-state.json`）の変化しか見ていないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
 
 ## 手順 7. `tco start` → `tco stop`（5 分）
 
@@ -276,7 +276,7 @@ tco show "title:改行 CRLF"
 確かめる所：
 
 - 1 回目の `tco show` がタスクを出し、`tco edit` が通る。
-- 見積が 15 分になったかは、2 回目の `tco show` の `estimate` が `15m` か、Obsidian でそのノートを開いてプロパティの `estimatedMinutes` が `15` かで見ます。TaskChute Plus 3.1.8 の今日の一覧には、見積を出す所がありません。
+- 見積が 15 分になったかは、2 回目の `tco show` の `estimate` が `15m` か、Obsidian でそのノートを開いてプロパティの `estimatedMinutes` が `15` かで見ます。TaskChute Plus の今日の一覧には、見積を出す所がありません（3.1.8 で確かめました）。
 
 ## 手順 9. Claude Code に頼む（15 分）
 

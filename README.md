@@ -112,7 +112,7 @@ Tasks for 2026-02-27 (3 tasks):
 
 ### 足したタスクや直した所が Obsidian の画面に出ない時
 
-Claude Code などが `tco add` で足したタスクや、`tco edit` で直した時刻・見積などは、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+Claude Code などが `tco add` で今日に足したタスクや、`tco edit` で直した時刻などは、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。ほかの日に足したタスクは、タブを閉じて開き直してから、その日を開くと出ます。
 
 ### Claude Code に使い方を教える
 
