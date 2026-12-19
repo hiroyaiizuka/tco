@@ -54,7 +54,7 @@ Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら先に知らせてください。`git clone` と `npm link` で入れた tco なら、先に `npm rm -g tco` を打って外します（残っていると、手順 2 の `npm install -g` が `EEXIST` で止まります）。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら、何も外さずに先に知らせてください（`git clone` と `npm link` で入れた tco が残っていると、手順 2 の `npm install -g` が `EEXIST` で止まることがあります）。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
@@ -83,13 +83,14 @@ Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 
 ## 手順 2. tco を入れる（8 分）
 
-受講生と同じく、npm から入れます。版は `@` の後ろで決めます（依頼に別の版が書いてあれば、`0.1.0` をその版に変えて打ちます）。
+受講生と同じく、npm から入れます。版は `@` の後ろで決めます（依頼に別の版が書いてあれば、`0.1.0` をその版に変えて打ちます）。受講生は版を付けずに `npm install -g @hiroyaiizuka/tco` と打つので、その時に入る版を、最初の `npm view` で見ます。
 
 まだ npm に出していない版を確かめる時だけ、依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取ります。「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、下の 2 つの `npm install -g @hiroyaiizuka/tco@0.1.0` の代わりに、`cd ~/Downloads` の後で `npm install -g ./<tgz の名前>` を打ちます。
 
 PowerShell：
 
 ```powershell
+npm view @hiroyaiizuka/tco version
 npm install -g @hiroyaiizuka/tco@0.1.0
 tco --version
 tco --help
@@ -116,7 +117,7 @@ where tco
 
 確かめる所：
 
-- `tco --version` が依頼に書いた版（`0.1.0` など）、`tco --help` が `Usage: tco` で始まる説明を出す。
+- `npm view` と `tco --version` が依頼に書いた版（`0.1.0` など）、`tco --help` が `Usage: tco` で始まる説明を出す。
 - PowerShell の `(Get-Command tco).Source` が `...\npm\tco.ps1` か `...\npm\tco.cmd` か（書き写す）。
 - 手順 1 で `npm -v` が止まった人は、PowerShell をもう 1 つ開き、`Set-ExecutionPolicy` を打たずに `tco --version` と `tco.cmd --version` を打ちます。`tco --version` が「スクリプトの実行が無効」で止まるか、`tco.cmd --version` が依頼に書いた版を出すかを書きます。
 
@@ -360,6 +361,7 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 | コンソールの文字コード（`OutputEncoding`） | |
 | 実行ポリシー（`Get-ExecutionPolicy -List` の `CurrentUser` と `LocalMachine`） | |
 | Node.js の版（`node -v`）・npm の版（`npm -v`） | |
+| 入れた tco の版（手順 2 の `tco --version`）と入れ方（npm か tgz か。tgz なら `Get-FileHash` の `Hash`） | |
 | Git for Windows の版（Git Bash で `git --version`） | |
 | Claude Code の版（`claude --version`） | |
 | ユーザー名に日本語・空白があるか | |
