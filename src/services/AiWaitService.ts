@@ -68,7 +68,7 @@ interface WaitDeps {
   runLedgerService: Pick<RunLedgerService, 'read'>;
   clock?: WaitClock;
   /** Where the notes that tco still waits go: a line each. */
-  note?: (line: string) => void;
+  note: (line: string) => void;
 }
 
 /** Why a ledger read is of no use, or null when it is read. */
@@ -161,12 +161,10 @@ class RunLogs {
 /** Waits, reading only, until the runs of AI tasks end (LEV-483). Writes nothing and takes no lock. */
 export class AiWaitService {
   private readonly clock: WaitClock;
-  private readonly note: (line: string) => void;
   private readonly runLogs: RunLogs;
 
   constructor(private readonly deps: WaitDeps) {
     this.clock = deps.clock ?? systemClock;
-    this.note = deps.note ?? (line => console.error(line));
     this.runLogs = new RunLogs(deps.vault, deps.aiRunLogService);
   }
 
@@ -212,7 +210,7 @@ export class AiWaitService {
       }
       if (now - noted >= NOTE_EVERY_MS) {
         noted = now;
-        this.note(`tco ai wait: ${ended.length} of ${shown.length} runs done, ${spoken(now - startedAt)} of ${request.timeoutText}`);
+        this.deps.note(`tco ai wait: ${ended.length} of ${shown.length} runs done, ${spoken(now - startedAt)} of ${request.timeoutText}`);
       }
       // The last look is at the deadline: a run that ends just then is not missed.
       await this.clock.sleep(Math.min(LOOK_EVERY_MS, deadline - now));

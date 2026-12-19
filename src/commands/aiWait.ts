@@ -57,7 +57,7 @@ export async function aiWaitCommand(
     for (const selector of selectors) parseTaskSelector(selector);
 
     const tasks = await tasksOf(services, selectors, now);
-    const wait = new AiWaitService({ ...services, ...deps });
+    const wait = new AiWaitService({ ...services, clock: deps.clock, note: deps.note ?? (line => console.error(line)) });
     const result = await wait.wait({
       tasks,
       runId: options.run,
