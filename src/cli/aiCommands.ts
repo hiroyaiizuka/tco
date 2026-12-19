@@ -114,7 +114,7 @@ export function registerAiCommands(
     .description('Close finished AI run tabs in Obsidian (as pressing × on finished tabs)')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
     .option('--run <runId>', 'Specific finished AI runId to close (mutually exclusive with <taskId>)')
-    .option('--scope <scope>', 'When no taskId/runId is given: task (default: runs with a task and the shells split beside them, goal/project sessions included once the plugin records them as tasks) or all (also standalone shell terminals and sessions without a task)', 'task');
+    .option('--scope <scope>', 'When no taskId/runId is given: task (default: runs with a task and the tabs opened beside them, goal/project sessions included once the plugin records them as tasks) or all (also standalone shell terminals and sessions without a task)', 'task');
   aiClose.action(async (taskId: string | undefined, cmdOpts: { run?: string; scope?: string }) => {
     await withWritingServices(program, async (services, { json }) => {
       await aiCloseCommand(services, taskId, { json, ...cmdOpts, help: aiClose.helpInformation() });
