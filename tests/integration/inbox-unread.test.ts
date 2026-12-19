@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { writeFile } from 'node:fs/promises';
+import { ConfigService } from '../../src/services/ConfigService';
 import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 
@@ -115,6 +116,34 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       expect(tasks).toContainEqual([OTHER, 'done']);
       expect(tasks).toContainEqual([DAILY, 'idle']);
     });
+
+    it('lets the same tco stop run again after it was cut short while adding its line, and loses nothing', async () => {
+      await box.write(INBOX, whole);
+      expect((await box.start(OTHER, at(DAY, '10:00:00'))).exitCode).toBeUndefined();
+      const appendFile = VaultService.prototype.appendFile;
+      let added = '';
+      jest.spyOn(VaultService.prototype, 'appendFile').mockImplementationOnce(async function (this: VaultService, path: string, content: string) {
+        added = content.slice(0, 100);
+        await appendFile.call(this, path, added);
+        throw new Error('tco stopped while it added the line');
+      });
+
+      expect((await box.stop(OTHER, at(DAY, '10:30:00'))).exitCode).toBe(1);
+      expect(await list(DAY)).toEqual(failed(
+        `Execution log inbox cannot be read: ${INBOX} (the last line is cut short: ${parseError(added)})`,
+      ));
+      expect((await box.stop(OTHER, at(DAY, '10:30:00'))).exitCode).toBeUndefined();
+      const tasks = rows((await list(DAY)).body.tasks);
+      expect(tasks).toContainEqual([OTHER, 'done']);
+      expect(tasks).toContainEqual([DAILY, 'done']);
+    });
+
+    it('still duplicates, a read that passes over the cut line', async () => {
+      const run = await box.duplicate(DAILY, NOW);
+
+      expect(run.exitCode).toBeUndefined();
+      expect(run.body).toEqual(expect.objectContaining({ success: true, action: 'duplicate', taskId: DAILY, date: DAY }));
+    });
   });
 
   describe('when ~/.tcorc does not say which inbox is tco\'s', () => {
@@ -137,6 +166,28 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
 
       expect(await list(DAY)).toEqual(failed(
         `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64).)${keepIt}`,
+      ));
+    });
+
+    it('reads ~/.tcorc again when it was caught while tco wrote it over', async () => {
+      await writeFile(tcorc(), '', 'utf-8');
+      const loadDeviceId = ConfigService.prototype.loadDeviceId;
+      jest.spyOn(ConfigService.prototype, 'loadDeviceId').mockImplementationOnce(async function (this: ConfigService) {
+        try {
+          return await loadDeviceId.call(this);
+        } finally {
+          await box.writeTcorc({ vaultPath: '/v', deviceId: DEVICE });
+        }
+      });
+
+      expect(rows((await list(DAY)).body.tasks)).toContainEqual([DAILY, 'done']);
+    });
+
+    it('stops when ~/.tcorc is still empty when read again', async () => {
+      await writeFile(tcorc(), '', 'utf-8');
+
+      expect(await list(DAY)).toEqual(failed(
+        `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. Fix or remove it, then retry.)${keepIt}`,
       ));
     });
 

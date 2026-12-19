@@ -399,7 +399,12 @@ describe('tco doctor', () => {
 
     const { body } = await doctor();
 
-    expect(checks(body)['device-id']).toBe(false);
+    expect((body.checks as Check[]).find(c => c.id === 'device-id')).toEqual({
+      id: 'device-id',
+      ok: false,
+      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ` +
+        'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.',
+    });
     expect((body.device as Record<string, unknown>).deviceId).toBeNull();
   });
 

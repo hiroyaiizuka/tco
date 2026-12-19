@@ -7,7 +7,7 @@ import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
-import { isValidDeviceId, type ConfigService } from './ConfigService.js';
+import { isValidDeviceId, KEEP_BROKEN_TCORC, type ConfigService } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
 import { isMissing } from '../utils/unreadable.js';
 
@@ -297,18 +297,20 @@ export class ExecutionLogService {
     return typeof cursor === 'number' && Number.isInteger(cursor) && cursor > 0 ? cursor : 0;
   }
 
-  /** tco's device id, null when none was issued yet; a broken ~/.tcorc hides tco's inbox unless the read is strict. */
+  /**
+   * tco's device id, null when none was issued yet. A broken ~/.tcorc hides tco's inbox unless the read is strict;
+   * then it is read once more after a moment, as tco may be writing it over in place (`tco init`, a first deviceId).
+   */
   private async deviceId(strict: boolean): Promise<string | null> {
-    try {
-      return await this.config.loadDeviceId();
-    } catch (err) {
-      if (!strict) return null;
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new TcoError(
-        'io_error',
-        `Execution log inbox cannot be read: ${this.config.configPath} (${reason}) It holds the deviceId of tco's inbox: fix it rather than removing it or running tco init.`,
-      );
-    }
+    const load = (): Promise<{ deviceId: string | null } | { error: unknown }> =>
+      this.config.loadDeviceId().then(deviceId => ({ deviceId }), (error: unknown) => ({ error }));
+    const first = await load();
+    if ('deviceId' in first) return first.deviceId;
+    if (!strict) return null;
+    const second = await wait(REREAD_DELAY_MS).then(load);
+    if ('deviceId' in second) return second.deviceId;
+    const reason = second.error instanceof Error ? second.error.message : String(second.error);
+    throw new TcoError('io_error', `Execution log inbox cannot be read: ${this.config.configPath} (${reason}) ${KEEP_BROKEN_TCORC}`);
   }
 
   /**

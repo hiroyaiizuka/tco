@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { ConfigService, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
+import { ConfigService, KEEP_BROKEN_TCORC, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import type { VaultService } from './VaultService.js';
 import { PlannedVaultService } from './PlannedVaultService.js';
 import { PLANNED_DEVICE_ID, WritePlan, displayPlannedPath } from '../utils/writePlan.js';
@@ -121,7 +121,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
       : `No deviceId in ${configService.configPath} yet; the first start/stop/comment/reset creates one`);
   } catch (err) {
     configError = errorMessage(err);
-    check('device-id', false, configError);
+    check('device-id', false, `${configError} ${KEEP_BROKEN_TCORC}`);
   }
   const readonlyValue = options.readonlyEnv;
   const readonly = isReadonlyEnv({ TCO_READONLY: readonlyValue });
