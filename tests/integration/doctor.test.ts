@@ -148,6 +148,28 @@ describe('tco doctor', () => {
     expect(checks(body)).toEqual(expect.objectContaining({ 'device-id': true, 'inbox': true }));
   });
 
+  it('flags this device\'s inbox whose last line is cut short, as tco list does (LEV-626)', async () => {
+    const cut = '{"op":"ups';
+    await sandbox.writeTcorc({ deviceId: DEVICE });
+    await sandbox.write(`${LOG}/inbox/${DEVICE}/2026-02.jsonl`, `{"op":"upsert"}\n${cut}`);
+    const reason = ((): string => {
+      try {
+        JSON.parse(cut);
+        return 'parsed';
+      } catch (err) {
+        return (err as Error).message;
+      }
+    })();
+
+    const { body } = await doctor();
+
+    expect(body.device).toEqual({ deviceId: DEVICE, inbox: null });
+    expect((body.checks as Check[]).find(c => c.id === 'inbox')).toEqual({
+      id: 'inbox', ok: false,
+      message: `Execution log inbox cannot be read: ${LOG}/inbox/${DEVICE}/2026-02.jsonl (the last line is cut short: ${reason})`,
+    });
+  });
+
   it('flags a missing plugin, and still exits 0', async () => {
     await rm(sandbox.path('.obsidian/plugins'), { recursive: true });
 
@@ -377,7 +399,12 @@ describe('tco doctor', () => {
 
     const { body } = await doctor();
 
-    expect(checks(body)['device-id']).toBe(false);
+    expect((body.checks as Check[]).find(c => c.id === 'device-id')).toEqual({
+      id: 'device-id',
+      ok: false,
+      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ` +
+        'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.',
+    });
     expect((body.device as Record<string, unknown>).deviceId).toBeNull();
   });
 

@@ -138,10 +138,13 @@ describe('title:<name> while the execution log is there but cannot be read (LEV-
     expect(await box.show(TITLE, NOW)).toMatchObject(shown(DUE) as object);
   });
 
-  it('counts the line of its own inbox that can be read, and passes over one that is not JSON', async () => {
+  it('counts the line of its own inbox that can be read, passes over one that is not JSON, and stops when that is the last', async () => {
     await box.remove('TaskChute/Task/Done.md');
-    await box.write(inboxOf(DAY), 'not JSON\n');
+    await box.write(inboxOf(DAY), 'not JSON\n{}\n');
     expect(await box.show(TITLE, NOW)).toMatchObject(shown(DUE) as object);
+
+    await box.write(inboxOf(DAY), 'not JSON\n');
+    expect(await box.show(TITLE, NOW)).toEqual(refused(inboxOf(DAY)));
 
     await box.write(inboxOf(DAY), `not JSON\n${JSON.stringify({ op: 'upsert', dateKey: DAY, entryId: 'e', deviceId: DEVICE, recordedAt: `${DAY}T00:30:00.000Z`, payload: done(DAY) })}\n`);
     expect(await box.show(TITLE, NOW)).toMatchObject({ exitCode: 1, body: { code: 'ambiguous' } });

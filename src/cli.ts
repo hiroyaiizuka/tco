@@ -131,8 +131,8 @@ export async function createServices(vaultPath: string, plan: WritePlan | null =
   const frontmatterService = new FrontmatterService(vault);
   const dayStateService = new DayStateService(vault, pathService);
   const runningTaskService = new RunningTaskService(vault, pathService);
-  // Reading the list never issues a device id; a broken ~/.tcorc only hides tco's unfolded inbox lines.
-  const executionLogService = new ExecutionLogService(vault, pathService, () => configService.loadDeviceId().catch(() => null));
+  // Reading the list never issues a device id.
+  const executionLogService = new ExecutionLogService(vault, pathService, configService);
   const taskLoaderService = new TaskLoaderService(
     vault, pathService, frontmatterService, dayStateService, settingsService, executionLogService, runningTaskService,
   );
