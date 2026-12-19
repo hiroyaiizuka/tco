@@ -304,7 +304,10 @@ export class ExecutionLogService {
     } catch (err) {
       if (!strict) return null;
       const reason = err instanceof Error ? err.message : String(err);
-      throw new TcoError('io_error', `Execution log inbox cannot be read: ${this.config.configPath} (${reason})`);
+      throw new TcoError(
+        'io_error',
+        `Execution log inbox cannot be read: ${this.config.configPath} (${reason}) It holds the deviceId of tco's inbox: fix it rather than removing it or running tco init.`,
+      );
     }
   }
 

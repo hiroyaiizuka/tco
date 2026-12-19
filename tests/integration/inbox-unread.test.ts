@@ -119,10 +119,11 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
 
   describe('when ~/.tcorc does not say which inbox is tco\'s', () => {
     const tcorc = (): string => join(box.home, '.tcorc');
+    const keepIt = ' It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.';
 
     it('stops tco list, today and start instead of showing the run as not done, and writes nothing', async () => {
       await writeFile(tcorc(), '{', 'utf-8');
-      const error = `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. Fix or remove it, then retry.)`;
+      const error = `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. Fix or remove it, then retry.)${keepIt}`;
       const before = await box.files();
 
       expect(await list(DAY)).toEqual(failed(error));
@@ -135,7 +136,7 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       await box.writeTcorc({ vaultPath: '/v', deviceId: '../x' });
 
       expect(await list(DAY)).toEqual(failed(
-        `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64).)`,
+        `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64).)${keepIt}`,
       ));
     });
 
