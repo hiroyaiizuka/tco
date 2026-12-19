@@ -76,6 +76,11 @@ function walk(words: string[]): { spec: CommandSpec; problems: string[] } {
   let atCommand = true;
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
+    if (word === '--') {
+      if (atCommand && spec.subcommands.size > 0) problems.push(`${spec.path}: -- before a command`);
+      problems.push(...words.slice(i + 1).filter(after => spec.options.has(after.split('=')[0])).map(after => `${spec.path}: option ${after} after --`));
+      break;
+    }
     if (word.startsWith('-') && word !== '-') {
       const flag = word.split('=')[0];
       const takesValue = spec.options.get(flag);
@@ -145,7 +150,7 @@ describe('the bundled guides', () => {
 
     expect(sample).toMatch(/^---\nname: tco\ndescription: \S.*\n---\n/);
     expect(sample).toContain(`---\n<!-- tco-skill ${TCO_VERSION} -->\n`);
-    expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals']]);
+    expect(codeIn(sample).flatMap(invocationsIn)).toEqual([['skills', 'get', 'tco'], ['skills', 'get', 'goals'], ['skills', 'get', 'import'], ['skills', 'get', 'calendar']]);
     expect(problemsInGuide(sample)).toEqual([]);
   });
 
@@ -191,6 +196,14 @@ describe('the guide check', () => {
       '`tco skills get tco`',
       '```sh\n# tco nonsense in a comment\ntco ai logs --limit=5\n```',
     ].join('\n'))).toEqual([]);
+  });
+
+  it('reads a word after -- as a value, and finds an option of the command written after --', () => {
+    expect(problemsInGuide('`tco add --date 2026-12-18 --json -- \'-x\'`')).toEqual([]);
+    expect(problemsInGuide('`tco add --date 2026-12-18 --json -- -1日`')).toEqual([]);
+    expect(problemsInGuide('`tco add --date 2026-12-18 -- \'-x\' --dry-run`')).toEqual(['tco add: option --dry-run after --']);
+    expect(problemsInGuide('`tco add --colour -- \'-x\'`')).toEqual(['tco add: no option --colour']);
+    expect(problemsInGuide('`tco project -- show \'-x\'`')).toEqual(['tco project: -- before a command']);
   });
 
   it('skips words that only contain tco', () => {
