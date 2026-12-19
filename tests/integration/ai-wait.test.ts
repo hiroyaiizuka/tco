@@ -259,6 +259,13 @@ describe('tco ai wait (LEV-483)', () => {
         `The run ledger was last written at ${quietSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`);
     });
 
+    it('says nothing of a quiet ledger when the run open is not in it, as one on another computer', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() - 600_000).toISOString(), []));
+
+      expect((await wait([TASK], { run: RUN, timeout: '0.05' })).body.error)
+        .toBe('Timed out after 0.05m: 1 of 1 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
+    });
+
     it('counts the time it waited to tell a ledger quiet, not the time it began alone', async () => {
       const quietSince = new Date(NOW.getTime() - 150_000).toISOString();
       placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
