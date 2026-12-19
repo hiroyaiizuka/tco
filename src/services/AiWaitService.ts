@@ -2,9 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService } from './AiRunLogService.js';
-import { aiReportPath, isReportRunId, readAiReport } from './aiRunReport.js';
+import { aiReportFromBytes, aiReportPath, isReportRunId } from './aiRunReport.js';
 import type { RunLedgerReading, RunLedgerService } from './RunLedgerService.js';
-import { pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type WaitRun, type WaitTarget } from './aiWaitSettle.js';
+import {
+  pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
+} from './aiWaitSettle.js';
 import type { RunNote } from './aiRunOwner.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -86,21 +88,24 @@ class RunLogs {
   constructor(private readonly vault: VaultService, private readonly logs: AiRunLogService) {}
 
   /** The logs with these run_ids, and the notes and month folders that could not be read on this look. */
-  async withRunIds(runIds: ReadonlySet<string>): Promise<{ found: AiRunLogEntry[]; unread: string[] }> {
+  async withRunIds(runIds: ReadonlySet<string>): Promise<{ found: AiRunLogEntry[]; unread: UnreadLog[] }> {
     const found: AiRunLogEntry[] = [];
-    const unread: string[] = [];
+    const unread: UnreadLog[] = [];
     const seen = new Set<string>();
     const logsPath = this.logs.logsPath;
-    const months = await monthFolders(this.vault, logsPath).catch(() => []);
+    const months = await monthFolders(this.vault, logsPath).catch(() => {
+      unread.push({ path: logsPath, month: null });
+      return [];
+    });
     for (const month of months) {
       const files = await monthLogFiles(this.vault, logsPath, month).catch(() => {
-        unread.push(`${logsPath}/${month}`);
+        unread.push({ path: `${logsPath}/${month}`, month });
         return [];
       });
       for (const logPath of files) {
         seen.add(logPath);
         const entry = await this.entryAt(logPath);
-        if (entry === 'unread') unread.push(logPath);
+        if (entry === 'unread') unread.push({ path: logPath, month });
         else if (entry !== null && entry.runId !== null && runIds.has(entry.runId)) found.push(entry);
       }
     }
@@ -113,9 +118,10 @@ class RunLogs {
     try {
       const { mtime, size } = await this.vault.stat(logPath);
       stamp = `${mtime}:${size}`;
-    } catch {
+    } catch (err) {
       this.known.delete(logPath);
-      return null;
+      // Gone since the folder was listed, or not to be read now.
+      return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unread';
     }
     const known = this.known.get(logPath);
     if (known?.stamp === stamp) return known.entry;
@@ -258,9 +264,15 @@ export class AiWaitService {
   private async reportOf(runId: string): Promise<ReportLook> {
     if (!isReportRunId(runId)) return { kind: 'none' };
     const path = aiReportPath(this.deps.pathService.getAiLogsPath(), runId);
+    let bytes: Buffer;
     try {
-      const report = await readAiReport(this.deps.vault, path);
-      return report === null ? { kind: 'none' } : { kind: 'read', path, report };
+      bytes = await this.deps.vault.readFileBytes(path);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+      return { kind: 'held', path, why: err instanceof Error ? err.message : String(err) };
+    }
+    try {
+      return { kind: 'read', path, report: aiReportFromBytes(bytes, path) };
     } catch (err) {
       return { kind: 'unreadable', why: (err as Error).message };
     }

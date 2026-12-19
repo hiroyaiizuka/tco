@@ -535,6 +535,63 @@ describe('tco ai wait (LEV-483)', () => {
       expect(clock.sleeps).toEqual([1000]);
     });
 
+    const service = (services: Awaited<ReturnType<typeof box.services>>) => new AiWaitService({ ...services, clock, note: line => notes.push(line) })
+      .wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+      });
+
+    it('waits a look on while the Logs folder cannot be listed, then takes the cost of the run the ledger says was saved', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      const list = services.vault.listFolders.bind(services.vault);
+      jest.spyOn(services.vault, 'listFolders')
+        .mockImplementationOnce(() => Promise.reject(new Error('EBUSY: resource busy or locked')))
+        .mockImplementation(list);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('waits a look on while a log cannot be looked at, then takes its cost', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      const stat = services.vault.stat.bind(services.vault);
+      jest.spyOn(services.vault, 'stat')
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })))
+        .mockImplementation(stat);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('waits a look on for the report of an ended run another program holds, then gives what it reported', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      const read = services.vault.readFileBytes.bind(services.vault);
+      jest.spyOn(services.vault, 'readFileBytes')
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
+        .mockImplementation(read);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
     it('reads a log it cannot take once while it stays as it is', async () => {
       const services = await box.services();
       await box.write(`${MONTH}/broken.md`, '---\nstatus: succeeded\n---\n');
@@ -572,6 +629,15 @@ describe('tco ai wait (LEV-483)', () => {
       ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), cliEndedAt: time('01:05:30') });
 
       expect((await text({ run: RUN })).stdout.split('\n')[0]).toBe(`digest (${RUN}): its CLI ended, 330s`);
+    });
+
+    it('prints no control character of an error that is no TcoError', async () => {
+      ledger();
+      const services = await box.services();
+      jest.spyOn(services.vault, 'listFolders').mockRejectedValue(new Error('EIO: i/o error, scandir TaskChute/AI/Logs/\u001b]0;x\u0007'));
+      const run = await box.text(() => aiWaitCommand(services, [TASK], { json: false, timeout: '0.01' }, { clock }, NOW));
+
+      expect(run.stderr).toBe('Error: EIO: i/o error, scandir TaskChute/AI/Logs/]0;x');
     });
 
     it('prints no control character a ledger holds', async () => {

@@ -62,14 +62,23 @@ export type LedgerLook =
 export type ReportLook =
   | { kind: 'none' } |
   { kind: 'read'; path: string; report: AiRunReport } |
-  { kind: 'unreadable'; why: string };
+  /** There, but not a report tco reads. */
+  { kind: 'unreadable'; why: string } |
+  /** There, but the file could not be read on this look (another program may hold it). */
+  { kind: 'held'; path: string; why: string };
+
+/** A log note, or a folder of them, tco could not read on a look; `month` is its YYYY-MM folder, null for the Logs folder. */
+export interface UnreadLog {
+  path: string;
+  month: string | null;
+}
 
 /** One read of what tells of the run: `logs` are those with its run_id, of any task. */
 export interface RunLook {
   ledger: LedgerLook;
   logs: readonly AiRunLogEntry[];
-  /** The log notes, or month folders, tco could not read on this look: one may be the log of this run. */
-  unread: readonly string[];
+  /** What of the logs tco could not read on this look: one may be the log of this run. */
+  unread: readonly UnreadLog[];
   report: ReportLook;
 }
 
@@ -110,6 +119,7 @@ function reportOf(look: ReportLook, target: WaitTarget): { report: AiRunReport |
   switch (look.kind) {
     case 'none': return { report: null, fault: null };
     case 'unreadable': return { report: null, fault: look.why };
+    case 'held': return { report: null, fault: `tco could not read ${look.path} (${look.why}): it reads again on the next look.` };
     case 'read': {
       const { report, path } = look;
       if (report.taskId === target.taskId && report.runId === target.runId) return { report, fault: null };
@@ -166,13 +176,29 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
   if (fault !== null) {
     warnings.push({ code: 'report-unreadable', message: `The report of this run was left out: ${fault}` });
   }
-  return listed === null
+  const state = listed === null
     ? settleUnlisted(target, look.ledger, listedElsewhere, log, report, warnings)
-    : settleListed(target, look, listed, log, report, warnings);
+    : settleListed(target, look, listed, { log, stray }, report, warnings);
+  // An ended run is not given without its report while the report may only be held a moment.
+  return state.kind === 'done' && look.report.kind === 'held' ? { kind: 'waiting', run: { ...state.run, done: false } } : state;
 }
 
-function settleListed(target: WaitTarget, { ledger, unread }: RunLook, listed: LedgerRun, log: AiRunLogEntry | null, report: AiRunReport | null,
-  warnings: WaitWarning[]): Settled {
+/**
+ * Whether the log of a run that started at `startedAt` may be in what could not be read. The plugin puts a log in the
+ * folder of the month the run started, by its own time zone: that month by UTC, or the one before or after.
+ */
+function mayHoldLog({ month }: UnreadLog, startedAt: string | null): boolean {
+  const start = timeOf(startedAt);
+  if (month === null || Number.isNaN(start)) return true;
+  const [year, monthOfYear] = month.split('-').map(Number);
+  const startDate = new Date(start);
+  return Math.abs(year * 12 + monthOfYear - (startDate.getUTCFullYear() * 12 + startDate.getUTCMonth() + 1)) <= 1;
+}
+
+function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { log, stray }: ReturnType<typeof ownLogOf>,
+  report: AiRunReport | null, warnings: WaitWarning[]): Settled {
+  const { ledger } = look;
+  const unread = look.unread.filter(one => mayHoldLog(one, listed.startedAt)).map(({ path }) => path);
   const processEnded = listed.endedAt !== null;
   const waiting = (): Settled => ({ kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } });
   // A log being saved, or in a state this tco does not know, is no end yet.
@@ -193,7 +219,9 @@ function settleListed(target: WaitTarget, { ledger, unread }: RunLook, listed: L
         code: 'log-unavailable',
         message: listed.log === 'failed'
           ? 'The plugin could not save the log of this run: its cost and exit code are not known.'
-          : `The run ledger says the log of this run was saved, yet no log in the vault has run_id ${target.runId}: its cost and exit code are not known.`,
+          : `The run ledger says the log of this run was saved, yet ${stray === null
+            ? `no log in the vault has run_id ${target.runId}`
+            : `its log ${stray.run.logPath} is of ${stray.claim.by === 'taskId' ? stray.claim.taskId : 'another task'}`}: its cost and exit code are not known.`,
       });
     } else if (!processEnded && log === null) {
       // The plugin writes the log as the CLI ends, after the ledger says so; the ledger keeps no word of that log.

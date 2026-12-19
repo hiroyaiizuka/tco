@@ -7,7 +7,7 @@ import { isAiTask } from '../utils/aiTask.js';
 import { formatOutput } from '../utils/output.js';
 import { printable, truncate } from '../utils/table.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
-import { failCommand, TcoError } from '../utils/tcoError.js';
+import { classifyError, failCommand, TcoError } from '../utils/tcoError.js';
 
 export interface AiWaitOptions {
   json: boolean;
@@ -74,12 +74,11 @@ export async function aiWaitCommand(
     console.log(printable(runLines(result.runs)));
   } catch (err) {
     // The messages carry ids and paths read from the ledger, logs and reports: no control character reaches a terminal.
+    const runs = err instanceof TcoError && Array.isArray(err.details?.runs) ? `\n${runLines(err.details.runs as WaitRun[])}` : '';
     failCommand(err, {
       json: options.json,
       help: options.help,
-      ...(err instanceof TcoError
-        ? { humanMessage: printable(`Error: ${err.message}${Array.isArray(err.details?.runs) ? `\n${runLines(err.details.runs as WaitRun[])}` : ''}`) }
-        : {}),
+      humanMessage: printable(`Error: ${classifyError(err).message}${runs}`),
     });
   }
 }

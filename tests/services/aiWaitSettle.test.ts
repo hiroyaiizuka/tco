@@ -1,6 +1,8 @@
 import type { AiRunLogEntry } from '../../src/services/AiRunLogService';
 import type { LedgerRun } from '../../src/services/RunLedgerService';
-import { pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type Settled, type WaitRun, type WaitTarget } from '../../src/services/aiWaitSettle';
+import {
+  pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type Settled, type UnreadLog, type WaitRun, type WaitTarget,
+} from '../../src/services/aiWaitSettle';
 
 /** Rows of LEV-538 3 (the table of scenes), as the owner settled them for tco ai wait on 2026-12-18 (LEV-483). */
 
@@ -45,7 +47,7 @@ const report = (outcome: 'succeeded' | 'failed', more: { taskId?: string; runId?
   path: `TaskChute/AI/Logs/${A}.report.json`,
   report: { taskId: more.taskId ?? TASK, runId: more.runId ?? A, outcome, summary: '受信箱の 12 件を 3 つに分けた', artifacts: ['Notes/Inbox.md'], reportedAt: T1 },
 });
-const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: string[] = []): RunLook =>
+const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: UnreadLog[] = []): RunLook =>
   ({ ledger: ledgerLook, logs, unread, report: reportLook });
 
 const waitingRun = {
@@ -129,7 +131,7 @@ describe('settle: the usual course', () => {
   });
 
   it('waits on, with log-unavailable, while a log tco could not read may be the one the ledger says was saved', () => {
-    expect(settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [`${LOG}`, 'TaskChute/AI/Logs/2026-11']))).toEqual({
+    expect(settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [{ path: LOG, month: '2026-12' }, { path: 'TaskChute/AI/Logs/2026-11', month: '2026-11' }]))).toEqual({
       kind: 'waiting',
       run: {
         ...waitingRun, status: 'succeeded', endedAt: T1, durationSec: 216,
@@ -141,10 +143,40 @@ describe('settle: the usual course', () => {
     });
   });
 
-  it('does not take the log of another task with the run_id for its own', () => {
+  it('waits on, with log-unavailable, while the Logs folder itself could not be listed', () => {
+    const settled = settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [{ path: 'TaskChute/AI/Logs', month: null }]));
+
+    expect(settled.kind).toBe('waiting');
+    expect(runOf(settled).warnings).toEqual([{
+      code: 'log-unavailable',
+      message: 'The run ledger says the log of this run was saved, yet tco could not read TaskChute/AI/Logs (another program may hold it): it reads again on the next look.',
+    }]);
+  });
+
+  it('does not wait on a note it could not read in a month the log of this run cannot be in', () => {
+    const settled = settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [{ path: 'TaskChute/AI/Logs/2026-10/old.md', month: '2026-10' }]));
+
+    expect(settled.kind).toBe('done');
+    expect(runOf(settled).warnings).toEqual([{
+      code: 'log-unavailable',
+      message: `The run ledger says the log of this run was saved, yet no log in the vault has run_id ${A}: its cost and exit code are not known.`,
+    }]);
+  });
+
+  it('waits on a note it could not read in the month after the start, which the time zone of the plugin may have put the log in', () => {
+    const settled = settle(target, look(ledger(ended('succeeded', 'saved')), [], { kind: 'none' }, [{ path: 'TaskChute/AI/Logs/2027-01/a.md', month: '2027-01' }]));
+
+    expect(settled.kind).toBe('waiting');
+  });
+
+  it('does not take the log of another task with the run_id for its own, and names it', () => {
     const settled = settle(target, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded', { taskId: 'tc-task-other' })]));
 
-    expect(runOf(settled)).toMatchObject({ done: true, costUsd: null, warnings: [{ code: 'log-unavailable' }] });
+    expect(runOf(settled)).toMatchObject({ done: true, costUsd: null });
+    expect(runOf(settled).warnings).toEqual([{
+      code: 'log-unavailable',
+      message: `The run ledger says the log of this run was saved, yet its log ${LOG} is of tc-task-other: its cost and exit code are not known.`,
+    }]);
   });
 });
 
@@ -361,6 +393,21 @@ describe('settle: whose run it is, and its report', () => {
     expect(settle(target, look(ledger(run()), [], { kind: 'unreadable', why: 'it is not UTF-8 text' }))).toEqual({
       kind: 'waiting',
       run: { ...waitingRun, warnings: [{ code: 'report-unreadable', message: 'The report of this run was left out: it is not UTF-8 text' }] },
+    });
+  });
+
+  it('waits on for the report of an ended run while the report file cannot be read a moment', () => {
+    const held: ReportLook = { kind: 'held', path: `TaskChute/AI/Logs/${A}.report.json`, why: 'EBUSY: resource busy or locked' };
+
+    expect(settle(target, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded')], held))).toEqual({
+      kind: 'waiting',
+      run: {
+        ...loggedRun('succeeded'), outcome: null, summary: null, artifacts: [], done: false,
+        warnings: [{
+          code: 'report-unreadable',
+          message: `The report of this run was left out: tco could not read TaskChute/AI/Logs/${A}.report.json (EBUSY: resource busy or locked): it reads again on the next look.`,
+        }],
+      },
     });
   });
 
