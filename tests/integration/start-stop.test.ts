@@ -276,8 +276,8 @@ describe('tco start / stop', () => {
     it('starts a fresh line when the last inbox line was cut short', async () => {
       await box.writeTcorc({ vaultPath: '/v', deviceId: 'tc-dev-tco-fixed' });
       const inbox = `${LOG}/inbox/tc-dev-tco-fixed/2026-02.jsonl`;
-      await box.write(inbox, '{"cut":');
       await box.start(DAILY, at(DAY, '09:00:00'));
+      await box.write(inbox, '{"cut":');
 
       await box.stop(DAILY, at(DAY, '09:01:00'));
 
