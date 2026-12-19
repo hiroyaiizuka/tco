@@ -54,7 +54,7 @@ Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら先に知らせてください。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら先に知らせてください。`git clone` と `npm link` で入れた tco なら、先に `npm rm -g tco` を打って外します（残っていると、手順 2 の `npm install -g` が `EEXIST` で止まります）。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
@@ -83,12 +83,14 @@ Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 
 ## 手順 2. tco を入れる（8 分）
 
-受講生と同じく、npm から入れます。
+受講生と同じく、npm から入れます。版は `@` の後ろで決めます（依頼に別の版が書いてあれば、`0.1.0` をその版に変えて打ちます）。
+
+まだ npm に出していない版を確かめる時だけ、依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取ります。「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、下の 2 つの `npm install -g @hiroyaiizuka/tco@0.1.0` の代わりに、`cd ~/Downloads` の後で `npm install -g ./<tgz の名前>` を打ちます。
 
 PowerShell：
 
 ```powershell
-npm install -g @hiroyaiizuka/tco
+npm install -g @hiroyaiizuka/tco@0.1.0
 tco --version
 tco --help
 (Get-Command tco).Source
@@ -98,7 +100,7 @@ tco.cmd --version
 Git Bash（もう一度入れます。何度入れても壊れません）：
 
 ```bash
-npm install -g @hiroyaiizuka/tco
+npm install -g @hiroyaiizuka/tco@0.1.0
 tco --version
 tco --help
 which tco
@@ -114,11 +116,9 @@ where tco
 
 確かめる所：
 
-- `tco --version` が依頼に書いた版（今は `0.1.0`）、`tco --help` が `Usage: tco` で始まる説明を出す。
+- `tco --version` が依頼に書いた版（`0.1.0` など）、`tco --help` が `Usage: tco` で始まる説明を出す。
 - PowerShell の `(Get-Command tco).Source` が `...\npm\tco.ps1` か `...\npm\tco.cmd` か（書き写す）。
-- 手順 1 で `npm -v` が止まった人は、PowerShell をもう 1 つ開き、`Set-ExecutionPolicy` を打たずに `tco --version` と `tco.cmd --version` を打ちます。`tco --version` が「スクリプトの実行が無効」で止まるか、`tco.cmd --version` が `0.1.0` を出すかを書きます。
-
-まだ npm に出していない版を確かめる時だけ、依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取ります。「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、上の 2 つの `npm install -g @hiroyaiizuka/tco` の代わりに、`cd ~/Downloads` の後で `npm install -g ./<tgz の名前>` を打ちます。`tco --version` は、その tgz の版を出します。
+- 手順 1 で `npm -v` が止まった人は、PowerShell をもう 1 つ開き、`Set-ExecutionPolicy` を打たずに `tco --version` と `tco.cmd --version` を打ちます。`tco --version` が「スクリプトの実行が無効」で止まるか、`tco.cmd --version` が依頼に書いた版を出すかを書きます。
 
 ## 手順 3. 新しい Vault を作り、TaskChute を入れる（10 分）
 
@@ -343,7 +343,7 @@ Remove-Item "$HOME\.tcorc"
 
 ## CI で先に通している所
 
-実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。Git Bash では `/tmp/...`・`/c/...`・`C:/...` の 3 つの形で `tco init` します。PowerShell からは、コマンドプロンプト（`cmd.exe`）でも `tco init`・`tco doctor`・`tco add`・`tco list` を日本語の名前で打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。CI のログには、作った tgz の SHA-256 も出るので、まだ npm に出していない版を tgz で実機に渡す時は、同じ物かを見比べられます。
+実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。Git Bash では `/tmp/...`・`/c/...`・`C:/...` の 3 つの形で `tco init` します。PowerShell からは、コマンドプロンプト（`cmd.exe`）でも `tco init`・`tco doctor`・`tco add`・`tco list` を日本語の名前で打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。CI が入れるのは、そのコミットから npm pack した tgz で、npm に出た物そのものではありません（npm から入れて動くかは、実機の手順 2 で見ます）。CI のログには、作った tgz の SHA-256 も出るので、まだ npm に出していない版を tgz で実機に渡す時は、同じ物かを見比べられます。
 
 CI の PowerShell は、出力を UTF-8 で受け取る設定で動いています。日本語の Windows と同じ Shift_JIS（コードページ 932）に切り替えて `tco list --json` を受け取ると、Windows PowerShell 5.1 でも PowerShell 7 でも日本語の名前が化けました（2026-12-18 の CI。CI はこれを落ちとせず、記録だけします）。実機の手順 5 の最後の 1 行と、手順 9 の PowerShell ツールで、同じことが起きるかを見てください。
 
