@@ -241,4 +241,4 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
 
    - 古い `~/Desktop/tco` は、`~/tco` で動くのを確かめた後にオーナーが別に消す。それまでは本番と同じに触らない。`~/tco` には何も置かない（古い置き場の `.claude/`・`.codex/` を写さない）。
    - npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える手順は、手で張ったリンクがある今の形では確かめていない（`bin/tco` が既にあると `EEXIST` で止まる）。切り替える時は、別に手順を決めて一時フォルダで確かめてから打つ。
-9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。
+9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。npm の staged publishing では、仮の版 `0.0.0-stage` も `npm view @hiroyaiizuka/tco versions` の一覧に残るが、`latest`（`npm view @hiroyaiizuka/tco dist-tags`）は出した版になり、`npm install -g @hiroyaiizuka/tco` はその版を入れる（2026-12-19 に 0.1.0 を出した時に確かめた）。
