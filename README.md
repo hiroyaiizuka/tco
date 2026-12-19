@@ -187,6 +187,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco ai link` / `tco ai unlink`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-link--tco-ai-unlink---ai-タスクを人間タスクに連動させる) | AI タスクを人間タスクに連動させる・外す |
 | [`tco ai logs`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-logs---ai-の実行ログを一覧する) | AI の実行ログを新しい順に出す。読むだけ |
 | [`tco ai report [taskId]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) | 作業した AI が、実行の終わり（`--outcome succeeded\|failed`）と要約を 1 回だけ残す（`--run` `--summary` `--artifact`） |
+| [`tco ai wait <taskId>...`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-wait---ai-の実行が終わるまで待つ) | AI の実行が終わるまで待ち、終わり方・報告・時間・費用を返す（`--timeout` は必須、`--run` `--any`）。読むだけ。時間切れと置き換わりは exit 2 |
 | [`tco goal list` / `tco goal tree`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-list--tco-goal-tree---ゴールの一覧と親子ツリーを読む) | ゴールの一覧と親子のツリーを出す。読むだけ |
 | [`tco goal show <ゴール>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-show-ゴール---ゴール-1-つとつながるプロジェクトタスクを読む) | ゴール 1 つと、つながるプロジェクト・タスクを出す。読むだけ |
 | [`tco goal add <名前>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-add-名前---ゴールを作る) | ゴールノートを作る（`--parent` `--due` `--purpose` `--success-line`） |

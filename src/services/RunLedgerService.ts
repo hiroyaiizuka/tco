@@ -6,7 +6,7 @@ import { isObject } from '../utils/object.js';
 import { runLedgerFile } from '../utils/security.js';
 
 /**
- * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, from 3.1.9):
+ * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, plugin PR 403, not released yet):
  * which runs are at work, and how the latest ones ended. The plugin writes it; tco only reads it. The form here is the
  * plugin's `runLedgerFormat.ts` of PR 403 (`f5be493c`).
  */
@@ -19,6 +19,12 @@ export const RUN_LEDGER_SCHEMA_VERSION = 1;
  * but the plugin counts it at work no more from then, and may start another run of the task.
  */
 export const CLI_ENDED_AT_KEY = 'cliEndedAt';
+
+/**
+ * The key the plugin sets to true on a run whose AI process is its work (LEV-607, a talk with the AI in a terminal):
+ * that run ends when the CLI does, whatever it reported before.
+ */
+export const ENDS_WITH_PROCESS_KEY = 'endsWithProcess';
 
 /**
  * The plugin writes the ledger every 30 s (BEAT_MS) while a run is not settled. One quiet for longer than this may be
@@ -58,6 +64,8 @@ export interface LedgerRun {
   log: string | null;
   /** When its CLI ended (CLI_ENDED_AT_KEY), if the ledger says so. */
   cliEndedAt?: string;
+  /** ENDS_WITH_PROCESS_KEY, when the ledger says so. */
+  endsWithProcess?: true;
 }
 
 /** When the run ended: at `endedAt`, or when its CLI did though the ledger still says it is `running` (LEV-607). */
@@ -69,7 +77,7 @@ export function endedAtOf(run: LedgerRun): string | null {
 export type RunLedgerReading =
   /** `runs` oldest first, as the plugin keeps them; a run not of the form is left out. */
   | { kind: 'read'; path: string; updatedAt: string; runs: LedgerRun[] } |
-  /** No ledger: a plugin before 3.1.9, or one that has not written it yet. */
+  /** No ledger: a plugin that writes none (PR 403 is not released yet), or one that has not written it yet. */
   { kind: 'missing'; path: string } |
   /** `path` is null when not even where it is could be told. */
   { kind: 'unreadable'; path: string | null; reason: string } |
@@ -96,7 +104,11 @@ function runOf(value: unknown): LedgerRun | null {
   const cliEndedAt = value[CLI_ENDED_AT_KEY];
   // A blank taskId is none, as tco reads one in a note (ownersAmong).
   const task = taskId === null || taskId.trim() === '' ? null : taskId;
-  return { runId, taskId: task, mode, status, startedAt, endedAt, log, ...(isTime(cliEndedAt) ? { cliEndedAt } : {}) };
+  return {
+    runId, taskId: task, mode, status, startedAt, endedAt, log,
+    ...(isTime(cliEndedAt) ? { cliEndedAt } : {}),
+    ...(value[ENDS_WITH_PROCESS_KEY] === true ? { endsWithProcess: true as const } : {}),
+  };
 }
 
 /** The ledger in `text`, as the plugin's `parseLedger` reads it, but for values it does not know yet. */

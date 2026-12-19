@@ -1,8 +1,8 @@
 # tco のコマンド：AI タスク・ゴール・プロジェクト・手引き
 
-AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ・終わりの報告（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
+AI タスクの起動・停止・タブクローズ・予約・連動・実行ログ・終わりの報告・終わるまで待つ（`tco ai`）、ゴール・プロジェクト・タスクの目的を読む・作る・直すコマンド（`tco goal` `tco project` `tco context`）、AI 向けの手引き（`tco skills`）の使い方と出力例です。全体のオプション（`--vault` `--json` `--dry-run`）、タスクの短い呼び名（`running`・`title:<表示名>`）、失敗 JSON の `code` 一覧とタスクを扱うコマンドは [commands.md](commands.md)、入れ方は [README](../README.md) にあります。
 
-`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
+`tco ai start`・`tco ai stop`・`tco ai close`・`tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco ai report`・`tco ai wait`・`tco ai logs --task`・`tco goal log --task`・`tco context` のタスク指定にも、`tc-task-<id>` に加えて `running` と `title:<表示名>` が使えます（[タスクの指し方とエラーコード](commands.md#タスクの指し方とエラーコード)）。
 
 `tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal edit`・`tco goal log`・`tco project edit` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
 
@@ -429,11 +429,11 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - 報告と実行は `run_id` で結ぶので、**`run_id` の無いログ（プラグイン 3.1.4 以前が書いた物）の実行の報告は、`tco show`・`tco today`・`tco ai logs` に出ません**（`runId` も `null`）。`reportPath` のファイルを見てください。
 - 報告が出るのは、実行が終わってプラグインがログを書いてからです。それまで `lastAiRun` と `lastRun` は前の実行のままです（`runId` で見分けます）。
 - **ログが残らない実行があります**（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その実行の報告は、後になっても `tco show`・`tco today`・`tco ai logs` に出ません。報告のファイル（`reportPath`。実行ログと同じフォルダの `<runId>.report.json`）を直接見てください。
-- 終わった実行に後から追加の指示を出すと、プラグイン 3.1.8 からは、新しい `run_id` の実行として始めます。続きの AI は、その新しい `run_id` で報告します。前の `run_id` の報告はそのまま残ります。前の `run_id` で新しく報告すると、台帳（プラグイン 3.1.9 から）でその実行が終わっていれば `stale_run` になります。3.1.7 以前のプラグインでは、続けても `runId` も `started_at` も最初の物のままでした。その時は、続ける前の報告が残り、違う内容の報告は `report_conflict` になります。止めた実行や、後に別の実行が始まった実行を続けた時の報告は `stale_run` になります。続きが終わるとログの `status` は続きの結果に変わるので、報告の `outcome` と食い違うことがあります。tco は両方をそのまま出します。
+- 終わった実行に後から追加の指示を出すと、プラグイン 3.1.8 からは、新しい `run_id` の実行として始めます。続きの AI は、その新しい `run_id` で報告します。前の `run_id` の報告はそのまま残ります。前の `run_id` で新しく報告すると、実行台帳（台帳を書く版のプラグインだけが書きます）でその実行が終わっていれば `stale_run` になります。3.1.7 以前のプラグインでは、続けても `runId` も `started_at` も最初の物のままでした。その時は、続ける前の報告が残り、違う内容の報告は `report_conflict` になります。止めた実行や、後に別の実行が始まった実行を続けた時の報告は `stale_run` になります。続きが終わるとログの `status` は続きの結果に変わるので、報告の `outcome` と食い違うことがあります。tco は両方をそのまま出します。
 
 ### 実行台帳も見る
 
-実行ログは実行が終わった時に書かれるので、いま動いている実行は、ログだけでは見えません。そこで tco は、TaskChute プラグイン（3.1.9 から）がこの Mac に書く実行台帳 `~/.taskchute/runtime/<Vault の印>.json` も読みます。印は、Vault の本当のパスを NFC にそろえた SHA-256 の 16 進の先頭 24 文字で、プラグインと同じ式です。tco は台帳を読むだけで、書きません。台帳の隣の `.lock`・`.json.tmp` も読みません。
+実行ログは実行が終わった時に書かれるので、いま動いている実行は、ログだけでは見えません。そこで tco は、実行台帳を書く版の TaskChute プラグイン（まだ配られていません）がこの Mac に書く実行台帳 `~/.taskchute/runtime/<Vault の印>.json` も読みます。印は、Vault の本当のパスを NFC にそろえた SHA-256 の 16 進の先頭 24 文字で、プラグインと同じ式です。tco は台帳を読むだけで、書きません。台帳の隣の `.lock`・`.json.tmp` も読みません。
 
 - 判定の順番は変わりません。別のタスクの実行なら `run_task_mismatch`、報告済みなら同じ内容は成功・違う内容は `report_conflict`、初めての報告だけを `stale_run` で断ります。この実行のログがまだ無く、台帳がこの `runId` を別のタスクの実行と書いていれば、`run_task_mismatch` です（どのタスクの実行かは、ログが言えればログで決めます。ログから分からない時は台帳で決めます）。台帳の空の `taskId` は、`taskId` の無い実行と読みます。
 - 台帳でこの実行が `stopped`・`interrupted` なら、ログが何と書いていても `stale_run` で断ります（プラグインは追加の指示も新しい `run_id` で始めるので、終わった実行は続きません）。`stopping`（止めている途中）は、まだ断りません。
@@ -442,9 +442,126 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - 台帳の並びは、始まった順とは限りません（プラグインは、台帳を開けなかった間の実行を後ろに足します）。新旧は並びでなく、始まった時刻で決めます。
 - `currentRunId` は、ログと台帳の両方の実行を始まった時刻で比べて、一番新しいと言い切れる実行です。言い切れない時（読めないログがある、時刻が並ぶ、など）は `null` です。
 - 台帳にこの実行がまだ片付いていない実行（終わっていない、またはログを保存している途中）として載っていて、断る理由も疑いも無ければ、「この `run_id` のログが無い」の `warning` を付けません。ほかの理由の `warning` は付きます。プラグインは実行が動いている間 30 秒ごとに台帳を書き直すので、180 秒より前から書かれていない台帳（Obsidian を閉じた・落ちた、AI タスクを切った、前の版に戻した）は、実行が動いている印にしません。その時はこの `warning` も付きます。
-- 台帳が無い（プラグイン 3.1.8 以前）・読めない・壊れている・知らない版の時は、台帳を読まない時と同じ結果になります。この実行が台帳に載っていない・この実行に `taskId` が無い時も、台帳はこの実行について何も言いませんが、この実行のログに始まった時刻があれば、台帳にある同じタスクのほかの実行とその時刻で比べます（後に始まった実行があれば `stale_run`）。ログも無ければ比べられないので、台帳を読まない時と同じです。
+- 台帳が無い（台帳を書かない版のプラグイン）・読めない・壊れている・知らない版の時は、台帳を読まない時と同じ結果になります。この実行が台帳に載っていない・この実行に `taskId` が無い時も、台帳はこの実行について何も言いませんが、この実行のログに始まった時刻があれば、台帳にある同じタスクのほかの実行とその時刻で比べます（後に始まった実行があれば `stale_run`）。ログも無ければ比べられないので、台帳を読まない時と同じです。
 - ロックを待った後に、ログと一緒に台帳ももう一度読みます。書く直前に新しい実行が始まった時は防げません。
 - 台帳はこの Mac の分だけです。別の Mac で動いている実行は、ログが届くまで見えません。
+
+## `tco ai wait` - AI の実行が終わるまで待つ
+
+AI タスクの実行が終わるまで、ファイルだけを見て待ち、終わり方（`status`）・報告（`outcome`・`summary`・`artifacts`）・時間・費用を 1 回で返します。読むだけで、Vault にも実行台帳にも何も書かず、ロックも取りません。プラグインにも問い合わせません。数分で終わる短い仕事や、手で打つ CLI・シェルスクリプトから結果を待つためのコマンドです。長い仕事は、待たずにターンを終え、終わった時にプラグインに起こしてもらう方が向いています。
+
+```bash
+# tco ai start が返した runId を渡して、10 分まで待つ（いつもこの形を勧めます）
+tco ai wait tc-task-abc12345 --run ai-run-1797418290450-2-4cff005b --timeout 10 --json
+
+# 2 つのタスクの今の実行を、どちらかが終わるまで 30 秒（0.5 分）待つ
+tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
+```
+
+- `--timeout <分>` は必ず書きます。0 より大きく 1440（1 日）まで、小数も使えます。AI の道具（Claude Code・Codex など）のコマンドには 2〜10 分の時間切れがあるので、それより短くします。
+- `--run <runId>` は、待つタスクが 1 つの時だけ使えます。形は `tco ai report` と同じ（`ai-run-` で始まり、小文字の英数字・`-`・`_`、128 字まで）です。`TCO_RUN_ID` は読みません（親の AI が自分の ID を持ったまま子を待つと、自分を待ってしまうため）。
+- `--run` を省くと、待ち始めた時に、そのタスクのまだ終わっていない一番新しい実行（順番待ちの物も）を実行台帳から選んで待ちます。無ければ、最後に終わった実行の結果を返し、注意 `ended-before-wait` を付けます。選んだ端末の実行を報告で返す時も、その報告（`reportedAt`）が待ち始める前の物なら、同じ注意を付けます（前の仕事の報告なので）。台帳にも実行ログにも無ければ `not_running` です。待つ相手は最初に 1 つに決め、途中で変えません。
+- `--any` は、どれか 1 つが終わったら返します。まだ終わっていない物も `done: false` で `runs` に入ります。付けなければ、全部が終わるまで待ちます。
+- 同じタスクを 2 回書くと `invalid_argument` です。AI タスクでないタスクは `ai_task` です。
+- 見直しは 1 秒ごとです。待っている間、標準エラーに 15 秒ごとに `tco ai wait: 0 of 1 runs done, 15s of 10m` の形の 1 行を出します（見せ方で、中身に頼らないでください）。期限に来たら、最後にもう 1 回だけ見てから返します。時間は単調な時計で数えるので、壁の時計がずれても待つ長さは変わりません。
+- Ctrl+C や外から止められた時は、何も出さずに終わります（何も書いていないので、何も壊れません）。
+
+### いつ「終わった」とするか
+
+実行台帳（[`tco ai report` の「実行台帳も見る」](#実行台帳も見る)と同じ `~/.taskchute/runtime/<Vault の印>.json`）、実行ログ（`run_id` が同じ物）、報告（`<runId>.report.json`）を 1 回ずつ読み、最後に台帳をもう一度読みます。その間にこの実行の台帳の中身が変わっていれば、読み直します（ある回のログと別の時点の台帳を混ぜないため）。
+
+| 台帳のこの実行 | `done` | 返る物 |
+| --- | --- | --- |
+| `endedAt` があり、`log` が `saved` | `true` | ログの時間・費用・`exitCode`。ログが無い・別のタスクのログなら、費用と `exitCode` は `null` で注意 `log-unavailable`。ただし、ほかのプログラムが開いていて読めなかったログ（`EBUSY` など。`EPERM` は Windows でだけ。権限が無いなど読めないままの物は数えない）があれば、それがこの実行のログかもしれないので、`done: false` と注意 `log-unavailable` で次の回まで待つ。数えるのは、その実行が始まった月とその前後の月のフォルダの物と、`TaskChute/AI/Logs` そのものを一覧できなかった時だけ（プラグインはログを始まった月のフォルダに書く） |
+| `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
+| `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
+| `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
+| `cliEndedAt` がある（プラグインの LEV-607 から。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable`。ほかのプログラムが開いていて読めなかったログがあれば、上と同じく次の回まで待つ |
+| 端末（`mode: "terminal"`）で、その実行の報告が届いた（`endsWithProcess: true` の回は除く） | `true` | `status: "running"`、`endedAt`・`durationSec`・`costUsd`・`exitCode` は `null`。注意 `terminal-still-open` |
+| まだ終わっていない。`startedAt` が無い | `false` | `queued: true` |
+| まだ終わっていない | `false` | 待つ。報告があれば `outcome` などは入る |
+
+- 端末の AI は、仕事の後もタブが残り、人が閉じるまで台帳は `running` のままです。報告で返るのは、レシピか依頼文が最後に `tco ai report` を打つよう書いている時だけです。書いていなければ、タブを閉じるまで待つので、たいてい時間切れになります。返った時の `status: "running"` は、仕事の成否ではありません（成否は `outcome`）。費用と時間は、タブを閉じた後に `tco ai logs` で見ます。
+- `endsWithProcess: true` の回（AI と話すこと自体が仕事の回）は、報告では返らず、プロセスの終わり（`cliEndedAt`）で返ります。
+- `status: "interrupted"` は、AI が止まった証拠ではありません（Obsidian が落ちた・読み込み直した後も、AI が動き続けていることがあります）。注意 `may-still-run` が付きます。自動でやり直さず、終わったと確かめて（人に聞くなど）からにしてください。
+- 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。
+- 台帳が無い（台帳を書かない版のプラグイン）・読めない・壊れている・知らない版の時と、台帳にこの実行が載っていない時（2 つ目の Obsidian の窓や別の Mac で始めた回）は、`--run` があれば、同じ `run_id` のログが来るまで待ちます。注意 `not-in-ledger` が付き、置き換わりは分かりません。`--run` が無ければ、台帳が使えない時は `run_record_unavailable` です（3 回読んでから）。待つ間に、それまで読めた台帳が読めなくなった時（プラグインが書き換えている最中など）は、少し置いて読み直し、それでも読めなければその時の中身で決めます。
+- 台帳に無く、最後のログから選んだ回（台帳は終わった回を 1 週間で消す）にも `not-in-ledger` が付きます。
+- 報告のファイルが読めない・中の `taskId` か `runId` がこの実行と違う時は、報告を使わず（`outcome` は `null`）、注意 `report-unreadable` を付けます。ほかのプログラムが開いていて読めない時（`EBUSY` など。`EPERM` は Windows でだけ）は、同じ回の中で 0.2 秒置いて 3 回まで読み、それでも読めなければ注意を付けて返します（報告はプラグインが書く物ではなく、書き終えた `tco ai report` がつかみ続けることはないため、ログのように次の回まで待ちません）。
+- この `runId` を、台帳かログが別のタスクの実行と書いていれば、`not_running` です。誰の実行かは `tco ai report` と同じに決めます。`task_id` の無いログ（3.1.6 以前、または `taskId` の無いノートの実行）は、`task_path` のノートの `taskId` で見て、別のタスクの物なら同じく `not_running` です。シェルの実行のログ（`task_path` が空）は、どのタスクの実行でもないので、別のタスクの物として扱います。ただし台帳が別のタスクの回としていても、このタスクの実行と言えるログ（`task_id` がこのタスクの物、または `task_path` がこのタスクのノートなど、`tco ai report` と同じ決め方）があれば、ログに従い、注意 `not-in-ledger` を付けて返します。
+
+**JSON出力例：**
+
+```json
+{
+  "success": true,
+  "action": "ai-wait",
+  "runs": [
+    {
+      "taskId": "tc-task-abc12345",
+      "runId": "ai-run-1797418290450-2-4cff005b",
+      "title": "Inbox digest",
+      "done": true,
+      "queued": false,
+      "status": "succeeded",
+      "outcome": "succeeded",
+      "summary": "受信箱の 12 件を 3 つに分けた",
+      "artifacts": ["Notes/Inbox 2026-12-18.md"],
+      "startedAt": "2026-12-18T01:00:00.000Z",
+      "endedAt": "2026-12-18T01:05:30.000Z",
+      "durationSec": 330,
+      "costUsd": 0.12,
+      "exitCode": 0,
+      "newRunId": null
+    }
+  ]
+}
+```
+
+- `runs` はいつも配列で、渡したタスクの順です。`taskId`・`status`・`startedAt`・`endedAt`・`durationSec`・`costUsd`・`exitCode` は `tco ai logs --json` と同じ名前と意味です（ログがあればログの値。無ければ台帳の値で、`durationSec` は台帳の `startedAt` と終わり（`endedAt`、無ければ `cliEndedAt`）から出します）。`title` はタスクの表示名です。
+- `warnings` は、注意がある時だけ付く配列で、各件は `code` と `message` です。`code` は次の 6 つです。
+
+| `code` | 付く時 | 待つ側がすること |
+| --- | --- | --- |
+| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した。端末の実行を、待ち始める前に作られた報告で返した時も | 起こした実行を待つなら、`--run` を付けて打ち直す |
+| `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
+| `terminal-still-open` | 端末の実行を、報告で返した | 費用と時間は、後で `tco ai logs` で見る |
+| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い。`done: false` の時は、読めなかったログがあり、次の回に読み直す | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
+| `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
+| `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
+
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末の回は `reported, its terminal still open`、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
+
+### 終了コード
+
+| 起きたこと | `code` | `reason` | 付く項目 | exit |
+| --- | --- | --- | --- | --- |
+| 待てた（仕事が失敗で終わった時も。`status`・`outcome` を見る） | | | | 0 |
+| `--any` で 1 つでも終わった | | | | 0 |
+| 時間切れ | `conflict` | `wait_timed_out` | `timedOut: true`・`runs` | **2** |
+| 待つ間に、同じタスクの新しい実行が、待っている実行が終わる前に始まった（全部を待つ時は 1 件でもすぐ。`--any` は全部がそうなった時） | `conflict` | `run_replaced` | `superseded: true`・`runs`（中に `newRunId`） | **2** |
+| そのタスクに実行の記録が無い・`--run` が別のタスクの実行 | `conflict` | `not_running` | | 1 |
+| `--run` が無く、実行台帳が使えない | `conflict` | `run_record_unavailable` | | 1 |
+| `--timeout` が無い・範囲の外、`--run` と 2 つ以上のタスク、ID の形、同じタスクを 2 回 | `invalid_argument` | | | 1 |
+| タスクが無い・同じ名前が複数・AI タスクでない | `not_found` / `ambiguous` / `ai_task` | | `ambiguous` に `candidates` | 1 |
+
+時間切れと置き換わりは失敗ではなく「まだ終わっていない」なので、ほかの失敗（1）と分けて 2 を返します。どちらも、終わった分の結果が `runs` に残ります。AI は止めません。ただ、AI が動き続けているかも分かりません（Obsidian が閉じると、台帳は `running` のまま残ります）。時間切れの時、まだ終わっていない実行が実行台帳に載っていて、その台帳が 180 秒より前から書かれていなければ（待っていた時間も数えます。台帳に無い実行だけなら、台帳が静かなのはふつうなので足しません）、`error` の終わりにその時刻と「Obsidian が閉じたのかもしれない」を足します。終わったかは、後で `tco ai logs` で見ます。
+
+```json
+{
+  "success": false,
+  "error": "Timed out after 10m: 1 of 2 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.",
+  "code": "conflict",
+  "reason": "wait_timed_out",
+  "timedOut": true,
+  "runs": [
+    { "taskId": "tc-task-abc12345", "done": true, "status": "succeeded", "…": "…" },
+    { "taskId": "tc-task-def67890", "done": false, "status": "running", "…": "…" }
+  ]
+}
+```
+
+- 実行台帳は、台帳を書く版の TaskChute（まだ配られていません）の開発中の形で作り、試しました。配られるまでに形が変わりうるので、本番での使い始めはその版の配布の後です。
 
 ---
 

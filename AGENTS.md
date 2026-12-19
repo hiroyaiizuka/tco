@@ -38,6 +38,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 - 層は `src/cli.ts`（commander の登録と配線だけ）→ `src/commands/`（1 コマンド 1 ファイル、入出力）→ `src/services/`（Vault の読み書きとデータの規則）→ `src/utils/`。ロジックを `cli.ts` に書かない。
   - `src/cli/` は `cli.ts` から分けたコマンドの登録（`tco ai` は `aiCommands.ts`）。ここにもロジックを書かない。
 - 全コマンドが `--json` を持つ。失敗は `{ "success": false, "error": ... }` を出して exit 1。成功は exit 0。
+  - 例外: `tco ai wait` の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）は exit 2（まだ終わっていない、で失敗と分ける。LEV-483）。`process.exit(2)` を直に呼ばず、`TcoError` の `exitCode: 2` で投げる。
 - 何度実行しても壊れない（冪等）。消す・上書きするは既定でやらない（`--permanent` などの明示の指定でだけ）。
   - 例外: `tco ai link` は既存の `obsidian_sync` を既定で置き換える（対象は 1 キーだけで、置き換え時に warning を出す）。
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。

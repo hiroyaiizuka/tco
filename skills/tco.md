@@ -20,7 +20,7 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。例外は `tco ai wait` の時間切れと置き換わりで、exit 2 です（5 章の「AI の実行が終わるまで待つ」）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - 目印付きの `tco add`（`--source`）の失敗は、取り込みの手引きごとに次のとおり分けます。`error` の中の `--source <出どころ> --source-id <ID>` の部分と、パスの中の語は、見分けに数えません（元のツールから来た ID や名前に、同じ語が入っていることがあるため）。
   - 予定の取り込み（`tco skills get calendar`）だけ：ロックとタスクのフォルダの `conflict` と、その 4 節が挙げるパス（プラグインの設定・タスクのフォルダ・ノート・リンク）を示す `io_error` は、その 4 節に従います。ただし `error` に `ENAMETOOLONG` とある `io_error` は、この表に従います。
   - `import` の取り込み（`tco skills get import`）だけ：目印付きの `tco add` が返した `io_error`・`conflict` と、新しいノートかその一時ファイルのパスに `ENOENT` が出た `not_found` は、その 10 節に従います。
@@ -290,7 +290,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 - 要約は 1〜3 行にします（2,000 字まで）。作った物のパスや URL は `--artifact` に 1 つずつ渡します。1 件 2,000 字で、50 件までです。超えると `invalid_argument` で、報告は残りません。多い時は、まとめたフォルダや一覧のファイルを 1 件で渡します。
 - 報告は取り消せず、直せません。最後に 1 回だけ打ちます。返事を受け取れなかった時は、同じ内容でもう一度打てます（書き終わっていれば `changed: false` で成功します）。
 - 成功の答えの `warning` は、これが一番新しい実行かを tco が確かめられなかった、という知らせです。報告は残っているので、打ち直しません。本人に伝えるかは、文の終わりで決めます。
-  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告に付くことがあります。TaskChute プラグインの実行台帳（3.1.9 から）に今の実行として載っている時は、tco が台帳で確かめるので付きません。台帳の無い版や、台帳を読めない時（ホームの下を読めないサンドボックスなど）は付きます。
+  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告に付くことがあります。TaskChute プラグインの実行台帳（実行台帳を書く版の TaskChute だけが書きます）に今の実行として載っている時は、tco が台帳で確かめるので付きません。台帳の無い版や、台帳を読めない時（ホームの下を読めないサンドボックスなど）は付きます。
   - それ以外は、中身を本人に伝えます。上の文の後に `; ` でほかの理由が続く時（ログが読めない時の `could not read <パス>` など）、理由が別の文の時（`its log … has no valid started_at time`、`… did not start before it, and tco cannot tell whose run that is`、`… has the same run_id and is another task's` など）、終わった実行やほかの実行を手で指して報告した時です。
 
 失敗の `code` が `conflict` の時は、`reason` で分けます。`reason` のある 3 つは何も書いていません。
@@ -305,6 +305,36 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。タスクのノートの名前や場所を変えた後も出ますが、プラグイン 3.1.6 以前が書いたログ（`task_id` が無い）の実行は出なくなります。TaskChute プラグインが実行ログに `run_id` を書くのは 3.1.5 からです。3.1.4 以前では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
 ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai logs` は、そうした報告のパスを標準エラーに `Note:` で始まる 1 行で知らせます。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
+
+### AI の実行が終わるまで待つ（`tco ai wait`）
+
+数分で終わる AI タスクの結果を、その場で待つ時に使います。長い仕事は待たずにターンを終えます（AI の道具のコマンドには 2〜10 分の時間切れがあり、待ち続けると切られます）。読むだけで、何も書きません。
+
+```sh
+# 返った runId を控える
+tco ai start <taskId> --json
+tco ai wait <taskId> --run <runId> --timeout 5 --json
+```
+
+- `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`。待ち始める前に報告していた端末の回にも付きます）。
+- `--timeout <分>` は必ず書き、自分の道具の時間切れより短くします（0 より大きく 1440 まで。小数も可）。
+- exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
+- exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
+- 終わった回に `newRunId` があれば、その後に同じタスクの回（続きの指示ややり直し）が始まっています。続きを待つなら、その ID を `--run` に渡してもう 1 回待ちます。
+- exit 1 の `conflict` は、`reason` が `not_running`（そのタスクに動いた記録が無い・`--run` が別のタスクの回）か `run_record_unavailable`（`--run` が無く、実行台帳が使えない）です。`--run` を付けて打ち直すか、本人に伝えます。
+- 端末で動く AI は、仕事の後もタブが残るので、実行台帳がある時（実行台帳を書く版の TaskChute）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末の AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブを閉じるまで返りません。台帳が無い時は、報告があってもタブを閉じるまで返りません。
+- `runs[].warnings` があれば、`code` で次の手を分けます。
+
+| `code` | AI の次の手 |
+| --- | --- |
+| `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
+| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末の回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す |
+| `terminal-still-open` | 報告で返った端末の回。費用と時間は、タブを閉じた後に `tco ai logs` で見る |
+| `log-unavailable` | 実行ログが残らなかった、またはまだ無い。費用は分からないと本人に伝える |
+| `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
+| `not-in-ledger` | 実行台帳に無い回をログだけで待った。置き換わりは分からない。`--run` が合っているか確かめる |
+
+- 待つ間、標準エラーに 15 秒ごとに 1 行の知らせが出ます。中身には頼りません。
 
 ### タスクを足すとき
 
@@ -345,6 +375,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco ai schedule <taskId>` | AI タスクを今日の時刻に予約する（`--at <HH:mm>`） | ○ |
 | `tco ai logs` | AI の実行ログ（`--task` `--date` `--month` `--limit`） | |
 | `tco ai report [taskId]` | 作業した AI が、実行の結果と要約を 1 回だけ残す（`--run` `--outcome` `--summary` `--artifact`） | ○ |
+| `tco ai wait <taskId>...` | AI の実行が終わるまで待ち、結果を返す（`--timeout` 必須、`--run` `--any`）。時間切れと置き換わりは exit 2 | |
 | `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to` `--match`） | ○ |
 | `tco ai unlink <aiTaskId>` | その連動を外す | ○ |
 | `tco goal list` | ゴールの一覧 | |

@@ -8,6 +8,7 @@ import { aiStartCommand } from '../commands/aiStart.js';
 import { aiStopCommand } from '../commands/aiStop.js';
 import { aiCloseCommand } from '../commands/aiClose.js';
 import { aiReportCommand } from '../commands/aiReport.js';
+import { aiWaitCommand } from '../commands/aiWait.js';
 import { AI_SCHEDULE_NOTE, AI_SCHEDULE_ROUTINE_ONLY_TODAY } from '../utils/aiTask.js';
 
 /** For an option whose first value commander would drop for a second one: what a report lost cannot be added to it. */
@@ -137,6 +138,21 @@ export function registerAiCommands(
   aiReport.action(async (taskId: string | undefined, cmdOpts: { run?: string; outcome: string; summary: string; artifact?: string[] }) => {
     await withWritingServices(program, async (services, { json }) => {
       await aiReportCommand(services, taskId, { json, ...cmdOpts, help: aiReport.helpInformation() });
+    });
+  });
+
+  // tco ai wait <taskId>... [--run <runId>] [--any] --timeout <minutes>
+  const aiWait = ai
+    .command('wait')
+    .description('Wait until the AI runs of tasks end, and tell how they did (reads only; writes nothing). ' +
+      'Exit 2 when the time is up or a newer run replaced one waited for')
+    .argument('<taskId...>', 'AI task selectors: tc-task-<id>, "running", or "title:<name>"')
+    .option('--run <runId>', 'The run to wait for: ai-run-<...>, as tco ai start returns it (one task only)', once)
+    .option('--any', 'Return once any of the runs ended', false)
+    .requiredOption('--timeout <minutes>', 'Minutes to wait at most: more than 0, at most 1440 (decimals too)', once);
+  aiWait.action(async (taskIds: string[], cmdOpts: { run?: string; any: boolean; timeout: string }) => {
+    await withServices(program, async (services, { json }) => {
+      await aiWaitCommand(services, taskIds, { json, ...cmdOpts, help: aiWait.helpInformation() });
     });
   });
 }

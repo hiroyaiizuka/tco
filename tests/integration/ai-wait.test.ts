@@ -1,0 +1,879 @@
+import { aiWaitCommand } from '../../src/commands/aiWait';
+import { AiWaitService, type WaitClock } from '../../src/services/AiWaitService';
+import type { LedgerRun, RunLedgerReading } from '../../src/services/RunLedgerService';
+import { runLedgerFile } from '../../src/utils/security';
+import { composeLedger, ledgerRun, placeLedger } from '../runLedger';
+import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
+
+const NOW = at('2026-02-26', '10:00:00');
+const LOGS = 'TaskChute/AI/Logs';
+const MONTH = `${LOGS}/2026-02`;
+const TASK = 'tc-task-digest';
+const OTHER = 'tc-task-other';
+const RUN = 'ai-run-1772067600000-1-0000000a';
+const NEWER = 'ai-run-1772071200000-2-0000000b';
+const UPDATED = new Date(NOW.getTime() - 60_000).toISOString();
+const time = (clock: string): string => `2026-02-26T${clock}.000Z`;
+
+const note = (taskId: string, ai = true): string => `---\ntaskId: ${taskId}\ntarget_date: "2026-02-26"\nai_task: ${ai}\n---\n\n#task\n`;
+
+/** A clock tests move: each sleep passes its time, then runs what the test set for that moment. */
+class FakeClock implements WaitClock {
+  at = 0;
+  sleeps: number[] = [];
+  private readonly events: Array<{ at: number; run: () => Promise<void> | void }> = [];
+
+  now(): number {
+    return this.at;
+  }
+
+  async sleep(ms: number): Promise<void> {
+    this.sleeps.push(ms);
+    this.at += ms;
+    for (const event of this.events.filter(one => one.at <= this.at)) {
+      this.events.splice(this.events.indexOf(event), 1);
+      await event.run();
+    }
+  }
+
+  /** Runs `run` once the clock is at `ms` or past it, before the look that follows. */
+  when(ms: number, run: () => Promise<void> | void): void {
+    this.events.push({ at: ms, run });
+  }
+}
+
+describe('tco ai wait (LEV-483)', () => {
+  const box = new ExecutionSandbox();
+  let clock: FakeClock;
+  let notes: string[];
+
+  beforeEach(async () => {
+    await box.setUp();
+    await box.write('TaskChute/Task/digest.md', note(TASK));
+    await box.write('TaskChute/Task/other.md', note(OTHER));
+    await box.write('TaskChute/Task/human.md', note('tc-task-human', false));
+    clock = new FakeClock();
+    notes = [];
+  });
+  afterEach(() => box.tearDown());
+
+  const wait = (taskIds: string[], options: { run?: string; any?: boolean; timeout?: string } = {}): Promise<CommandRun> =>
+    box.aiWait(taskIds, { timeout: '1', ...options }, { clock, note: line => notes.push(line) }, NOW);
+
+  const ledger = (...runs: LedgerRun[]): void => {
+    placeLedger(box.vault, composeLedger(UPDATED, runs));
+  };
+  const saved = (runId: string, taskId: string, status = 'succeeded'): LedgerRun =>
+    ledgerRun(runId, taskId, time('01:00:00'), { status, at: time('01:05:30'), log: 'saved' });
+
+  async function log(file: string, runId: string, taskId: string, status = 'succeeded', cost = 0.12): Promise<void> {
+    await box.write(`${MONTH}/${file}.md`, ['---', `task_id: ${taskId}`, 'task_name: "digest"', 'host: claude', `status: ${status}`,
+      `run_id: ${JSON.stringify(runId)}`, `started_at: "${time('01:00:00')}"`, `ended_at: "${time('01:05:30')}"`, 'exit_code: 0',
+      `cost_usd: ${cost}`, '---', ''].join('\n'));
+  }
+
+  async function report(runId: string, taskId: string, summary = '3 件を要約した', reportedAt = time('01:05:00')): Promise<void> {
+    await box.write(`${LOGS}/${runId}.report.json`, `${JSON.stringify({
+      schemaVersion: 1, runId, taskId, outcome: 'succeeded', summary, reportedAt,
+    }, null, 2)}\n`);
+  }
+
+  const doneRun = {
+    taskId: TASK, runId: RUN, title: 'digest', done: true, queued: false, status: 'succeeded', outcome: 'succeeded',
+    summary: '3 件を要約した', artifacts: [], startedAt: time('01:00:00'), endedAt: time('01:05:30'), durationSec: 330,
+    costUsd: 0.12, exitCode: 0, newRunId: null,
+  };
+  const openRun = {
+    ...doneRun, done: false, status: 'running', outcome: null, summary: null, endedAt: null, durationSec: null, costUsd: null, exitCode: null,
+  };
+
+  describe('a run that ends', () => {
+    it('returns the run, its report and its log in one, at once when it had ended', async () => {
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+
+      const result = await wait([TASK], { run: RUN });
+
+      expect(result).toEqual({ exitCode: undefined, body: { success: true, action: 'ai-wait', runs: [doneRun] } });
+      expect(clock.sleeps).toEqual([]);
+    });
+
+    it('looks every second until the run ends', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      clock.when(3000, async () => {
+        await log('a', RUN, TASK);
+        await report(RUN, TASK);
+        ledger(saved(RUN, TASK));
+      });
+
+      const result = await wait([TASK]);
+
+      expect(result.body).toEqual({ success: true, action: 'ai-wait', runs: [doneRun] });
+      expect(clock.sleeps).toEqual([1000, 1000, 1000]);
+    });
+
+    it('notes on stderr every 15 seconds that it still waits', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      clock.when(31_000, () => ledger(ledgerRun(RUN, TASK, time('01:00:00'), { status: 'stopped', at: time('01:05:30'), log: 'none' })));
+
+      expect((await wait([TASK])).exitCode).toBeUndefined();
+      expect(notes).toEqual(['tco ai wait: 0 of 1 runs done, 15s of 1m', 'tco ai wait: 0 of 1 runs done, 30s of 1m']);
+    });
+
+    it('returns a run picked without --run that had ended already, with ended-before-wait', async () => {
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+
+      const { body } = await wait([TASK]);
+
+      expect(body.runs).toEqual([{
+        ...doneRun, outcome: null, summary: null,
+        warnings: [{ code: 'ended-before-wait', message: `This run had ended (at ${time('01:05:30')}) before the wait began. To wait for a run you started, give --run <runId>.` }],
+      }]);
+    });
+
+    it('returns the last logged run of a task the ledger has none of, with not-in-ledger and ended-before-wait', async () => {
+      ledger();
+      await log('a', RUN, TASK);
+
+      const { body } = await wait([TASK]);
+
+      expect((body.runs as Array<{ warnings: Array<{ code: string }> }>)[0].warnings.map(({ code }) => code)).toEqual(['not-in-ledger', 'ended-before-wait']);
+    });
+
+    describe('a terminal run picked without --run, returned by its report', () => {
+      const terminalRun = {
+        ...openRun, outcome: 'succeeded', summary: '3 件を要約した',
+      };
+      const STILL_OPEN = {
+        code: 'terminal-still-open',
+        message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+      };
+
+      const before = new Date(NOW.getTime() - 1000).toISOString();
+
+      it('adds ended-before-wait when it reported before the wait began', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        await report(RUN, TASK, '3 件を要約した', before);
+
+        expect((await wait([TASK])).body).toEqual({
+          success: true,
+          action: 'ai-wait',
+          runs: [{
+            ...terminalRun,
+            done: true,
+            warnings: [STILL_OPEN, {
+              code: 'ended-before-wait',
+              message: `This run had reported its work done (at ${before}) before the wait began. To wait for a run you started, give --run <runId>.`,
+            }],
+          }],
+        });
+      });
+
+      it('adds no ended-before-wait when it reported after the wait began', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        clock.when(2000, () => report(RUN, TASK, '3 件を要約した', new Date(NOW.getTime() + 2000).toISOString()));
+
+        expect((await wait([TASK])).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+        expect(clock.sleeps).toEqual([1000, 1000]);
+      });
+
+      it('adds no ended-before-wait with --run, whenever it reported', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        await report(RUN, TASK, '3 件を要約した', before);
+
+        expect((await wait([TASK], { run: RUN })).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+      });
+    });
+
+    it('gives A as it ended with B as newRunId when B started after A ended', async () => {
+      ledger(saved(RUN, TASK), ledgerRun(NEWER, TASK, time('02:00:00')));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+
+      expect(await wait([TASK], { run: RUN })).toEqual({ exitCode: undefined, body: { success: true, action: 'ai-wait', runs: [{ ...doneRun, newRunId: NEWER }] } });
+    });
+
+    it('waits by the log for a run the ledger does not list, as one in another window', async () => {
+      ledger();
+      clock.when(2000, () => log('a', RUN, TASK));
+
+      const { body } = await wait([TASK], { run: RUN });
+
+      expect(body.runs).toMatchObject([{ done: true, costUsd: 0.12, warnings: [{ code: 'not-in-ledger' }] }]);
+      expect(clock.sleeps).toEqual([1000, 1000]);
+    });
+
+    it('waits by the log with --run when there is no ledger (a TaskChute that writes none)', async () => {
+      clock.when(1000, () => log('a', RUN, TASK));
+
+      const { body } = await wait([TASK], { run: RUN });
+
+      expect(body.runs).toEqual([{
+        ...doneRun, outcome: null, summary: null,
+        warnings: [{
+          code: 'not-in-ledger',
+          message: `There is no run ledger at ${runLedgerFile(box.vault)} (it needs a TaskChute version that writes the run ledger), so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
+        }],
+      }]);
+    });
+
+    it('keeps waiting for A of this computer while a log of B, from another computer, comes after it', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      await log('b', NEWER, TASK);
+
+      const result = await wait([TASK], { run: RUN, timeout: '0.05' });
+
+      expect(result.exitCode).toBe(2);
+      expect(result.body.runs).toEqual([openRun]);
+    });
+  });
+
+  describe('time out', () => {
+    it('exits 2 with the runs as they are, after one last look at the deadline', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+
+      const result = await wait([TASK], { timeout: '0.05' });
+
+      expect(result).toEqual({
+        exitCode: 2,
+        body: {
+          success: false,
+          error: 'Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.',
+          code: 'conflict',
+          reason: 'wait_timed_out',
+          timedOut: true,
+          runs: [openRun],
+        },
+      });
+      expect(clock.sleeps).toEqual([1000, 1000, 1000]);
+    });
+
+    it('says so when the plugin had not written the ledger for over 3 minutes, as Obsidian left it running as it quit', async () => {
+      const quietSince = new Date(NOW.getTime() - 600_000).toISOString();
+      placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.05' })).body.error).toBe('Timed out after 0.05m: 1 of 1 run has not ended. ' +
+        'Nothing was written and tco stopped no run: see tco ai logs to know whether it ended. ' +
+        `The run ledger was last written at ${quietSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`);
+    });
+
+    it('says nothing of a quiet ledger when the run open is not in it, as one on another computer', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() - 600_000).toISOString(), []));
+
+      expect((await wait([TASK], { run: RUN, timeout: '0.05' })).body.error)
+        .toBe('Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
+    });
+
+    it('says nothing of a quiet ledger written after now, as with a clock set back', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() + 600_000).toISOString(), [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.05' })).body.error)
+        .toBe('Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
+    });
+
+    it('counts the time it waited to tell a ledger quiet, not the time it began alone', async () => {
+      const quietSince = new Date(NOW.getTime() - 150_000).toISOString();
+      placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.4' })).body.error).not.toContain('The run ledger was last written');
+      expect((await wait([TASK], { timeout: '0.6' })).body.error).toContain(`The run ledger was last written at ${quietSince}, over 3 minutes before`);
+    });
+
+    it('takes a run that ends just at the deadline', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      clock.when(2400, async () => {
+        await log('a', RUN, TASK);
+        ledger(saved(RUN, TASK));
+      });
+
+      expect((await wait([TASK], { timeout: '0.04' })).exitCode).toBeUndefined();
+      expect(clock.sleeps).toEqual([1000, 1000, 400]);
+    });
+
+    it('keeps the run that ended among those that did not', async () => {
+      ledger(saved(RUN, TASK), ledgerRun(NEWER, OTHER, time('01:00:00')));
+      await log('a', RUN, TASK);
+
+      const { exitCode, body } = await wait([TASK, OTHER], { timeout: '0.05' });
+
+      expect(exitCode).toBe(2);
+      expect((body.runs as Array<{ runId: string; done: boolean }>).map(({ runId, done }) => [runId, done])).toEqual([[RUN, true], [NEWER, false]]);
+    });
+
+    it('writes nothing in the vault or HOME while it waits', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      await report(RUN, TASK);
+      const before = await box.files();
+
+      expect((await wait([TASK], { timeout: '0.05' })).exitCode).toBe(2);
+      expect(await box.files()).toEqual(before);
+    });
+  });
+
+  describe('several runs', () => {
+    it('keeps each task its own when two come to one run, from one log named after both', async () => {
+      await box.write('TaskChute/Task/sub/digest.md', note('tc-task-digest-2'));
+      ledger(saved(NEWER, OTHER));
+      await box.write(`${MONTH}/20260226-010000-digest.md`, ['---', 'task_name: "digest"', 'status: succeeded', `run_id: ${JSON.stringify(RUN)}`,
+        `started_at: "${time('01:00:00')}"`, `ended_at: "${time('01:05:30')}"`, '---', ''].join('\n'));
+
+      const { exitCode, body } = await wait([TASK, 'tc-task-digest-2']);
+
+      expect(exitCode).toBeUndefined();
+      expect((body.runs as Array<{ taskId: string; runId: string }>).map(({ taskId, runId }) => [taskId, runId]))
+        .toEqual([[TASK, RUN], ['tc-task-digest-2', RUN]]);
+    });
+
+    it('returns with --any once one run ended, the other not done', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun(NEWER, OTHER, time('01:00:00')));
+      clock.when(2000, async () => {
+        await log('b', NEWER, OTHER);
+        ledger(ledgerRun(RUN, TASK, time('01:00:00')), saved(NEWER, OTHER));
+      });
+
+      const { exitCode, body } = await wait([TASK, OTHER], { any: true });
+
+      expect(exitCode).toBeUndefined();
+      expect((body.runs as Array<{ runId: string; done: boolean }>).map(({ runId, done }) => [runId, done])).toEqual([[RUN, false], [NEWER, true]]);
+    });
+
+    it('waits for all without --any', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), saved(NEWER, OTHER));
+      await log('b', NEWER, OTHER);
+      clock.when(4000, async () => {
+        await log('a', RUN, TASK);
+        ledger(saved(RUN, TASK), saved(NEWER, OTHER));
+      });
+
+      expect((await wait([TASK, OTHER])).exitCode).toBeUndefined();
+      expect(clock.sleeps).toHaveLength(4);
+    });
+
+    it('exits 2 at once when one run waited for is replaced, with what ended so far', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), saved('ai-run-other', OTHER));
+      await log('o', 'ai-run-other', OTHER);
+      clock.when(1000, () => ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun(NEWER, TASK, time('02:00:00')), saved('ai-run-other', OTHER)));
+
+      const result = await wait([TASK, OTHER], { timeout: '0.05' });
+
+      expect(result.exitCode).toBe(2);
+      expect(result.body).toMatchObject({
+        success: false,
+        code: 'conflict',
+        reason: 'run_replaced',
+        superseded: true,
+        error: `A newer run of the task started before the run waited for ended: ${RUN} by ${NEWER}. Nothing was written.`,
+        runs: [{ ...openRun, newRunId: NEWER }, { runId: 'ai-run-other', done: true }],
+      });
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('waits on with --any while one run is replaced and another is still at work', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')), ledgerRun(NEWER, TASK, time('02:00:00')), ledgerRun('ai-run-other', OTHER, time('01:00:00')));
+
+      const result = await wait([TASK, OTHER], { run: undefined, any: true, timeout: '0.05' });
+
+      expect(result.body.reason).toBe('wait_timed_out');
+    });
+  });
+
+  describe('no run to wait for', () => {
+    it('is run_record_unavailable without --run when there is no ledger, after reading it 3 times', async () => {
+      const { exitCode, body } = await wait([TASK]);
+
+      expect(exitCode).toBe(1);
+      expect(body).toEqual({
+        success: false,
+        error: `There is no run ledger at ${runLedgerFile(box.vault)} (it needs a TaskChute version that writes the run ledger), so tco cannot tell which run to wait for. Give the run with --run <runId>.`,
+        code: 'conflict',
+        reason: 'run_record_unavailable',
+      });
+      expect(clock.sleeps).toEqual([200, 200]);
+    });
+
+    it('is not_running when neither the ledger nor a log has a run of the task', async () => {
+      ledger(saved(RUN, OTHER));
+
+      expect(await wait([TASK])).toEqual({
+        exitCode: 1,
+        body: {
+          success: false,
+          error: `digest (${TASK}) has no AI run on this computer: neither the run ledger ${runLedgerFile(box.vault)} nor a log in the vault has one.`,
+          code: 'conflict',
+          reason: 'not_running',
+        },
+      });
+    });
+
+    it('is not_running when the last log of the task has no run_id, and says so', async () => {
+      ledger(saved(RUN, OTHER));
+      await box.write(`${MONTH}/old.md`, ['---', `task_id: ${TASK}`, 'status: succeeded', `started_at: "${time('01:00:00')}"`, '---', ''].join('\n'));
+
+      const { exitCode, body } = await wait([TASK]);
+
+      expect(exitCode).toBe(1);
+      expect(body).toMatchObject({
+        error: `digest (${TASK}) has no AI run on this computer: the run ledger ${runLedgerFile(box.vault)} has none, and its last log ${MONTH}/old.md has no run_id (an older TaskChute wrote it).`,
+        reason: 'not_running',
+      });
+    });
+
+    it('is not_running when --run names a run of another task', async () => {
+      ledger(saved(RUN, OTHER));
+
+      const { exitCode, body } = await wait([TASK], { run: RUN });
+
+      expect(exitCode).toBe(1);
+      expect(body).toMatchObject({ code: 'conflict', reason: 'not_running' });
+    });
+  });
+
+  describe('a log with no task_id (TaskChute 3.1.6 and before, or a note without a taskId), as tco ai report takes it', () => {
+    async function pathLog(taskPath: string): Promise<void> {
+      await box.write(`${MONTH}/p.md`, ['---', `task_path: ${JSON.stringify(taskPath)}`, 'task_name: "digest"', 'status: succeeded',
+        `run_id: ${JSON.stringify(RUN)}`, `started_at: "${time('01:00:00')}"`, `ended_at: "${time('01:05:30')}"`, 'exit_code: 0', 'cost_usd: 0.12',
+        '---', ''].join('\n'));
+    }
+
+    it('is not_running when its task_path names the note of another task', async () => {
+      ledger();
+      await pathLog('TaskChute/Task/other.md');
+
+      expect(await wait([TASK], { run: RUN })).toEqual({
+        exitCode: 1,
+        body: {
+          success: false,
+          error: `digest (${TASK}) has no run ${RUN}: its log ${MONTH}/p.md is of another task (its task_path is TaskChute/Task/other.md).`,
+          code: 'conflict',
+          reason: 'not_running',
+        },
+      });
+    });
+
+    it('reads again on the next look a note another program held, so the log stays another task\'s', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      await pathLog('TaskChute/Task/other.md');
+      clock.when(1000, () => ledger(saved(RUN, TASK)));
+      const services = await box.services();
+      const readFile = services.vault.readFile.bind(services.vault);
+      // Held through the first look, which reads it by its path and then by the index of task notes.
+      let held = 2;
+      jest.spyOn(services.vault, 'readFile').mockImplementation(async (path: string) => {
+        if (path !== 'TaskChute/Task/other.md' || held === 0) return readFile(path);
+        held -= 1;
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      });
+
+      const { kind, runs } = await new AiWaitService({ ...services, clock, note: line => notes.push(line) }).wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, exitCode: null });
+      expect(runs[0].warnings?.map(({ message }) => message)).toEqual([
+        `The run ledger says the log of this run was saved, yet its log ${MONTH}/p.md is of another task (its task_path is TaskChute/Task/other.md): its cost and exit code are not known.`,
+      ]);
+    });
+
+    it('returns the run when its task_path names the note of this task', async () => {
+      ledger();
+      await pathLog('TaskChute/Task/digest.md');
+
+      const { exitCode, body } = await wait([TASK], { run: RUN });
+
+      expect(exitCode).toBeUndefined();
+      expect((body.runs as Array<{ done: boolean; costUsd: number }>)[0]).toMatchObject({ done: true, costUsd: 0.12 });
+    });
+  });
+
+  describe('arguments', () => {
+    it.each([
+      [undefined, 'Invalid --timeout: none given.'],
+      ['0', 'Invalid --timeout: "0".'],
+      ['1441', 'Invalid --timeout: "1441".'],
+      ['1e1', 'Invalid --timeout: "1e1".'],
+      ['-1', 'Invalid --timeout: "-1".'],
+      ['abc', 'Invalid --timeout: "abc".'],
+    ])('refuses --timeout %s', async (timeout, start) => {
+      const { exitCode, body } = await box.aiWait([TASK], { timeout }, { clock }, NOW);
+
+      expect(exitCode).toBe(1);
+      expect(body.code).toBe('invalid_argument');
+      expect(body.error).toBe(`${start} Give the minutes to wait at most, more than 0 and at most 1440 (decimals too, as 0.5).`);
+    });
+
+    it.each(['1440', '0.5', '.5'])('takes --timeout %s', async timeout => {
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+
+      expect((await wait([TASK], { run: RUN, timeout })).exitCode).toBeUndefined();
+    });
+
+    it.each([
+      [[TASK, OTHER], { run: RUN }, 'invalid_argument', '--run waits for one run of one task: give one <taskId> with it.'],
+      [[TASK], { run: 'run-1' }, 'invalid_argument', 'Invalid --run: "run-1". Expected "ai-run-" followed by lowercase letters, digits, "-" or "_", at most 128 characters in all.'],
+      [[TASK, 'title:digest'], {}, 'invalid_argument', `title:digest is ${TASK}, which is given already: give each task once.`],
+      [['tc-task-human'], {}, 'ai_task', 'human is not an AI task.'],
+      [['tc-task-none'], {}, 'not_found', 'Task not found: tc-task-none'],
+    ])('refuses %j %j with %s', async (taskIds, options, code, error) => {
+      ledger(saved(RUN, TASK));
+
+      expect(await wait(taskIds, options)).toEqual({ exitCode: 1, body: { success: false, error, code } });
+    });
+  });
+
+  describe('the ledger, logs and report coming in any order (LEV-538 T3)', () => {
+    const steps = {
+      ledger: () => ledger(saved(RUN, TASK)),
+      log: () => log('a', RUN, TASK, 'succeeded', 0.5),
+      report: () => report(RUN, TASK, 'this run'),
+    };
+    const orders = [
+      ['ledger', 'log', 'report'], ['ledger', 'report', 'log'], ['log', 'ledger', 'report'],
+      ['log', 'report', 'ledger'], ['report', 'ledger', 'log'], ['report', 'log', 'ledger'],
+    ] as const;
+
+    it.each(orders)('never gives the values of the run before: %s, %s, %s', async (...order) => {
+      ledger(saved('ai-run-before', TASK), ledgerRun(RUN, TASK, time('02:00:00')));
+      await log('before', 'ai-run-before', TASK, 'failed', 9);
+      await report('ai-run-before', TASK, 'the run before');
+      order.forEach((step, i) => clock.when(1000 * (i + 1), steps[step]));
+
+      const { body } = await wait([TASK], { run: RUN });
+      const [run] = body.runs as Array<Record<string, unknown>>;
+
+      expect(run.runId).toBe(RUN);
+      expect([null, 0.5]).toContain(run.costUsd);
+      expect([null, 'this run']).toContain(run.summary);
+      expect(run.status).toBe('succeeded');
+    });
+  });
+
+  describe('one look', () => {
+    it('looks again when the ledger changed while it read the logs, so it never puts a saved run with no log', async () => {
+      const services = await box.services();
+      const reading = (run: LedgerRun): RunLedgerReading => ({ kind: 'read', path: runLedgerFile(box.vault), updatedAt: UPDATED, runs: [run] });
+      let reads = 0;
+      const runLedgerService = {
+        read: async (): Promise<RunLedgerReading> => {
+          reads += 1;
+          if (reads > 1) {
+            // The plugin saves the log, then says so in the ledger: here just after tco read the logs.
+            await log('a', RUN, TASK);
+            return reading(saved(RUN, TASK));
+          }
+          return reading(ledgerRun(RUN, TASK, time('01:00:00')));
+        },
+      };
+      const waiting = new AiWaitService({ ...services, runLedgerService, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await waiting.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 60_000, timeoutText: '1m', begunAt: NOW,
+      });
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{ ...doneRun, outcome: null, summary: null }]);
+      expect(reads).toBe(3);
+    });
+
+    const flaky = (cannot: (read: number) => boolean) => {
+      const path = runLedgerFile(box.vault);
+      const state = { reads: 0 };
+      const runLedgerService = {
+        read: async (): Promise<RunLedgerReading> => {
+          state.reads += 1;
+          return cannot(state.reads)
+            ? { kind: 'unreadable', path, reason: 'EBUSY: resource busy or locked' }
+            : { kind: 'read', path, updatedAt: UPDATED, runs: [ledgerRun(RUN, TASK, time('01:00:00'))] };
+        },
+      };
+      return { state, runLedgerService };
+    };
+    const waitFor = (service: AiWaitService) => service.wait({
+      tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+      runId: RUN, any: false, timeoutMs: 1000, timeoutText: '1s', begunAt: NOW,
+    });
+
+    it('looks again a moment later at a ledger it read before and cannot read now, so a run at work gets no not-in-ledger', async () => {
+      const { state, runLedgerService } = flaky(read => read === 3 || read === 4);
+      const service = new AiWaitService({ ...(await box.services()), runLedgerService, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await waitFor(service);
+
+      expect(kind).toBe('timed-out');
+      expect(runs).toEqual([openRun]);
+      expect(clock.sleeps).toEqual([1000, 200, 200]);
+      expect(state.reads).toBe(6);
+    });
+
+    it('takes a ledger that stays unreadable as it is on the last try of a look', async () => {
+      const { runLedgerService } = flaky(read => read >= 3);
+      const service = new AiWaitService({ ...(await box.services()), runLedgerService, clock, note: line => notes.push(line) });
+
+      const { runs } = await waitFor(service);
+
+      expect(runs).toEqual([{
+        ...openRun, status: null, startedAt: null,
+        warnings: [{
+          code: 'not-in-ledger',
+          message: `The run ledger ${runLedgerFile(box.vault)} cannot be read: EBUSY: resource busy or locked, so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
+        }],
+      }]);
+    });
+
+    const holdOnce = (services: Awaited<ReturnType<typeof box.services>>, path: string): void => {
+      const read = services.vault.readFrontmatterText.bind(services.vault);
+      let held = true;
+      jest.spyOn(services.vault, 'readFrontmatterText').mockImplementation(async (...args: Parameters<typeof read>) => {
+        if (args[0] === path && held) {
+          held = false;
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
+        return read(...args);
+      });
+    };
+
+    it('waits a look on for a log the ledger says was saved while another program holds it, then takes its cost', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      holdOnce(services, `${MONTH}/a.md`);
+      const service = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await service.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{ ...doneRun, outcome: null, summary: null }]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('reads again next look a log another program held, though it stays as it is', async () => {
+      const services = await box.services();
+      await log('a', RUN, TASK);
+      holdOnce(services, `${MONTH}/a.md`);
+      const service = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
+
+      const { kind, runs } = await service.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: 0.12 });
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    const service = (services: Awaited<ReturnType<typeof box.services>>) => new AiWaitService({ ...services, clock, note: line => notes.push(line) })
+      .wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+    it('waits a look on while the Logs folder cannot be listed, then takes the cost of the run the ledger says was saved', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      const list = services.vault.listFolders.bind(services.vault);
+      jest.spyOn(services.vault, 'listFolders')
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
+        .mockImplementation(list);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('waits a look on while a log cannot be looked at, then takes its cost', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      const stat = services.vault.stat.bind(services.vault);
+      jest.spyOn(services.vault, 'stat')
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
+        .mockImplementation(stat);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual([1000]);
+    });
+
+    const holdReport = (services: Awaited<ReturnType<typeof box.services>>, reads: number): void => {
+      const read = services.vault.readFileBytes.bind(services.vault);
+      let held = reads;
+      jest.spyOn(services.vault, 'readFileBytes').mockImplementation(async (...args: Parameters<typeof read>) => {
+        if (held > 0) {
+          held -= 1;
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
+        return read(...args);
+      });
+    };
+
+    it.each([1, 2])('reads again in the same look a report another program holds for %i reads, then gives what it reported', async reads => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      holdReport(services, reads);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([doneRun]);
+      expect(clock.sleeps).toEqual(Array(reads).fill(200));
+    });
+
+    it('gives an ended run with report-unreadable, not replaced, when its report is held on all 3 reads', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK), ledgerRun(NEWER, TASK, time('01:10:00')));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      holdReport(services, 3);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{
+        ...doneRun, outcome: null, summary: null, newRunId: NEWER,
+        warnings: [{
+          code: 'report-unreadable',
+          message: `The report of this run was left out: tco cannot read the AI run report ${LOGS}/${RUN}.report.json (EBUSY: resource busy or locked), and left it as it is.`,
+        }],
+      }]);
+      expect(clock.sleeps).toEqual([200, 200]);
+    });
+
+    (process.platform === 'win32' ? it.skip : it)('does not wait on a log that gives EPERM, a lasting refusal off Windows', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFrontmatterText').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, warnings: [{ code: 'log-unavailable' }] });
+      expect(clock.sleeps).toEqual([]);
+    });
+
+    it('gives an ended run at once with report-unreadable when its report can never be read', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFileBytes').mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{
+        ...doneRun, outcome: null, summary: null,
+        warnings: [{
+          code: 'report-unreadable',
+          message: `The report of this run was left out: tco cannot read the AI run report ${LOGS}/${RUN}.report.json (EACCES: permission denied), and left it as it is.`,
+        }],
+      }]);
+      expect(clock.sleeps).toEqual([]);
+    });
+
+    it('gives an ended run at once with log-unavailable when its log can never be read', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFrontmatterText').mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, warnings: [{ code: 'log-unavailable' }] });
+      expect(clock.sleeps).toEqual([]);
+    });
+
+    it('reads a log it cannot take once while it stays as it is', async () => {
+      const services = await box.services();
+      await box.write(`${MONTH}/broken.md`, '---\nstatus: succeeded\n---\n');
+      await log('a', 'ai-run-before', TASK);
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      const entryAt = jest.spyOn(services.aiRunLogService, 'entryAt');
+      const waiting = new AiWaitService({ ...services, clock, note: line => notes.push(line) });
+
+      const { kind } = await waiting.wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+      expect(kind).toBe('timed-out');
+      expect(entryAt.mock.calls.map(([path]) => path).sort()).toEqual([`${MONTH}/a.md`, `${MONTH}/broken.md`]);
+    });
+  });
+
+  describe('the fields of a run', () => {
+    const ORDER = ['taskId', 'runId', 'title', 'done', 'queued', 'status', 'outcome', 'summary', 'artifacts', 'startedAt', 'endedAt',
+      'durationSec', 'costUsd', 'exitCode', 'newRunId'];
+    const keysOf = (body: Record<string, unknown>): string[][] => (body.runs as Array<Record<string, unknown>>).map(run => Object.keys(run));
+
+    it('lists them in the order of the docs, warnings last, for a run that ended and one that did not', async () => {
+      ledger(saved(RUN, TASK, 'interrupted'), ledgerRun(NEWER, OTHER, time('02:00:00')));
+      await log('a', RUN, TASK, 'interrupted');
+
+      expect(keysOf((await wait([TASK, OTHER], { timeout: '0.02' })).body)).toEqual([[...ORDER, 'warnings'], ORDER]);
+    });
+
+    it('lists them in the order of the docs for a terminal run returned by its report', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+      await report(RUN, TASK);
+
+      expect(keysOf((await wait([TASK], { run: RUN })).body)).toEqual([[...ORDER, 'warnings']]);
+    });
+  });
+
+  describe('as people read it', () => {
+    const text = (options: { run?: string } = {}) =>
+      box.text(services => aiWaitCommand(services, [TASK], { json: false, timeout: '1', ...options }, { clock, note: line => notes.push(line) }, NOW));
+
+    it('says a terminal run that reported is reported with its terminal still open, not ended', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+      await report(RUN, TASK);
+
+      expect((await text({ run: RUN })).stdout).toBe([
+        `digest (${RUN}): reported, its terminal still open`,
+        '  reported succeeded: 3 件を要約した',
+        '  Warning: The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+      ].join('\n'));
+    });
+
+    it('says a run whose CLI ended, which the ledger still says is running, is one whose CLI ended', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), cliEndedAt: time('01:05:30') });
+
+      expect((await text({ run: RUN })).stdout.split('\n')[0]).toBe(`digest (${RUN}): its CLI ended, 330s`);
+    });
+
+    it('prints no control character of an error that is no TcoError', async () => {
+      ledger();
+      const services = await box.services();
+      jest.spyOn(services.vault, 'listFolders').mockRejectedValue(new Error('EIO: i/o error, scandir TaskChute/AI/Logs/\u001b]0;x\u0007'));
+      const run = await box.text(() => aiWaitCommand(services, [TASK], { json: false, timeout: '0.01' }, { clock }, NOW));
+
+      expect(run.stderr).toBe('Error: EIO: i/o error, scandir TaskChute/AI/Logs/]0;x');
+    });
+
+    it('prints no control character a ledger holds', async () => {
+      ledger(ledgerRun(RUN, 'tc-task-\u001b]0;x\u0007', time('01:00:00')));
+
+      expect((await text({ run: RUN })).stderr)
+        .toBe(`Error: digest (${TASK}) has no run ${RUN}: ${RUN} is a run of tc-task-]0;x in the run ledger ${runLedgerFile(box.vault)}.`);
+    });
+  });
+});

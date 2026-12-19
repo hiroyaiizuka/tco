@@ -108,19 +108,33 @@ function parseReport(value: unknown): AiRunReport | string {
   return { taskId, runId, outcome, summary, artifacts, reportedAt };
 }
 
+/** The report in `bytes`, read from `path`; one that cannot be read as a report is an `io_error` naming the file. */
+export function aiReportFromBytes(bytes: Buffer, path: string): AiRunReport {
+  let report: AiRunReport | string;
+  try {
+    report = isUtf8(bytes) ? parseReport(JSON.parse(bytes.toString('utf-8'))) : 'it is not UTF-8 text';
+  } catch (err) {
+    report = err instanceof Error ? err.message : String(err);
+  }
+  if (typeof report !== 'string') return report;
+  throw unreadableReport(path, report);
+}
+
+function unreadableReport(path: string, why: string): TcoError {
+  return new TcoError('io_error', `tco cannot read the AI run report ${path} (${printable(why)}), and left it as it is.`);
+}
+
 /**
  * The report at `path`, or null when nothing is there. One that is there but cannot be read as a report is an
  * `io_error` naming the file: it is neither "no report" nor one to write over.
  */
 export async function readAiReport(vault: Pick<VaultService, 'readFileBytes'>, path: string): Promise<AiRunReport | null> {
-  let report: AiRunReport | string;
+  let bytes: Buffer;
   try {
-    const bytes = await vault.readFileBytes(path);
-    report = isUtf8(bytes) ? parseReport(JSON.parse(bytes.toString('utf-8'))) : 'it is not UTF-8 text';
+    bytes = await vault.readFileBytes(path);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    report = err instanceof Error ? err.message : String(err);
+    throw unreadableReport(path, err instanceof Error ? err.message : String(err));
   }
-  if (typeof report !== 'string') return report;
-  throw new TcoError('io_error', `tco cannot read the AI run report ${path} (${printable(report)}), and left it as it is.`);
+  return aiReportFromBytes(bytes, path);
 }
