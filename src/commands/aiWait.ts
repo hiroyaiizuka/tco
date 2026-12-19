@@ -111,7 +111,7 @@ function unfinished(result: WaitResult, minutes: number): TcoError {
     const quiet = result.quietLedgerSince === null
       ? ''
       : ` The run ledger was last written at ${result.quietLedgerSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`;
-    return new TcoError('conflict', `Timed out after ${minutes}m: ${open} of ${runs.length} runs ${open === 1 ? 'has' : 'have'} not ended. ` +
+    return new TcoError('conflict', `Timed out after ${minutes}m: ${open} of ${runs.length} ${runs.length === 1 ? 'run' : 'runs'} ${open === 1 ? 'has' : 'have'} not ended. ` +
       `Nothing was written and tco stopped no run: see tco ai logs to know whether ${open === 1 ? 'it' : 'they'} ended.${quiet}`,
     { exitCode: 2, details: { reason: 'wait_timed_out', timedOut: true, runs } });
   }

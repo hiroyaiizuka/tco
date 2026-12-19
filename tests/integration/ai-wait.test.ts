@@ -240,7 +240,7 @@ describe('tco ai wait (LEV-483)', () => {
         exitCode: 2,
         body: {
           success: false,
-          error: 'Timed out after 0.05m: 1 of 1 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.',
+          error: 'Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.',
           code: 'conflict',
           reason: 'wait_timed_out',
           timedOut: true,
@@ -254,7 +254,7 @@ describe('tco ai wait (LEV-483)', () => {
       const quietSince = new Date(NOW.getTime() - 600_000).toISOString();
       placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
 
-      expect((await wait([TASK], { timeout: '0.05' })).body.error).toBe('Timed out after 0.05m: 1 of 1 runs has not ended. ' +
+      expect((await wait([TASK], { timeout: '0.05' })).body.error).toBe('Timed out after 0.05m: 1 of 1 run has not ended. ' +
         'Nothing was written and tco stopped no run: see tco ai logs to know whether it ended. ' +
         `The run ledger was last written at ${quietSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`);
     });
@@ -263,7 +263,7 @@ describe('tco ai wait (LEV-483)', () => {
       placeLedger(box.vault, composeLedger(new Date(NOW.getTime() - 600_000).toISOString(), []));
 
       expect((await wait([TASK], { run: RUN, timeout: '0.05' })).body.error)
-        .toBe('Timed out after 0.05m: 1 of 1 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
+        .toBe('Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
     });
 
     it('counts the time it waited to tell a ledger quiet, not the time it began alone', async () => {

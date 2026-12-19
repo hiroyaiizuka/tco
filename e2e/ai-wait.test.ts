@@ -114,6 +114,6 @@ describe('tco ai wait（ビルド済み CLI、LEV-483）', () => {
 
     expect(result.status).toBe(2);
     expect(result.stdout).toBe('');
-    expect(result.stderr).toBe(`Error: Timed out after 0.02m: 1 of 1 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.\ne2e wait (${RUN}): not ended, running\n`);
+    expect(result.stderr).toBe(`Error: Timed out after 0.02m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.\ne2e wait (${RUN}): not ended, running\n`);
   });
 });
