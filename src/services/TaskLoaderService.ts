@@ -93,8 +93,8 @@ export class TaskLoaderService {
    * were built from, and the runs among them whose task the log does not tell (refuseUndecidedRun). With `versions`,
    * each task note holds the version read (TaskData.read), for a command that writes one.
    * With `strictLog`, an execution log that is there but cannot be read throws (ExecutionLogService.loadMonth), for a
-   * command that writes by what the log says was done, a task chosen by its title, or a list that tells what is done
-   * (`list`, `today`); else the day is shown as if nothing had been.
+   * command that writes by what the log says was done, a task chosen by its title, or a list or a task that tells what is done
+   * (`list`, `today`, `show`); else the day is shown as if nothing had been.
    */
   async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false }: { versions?: boolean; strictLog?: boolean } = {}): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];

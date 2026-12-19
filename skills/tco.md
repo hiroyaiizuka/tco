@@ -2,7 +2,7 @@
 
 TaskChute for Obsidian のタスクを tco で読み書きする手順と、本人の Vault を壊さないための安全弁。
 
-tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。書いた物は Obsidian の TaskChute の画面にもそのまま出ます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
+tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。`tco start`・`tco stop` などで書いた物は、Obsidian の TaskChute の画面にもそのまま出ます。`tco add` で足したタスクや `tco edit` で直した所は、開いたままの画面には、本人がコマンドパレットで「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶか、TaskChute のタブを開き直した後に出ます。本人に「画面に出ない」と言われても足し直さず、先に `tco list` で確かめます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
 
 ## 1. 最初にやること：使う Vault を確かめる
 
@@ -52,10 +52,10 @@ tco move tc-task-xxx --date tomorrow --json
 次の 3 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります（`YYYY-MM-tasks.json` が JSON として切れている時は、tco は 1 回だけ読み直してから止めます。`tco log` も同じ `error` を出します。読むだけなので、少し待って打ち直し、まだ止まるなら `error` を本人に伝えます）。
 
 - `title:<表示名>` で指した全部のコマンド。読むだけの物も、`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。同じ名前のタスクがほかに無いかを確かめられないためです。
-- `tco review`・`tco start`・`tco reset`（どう指した時も）。もう終えた実行かを確かめられないためです。
-- `tco list`・`tco today`（読むだけ）。終えたタスクを「終えていない」と出さないためです。少し待って打ち直し、まだ止まるなら、その日の仕事を決める前に `error` を本人に伝えます。読めない間は、終えていないタスクを推して始めたり、持ち越したりしません。
+- `tco review`・`tco start`・`tco reset`・`tco ai schedule`（どう指した時も）。もう終えた実行か・今日もう動いたかを確かめられないためです。
+- `tco list`・`tco today`・`tco show`（読むだけ。`tco show` は `taskId`・`running` で指した時も）。終えたタスクを「終えていない」と出さないためです。少し待って打ち直し、まだ止まるなら、その日の仕事を決める前に `error` を本人に伝えます。読めない間は、終えていないタスクを推して始めたり、持ち越したりしません。
 
-どれも、何も書かずに止まっています。`tco list`・`tco today` は上の項目のとおりにし、ほかは次のとおりにします。
+どれも、何も書かずに止まっています。`tco list`・`tco today`・`tco show` は上の項目のとおりにし、ほかは次のとおりにします。
 
 - `error` に出たファイルを消しません。終えた実行の記録がそこにあります。
 - **`title:` で指していた時は、少し待って、`title:` のまま 1 回だけ打ち直します。まだ止まるなら、`error` を本人に伝えます。** 何も書かずに止まった後なので、書くコマンドでも二重にはなりません。打ち直す前に、次の 2 つを確かめます。
@@ -63,13 +63,13 @@ tco move tc-task-xxx --date tomorrow --json
   - 今ある値を置き換える・消すコマンド（`tco edit` の本文など、4 章の物）は、`tco show title:… --json` で、指すタスクと今の値を見ます（探す日を渡していたら、`show` の `--date` に同じ日を付けます。`--parent`・`--action-ai` の値で指していたら、書き換える方のタスクも見ます）。頼まれた時と違う・比べられない時は、打ち直さずに本人に聞きます。違わなければ、出た `taskId` に替えず、`title:` のまま打ち直します。`show` は読むだけなので、1 回に数えません。`show` でも同じ `error` が出たら、まだ止まっているので、本人に伝えます。`tco reset`・`tco review` は、代わりに下の `tco log` で見ます。
   - 前に見た `taskId` を思い出して打ち直しません。同じ名前の別のタスクのことがあります。`taskId` で指してよいのは、その場で本人に確かめた時か、終えた行が欠けていない一覧で確かめた時だけです。
   - `title:` が止まる間は、同じ月の `tco list` も同じ `error` で止まるので、`taskId` を確かめるのに使えません。この間に `taskId` を確かめられる相手は、本人だけです。
-- `taskId` か `running` で指した `tco review`・`tco start`・`tco reset` は、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します（`tco reset`・`tco review` は、次の項目を先に確かめます）。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
+- `taskId` か `running` で指した `tco review`・`tco start`・`tco reset`・`tco ai schedule` は、少し待って `tco log <日付> --json` を打ちます。exit 0 になったら、同じコマンドを 1 回だけ打ち直します（`tco reset`・`tco review` は、次の項目を先に確かめます）。待っても exit 1 のままの時と、打ち直しても同じ `error` の時は、`error` を本人に見せます。
 - **`tco reset`・`tco review` は、どう指した時も、打ち直す前に `tco log <対象の日付> --json` で対象の実行を見ます。** 待つ間に本人が終えた記録を `tco reset` がコメントごと外したり、本人が書いたコメントを `tco review` が上書きしたりするためです。次のどれかなら、打ち直さずに、見た内容を本人に伝えて聞きます。
   - 最初に打った時から、対象のタスクの終えた実行が増えている（`stopTime` が最初に打った時刻より後の記録や、下で控えた計測と同じ `instanceId` の記録がある）。
   - `tco review` で付ける値（コメント・集中度・元気度）が、もう入っている。前からあった値で、書き換えるように頼まれていた時は除きます。
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（今日の月の実行ログが読めない時と、前日のやり残しの候補がある日に前日の月の実行ログが読めない時と、フォルダの権限が無い時は、`tco today` も `io_error` になります。その時は、次の「比べられない」と同じに扱います）、打ち直す前にもう一度見ます。
   - 最初に打った時の中身が分からず、比べられない。
-- 同じ `error` が出る間は、`tco show`（`taskId` で指した時）・`tco log` などに終えた実行が無くても、「終えていない」と決めません。
+- 同じ `error` が出る間は、どこにも終えた実行が見えなくても、「終えていない」と決めません。
 
 ### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
 
@@ -93,7 +93,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `tco comment`・`tco stop --comment`・`tco review --comment` を実際に打った時は、下の「コメントを書き写せなかった時」に従います（この 3 つの `--dry-run` は、ノートが変わっていても計画を出します）。ほかのコマンドは、次のとおりにします。
 - 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
-- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json`、プロジェクトは `tco project show <プロジェクト> --json` です。
+- 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json`、プロジェクトは `tco project show <プロジェクト> --json` です。`tco show` が `error` に `Execution log` とある `io_error` で止まった時は、今の中身を読めていないので、上の「実行ログを読めない時」のとおり少し待って `show` を打ち直し、まだ止まるなら、元のコマンドは打ち直さずに本人に伝えます。
 - 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
 - `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
 - 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
@@ -284,21 +284,21 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 - 要約は 1〜3 行にします（2,000 字まで）。作った物のパスや URL は `--artifact` に 1 つずつ渡します。1 件 2,000 字で、50 件までです。超えると `invalid_argument` で、報告は残りません。多い時は、まとめたフォルダや一覧のファイルを 1 件で渡します。
 - 報告は取り消せず、直せません。最後に 1 回だけ打ちます。返事を受け取れなかった時は、同じ内容でもう一度打てます（書き終わっていれば `changed: false` で成功します）。
 - 成功の答えの `warning` は、これが一番新しい実行かを tco が確かめられなかった、という知らせです。報告は残っているので、打ち直しません。本人に伝えるかは、文の終わりで決めます。
-  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告にはふつう付きます。
+  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告に付くことがあります。TaskChute プラグインの実行台帳（3.1.9 から）に今の実行として載っている時は、tco が台帳で確かめるので付きません。台帳の無い版や、台帳を読めない時（ホームの下を読めないサンドボックスなど）は付きます。
   - それ以外は、中身を本人に伝えます。上の文の後に `; ` でほかの理由が続く時（ログが読めない時の `could not read <パス>` など）、理由が別の文の時（`its log … has no valid started_at time`、`… did not start before it, and tco cannot tell whose run that is`、`… has the same run_id and is another task's` など）、終わった実行やほかの実行を手で指して報告した時です。
 
 失敗の `code` が `conflict` の時は、`reason` で分けます。`reason` のある 3 つは何も書いていません。
 
 | `reason` | 意味 | AI の次の手 |
 | --- | --- | --- |
-| `stale_run` | この実行は止められたか、もっと新しい実行がある（`currentRunId` に分かればその ID） | 報告をやめる。`currentRunId` を `--run` に渡して、ほかの実行の報告を書かない |
-| `report_conflict` | 違う内容でもう報告している（`existing` に先の報告。終わった実行を後から続けた時も、前の報告が残る） | 先の報告が残る。違う所を本人に伝える |
+| `stale_run` | この実行は止められた・中断した、またはもっと新しい実行がある（動いている実行も、プラグインの実行台帳で見る。`currentRunId` に分かればその ID） | 報告をやめる。`currentRunId` を `--run` に渡して、ほかの実行の報告を書かない |
+| `report_conflict` | 違う内容でもう報告している（`existing` に先の報告。今のプラグインでは、終わった実行への追加の指示は新しい `run_id` で始まる） | 先の報告が残る。違う所を本人に伝える |
 | `run_task_mismatch` | この `runId` は別のタスクの実行 | `<taskId>` と `--run` の組を確かめる。分からなければ本人に伝える |
 | （無し） | 報告のロックを取れなかった、など | `error` の手順に従い、同じ内容で打ち直す |
 
 残った報告は、`tco show <taskId> --json` の `lastAiRun`、`tco today --json` の予約の AI タスクの `lastRun`、`tco ai logs --json` の各実行の `runId`・`outcome`・`summary`・`artifacts` に出ます。`status` と `exitCode` は AI のプロセスの終わり方で、仕事の結果ではありません（`tco ai logs` の `total` の `succeeded`・`failed` なども `status` の数です）。`outcome` と食い違う時は、両方を本人に伝えます。出るのは、実行が終わってプラグインがログを書いた後です。それまで `lastAiRun` と `lastRun` は前の実行なので、`runId` が報告した実行の物かを見ます。`outcome` が `null` なら「報告が無い、または結び付けられない」で、失敗の意味ではありません。タスクのノートの名前や場所を変えた後も出ますが、プラグイン 3.1.6 以前が書いたログ（`task_id` が無い）の実行は出なくなります。TaskChute プラグインが実行ログに `run_id` を書くのは 3.1.5 からです。3.1.4 以前では、報告を残してもここには出ません（`runId` が `null`）。その時は、結果を本人に直接も伝えます。
 
-ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
+ログが残らない実行もあります（会話モードで動いている間に Obsidian のウィンドウを読み込み直した時など）。その報告は、後になってもここに出ません。`tco ai logs` は、そうした報告のパスを標準エラーに `Note:` で始まる 1 行で知らせます。`tco ai report` の答えの `reportPath`（`<runId>.report.json`）のファイルを直接読みます。
 
 ### タスクを足すとき
 
