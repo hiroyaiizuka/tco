@@ -117,7 +117,8 @@ where tco
 
 確かめる所：
 
-- `npm view` と `tco --version` が依頼に書いた版（`0.1.0` など）、`tco --help` が `Usage: tco` で始まる説明を出す。
+- `tco --version` が依頼に書いた版（`0.1.0` など）、`tco --help` が `Usage: tco` で始まる説明を出す。
+- npm から入れた時は、`npm view` が出す版（受講生に入る版）が `tco --version` と同じか。違う時は、両方を書き写し、進めずに知らせてください（tgz から入れた時は比べません）。
 - PowerShell の `(Get-Command tco).Source` が `...\npm\tco.ps1` か `...\npm\tco.cmd` か（書き写す）。
 - 手順 1 で `npm -v` が止まった人は、PowerShell をもう 1 つ開き、`Set-ExecutionPolicy` を打たずに `tco --version` と `tco.cmd --version` を打ちます。`tco --version` が「スクリプトの実行が無効」で止まるか、`tco.cmd --version` が依頼に書いた版を出すかを書きます。
 
