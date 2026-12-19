@@ -52,7 +52,7 @@ src/
 │   ├─ markedTask.ts        add --source の「その日に同じ目印があるか」（`TaskLoaderService.isDueOn`。読めない・決められないノートがあれば止める）・重複の warning・タスクフォルダの `.tco-add.lock` の中で探し直して書く（`utils/fileLock.ts`）
 │   ├─ taskSelector.ts      タスクセレクタ（`tc-task-<id>`・`running`・`title:<表示名>`）の構文検証と解決（`TaskCandidate` 付き曖昧エラー）
 │   ├─ taskCandidates.ts    `ambiguous` エラーの候補文と `candidates` の組み立て（`taskSelector.ts` と `runsOfTasks.ts` で共通）
-│   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md`・`skills/calendar.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
+│   └─ skills.ts            tco skills の手引き。`skills/tco.md`・`skills/goals.md`・`skills/calendar.md`・`skills/import.md` を esbuild の text loader で `dist/tco.js` に文字列として埋め込み、頭に版の目印を付ける（Vault を使わない）
 ├─ types/        型（プラグインのデータ形式を写したもの）
 └─ utils/        日付・ID・出力・パスの安全確認・共通エラー基盤（tcoError・cli-error）・書きの栓（writeGuard）と書く予定の記録（writePlan）・書けるかの確認（writable）・AI タスクの判定（aiTask）とノートの AI の部分（書く aiTaskNote・読む aiTaskRead・書き換える aiTaskEdit・recipeReference）・ファイルか stdin のテキスト（textInput）・Obsidian wikilink の抽出と解決（wikilink）・パス／ノート名／表示名でノートを探す（noteMatch）・Obsidian の `processFrontMatter` と `normalizePath` の写し（obsidianFrontmatter）・1 台の機械の中で 1 つずつ通すロックファイル（fileLock。持ち主の pid が動いていない物だけ消す。ロックの場所に何があるかを、リンクをたどらず FIFO で止まらずに見るのは lockFileLook。ロックを置いたフォルダが同じフォルダのままかを、実パスと dev・ino で確かめるのは folderIdentity）
 ```

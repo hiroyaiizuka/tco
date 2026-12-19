@@ -697,7 +697,7 @@ tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai 
 tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gcal --source-id 7kq2m9v4qa1b_20261214T010000Z --json
 ```
 
-**外の予定の目印（`--source` / `--source-id`）：** カレンダーなど TaskChute の外にある物から作るタスクに、どこの何から来たかを残し、同じ日に二重に作らないための目印です。AI 向けの手順は `tco skills get calendar` にあります。
+**外の項目の目印（`--source` / `--source-id`）：** カレンダーの予定やほかのツールの項目など TaskChute の外にある物から作るタスクに、どこの何から来たかを残し、同じ日に二重に作らないための目印です。AI 向けの手順は、カレンダーの予定なら `tco skills get calendar`、コネクター（MCP）でつないだほかのツールの項目なら `tco skills get import` にあります。
 
 - 2 つは対で付けます。片方だけ、`--source` が英小文字・数字・`-` 以外（先頭は英小文字か数字、64 文字まで）、`--source-id` が空・前後に空白（全角の空白・NBSP・U+FEFF など `trim` が外す文字も）・制御文字・1024 文字超（Unicode のコードポイントで数えます。`😀` は 1 文字）は、`invalid_argument` で exit 1。タスクのノートを探す前で、何も書きません（Vault の場所とプラグインの設定は、その前に読みます）。
 - 目印を付ける時、名前が空か `.` で始まると `invalid_argument` で exit 1（何も書きません）。そういう名前のノートは隠しファイルになり、`tco list` もプラグインも数えないので、次の取り込みでまた作ってしまうためです。見える名前に直して打ち直します。目印を付けない add は今までどおりです。
