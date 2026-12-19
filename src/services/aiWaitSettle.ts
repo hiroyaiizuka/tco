@@ -163,10 +163,17 @@ export function blankRun(target: WaitTarget): WaitRun {
   return runOf(target, { listed: null, log: null, report: null }, { done: false, newRunId: null });
 }
 
-/** The log of this target's run, the one the plugin wrote last when there are several (newestFirst); and one of another task. */
+/** A log of another task's run, or of a shell session, which is no task's run (as tco ai report takes it). */
+const isStray = ({ claim }: AiRunLogEntry, target: WaitTarget): boolean =>
+  claim.by === 'nobody' || (claim.by === 'taskId' && claim.taskId !== target.taskId);
+
+/** Whose run a stray log is, as messages say it. */
+const strayOwner = ({ claim }: AiRunLogEntry): string => (claim.by === 'taskId' ? claim.taskId : 'no task (a shell session)');
+
+/** The log of this target's run, the one the plugin wrote last when there are several (newestFirst); and a stray one. */
 function ownLogOf(logs: readonly AiRunLogEntry[], target: WaitTarget): { log: AiRunLogEntry | null; stray: AiRunLogEntry | null } {
-  const own = logs.filter(({ claim }) => claim.by !== 'taskId' || claim.taskId === target.taskId);
-  const stray = logs.find(({ claim }) => claim.by === 'taskId' && claim.taskId !== target.taskId) ?? null;
+  const own = logs.filter(log => !isStray(log, target));
+  const stray = logs.find(log => isStray(log, target)) ?? null;
   return { log: [...own].sort(newestFirst)[0] ?? null, stray };
 }
 
@@ -181,7 +188,7 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
   }
   const listed = listing?.kind === 'listed' ? listing.run : null;
   if (listed === null && log === null && stray !== null) {
-    return { kind: 'other-task', because: `its log ${stray.run.logPath} is of ${stray.claim.by === 'taskId' ? stray.claim.taskId : 'another task'}` };
+    return { kind: 'other-task', because: `its log ${stray.run.logPath} is of ${strayOwner(stray)}` };
   }
   const { report, fault } = reportOf(look.report, target);
   const warnings: WaitWarning[] = [];
@@ -233,7 +240,7 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
           ? 'The plugin could not save the log of this run: its cost and exit code are not known.'
           : `The run ledger says the log of this run was saved, yet ${stray === null
             ? `no log in the vault has run_id ${target.runId}`
-            : `its log ${stray.run.logPath} is of ${stray.claim.by === 'taskId' ? stray.claim.taskId : 'another task'}`}: its cost and exit code are not known.`,
+            : `its log ${stray.run.logPath} is of ${strayOwner(stray)}`}: its cost and exit code are not known.`,
       });
     } else if (!processEnded && log === null) {
       // The plugin writes the log as the CLI ends, after the ledger says so; the ledger keeps no word of that log.

@@ -375,6 +375,12 @@ describe('settle: whose run it is, and its report', () => {
     });
   });
 
+  it('tells of a run only a shell session logged, which is no task\'s run, as tco ai report does', () => {
+    const shell = { ...logOf('succeeded'), claim: { by: 'nobody' as const } } as AiRunLogEntry;
+
+    expect(settle(target, look(ledger(), [shell]))).toEqual({ kind: 'other-task', because: `its log ${LOG} is of no task (a shell session)` });
+  });
+
   it('leaves out a report of another run, with report-unreadable', () => {
     const settled = settle(target, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded')], report('succeeded', { taskId: 'tc-task-other' })));
 
