@@ -6,7 +6,7 @@ AI タスクの起動・停止・タブクローズ・予約・連動・実行�
 
 `tco ai schedule`・`tco ai link`・`tco ai unlink`・`tco goal edit`・`tco goal log`・`tco project edit` は、読んだ後にほかの誰かがノートを変えていたら、書かずに `conflict`・`reason: "note_changed"` で終わります（[ノートが途中で変わった時](commands.md#ノートが途中で変わった時reason-note_changed)）。
 
-ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.8）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。今日のタスクを効くゴール → プロジェクト別にまとめて見るには [`tco today`](commands.md#tco-today---今日の全体像) を使います。
 
 ## `tco ai start` - AI タスクを今すぐ始める
 
@@ -218,6 +218,7 @@ tco ai schedule tc-task-abc12345
 - ルーチンでないタスクは `target_date` を今日にします。別の日（未来の日も）に置いていたタスクは今日へ移り、元の日の一覧からは消えます。
 - ルーチンは予定時刻を 1 つしか持たないので、書き換えた時刻は今日だけでなく、以後の実行日すべてに効きます。そのためルーチンには `--at` が必須で（無ければ exit 1 で何も書きません）、書いた時は `--json` に `warning`、人向けに `Warning:` の 1 行が付きます。ルーチンを今日だけ動かす方法は、プラグインの入口（LEV-459）が入るまでありません。
 - 次の時は exit 1 で何も書きません：AI タスクでない、`obsidian_sync` で人間タスクに連動している（連動先が始まった時に走るので予約できない）、今日すでに実行中か終わった行がある（消した別のタスクが、今このノートのある場所で今日走った時も。プラグインは場所で見るため）、今日が実行日でないルーチン、今日の一覧から消した・隠した（一時削除なら `tco restore` で戻してから）、今日終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない（`ambiguous`。[終えた実行が、どのタスクの物か決められない時](commands.md#終えた実行がどのタスクの物か決められない時)）。
+- 今日の月の実行ログ（`YYYY-MM-tasks.json` か自分の inbox）が、あるのに読めない・壊れている時は、今日もう動いたかを確かめられないので、何も書かずに exit 1（`code: "io_error"`）で終わります。AI タスクでない・連動している・ノートが無いなど、タスク自体についての断りより先にこのエラーが出ます（`--at` の形の誤りと、`running` をタスクに決める時（`running` の解決）の断りは先です。[実行ログを読めない時](commands.md#実行ログを読めない時)）。
 - 同じ時刻でもう一度打つと、何も書かずに `changed: false` を返します。
 - Evergreens のメンテナー bot の見回り（× → ■）の直前の時刻には予約しないでください。走り出したばかりのタブを、終わったと見誤って閉じる恐れがあります。
 
@@ -1207,6 +1208,9 @@ tco skills get goals
 # カレンダーの予定を、目印（--source / --source-id）付きで日ごとに二重にならずに取り込む手順
 tco skills get calendar
 
+# コネクター（MCP）でつないだツールの項目から今日やる作業を選び、目印付きで取り込む手順（出どころと ID の決め方・前のやり残し・作業に分ける時の ID。予定は calendar で取り込む）
+tco skills get import
+
 # JSON で（name・version・description・body）
 tco skills get tco --json
 ```
@@ -1214,4 +1218,4 @@ tco skills get tco --json
 - `tco skills get <名前>` は本文をそのまま標準出力に出します。1 行目は版の目印 `<!-- tco-skill <名前> <tco の版> -->` です。
 - 置いた手引き（`~/.claude/skills/tco/SKILL.md`・`~/.agents/skills/tco/SKILL.md`、または `tco doctor --skill-file <path>` で指定したファイル）の版が今の tco と合っているかは、`tco doctor` の `skill-version` check で確認できます。
 - `--json` は、`skills list` が `{ "success": true, "skills": [{ "name", "description" }] }`、`skills get` が `{ "success": true, "name", "version", "description", "body" }` です。`version` は tco の版、`body` は `--json` 無しで出る本文と同じです。
-- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "code": "not_found", "skills": ["tco", "goals", "calendar"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。
+- 無い名前は exit 1 で、`{ "success": false, "error": "unknown skill: <名前>", "code": "not_found", "skills": ["tco", "goals", "calendar", "import"] }` を出します（人向けは標準エラーに `Error: ...` と一覧）。

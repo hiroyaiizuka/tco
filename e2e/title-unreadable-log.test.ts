@@ -170,12 +170,12 @@ describe('title:<name> while the execution log is there but cannot be read (CLI 
     expect(answer(box.run('edit', TITLE, '--body', 'changed', '--json'))).toMatchObject({ status: 0, body: { success: true, filePath: DUE.path } });
   });
 
-  it('leaves a command given the taskId, or running, as it was', () => {
+  it('stops show given the taskId or running as tco list does (LEV-625), and leaves edit and stop as they were', () => {
     expect(box.json('start', DUE.id, '--timer-only').status).toBe(0);
     cutShort();
 
     for (const selector of [DUE.id, 'running']) {
-      expect(answer(box.run('show', selector, '--json'))).toMatchObject({ status: 0, body: { taskId: DUE.id } });
+      expect(answer(box.run('show', selector, '--json'))).toEqual(refusal(BROKEN, SNAPSHOTS));
       expect(answer(box.run('edit', selector, '--body', `by ${selector}`, '--json'))).toMatchObject({ status: 0, body: { filePath: DUE.path } });
     }
     expect(answer(box.run('stop', 'running', '--json'))).toMatchObject({ status: 0, body: { taskId: DUE.id } });

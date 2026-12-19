@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { runCli } from '../../src/cli';
 import { TCO_VERSION } from '../../src/utils/version';
 
-const NAMES = ['tco', 'goals', 'calendar'];
+const NAMES = ['tco', 'goals', 'calendar', 'import'];
 
 function guideFile(name: string): string {
   return readFileSync(resolve(__dirname, '../../skills', `${name}.md`), 'utf-8');
@@ -38,7 +38,7 @@ describe('tco skills', () => {
     return log.mock.calls[0][0] as string;
   }
 
-  it('lists the three guides, tco first, each with a one-line description', async () => {
+  it('lists the four guides, tco first, each with a one-line description', async () => {
     await tco('skills', 'list', '--json');
 
     expect(exit).not.toHaveBeenCalled();
@@ -66,6 +66,7 @@ describe('tco skills', () => {
       `tco       ${skills[0].description}`,
       `goals     ${skills[1].description}`,
       `calendar  ${skills[2].description}`,
+      `import    ${skills[3].description}`,
     ].join('\n'));
   });
 

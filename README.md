@@ -11,6 +11,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
 - ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。ゴール・プロジェクトのノートを作って直し、ゴールへ進捗を記録する（`tco goal add` `tco goal edit` `tco goal log` `tco project add` `tco project edit`）
 - カレンダーなどの予定を、その日のタスクとして二重にならずに取り込む（`tco add --source --source-id`）。AI 向けの手順は `tco skills get calendar`
+- コネクター（MCP）でつないだタスク管理などのツールから今日やる作業を選び、目印付きで二重にならずに取り込む。AI 向けの手順は `tco skills get import`
 - 間違えた操作を戻す。実行を未実行に（`tco reset`）、一時削除を元に（`tco restore`）
 - AI のための安全弁。使う Vault の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）、全コマンドの JSON 出力（`--json`）
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -20,7 +21,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 
 ## インストール
 
-コマンドは、Mac は「ターミナル」、Windows は「コマンドプロンプト」に 1 行ずつ打ちます。
+コマンドは、Mac は「ターミナル」、Windows は「コマンドプロンプト」に 1 行ずつ打ちます。Windows で PowerShell に打つ人は、この節の最後の「Windows で PowerShell を使う人へ」も読んでください。
 
 ### 1. Node.js を入れる
 
@@ -45,6 +46,24 @@ Mac で `EACCES`（permission denied）と出て止まった時は、Node.js の
 mkdir -p ~/.npm-global
 npm config set prefix ~/.npm-global
 echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
+```
+
+### Windows で PowerShell を使う人へ
+
+コマンドプロンプトで打てば、次の 2 つはどちらも起きません。PowerShell で打つ人だけ読んでください。
+
+`npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、署名の無いスクリプトも動かせるようにします（`npm.ps1`・`tco.ps1` はこれで動きます）。ブラウザやメールで受け取ったスクリプトは、署名が無ければ止まったままです。
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`npm.cmd`・`tco.cmd` と打ち続けます。元に戻す時は `Set-ExecutionPolicy -Scope CurrentUser Undefined` を打ちます。
+
+PowerShell が tco の出力を受け取って使う時（`tco list --json | Out-String | ConvertFrom-Json` など）に日本語が化ける時は、先に次の 1 行を打ちます。そのウィンドウを閉じるまで効きます。画面にそのまま出す時は化けません。
+
+```powershell
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
 ```
 
 ## Vault を指定する
@@ -92,20 +111,30 @@ Tasks for 2026-02-27 (3 tasks):
 3     --:--   買い物リスト作成                     -                 idle                      tc-task-ghi24680...
 ```
 
+### 足したタスクや直した所が Obsidian の画面に出ない時
+
+Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、次のどれかで出ます。
+
+- コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶ。
+- TaskChute のタブを閉じて開き直す。
+- ほかの日に足したタスクは、TaskChute の画面でその日を開き直す（ほかの日に移ってから戻る）。
+
 ### Claude Code に使い方を教える
 
 tco には、AI 向けの使い方の手引き（使えるコマンド、出力の読み方、本物の Vault を壊さないための安全弁、ゴールに沿った動き方）が入っています。手引きは tco の版と一緒に配られるので、tco を上げれば手引きも同じ版になります。Claude Code には「使う前に `tco skills get tco` を読む」とだけ教え、本文は tco から読ませます。
 
-推奨は、ユーザーのスキルとして入れる形です（どのプロジェクトでも効きます）。`~/.claude/skills/tco/SKILL.md` に次をそのまま書きます。自分で書く代わりに、このブロックを Claude Code に貼って「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼んでも作れます。
+推奨は、ユーザーのスキルとして入れる形です（どのプロジェクトでも効きます）。`~/.claude/skills/tco/SKILL.md` に次をそのまま書きます。自分で書く代わりに、このブロックを Claude Code に貼って「この中身で `~/.claude/skills/tco/SKILL.md` を作って」と頼んでも作れます。Claude Code がファイルを作ってよいかを聞いてきたら、許可します。
 
 ```markdown
 ---
 name: tco
-description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
+description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時、ほかのツールの項目を今日のタスクとして取り込む時に使う。
 ---
 <!-- tco-skill 0.1.0 -->
 
 tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
+
+コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import` も読む（カレンダーの予定は `tco skills get calendar`）。
 
 手引きは tco の版と一緒に配られるので、ここに写さない。
 ```
@@ -113,14 +142,14 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
 
 ```markdown
-- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
+- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む。コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import` も読む）。
 ```
 
 手引きの中身は `tco skills get tco` で、そのまま見られます（[`tco skills list` / `tco skills get`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き)）。
 
 ## ゴール機能を使うには
 
-ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.1）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.8）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
 
 ## コマンド早見表
 
@@ -170,7 +199,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco project edit <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-edit-プロジェクト---プロジェクトの状態ゴールai-への指示を直す) | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） |
 | [`tco project talk <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-talk-プロジェクト---プロジェクトの壁打ち進める依頼文を出す) | プロジェクトの壁打ち・進める用 AI 依頼文を出す（`--mode brainstorm\|advance`）。添える `tco` コマンドは依頼文を作った Vault に `--vault` で固定。読むだけ |
 | [`tco context <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-context-taskid---このタスクは何のためゴールの道筋と-ai-への指示) | タスクが何のためにあるか（ゴールの道筋と AI への指示・メモリ）を出す。読むだけ |
-| [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引きを出す。Vault を使わない |
+| [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引き（`tco`・`goals`・`calendar`・`import`）を出す。Vault を使わない |
 
 ## もっと詳しく
 
