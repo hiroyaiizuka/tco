@@ -71,6 +71,15 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       expect(await box.files()).toEqual(before);
     });
 
+    it('stops tco start, review and reset before they write', async () => {
+      const before = await box.files();
+
+      expect(await box.start(OTHER, NOW)).toEqual(failed(cutShort()));
+      expect(await box.review(DAILY, NOW, { comment: 'NEW' })).toEqual(failed(cutShort()));
+      expect(await box.reset(DAILY, NOW)).toEqual(failed(cutShort()));
+      expect(await box.files()).toEqual(before);
+    });
+
     it('reads again a line caught while a tco adds it', async () => {
       await box.write(INBOX, whole);
       const readFile = VaultService.prototype.readFile;
@@ -111,12 +120,15 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
   describe('when ~/.tcorc does not say which inbox is tco\'s', () => {
     const tcorc = (): string => join(box.home, '.tcorc');
 
-    it('stops tco list and today instead of showing the run as not done', async () => {
+    it('stops tco list, today and start instead of showing the run as not done, and writes nothing', async () => {
       await writeFile(tcorc(), '{', 'utf-8');
       const error = `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. Fix or remove it, then retry.)`;
+      const before = await box.files();
 
       expect(await list(DAY)).toEqual(failed(error));
       expect(await box.today(NOW)).toEqual(failed(error));
+      expect(await box.start(OTHER, NOW)).toEqual(failed(error));
+      expect(await box.files()).toEqual(before);
     });
 
     it('stops tco list when the device id is not one tco issues', async () => {
