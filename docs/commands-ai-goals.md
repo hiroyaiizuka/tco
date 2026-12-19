@@ -159,9 +159,9 @@ tco ai close --run ai-run-001 --json
       - `tco ai close --run <runId> --json` が `code: "conflict"`（`reason: "run_active"`）で断り、返りの `runs[0].runId` が渡した `runId` と同じで、`runs[0].cliEndedAt` が `null` でない。`null` か項目が無ければ、CLI が終わったとは言えません（AI がまだ動いているか、LEV-607 より前のプラグインです）。このコマンドは終了済みのタブしか閉じないので、確かめるために打ってかまいません。
       - 巡回の決まりが、このシェルを止めてよいとしている。このシェルは本人が使っていることがあります（端末で AI の CLI を手で起こし直しても、`cliEndedAt` は付いたままです）。
       - `tco list --json` に、この `taskId` の `filePath` が 2 種類以上無い。同じ `taskId` のノートが 2 枚あると、手順 1 の `--timer` が別のノートの計測に当たることがあります（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の注意）。その日の一覧に出ていないもう 1 枚は、これでは見つかりません（[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。
-    1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。成功（exit 0）なら 2 に進みます。ただし、`alreadyStopped: true` で `runs[0].status` が終了済み（`succeeded`・`failed`・`interrupted`・`stopped`）なら、シェルが先に終わっていて計測は見ていないので、本人に任せます。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
+    1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。`alreadyStopped: false` の成功なら 2 に進みます。`alreadyStopped: true` の時は、`runs[0].status` が `"running"` の時だけ 2 に進みます（`runs` が空の時や、ほかの状態の時は、計測が止まったと言えないので本人に任せます）。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
     2. `tco ai stop --run <runId> --json`（`--timer` なし）でシェルを止めます。返りの `runs[0].status` が `"stopping"` か `"stopped"` なら、これで終わりです（タブは、シェルの後片付けが済むとプラグインが閉じます。残った終了済みのタブは、次の巡回の `tco ai close` が閉じます）。`succeeded`・`failed`・`interrupted` なら、その間にシェルが終わっているので 3 に進みます。ほかの返りは本人に任せます。
-    3. `tco ai close --run <runId> --json` で、残った終了済みのタブを閉じます。
+    3. `tco ai close --run <runId> --json` で、残った終了済みのタブを閉じます。`code: "not_found"` なら、タブはもう閉じています。ほかの断りは本人に任せます。
     - 残った計測を `tco ai stop <taskId> --timer` で止めるのは、見回り bot はやらずに本人に任せます（そのタスクの計測を全部止め、同じタスクの新しい回の計測と AI も止めます）。`tco ai stop <taskId>`（`--timer` なし）は、CLI が終わった会話のシェルを止めません（同じタスクの新しい回が動いていれば、その回を止めます）。
 - `tco ai close` はタブを閉じるだけで、計測は止めません。壁打ちの会話の CLI が終わった後に残った計測は、上の手順の 1 のとおり、シェルを止める前に `tco ai stop --run <runId> --timer` で止めます。シェルが終わった後は、`--run` で計測を止められません。
 
