@@ -211,7 +211,7 @@ export class AiWaitService {
         const wallNow = new Date(request.begunAt.getTime() + (now - startedAt));
         // The plugin writes the ledger while a run it lists is at work: one quiet without such a run is no news.
         const listedOpen = shown.some(run => !run.done && !run.warnings?.some(({ code }) => code === 'not-in-ledger'));
-        const quietLedgerSince = listedOpen && lastLedger?.kind === 'read' && !isAlive(lastLedger.updatedAt, wallNow) ? lastLedger.updatedAt : null;
+        const quietLedgerSince = listedOpen && lastLedger?.kind === 'read' && isQuiet(lastLedger.updatedAt, wallNow) ? lastLedger.updatedAt : null;
         return { kind: 'timed-out', runs: shown, quietLedgerSince };
       }
       if (now - noted >= NOTE_EVERY_MS) {
@@ -317,6 +317,11 @@ export class AiWaitService {
       return { kind: 'unreadable', why: (err as Error).message };
     }
   }
+}
+
+/** A ledger the plugin last wrote over isAlive's span before `now`; not one written after it (a clock set back). */
+function isQuiet(updatedAt: string, now: Date): boolean {
+  return !isAlive(updatedAt, now) && Date.parse(updatedAt) < now.getTime();
 }
 
 /** `45s`, `2m05s`. */

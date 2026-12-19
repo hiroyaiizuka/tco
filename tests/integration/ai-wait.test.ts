@@ -266,6 +266,13 @@ describe('tco ai wait (LEV-483)', () => {
         .toBe('Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
     });
 
+    it('says nothing of a quiet ledger written after now, as with a clock set back', async () => {
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() + 600_000).toISOString(), [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.05' })).body.error)
+        .toBe('Timed out after 0.05m: 1 of 1 run has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.');
+    });
+
     it('counts the time it waited to tell a ledger quiet, not the time it began alone', async () => {
       const quietSince = new Date(NOW.getTime() - 150_000).toISOString();
       placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
