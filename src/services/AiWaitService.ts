@@ -29,6 +29,10 @@ const LOOK_TRIES = 3;
 const LEDGER_TRIES = 3;
 const LEDGER_PAUSE_MS = 200;
 
+/** Errors of a file or folder another program holds a moment (a lock on Windows, too many open files): read again next look. */
+const HELD_CODES = new Set(['EBUSY', 'EPERM', 'EAGAIN', 'EMFILE', 'ENFILE']);
+const isHeld = (err: unknown): boolean => HELD_CODES.has((err as NodeJS.ErrnoException).code ?? '');
+
 export interface WaitTask {
   taskId: string;
   title: string;
@@ -93,13 +97,13 @@ class RunLogs {
     const unread: UnreadLog[] = [];
     const seen = new Set<string>();
     const logsPath = this.logs.logsPath;
-    const months = await monthFolders(this.vault, logsPath).catch(() => {
-      unread.push({ path: logsPath, month: null });
+    const months = await monthFolders(this.vault, logsPath).catch((err: unknown) => {
+      if (isHeld(err)) unread.push({ path: logsPath, month: null });
       return [];
     });
     for (const month of months) {
-      const files = await monthLogFiles(this.vault, logsPath, month).catch(() => {
-        unread.push({ path: `${logsPath}/${month}`, month });
+      const files = await monthLogFiles(this.vault, logsPath, month).catch((err: unknown) => {
+        if (isHeld(err)) unread.push({ path: `${logsPath}/${month}`, month });
         return [];
       });
       for (const logPath of files) {
@@ -120,18 +124,21 @@ class RunLogs {
       stamp = `${mtime}:${size}`;
     } catch (err) {
       this.known.delete(logPath);
-      // Gone since the folder was listed, or not to be read now.
-      return (err as NodeJS.ErrnoException).code === 'ENOENT' ? null : 'unread';
+      // Held a moment, else gone since the folder was listed or never to be read.
+      return isHeld(err) ? 'unread' : null;
     }
     const known = this.known.get(logPath);
     if (known?.stamp === stamp) return known.entry;
     let entry: AiRunLogEntry | null;
     try {
       entry = await this.logs.entryAt(logPath);
-    } catch {
-      // Not read (another program holds it): read again next look.
-      this.known.delete(logPath);
-      return 'unread';
+    } catch (err) {
+      // Not read (another program holds it): read again next look. One never to be read is no log while it stays as it is.
+      if (isHeld(err)) {
+        this.known.delete(logPath);
+        return 'unread';
+      }
+      entry = null;
     }
     // One read while the plugin writes it is read again once the plugin is done, as its stamp then differs.
     this.known.set(logPath, { stamp, entry });
@@ -269,7 +276,8 @@ export class AiWaitService {
       bytes = await this.deps.vault.readFileBytes(path);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
-      return { kind: 'held', path, why: err instanceof Error ? err.message : String(err) };
+      const why = err instanceof Error ? err.message : String(err);
+      return isHeld(err) ? { kind: 'held', path, why } : { kind: 'unreadable', why: `tco cannot read the AI run report ${path} (${why}), and left it as it is.` };
     }
     try {
       return { kind: 'read', path, report: aiReportFromBytes(bytes, path) };

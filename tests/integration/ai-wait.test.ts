@@ -496,7 +496,7 @@ describe('tco ai wait (LEV-483)', () => {
       jest.spyOn(services.vault, 'readFrontmatterText').mockImplementation(async (...args: Parameters<typeof read>) => {
         if (args[0] === path && held) {
           held = false;
-          throw new Error('EBUSY: resource busy or locked');
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
         }
         return read(...args);
       });
@@ -548,7 +548,7 @@ describe('tco ai wait (LEV-483)', () => {
       await report(RUN, TASK);
       const list = services.vault.listFolders.bind(services.vault);
       jest.spyOn(services.vault, 'listFolders')
-        .mockImplementationOnce(() => Promise.reject(new Error('EBUSY: resource busy or locked')))
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
         .mockImplementation(list);
 
       const { kind, runs } = await service(services);
@@ -590,6 +590,38 @@ describe('tco ai wait (LEV-483)', () => {
       expect(kind).toBe('done');
       expect(runs).toEqual([doneRun]);
       expect(clock.sleeps).toEqual([1000]);
+    });
+
+    it('gives an ended run at once with report-unreadable when its report can never be read', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFileBytes').mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{
+        ...doneRun, outcome: null, summary: null,
+        warnings: [{
+          code: 'report-unreadable',
+          message: `The report of this run was left out: tco cannot read the AI run report ${LOGS}/${RUN}.report.json (EACCES: permission denied), and left it as it is.`,
+        }],
+      }]);
+      expect(clock.sleeps).toEqual([]);
+    });
+
+    it('gives an ended run at once with log-unavailable when its log can never be read', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFrontmatterText').mockRejectedValue(Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, warnings: [{ code: 'log-unavailable' }] });
+      expect(clock.sleeps).toEqual([]);
     });
 
     it('reads a log it cannot take once while it stays as it is', async () => {

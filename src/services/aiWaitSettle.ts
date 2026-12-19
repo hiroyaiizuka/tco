@@ -180,7 +180,7 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
     ? settleUnlisted(target, look.ledger, listedElsewhere, log, report, warnings)
     : settleListed(target, look, listed, { log, stray }, report, warnings);
   // An ended run is not given without its report while the report may only be held a moment.
-  return state.kind === 'done' && look.report.kind === 'held' ? { kind: 'waiting', run: { ...state.run, done: false } } : state;
+  return state.kind === 'done' && look.report.kind === 'held' ? { kind: 'waiting', run: { ...state.run, done: false, newRunId: null } } : state;
 }
 
 /**
@@ -203,11 +203,13 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
   const waiting = (): Settled => ({ kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } });
   // A log being saved, or in a state this tco does not know, is no end yet.
   if (processEnded && !SETTLED_LOGS.has(listed.log)) return waiting();
-  if (processEnded && listed.log === 'saved' && log === null && unread.length > 0) {
+  const logDue = processEnded ? listed.log === 'saved' : listed.cliEndedAt !== undefined;
+  if (logDue && log === null && unread.length > 0) {
     const what = `${unread[0]}${unread.length > 1 ? ` and ${unread.length - 1} more` : ''}`;
     warnings.push({
       code: 'log-unavailable',
-      message: `The run ledger says the log of this run was saved, yet tco could not read ${what} (another program may hold it): it reads again on the next look.`,
+      message: `${processEnded ? 'The run ledger says the log of this run was saved' : 'The CLI of this run ended'}, yet tco could not read ${what} ` +
+        '(another program may hold it): it reads again on the next look.',
     });
     return waiting();
   }
