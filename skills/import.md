@@ -53,13 +53,15 @@ tco はネットに出ません。外部サービスのログインも鍵も持�
 1. `tco project show '<プロジェクト>' --json` の `instructions`（`path` と `body`）を読みます。`warnings` に `instructions-not-found` があれば（指示のノートが見つからない、読めない）、書かずに止まり、`message` を利用者に見せます。それが無くて `null` なら、本文は空として扱います。
 2. `body` に足す文がもうあれば、この手順（2〜5）を全部飛ばし、書かずに取り込みを続けます。無ければ、`body` の終わりに 1 文を足した全文を作り、標準入力で `--dry-run` に渡します。返った `instructions.body`（書いた後の全文）が、1 で読んだ `body` で始まり、足す 1 文で終わり、その間が空白と改行だけかを比べます（どちらも `\r\n` を `\n` に替えてから比べます。tco は frontmatter の後の本文の改行を LF にそろえるので、CRLF のファイルは、frontmatter が CRLF のまま本文が LF になる事も利用者に伝えます）。違えば（写し間違えて今の文が変わった）、1 回だけ作り直します。それでも違えば、書かずに止まり、1 で読んだ `body` と返った `instructions.body` を並べて利用者に見せます。合い、下の 3 の確かめも通れば、足す 1 文と、返った `instructions.body` と `plannedWrites` を利用者に見せ、OK をもらいます。この文はプロジェクトの AI への指示の一部になり、このプロジェクトの AI タスクを動かすたびに依頼文に入る事も伝えます。取り込みの表と一緒に見せてよいですが、足す 1 文と書いた後の全文は分けて見せます。
 
+   2 と 5 で打つヒアドキュメントの終わりの印は、本文に無い語にします。下の例の `TCO_INSTRUCTIONS_END` が本文の中にその語だけの行として出てくる時は、別の語に替えます。印と同じ行が本文にあると、ヒアドキュメントはそこで終わり、本文の残りがシェルのコマンドとして走るためです（`--dry-run` の時点で、利用者の OK より前に走ります）。
+
 ```sh
 tco project show '<プロジェクト>' --json
-cat <<'EOF' | tco project edit '<プロジェクト>' --instructions-file - --dry-run --json
+cat <<'TCO_INSTRUCTIONS_END' | tco project edit '<プロジェクト>' --instructions-file - --dry-run --json
 <instructions.body をそのまま>
 
 <tool> のコネクターの出どころは tool-work と書く。
-EOF
+TCO_INSTRUCTIONS_END
 ```
 
 3. 2 で OK をもらう前に確かめます。`--dry-run` が返した `room` が `null` で、`plannedWrites` が `op` が `write` の 1 件だけで、その `path`（絶対パス。Windows では `\` を `/` に替えて比べる）が `/` と 1 で読んだ `instructions.path` で終わる物でなければ（1 で `null` だった時は `--dry-run` の返した `instructions.path`）（部屋のフォルダやファイルを作る、古い形の指示ノートを移す、など）、書かずに止まります。部屋の無いプロジェクトとして扱います（下）。
@@ -67,12 +69,11 @@ EOF
 5. 同じなら、2 と同じ全文を `--dry-run` 無しで渡します。
 
 ```sh
-cat <<'EOF' | tco project edit '<プロジェクト>' --instructions-file - --json
+cat <<'TCO_INSTRUCTIONS_END' | tco project edit '<プロジェクト>' --instructions-file - --json
 <2 と同じ全文>
-EOF
+TCO_INSTRUCTIONS_END
 ```
 
-- 本文に `EOF` だけの行があれば、終わりの印を本文に無い語に替えます。
 - ヒアドキュメントの使えないシェル（Windows のコマンドプロンプトなど）では、全文を Vault の外の一時ファイルに書き、`--instructions-file <path>` に渡します。
 - 前後の空白と改行の形は tco がそろえます。frontmatter は残ります。同じ全文で打ち直しても、変わらなければ何も書きません。
 - 失敗は `tco skills get tco` の失敗の表に従います（`conflict` の `reason: "note_changed"` なら打ち直さずに、その節に従います）。
@@ -245,7 +246,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 `tco add` が exit 1 で止まった時は、文で扱いを分けます。下の「held its lock, after the add wrote its task」とある時だけはノートを書いた後で、ほかはノートを書いていません。
 
 - `io_error` の文に `ENAMETOOLONG` がある時は、名前が長すぎます。その行だけ名前を短くして表で見せ直します（ID は変えません。作業に分ける時の `#` の右は、OK をもらった短い名前です）。
-- 本番の `tco add` が `not_found` か `io_error` で止まり、`error` にタスクのフォルダの中の新しいノート（`<名前>.md`。同じ名前のノートがあれば `<名前> (1).md` など）か、その一時ファイル（`.<名前>.md.tmp-…`。番号が付けばその名前）のパスと、`EINVAL` がある時（Windows では `ENOENT` も）は、名前にその機械で使えない文字があります。その行だけ名前を直して表で見せ直します（ID は変えません）。macOS と Linux の `ENOENT` と、`EACCES` など、ほかの理由の時は、`code` が `not_found` でも、次の `io_error` の項と同じに扱います（タスクのフォルダが動いたか消えたことがあるため）。
+- 本番の `tco add` が `not_found` か `io_error` で止まり、`error` にタスクのフォルダの中の新しいノート（`<名前>.md`。同じ名前のノートがあれば `<名前> (1).md` など）か、その一時ファイル（`.<名前>.md.tmp-…`。番号が付けばその名前）のパスと、`EINVAL` がある時（Windows では `ENOENT` も）は、名前にその機械で使えない文字があります。その行だけ名前を直して表で見せ直します（ID は変えません）。macOS と Linux の `ENOENT` と、`EACCES` など、ほかの理由の時は、`code` が `not_found` でも、下の、パスが示された `io_error` の項と同じに扱います（タスクのフォルダが動いたか消えたことがあるため）。
 - `error` に `Execution log` か `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error` は、下の「ほかの `code`」と同じに、`tco skills get tco` の失敗の表に従います。
 - `ENAMETOOLONG` でない `code: "io_error"` でパス（プラグインの設定、タスクのフォルダ、ノート、ノートやフォルダへのリンク）が示された時は、その日に同じ目印があるかを tco が決められません。パスを利用者に見せ、直してもらってから打ち直します。残りの行も、直るまで取り込みません。
 - `code: "conflict"` で「Waited」から始まる時は、30 秒待ってもタスクのフォルダのロックが空きませんでした。少し置いて、同じコマンドを打ち直します。続く時は、`error` の文をそのまま利用者に見せます（ロックを手で消せるか、どれを消すかは、その文に書いてある時だけ伝えます）。AI は消しません。

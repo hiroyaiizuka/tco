@@ -20,7 +20,11 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外です。予定の取り込みでは、ロックとタスクのフォルダの `conflict` と、その 4 節が挙げるパス（プラグインの設定・タスクのフォルダ・ノート・リンク）を示す `io_error` は `tco skills get calendar` の 4 節に従い、ほかはこの表に従います。`tco skills get import` の取り込みでは、目印付きの `tco add` が返した `io_error`・`conflict` と、新しいノートかその一時ファイルのパスに `ENOENT` が出た `not_found` は、その 10 節に従います。どちらの取り込みでも、`error` に `ENAMETOOLONG`（予定の取り込みだけ）、`Execution log`、`Day state file` / `day state file`（大文字小文字を問わない）とある `io_error` は、この表に従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 目印付きの `tco add`（`--source`）の失敗は、取り込みの手引きごとに次のとおり分けます。
+  - 予定の取り込み（`tco skills get calendar`）だけ：ロックとタスクのフォルダの `conflict` と、その 4 節が挙げるパス（プラグインの設定・タスクのフォルダ・ノート・リンク）を示す `io_error` は、その 4 節に従います。ただし `error` に `ENAMETOOLONG` とある `io_error` は、この表に従います。
+  - `import` の取り込み（`tco skills get import`）だけ：目印付きの `tco add` が返した `io_error`・`conflict` と、新しいノートかその一時ファイルのパスに `ENOENT` が出た `not_found` は、その 10 節に従います。
+  - 両方に共通：`error` に `Execution log`、`Day state file` / `day state file`（大文字小文字を問わない）とある `io_error` は、この表に従います。上の 2 つに当たらない失敗も、この表に従います。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。伝えなくてよいのは 1 つだけで、自分の実行の途中で打った `tco ai report` に付く、「この実行のログがまだ無い」の `warning` です（見分け方は 5 章の「AI の実行の終わりを報告する」）。
 - 例外は 3 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` と `tco goal talk <goal>` / `tco project talk <project>` は `--json` 無しで依頼文だけを出します。
 
@@ -176,7 +180,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 
 ## 4. 本人の明示の指示が無いと打たない操作
 
-次のコマンドは、記録を消したり、今の値を置き換えたりします。本人が「これをやって」とはっきり言った時だけ打ちます。取り込みの手引き（`tco skills get calendar`・`tco skills get import`）の手順で、打つコマンドと `--dry-run` の結果を表で見せ、本人が OK した物は、はっきり言った物として扱います。
+次のコマンドは、記録を消したり、今の値を置き換えたりします。本人が「これをやって」とはっきり言った時だけ打ちます。取り込みの手引き（`tco skills get calendar`・`tco skills get import`）の手順で、打つコマンドと `--dry-run` の結果を表で見せ、本人が OK した物は、はっきり言った物として扱います。ただし、その手引きが打つと書いたコマンドに限ります（手引きに無いコマンドは、表に入れて OK をもらっても、本人が別にはっきり言うまで打ちません）。
 
 | コマンド | 何が起きるか |
 | --- | --- |
