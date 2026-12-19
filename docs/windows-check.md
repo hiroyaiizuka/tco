@@ -54,7 +54,7 @@ Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、普段 tco を使っている PC なら、何も外さずに先に知らせてください（`git clone` と `npm link` で入れた tco が残っていると、手順 2 の `npm install -g` が `EEXIST` で止まることがあります）。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、何も外さずに、出た物を書き写して先に知らせてください（`git clone` と `npm link` で入れた tco が残っていると、手順 2 の `npm install -g` が `EEXIST` で止まることがあります）。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
@@ -353,7 +353,7 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 
 ## 結果の表
 
-環境（手順 0 で写した物）：
+環境（手順 0 と手順 2 で写した物）：
 
 | 項目 | 値 |
 | --- | --- |
