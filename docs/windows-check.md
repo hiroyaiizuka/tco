@@ -55,7 +55,7 @@ Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、何も外さずに、出た物を書き写して先に知らせ、ここで止めて返事を待ってください（名前が `tco` だった頃の tco を `npm link` で入れていると、手順 2 の `npm install -g` が `EEXIST` で止まります）。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、何も外さずに、出た物を書き写して先に知らせ、ここで止めて返事を待ってください（名前が `tco` だった頃の tco が、`npm link` か `npm install -g` で入っていると、手順 2 の `npm install -g` が `EEXIST` で止まります）。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
@@ -123,7 +123,7 @@ where tco
 
 ### まだ npm に出していない版の時だけ
 
-依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取った時だけ読みます。tgz は「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、上の PowerShell と Git Bash のそれぞれで、`npm install -g @hiroyaiizuka/tco@0.1.0` の行の代わりに次の 2 行を打ちます（`<tgz の名前>` は受け取ったファイルの名前に変えます）。PowerShell の `npm view` は飛ばし、`npm view` の版は比べません。
+依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取った時だけ読みます。tgz は「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、上の PowerShell と Git Bash のそれぞれで、`npm install -g @hiroyaiizuka/tco@<版>` の行の代わりに、次の 2 行を打ちます（`<tgz の名前>` は受け取ったファイルの名前に変えます）。PowerShell の `npm view` は飛ばし、`npm view` の版は比べません。
 
 ```bash
 cd ~/Downloads
