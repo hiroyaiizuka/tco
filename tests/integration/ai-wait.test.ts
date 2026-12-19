@@ -445,6 +445,32 @@ describe('tco ai wait (LEV-483)', () => {
       });
     });
 
+    it('reads again on the next look a note another program held, so the log stays another task\'s', async () => {
+      ledger(ledgerRun(RUN, TASK, time('01:00:00')));
+      await pathLog('TaskChute/Task/other.md');
+      clock.when(1000, () => ledger(saved(RUN, TASK)));
+      const services = await box.services();
+      const readFile = services.vault.readFile.bind(services.vault);
+      // Held through the first look, which reads it by its path and then by the index of task notes.
+      let held = 2;
+      jest.spyOn(services.vault, 'readFile').mockImplementation(async (path: string) => {
+        if (path !== 'TaskChute/Task/other.md' || held === 0) return readFile(path);
+        held -= 1;
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      });
+
+      const { kind, runs } = await new AiWaitService({ ...services, clock, note: line => notes.push(line) }).wait({
+        tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
+      });
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, exitCode: null });
+      expect(runs[0].warnings?.map(({ message }) => message)).toEqual([
+        `The run ledger says the log of this run was saved, yet its log ${MONTH}/p.md is of another task (its task_path is TaskChute/Task/other.md): its cost and exit code are not known.`,
+      ]);
+    });
+
     it('returns the run when its task_path names the note of this task', async () => {
       ledger();
       await pathLog('TaskChute/Task/digest.md');

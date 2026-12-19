@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
-import { ownersAmong, type OwnerOfLog } from './aiRunHistory.js';
+import { ownersAmong, type RunTask } from './aiRunHistory.js';
 import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService } from './AiRunLogService.js';
 import { aiReportFromBytes, aiReportPath, isReportRunId } from './aiRunReport.js';
 import { isAlive, type RunLedgerReading, type RunLedgerService } from './RunLedgerService.js';
@@ -174,8 +174,8 @@ export class AiWaitService {
   async wait(request: WaitRequest): Promise<WaitResult> {
     const startedAt = this.clock.now();
     const deadline = startedAt + request.timeoutMs;
-    const owners = await this.targetsOf(request);
-    const targets = [...owners.keys()];
+    const notes = await this.targetsOf(request);
+    const targets = [...notes.keys()];
     // By target: two tasks may come to one run, from one log named after both.
     const runs = new Map<WaitTarget, WaitRun>();
     const settled = new Map<WaitTarget, WaitRun>();
@@ -184,7 +184,7 @@ export class AiWaitService {
     let ledgerRead = request.runId === undefined;
     let lastLedger: LedgerLook | null = null;
     for (;;) {
-      const waiting = new Map([...owners].filter(([target]) => !settled.has(target)));
+      const waiting = new Map([...notes].filter(([target]) => !settled.has(target)));
       const looks = await this.lookAt(waiting, ledgerRead);
       lastLedger = [...looks?.values() ?? []][0]?.ledger ?? lastLedger;
       ledgerRead ||= lastLedger?.kind === 'read';
@@ -225,10 +225,10 @@ export class AiWaitService {
 
   /**
    * The runs to wait for, chosen once: the one given, or the one pickRun takes from the ledger, else the last logged.
-   * Each with whose run a log is, as tco ai report tells it by the task's note.
+   * Each with the note of its task, which tells whose run a log is.
    */
-  private async targetsOf({ tasks, runId, begunAt }: WaitRequest): Promise<Map<WaitTarget, OwnerOfLog>> {
-    const owned = (target: WaitTarget, note: RunNote): [WaitTarget, OwnerOfLog] => [target, ownersAmong(this.deps, { ...note, taskId: target.taskId })];
+  private async targetsOf({ tasks, runId, begunAt }: WaitRequest): Promise<Map<WaitTarget, RunTask>> {
+    const owned = (target: WaitTarget, note: RunNote): [WaitTarget, RunTask] => [target, { ...note, taskId: target.taskId }];
     if (runId !== undefined) return new Map(tasks.map(({ taskId, title, note }) => owned({ taskId, title, runId, picked: null }, note)));
     const at = begunAt.toISOString();
     const ledger = await this.usableLedger();
@@ -237,7 +237,7 @@ export class AiWaitService {
         details: { reason: 'run_record_unavailable' },
       });
     }
-    const targets = new Map<WaitTarget, OwnerOfLog>();
+    const targets = new Map<WaitTarget, RunTask>();
     for (const { taskId, title, note } of tasks) {
       const picked = pickRun(ledger.runs, taskId);
       if (picked !== null) {
@@ -271,7 +271,7 @@ export class AiWaitService {
    * another (LEV-538 2-2). A ledger read before that cannot be read now (the plugin swapping it in, a lock on Windows)
    * is looked at again a moment later, and taken as it is on the last try. Null when the runs kept changing.
    */
-  private async lookAt(waiting: ReadonlyMap<WaitTarget, OwnerOfLog>, ledgerRead: boolean): Promise<Map<WaitTarget, RunLook> | null> {
+  private async lookAt(waiting: ReadonlyMap<WaitTarget, RunTask>, ledgerRead: boolean): Promise<Map<WaitTarget, RunLook> | null> {
     const targets = [...waiting.keys()];
     if (targets.length === 0) return new Map();
     const taskIds = new Set(targets.map(({ taskId }) => taskId));
@@ -284,8 +284,11 @@ export class AiWaitService {
       const lost = ledgerRead && (before.kind !== 'read' || after.kind !== 'read') && tries < LOOK_TRIES - 1;
       if (lost) await this.clock.sleep(LEDGER_PAUSE_MS);
       else if (isDeepStrictEqual(partOf(before, taskIds), partOf(after, taskIds))) {
-        const owned = await Promise.all([...waiting].map(([{ runId }, ownerOf]) =>
-          Promise.all(logs.filter(entry => entry.runId === runId).map(async (log): Promise<OwnedLog> => ({ log, owner: await ownerOf(log) })))));
+        // Whose run a log is, as tco ai report tells it; made anew each look, as a note held a moment is read again.
+        const owned = await Promise.all([...waiting].map(([{ runId }, task]) => {
+          const ownerOf = ownersAmong(this.deps, task);
+          return Promise.all(logs.filter(entry => entry.runId === runId).map(async (log): Promise<OwnedLog> => ({ log, owner: await ownerOf(log) })));
+        }));
         return new Map(targets.map((target, i) => [target, { ledger: after, logs: owned[i], unread, report: reports[i] }]));
       }
       before = after;
