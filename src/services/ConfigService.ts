@@ -12,6 +12,9 @@ const CONFIG_FILENAME = '.tcorc';
 
 export const VAULT_NOT_CONFIGURED = 'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.';
 
+/** Put after an error about a broken ~/.tcorc where a deviceId is needed: its own text says to remove the file. */
+export const KEEP_BROKEN_TCORC = 'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.';
+
 /**
  * The inbox folder `<log>/inbox/<deviceId>/` is named after the device id, so
  * it must be one safe path segment. The plugin caps ids at 64 characters.
