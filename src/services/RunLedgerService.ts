@@ -15,7 +15,7 @@ import { runLedgerFile } from '../utils/security.js';
 export const RUN_LEDGER_SCHEMA_VERSION = 1;
 
 /**
- * The key of the time the AI's CLI ended (LEV-607). A conversation keeps its run `running` until its tab is closed,
+ * The key of the time the AI's CLI ended (LEV-607). A conversation keeps its run `running` until its shell ends,
  * but the plugin counts it at work no more from then, and may start another run of the task.
  */
 export const CLI_ENDED_AT_KEY = 'cliEndedAt';
