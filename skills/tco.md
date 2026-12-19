@@ -21,7 +21,7 @@ tco doctor --json
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
 - 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
-- 目印付きの `tco add`（`--source`）の失敗は、取り込みの手引きごとに次のとおり分けます。
+- 目印付きの `tco add`（`--source`）の失敗は、取り込みの手引きごとに次のとおり分けます。`error` の中の `--source <出どころ> --source-id <ID>` の部分と、パスの中の語は、見分けに数えません（元のツールから来た ID や名前に、同じ語が入っていることがあるため）。
   - 予定の取り込み（`tco skills get calendar`）だけ：ロックとタスクのフォルダの `conflict` と、その 4 節が挙げるパス（プラグインの設定・タスクのフォルダ・ノート・リンク）を示す `io_error` は、その 4 節に従います。ただし `error` に `ENAMETOOLONG` とある `io_error` は、この表に従います。
   - `import` の取り込み（`tco skills get import`）だけ：目印付きの `tco add` が返した `io_error`・`conflict` と、新しいノートかその一時ファイルのパスに `ENOENT` が出た `not_found` は、その 10 節に従います。
   - 両方に共通：`error` に `Execution log`、`Day state file` / `day state file`（大文字小文字を問わない）とある `io_error` は、この表に従います。上の 2 つに当たらない失敗も、この表に従います。

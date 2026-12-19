@@ -243,7 +243,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 
 ## 10. 止まった時
 
-`tco add` が exit 1 で止まった時は、文で扱いを分けます。下の「held its lock, after the add wrote its task」とある時だけはノートを書いた後で、ほかはノートを書いていません。
+`tco add` が exit 1 で止まった時は、文で扱いを分けます。下の「held its lock, after the add wrote its task」とある時だけはノートを書いた後で、ほかはノートを書いていません。文で見分ける時は、`error` の中の `--source <出どころ> --source-id <ID>` の部分と、パス（ノートやフォルダの名前）の中の語は数えません。ID と名前は元のツールから来るので、見分けに使う語（`ENAMETOOLONG`・`Execution log` など）がそこに入っていることがあるためです。
 
 - `io_error` の文に `ENAMETOOLONG` がある時は、名前が長すぎます。その行だけ名前を短くして表で見せ直します（ID は変えません。作業に分ける時の `#` の右は、OK をもらった短い名前です）。
 - 本番の `tco add` が `not_found` か `io_error` で止まり、`error` にタスクのフォルダの中の新しいノート（`<名前>.md`。同じ名前のノートがあれば `<名前> (1).md` など）か、その一時ファイル（`.<名前>.md.tmp-…`。番号が付けばその名前）のパスと、`EINVAL` がある時（Windows では `ENOENT` も）は、名前にその機械で使えない文字があります。その行だけ名前を直して表で見せ直します（ID は変えません）。macOS と Linux の `ENOENT` と、`EACCES` など、ほかの理由の時は、`code` が `not_found` でも、下の、パスが示された `io_error` の項と同じに扱います（タスクのフォルダが動いたか消えたことがあるため）。
