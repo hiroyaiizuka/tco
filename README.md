@@ -11,6 +11,7 @@ AIエージェント（Claude Code、Cline、Codex、Antigravity 等）がCLI経
 - 実行ログと日次サマリーを見る（`tco log`）。AI タスクの実行ログを見る（`tco ai logs`）
 - ゴールとプロジェクトを読み、タスクが何のためにあるかを AI に渡す（`tco goal` `tco project` `tco context`）。ゴール・プロジェクトのノートを作って直し、ゴールへ進捗を記録する（`tco goal add` `tco goal edit` `tco goal log` `tco project add` `tco project edit`）
 - カレンダーなどの予定を、その日のタスクとして二重にならずに取り込む（`tco add --source --source-id`）。AI 向けの手順は `tco skills get calendar`
+- コネクター（MCP）でつないだタスク管理などのツールから今日やる作業を選び、目印付きで二重にならずに取り込む。AI 向けの手順は `tco skills get import`
 - 間違えた操作を戻す。実行を未実行に（`tco reset`）、一時削除を元に（`tco restore`）
 - AI のための安全弁。使う Vault の確認（`tco doctor`）、書かずに試す（`--dry-run`）、書きを止める（`TCO_READONLY=1`）、全コマンドの JSON 出力（`--json`）
 - アトミック操作による安全なデータ変更（失敗時ロールバック）
@@ -127,11 +128,13 @@ tco には、AI 向けの使い方の手引き（使えるコマンド、出力�
 ```markdown
 ---
 name: tco
-description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時に使う。
+description: TaskChute for Obsidian のタスクを tco（CLI）で読む・足す・始める・止める時、タスクが何のためにあるかを読む時、ほかのツールの項目を今日のタスクとして取り込む時に使う。
 ---
 <!-- tco-skill 0.1.0 -->
 
 tco を使う前に `tco skills get tco` を読む。ゴールのあるタスクなら `tco skills get goals` も読む。
+
+コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import` も読む（カレンダーの予定は `tco skills get calendar`）。
 
 手引きは tco の版と一緒に配られるので、ここに写さない。
 ```
@@ -139,7 +142,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 プロジェクトごとに教えるなら、そのプロジェクトの `CLAUDE.md`（Codex なら `AGENTS.md`）に 1 行足す形もあります。
 
 ```markdown
-- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む）。
+- tco を使う前に `tco skills get tco` を読む（ゴールのあるタスクなら `tco skills get goals` も読む。コネクター（MCP）でつないだツールの項目を今日のタスクとして取り込む時は `tco skills get import` も読む）。
 ```
 
 手引きの中身は `tco skills get tco` で、そのまま見られます（[`tco skills list` / `tco skills get`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き)）。
@@ -195,7 +198,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco project edit <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-edit-プロジェクト---プロジェクトの状態ゴールai-への指示を直す) | プロジェクトの状態・ゴール・AI への指示を直す（`--status` `--goal`/`--no-goal` `--instructions`/`--instructions-file`） |
 | [`tco project talk <プロジェクト>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-project-talk-プロジェクト---プロジェクトの壁打ち進める依頼文を出す) | プロジェクトの壁打ち・進める用 AI 依頼文を出す（`--mode brainstorm\|advance`）。添える `tco` コマンドは依頼文を作った Vault に `--vault` で固定。読むだけ |
 | [`tco context <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-context-taskid---このタスクは何のためゴールの道筋と-ai-への指示) | タスクが何のためにあるか（ゴールの道筋と AI への指示・メモリ）を出す。読むだけ |
-| [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引きを出す。Vault を使わない |
+| [`tco skills list` / `tco skills get <name>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-skills-list--tco-skills-get---ai-向けの使い方の手引き) | AI 向けの使い方の手引き（`tco`・`goals`・`calendar`・`import`）を出す。Vault を使わない |
 
 ## もっと詳しく
 
