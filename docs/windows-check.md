@@ -36,6 +36,7 @@
 
 - Windows 11 の PC（日本語の Windows）
 - インターネットにつながること（手順 2 で、tco を npm から入れます）
+- まだ npm に出していない版を確かめる時だけ、依頼と一緒に受け取った tgz（手順 2）
 - Obsidian（デスクトップ版）
 - Claude Code（ネイティブ版。入っていなければ PowerShell で `irm https://claude.ai/install.ps1 | iex`。ログインまで済ませる）
 - あれば Git for Windows（Git Bash）
@@ -54,7 +55,7 @@ Get-Command tco -ErrorAction SilentlyContinue
 ```
 
 - `MyDocuments` が `C:\Users\<名前>\OneDrive\...` なら、「ドキュメント」が OneDrive に入っています（手順 10 で使います）。
-- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、何も外さずに、出た物を書き写して先に知らせてください（`git clone` と `npm link` で入れた tco が残っていると、手順 2 の `npm install -g` が `EEXIST` で止まることがあります）。
+- 最後のコマンドが何かを出したら、もう tco が入っています。手順 2 で上書きし、手順 11 で外すので、何も外さずに、出た物を書き写して先に知らせ、返事を待ってください（名前が `tco` だった頃の tco を `npm link` で入れていると、手順 2 の `npm install -g` が `EEXIST` で止まります）。
 - `Test-Path` が `True` なら、もう `.tcorc` があります。次の 1 行で退避します（終わったら手順 11 で戻します）。
 
 ```powershell
@@ -85,7 +86,12 @@ Set-ExecutionPolicy -Scope Process RemoteSigned -Force
 
 受講生と同じく、npm から入れます。版は `@` の後ろで決めます（依頼に別の版が書いてあれば、`0.1.0` をその版に変えて打ちます）。受講生は版を付けずに `npm install -g @hiroyaiizuka/tco` と打つので、その時に入る版を、最初の `npm view` で見ます。
 
-まだ npm に出していない版を確かめる時だけ、依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取ります。「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、下の 2 つの `npm install -g @hiroyaiizuka/tco@0.1.0` の代わりに、`cd ~/Downloads` の後で `npm install -g ./<tgz の名前>` を打ちます。
+まだ npm に出していない版を確かめる時だけ、依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取ります。「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、下の 2 つの `npm install -g @hiroyaiizuka/tco@0.1.0` の代わりに、次の 2 行を打ちます（PowerShell の `npm view` は飛ばします）。
+
+```bash
+cd ~/Downloads
+npm install -g ./<tgz の名前>
+```
 
 PowerShell：
 
