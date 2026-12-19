@@ -158,7 +158,7 @@ tco ai close --run ai-run-001 --json
       - その会話の実行の確かな `runId` がある。tco には動いている実行を一覧するコマンドが無いので、ログなどから推しません（推すと、同じタスクの別の会話を止めることがあります）。
       - `tco ai close --run <runId> --json` が `code: "conflict"`（`reason: "run_active"`）で断り、返りの `runs[0].runId` が渡した `runId` と同じで、`runs[0].cliEndedAt` が `null` でない。`null` か項目が無ければ、CLI が終わったとは言えません（AI がまだ動いているか、LEV-607 より前のプラグインです）。このコマンドは終了済みのタブしか閉じないので、確かめるために打ってかまいません。
       - 巡回の決まりが、このシェルを止めてよいとしている。このシェルは本人が使っていることがあります（端末で AI の CLI を手で起こし直しても、`cliEndedAt` は付いたままです）。
-      - `tco list --json` に、この `taskId` の `filePath` が 2 種類以上無い。同じ `taskId` のノートが 2 枚あると、手順 1 の `--timer` が別のノートの計測に当たることがあります（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の注意）。その日の一覧に出ていないもう 1 枚は、これでは見つからず、その時は手順 1 がそちらの計測に当たることがあります（前からの制限です。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。
+      - `tco list --json` に、この会話の `taskId`（上の返りの `runs[0].taskId`）の `filePath` が 2 種類以上無い。同じ `taskId` のノートが 2 枚あると、手順 1 の `--timer` が別のノートの計測に当たることがあります（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の注意）。その日の一覧に出ていないもう 1 枚は、これでは見つからず、その時は手順 1 がそちらの計測に当たることがあります（前からの制限です。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。
     1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。`alreadyStopped: false` の成功なら 2 に進みます。`alreadyStopped: true` の時は、`runs[0].status` が `"running"` の時だけ 2 に進みます（`runs` が空の時や、ほかの状態の時は、計測が止まったと言えないので本人に任せます）。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
     2. `tco ai stop --run <runId> --json`（`--timer` なし）でシェルを止めます。`alreadyStopped: false` で `runs[0].status` が `"stopping"` か `"stopped"` なら、これで終わりです（タブは、シェルの後片付けが済むとプラグインが閉じます。残った終了済みのタブは、次の巡回の `tco ai close` が閉じます）。`alreadyStopped: true` で `runs[0].status` が終了済み（`succeeded`・`failed`・`interrupted`・`stopped`）なら、その間にシェルが終わっているので 3 に進みます。ほかの返りは本人に任せます。
     3. `tco ai close --run <runId> --json` で、残った終了済みのタブを閉じます。`code: "not_found"` なら、タブはもう閉じています。ほかの断りは本人に任せます。
@@ -207,7 +207,7 @@ tco ai close --run ai-run-001 --json
    tco ai stop <taskId> --timer --dry-run --json
    ```
 3. **終了済みタブ掃除（旧：タブの × を押す）を置き換える**：
-   - AI タスクの終了済みタブ（およびその横に開かれたタブ）を片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブ・単独シェル端末・タスクを持たない会話のタブとその横に開かれたタブには触れません。`closedCount` で閉じた件数を確認できます）。ゴール／プロジェクトの壁打ちの会話の終わったタブは、今の配布版（3.1.8）では残し、LEV-607 の入ったプラグイン（まだ配られていません）では AI タスクとして閉じます（[`--scope`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の説明）。AI の CLI が終わってシェルが動いている壁打ちの会話のタブは、`tco ai close` でも手順 4 の `tco ai stop --run <runId> --timer` でも閉じずに残ります。LEV-607 の入ったプラグインでの片付けは、[`tco ai close`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の片付けの手順に従います（確かめる 4 つが揃わなければ、本人に任せます）。
+   - AI タスクの終了済みタブ（およびその横に開かれたタブ）を片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブ・単独シェル端末・タスクを持たない会話のタブとその横に開かれたタブには触れません。`closedCount` で閉じた件数を確認できます）。ゴール／プロジェクトの壁打ちの会話の終わったタブは、今の配布版（3.1.8）では残し、LEV-607 の入ったプラグイン（まだ配られていません）では AI タスクとして閉じます（[`--scope`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の説明）。AI の CLI が終わってシェルが動いている壁打ちの会話のタブは、`tco ai close` でも、この乗り換えの手順 4 の `tco ai stop --run <runId> --timer` でも閉じずに残ります。LEV-607 の入ったプラグインでの片付けは、[`tco ai close`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の片付けの手順に従います（確かめる 4 つが揃わなければ、本人に任せます）。
    - 単独シェル端末やタスクを持たない会話（3.1.8 では壁打ちの会話も）の終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
 4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
    - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
