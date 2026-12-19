@@ -62,10 +62,7 @@ export type LedgerLook =
 export type ReportLook =
   | { kind: 'none' } |
   { kind: 'read'; path: string; report: AiRunReport } |
-  /** There, but not a report tco reads. */
-  { kind: 'unreadable'; why: string } |
-  /** There, but the file could not be read on this look (another program may hold it). */
-  { kind: 'held'; path: string; why: string };
+  { kind: 'unreadable'; why: string };
 
 /** A log note, or a folder of them, tco could not read on a look; `month` is its YYYY-MM folder, null for the Logs folder. */
 export interface UnreadLog {
@@ -119,7 +116,6 @@ function reportOf(look: ReportLook, target: WaitTarget): { report: AiRunReport |
   switch (look.kind) {
     case 'none': return { report: null, fault: null };
     case 'unreadable': return { report: null, fault: look.why };
-    case 'held': return { report: null, fault: `tco could not read ${look.path} (${look.why}): it reads again on the next look.` };
     case 'read': {
       const { report, path } = look;
       if (report.taskId === target.taskId && report.runId === target.runId) return { report, fault: null };
@@ -176,11 +172,9 @@ export function settle(target: WaitTarget, look: RunLook): Settled {
   if (fault !== null) {
     warnings.push({ code: 'report-unreadable', message: `The report of this run was left out: ${fault}` });
   }
-  const state = listed === null
+  return listed === null
     ? settleUnlisted(target, look.ledger, listedElsewhere, log, report, warnings)
     : settleListed(target, look, listed, { log, stray }, report, warnings);
-  // An ended run is not given without its report while the report may only be held a moment.
-  return state.kind === 'done' && look.report.kind === 'held' ? { kind: 'waiting', run: { ...state.run, done: false, newRunId: null } } : state;
 }
 
 /**

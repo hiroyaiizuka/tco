@@ -28,9 +28,14 @@ const LOOK_TRIES = 3;
 /** How often an unusable ledger is read before tco says so, and the pause between: it may be read as the plugin swaps it. */
 const LEDGER_TRIES = 3;
 const LEDGER_PAUSE_MS = 200;
+/** How often a report another program holds is read in one look, with the same pause, before it is left out. */
+const REPORT_TRIES = 3;
 
-/** Errors of a file or folder another program holds a moment (a lock on Windows, too many open files): read again next look. */
-const HELD_CODES = new Set(['EBUSY', 'EPERM', 'EAGAIN', 'EMFILE', 'ENFILE']);
+/**
+ * Errors of a file or folder another program holds a moment (a lock, too many open files): it is read again. EPERM is
+ * one only on Windows, where a file open in another program gives it; elsewhere it is a lasting refusal.
+ */
+const HELD_CODES = new Set(['EBUSY', 'EAGAIN', 'EMFILE', 'ENFILE', ...(process.platform === 'win32' ? ['EPERM'] : [])]);
 const isHeld = (err: unknown): boolean => HELD_CODES.has((err as NodeJS.ErrnoException).code ?? '');
 
 export interface WaitTask {
@@ -271,13 +276,17 @@ export class AiWaitService {
   private async reportOf(runId: string): Promise<ReportLook> {
     if (!isReportRunId(runId)) return { kind: 'none' };
     const path = aiReportPath(this.deps.pathService.getAiLogsPath(), runId);
-    let bytes: Buffer;
-    try {
-      bytes = await this.deps.vault.readFileBytes(path);
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
-      const why = err instanceof Error ? err.message : String(err);
-      return isHeld(err) ? { kind: 'held', path, why } : { kind: 'unreadable', why: `tco cannot read the AI run report ${path} (${why}), and left it as it is.` };
+    let bytes: Buffer | undefined;
+    for (let tries = 1; bytes === undefined; tries++) {
+      try {
+        bytes = await this.deps.vault.readFileBytes(path);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'none' };
+        if (!isHeld(err) || tries >= REPORT_TRIES) {
+          return { kind: 'unreadable', why: `tco cannot read the AI run report ${path} (${err instanceof Error ? err.message : String(err)}), and left it as it is.` };
+        }
+        await this.clock.sleep(LEDGER_PAUSE_MS);
+      }
     }
     try {
       return { kind: 'read', path, report: aiReportFromBytes(bytes, path) };

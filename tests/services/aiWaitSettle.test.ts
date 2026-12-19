@@ -396,29 +396,6 @@ describe('settle: whose run it is, and its report', () => {
     });
   });
 
-  it('waits on for the report of an ended run while the report file cannot be read a moment', () => {
-    const held: ReportLook = { kind: 'held', path: `TaskChute/AI/Logs/${A}.report.json`, why: 'EBUSY: resource busy or locked' };
-
-    expect(settle(target, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded')], held))).toEqual({
-      kind: 'waiting',
-      run: {
-        ...loggedRun('succeeded'), outcome: null, summary: null, artifacts: [], done: false,
-        warnings: [{
-          code: 'report-unreadable',
-          message: `The report of this run was left out: tco could not read TaskChute/AI/Logs/${A}.report.json (EBUSY: resource busy or locked): it reads again on the next look.`,
-        }],
-      },
-    });
-  });
-
-  it('does not take an ended run whose report is held for one replaced by the newer run', () => {
-    const held: ReportLook = { kind: 'held', path: `TaskChute/AI/Logs/${A}.report.json`, why: 'EBUSY: resource busy or locked' };
-    const settled = settle(target, look(ledger(ended('succeeded', 'saved'), run({ runId: B, startedAt: T2 })), [logOf('succeeded')], held));
-
-    expect(settled.kind).toBe('waiting');
-    expect(runOf(settled)).toMatchObject({ done: false, newRunId: null });
-  });
-
   it('waits on, with log-unavailable, for a run whose CLI ended while a log of its month could not be read', () => {
     const settled = settle(target, look(ledger(run({ cliEndedAt: T1 })), [], { kind: 'none' }, [{ path: LOG, month: '2026-12' }]));
 

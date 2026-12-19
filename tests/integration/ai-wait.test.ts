@@ -565,7 +565,7 @@ describe('tco ai wait (LEV-483)', () => {
       await report(RUN, TASK);
       const stat = services.vault.stat.bind(services.vault);
       jest.spyOn(services.vault, 'stat')
-        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })))
+        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
         .mockImplementation(stat);
 
       const { kind, runs } = await service(services);
@@ -575,21 +575,63 @@ describe('tco ai wait (LEV-483)', () => {
       expect(clock.sleeps).toEqual([1000]);
     });
 
-    it('waits a look on for the report of an ended run another program holds, then gives what it reported', async () => {
+    const holdReport = (services: Awaited<ReturnType<typeof box.services>>, reads: number): void => {
+      const read = services.vault.readFileBytes.bind(services.vault);
+      let held = reads;
+      jest.spyOn(services.vault, 'readFileBytes').mockImplementation(async (...args: Parameters<typeof read>) => {
+        if (held > 0) {
+          held -= 1;
+          throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+        }
+        return read(...args);
+      });
+    };
+
+    it.each([1, 2])('reads again in the same look a report another program holds for %i reads, then gives what it reported', async reads => {
       const services = await box.services();
       ledger(saved(RUN, TASK));
       await log('a', RUN, TASK);
       await report(RUN, TASK);
-      const read = services.vault.readFileBytes.bind(services.vault);
-      jest.spyOn(services.vault, 'readFileBytes')
-        .mockImplementationOnce(() => Promise.reject(Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })))
-        .mockImplementation(read);
+      holdReport(services, reads);
 
       const { kind, runs } = await service(services);
 
       expect(kind).toBe('done');
       expect(runs).toEqual([doneRun]);
-      expect(clock.sleeps).toEqual([1000]);
+      expect(clock.sleeps).toEqual(Array(reads).fill(200));
+    });
+
+    it('gives an ended run with report-unreadable, not replaced, when its report is held on all 3 reads', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK), ledgerRun(NEWER, TASK, time('01:10:00')));
+      await log('a', RUN, TASK);
+      await report(RUN, TASK);
+      holdReport(services, 3);
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs).toEqual([{
+        ...doneRun, outcome: null, summary: null, newRunId: NEWER,
+        warnings: [{
+          code: 'report-unreadable',
+          message: `The report of this run was left out: tco cannot read the AI run report ${LOGS}/${RUN}.report.json (EBUSY: resource busy or locked), and left it as it is.`,
+        }],
+      }]);
+      expect(clock.sleeps).toEqual([200, 200]);
+    });
+
+    (process.platform === 'win32' ? it.skip : it)('does not wait on a log that gives EPERM, a lasting refusal off Windows', async () => {
+      const services = await box.services();
+      ledger(saved(RUN, TASK));
+      await log('a', RUN, TASK);
+      jest.spyOn(services.vault, 'readFrontmatterText').mockRejectedValue(Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' }));
+
+      const { kind, runs } = await service(services);
+
+      expect(kind).toBe('done');
+      expect(runs[0]).toMatchObject({ done: true, costUsd: null, warnings: [{ code: 'log-unavailable' }] });
+      expect(clock.sleeps).toEqual([]);
     });
 
     it('gives an ended run at once with report-unreadable when its report can never be read', async () => {
