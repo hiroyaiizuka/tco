@@ -205,7 +205,7 @@ describe('tco ai wait (LEV-483)', () => {
       expect(clock.sleeps).toEqual([1000, 1000]);
     });
 
-    it('waits by the log with --run when there is no ledger (TaskChute before 3.1.9)', async () => {
+    it('waits by the log with --run when there is no ledger (a TaskChute that writes none)', async () => {
       clock.when(1000, () => log('a', RUN, TASK));
 
       const { body } = await wait([TASK], { run: RUN });
@@ -214,7 +214,7 @@ describe('tco ai wait (LEV-483)', () => {
         ...doneRun, outcome: null, summary: null,
         warnings: [{
           code: 'not-in-ledger',
-          message: `There is no run ledger at ${runLedgerFile(box.vault)} (TaskChute writes it from 3.1.9), so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
+          message: `There is no run ledger at ${runLedgerFile(box.vault)} (it needs a TaskChute version that writes the run ledger), so tco waits for the log of this run alone and cannot tell whether a newer run replaced it.`,
         }],
       }]);
     });
@@ -386,7 +386,7 @@ describe('tco ai wait (LEV-483)', () => {
       expect(exitCode).toBe(1);
       expect(body).toEqual({
         success: false,
-        error: `There is no run ledger at ${runLedgerFile(box.vault)} (TaskChute writes it from 3.1.9), so tco cannot tell which run to wait for. Give the run with --run <runId>.`,
+        error: `There is no run ledger at ${runLedgerFile(box.vault)} (it needs a TaskChute version that writes the run ledger), so tco cannot tell which run to wait for. Give the run with --run <runId>.`,
         code: 'conflict',
         reason: 'run_record_unavailable',
       });

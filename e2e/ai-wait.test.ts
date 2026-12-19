@@ -19,7 +19,7 @@ describe('tco ai wait（ビルド済み CLI、LEV-483）', () => {
   });
   afterEach(() => sandbox.dispose());
 
-  /** The ledger as TaskChute 3.1.9 writes it (PR 403 of taskchute-for-obsidian at f5be493c), under the sandbox's HOME. */
+  /** The ledger as TaskChute writes it once it ships the ledger (PR 403 of taskchute-for-obsidian at f5be493c), under the sandbox's HOME. */
   function writeLedger(ended: boolean): void {
     const mark = createHash('sha256').update(realpathSync.native(sandbox.vault).normalize('NFC'), 'utf8').digest('hex').slice(0, 24);
     const folder = join(sandbox.home, '.taskchute', 'runtime');

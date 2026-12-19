@@ -290,7 +290,7 @@ tco ai report <taskId> --run <runId> --outcome failed --summary "カレンダー
 - 要約は 1〜3 行にします（2,000 字まで）。作った物のパスや URL は `--artifact` に 1 つずつ渡します。1 件 2,000 字で、50 件までです。超えると `invalid_argument` で、報告は残りません。多い時は、まとめたフォルダや一覧のファイルを 1 件で渡します。
 - 報告は取り消せず、直せません。最後に 1 回だけ打ちます。返事を受け取れなかった時は、同じ内容でもう一度打てます（書き終わっていれば `changed: false` で成功します）。
 - 成功の答えの `warning` は、これが一番新しい実行かを tco が確かめられなかった、という知らせです。報告は残っているので、打ち直しません。本人に伝えるかは、文の終わりで決めます。
-  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告に付くことがあります。TaskChute プラグインの実行台帳（3.1.9 から）に今の実行として載っている時は、tco が台帳で確かめるので付きません。台帳の無い版や、台帳を読めない時（ホームの下を読めないサンドボックスなど）は付きます。
+  - 自分の実行の途中で打ち、文が `: no AI run log has run_id <自分の runId>.` で終わる時は、伝えません。実行ログは実行が終わってから書かれるので、途中の報告に付くことがあります。TaskChute プラグインの実行台帳（実行台帳を書く版の TaskChute だけが書きます）に今の実行として載っている時は、tco が台帳で確かめるので付きません。台帳の無い版や、台帳を読めない時（ホームの下を読めないサンドボックスなど）は付きます。
   - それ以外は、中身を本人に伝えます。上の文の後に `; ` でほかの理由が続く時（ログが読めない時の `could not read <パス>` など）、理由が別の文の時（`its log … has no valid started_at time`、`… did not start before it, and tco cannot tell whose run that is`、`… has the same run_id and is another task's` など）、終わった実行やほかの実行を手で指して報告した時です。
 
 失敗の `code` が `conflict` の時は、`reason` で分けます。`reason` のある 3 つは何も書いていません。
@@ -322,7 +322,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 - exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
 - 終わった回に `newRunId` があれば、その後に同じタスクの回（続きの指示ややり直し）が始まっています。続きを待つなら、その ID を `--run` に渡してもう 1 回待ちます。
 - exit 1 の `conflict` は、`reason` が `not_running`（そのタスクに動いた記録が無い・`--run` が別のタスクの回）か `run_record_unavailable`（`--run` が無く、実行台帳が使えない）です。`--run` を付けて打ち直すか、本人に伝えます。
-- 端末で動く AI は、仕事の後もタブが残るので、実行台帳がある時（TaskChute 3.1.9 以降）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末の AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブを閉じるまで返りません。台帳が無い時（3.1.8 以前）は、報告があってもタブを閉じるまで返りません。
+- 端末で動く AI は、仕事の後もタブが残るので、実行台帳がある時（実行台帳を書く版の TaskChute）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末の AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブを閉じるまで返りません。台帳が無い時は、報告があってもタブを閉じるまで返りません。
 - `runs[].warnings` があれば、`code` で次の手を分けます。
 
 | `code` | AI の次の手 |

@@ -6,7 +6,7 @@ import { isObject } from '../utils/object.js';
 import { runLedgerFile } from '../utils/security.js';
 
 /**
- * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, from 3.1.9):
+ * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, plugin PR 403, not released yet):
  * which runs are at work, and how the latest ones ended. The plugin writes it; tco only reads it. The form here is the
  * plugin's `runLedgerFormat.ts` of PR 403 (`f5be493c`).
  */
@@ -77,7 +77,7 @@ export function endedAtOf(run: LedgerRun): string | null {
 export type RunLedgerReading =
   /** `runs` oldest first, as the plugin keeps them; a run not of the form is left out. */
   | { kind: 'read'; path: string; updatedAt: string; runs: LedgerRun[] } |
-  /** No ledger: a plugin before 3.1.9, or one that has not written it yet. */
+  /** No ledger: a plugin that writes none (PR 403 is not released yet), or one that has not written it yet. */
   { kind: 'missing'; path: string } |
   /** `path` is null when not even where it is could be told. */
   { kind: 'unreadable'; path: string | null; reason: string } |

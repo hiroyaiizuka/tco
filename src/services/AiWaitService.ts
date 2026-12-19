@@ -78,7 +78,7 @@ interface WaitDeps {
 function unusable(reading: RunLedgerReading): string | null {
   switch (reading.kind) {
     case 'read': return null;
-    case 'missing': return `There is no run ledger at ${reading.path} (TaskChute writes it from 3.1.9)`;
+    case 'missing': return `There is no run ledger at ${reading.path} (it needs a TaskChute version that writes the run ledger)`;
     case 'broken': return `The run ledger ${reading.path} is not one tco can read`;
     case 'unknown-version': return `The run ledger ${reading.path} is of version ${reading.version}, which this tco does not know`;
     case 'unreadable': return `The run ledger${reading.path === null ? '' : ` ${reading.path}`} cannot be read: ${reading.reason}`;

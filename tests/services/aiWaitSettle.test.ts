@@ -330,7 +330,7 @@ describe('settle: Obsidian and the computer', () => {
 });
 
 describe('settle: no ledger to use', () => {
-  const why = `There is no run ledger at ${LEDGER} (TaskChute writes it from 3.1.9)`;
+  const why = `There is no run ledger at ${LEDGER} (it needs a TaskChute version that writes the run ledger)`;
 
   it('waits by the log alone, with not-in-ledger', () => {
     expect(settle(target, look({ kind: 'unusable', why }))).toEqual({
