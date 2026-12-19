@@ -3,9 +3,9 @@ import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService } from './AiRunLogService.js';
 import { aiReportFromBytes, aiReportPath, isReportRunId } from './aiRunReport.js';
-import type { RunLedgerReading, RunLedgerService } from './RunLedgerService.js';
+import { isAlive, type RunLedgerReading, type RunLedgerService } from './RunLedgerService.js';
 import {
-  pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
+  blankRun, pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
 } from './aiWaitSettle.js';
 import type { RunNote } from './aiRunOwner.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -52,9 +52,14 @@ export interface WaitRequest {
   timeoutMs: number;
   /** The timeout as the notes on stderr say it. */
   timeoutText: string;
+  /** When the wait began by the wall clock: what was reported or written before it, and how long the ledger was quiet. */
+  begunAt: Date;
 }
 
-export type WaitResult = { kind: 'done' | 'timed-out' | 'replaced'; runs: WaitRun[] };
+export type WaitResult =
+  | { kind: 'done' | 'replaced'; runs: WaitRun[] } |
+  /** `quietLedgerSince`: the ledger's updatedAt when the plugin had not written it for long (isAlive), else null. */
+  { kind: 'timed-out'; runs: WaitRun[]; quietLedgerSince: string | null };
 
 interface WaitDeps {
   vault: VaultService;
@@ -79,7 +84,9 @@ function unusable(reading: RunLedgerReading): string | null {
 
 function lookOf(reading: RunLedgerReading): LedgerLook {
   const why = unusable(reading);
-  return why === null && reading.kind === 'read' ? { kind: 'read', path: reading.path, runs: reading.runs } : { kind: 'unusable', why: why ?? '' };
+  return why === null && reading.kind === 'read'
+    ? { kind: 'read', path: reading.path, updatedAt: reading.updatedAt, runs: reading.runs }
+    : { kind: 'unusable', why: why ?? '' };
 }
 
 /** What of a ledger read the runs of these tasks depend on; `updatedAt` is not, as the plugin writes it every 30 s. */
@@ -173,10 +180,12 @@ export class AiWaitService {
     let noted = startedAt;
     // A run was taken from the ledger, so it was read already.
     let ledgerRead = request.runId === undefined;
+    let lastLedger: LedgerLook | null = null;
     for (;;) {
       const waiting = targets.filter(target => !settled.has(target));
       const looks = await this.lookAt(waiting, ledgerRead);
-      ledgerRead ||= [...looks?.values() ?? []].some(look => look.ledger.kind === 'read');
+      lastLedger = [...looks?.values() ?? []][0]?.ledger ?? lastLedger;
+      ledgerRead ||= lastLedger?.kind === 'read';
       for (const target of waiting) {
         const look = looks?.get(target.runId);
         if (look === undefined) continue;
@@ -189,14 +198,18 @@ export class AiWaitService {
         runs.set(target, state.run);
         if (state.kind === 'done') settled.set(target, state.run);
       }
-      const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blank(target));
+      const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blankRun(target));
       const replaced = shown.filter(run => !run.done && run.newRunId !== null);
       const ended = shown.filter(run => run.done);
       if (request.any ? ended.length > 0 : ended.length === shown.length) return { kind: 'done', runs: shown };
       if (request.any ? replaced.length === shown.length : replaced.length > 0) return { kind: 'replaced', runs: shown };
 
       const now = this.clock.now();
-      if (now >= deadline) return { kind: 'timed-out', runs: shown };
+      if (now >= deadline) {
+        const wallNow = new Date(request.begunAt.getTime() + (now - startedAt));
+        const quietLedgerSince = lastLedger?.kind === 'read' && !isAlive(lastLedger.updatedAt, wallNow) ? lastLedger.updatedAt : null;
+        return { kind: 'timed-out', runs: shown, quietLedgerSince };
+      }
       if (now - noted >= NOTE_EVERY_MS) {
         noted = now;
         this.note(`tco ai wait: ${ended.length} of ${shown.length} runs done, ${spoken(now - startedAt)} of ${request.timeoutText}`);
@@ -207,8 +220,9 @@ export class AiWaitService {
   }
 
   /** The runs to wait for, chosen once: the one given, or the one pickRun takes from the ledger, else the last logged. */
-  private async targetsOf({ tasks, runId }: WaitRequest): Promise<WaitTarget[]> {
-    if (runId !== undefined) return tasks.map(({ taskId, title }) => ({ taskId, title, runId, endedBeforeWait: false }));
+  private async targetsOf({ tasks, runId, begunAt }: WaitRequest): Promise<WaitTarget[]> {
+    if (runId !== undefined) return tasks.map(({ taskId, title }) => ({ taskId, title, runId, picked: null }));
+    const at = begunAt.toISOString();
     const ledger = await this.usableLedger();
     if (ledger.kind !== 'read') {
       throw new TcoError('conflict', `${ledger.why}, so tco cannot tell which run to wait for. Give the run with --run <runId>.`, {
@@ -219,7 +233,7 @@ export class AiWaitService {
     for (const { taskId, title, note } of tasks) {
       const picked = pickRun(ledger.runs, taskId);
       if (picked !== null) {
-        targets.push({ taskId, title, ...picked });
+        targets.push({ taskId, title, runId: picked.runId, picked: { at, endedBefore: picked.endedBeforeWait } });
         continue;
       }
       const latest = await this.deps.aiRunLogService.latestEntry(note);
@@ -229,7 +243,7 @@ export class AiWaitService {
           : `the run ledger ${ledger.path} has none, and its last log ${latest.run.logPath} has no run_id (an older TaskChute wrote it)`;
         throw new TcoError('conflict', `${title} (${taskId}) has no AI run on this computer: ${logs}.`, { details: { reason: 'not_running' } });
       }
-      targets.push({ taskId, title, runId: latest.runId, endedBeforeWait: true });
+      targets.push({ taskId, title, runId: latest.runId, picked: { at, endedBefore: true } });
     }
     return targets;
   }
@@ -294,14 +308,6 @@ export class AiWaitService {
       return { kind: 'unreadable', why: (err as Error).message };
     }
   }
-}
-
-/** A run nothing was read of yet. */
-function blank({ taskId, runId, title }: WaitTarget): WaitRun {
-  return {
-    taskId, runId, title, done: false, queued: false, status: null, outcome: null, summary: null, artifacts: [],
-    startedAt: null, endedAt: null, durationSec: null, costUsd: null, exitCode: null, newRunId: null,
-  };
 }
 
 /** `45s`, `2m05s`. */

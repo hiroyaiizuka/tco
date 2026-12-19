@@ -20,7 +20,8 @@ function runOf(settled: Settled): WaitRun {
   return settled.run;
 }
 
-const target: WaitTarget = { taskId: TASK, title: 'Digest', runId: A, endedBeforeWait: false };
+const target: WaitTarget = { taskId: TASK, title: 'Digest', runId: A, picked: null };
+const pickedEnded: WaitTarget = { ...target, picked: { at: T2, endedBefore: true } };
 
 function run(overrides: Partial<LedgerRun> = {}): LedgerRun {
   return { runId: A, taskId: TASK, mode: 'headless', status: 'running', startedAt: T0, endedAt: null, log: null, ...overrides };
@@ -41,7 +42,7 @@ function logOf(status: string, more: { taskId?: string; runId?: string } = {}): 
   };
 }
 
-const ledger = (...runs: LedgerRun[]): LedgerLook => ({ kind: 'read', path: LEDGER, runs });
+const ledger = (...runs: LedgerRun[]): LedgerLook => ({ kind: 'read', path: LEDGER, updatedAt: T2, runs });
 const report = (outcome: 'succeeded' | 'failed', more: { taskId?: string; runId?: string } = {}): ReportLook => ({
   kind: 'read',
   path: `TaskChute/AI/Logs/${A}.report.json`,
@@ -411,7 +412,7 @@ describe('settle: whose run it is, and its report', () => {
   });
 
   it('says a run picked without --run had ended before the wait, with ended-before-wait', () => {
-    expect(settle({ ...target, endedBeforeWait: true }, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded')]))).toEqual({
+    expect(settle(pickedEnded, look(ledger(ended('succeeded', 'saved')), [logOf('succeeded')]))).toEqual({
       kind: 'done',
       run: {
         ...loggedRun('succeeded'),
@@ -421,7 +422,7 @@ describe('settle: whose run it is, and its report', () => {
   });
 
   it('says a run taken from its log is no longer in the ledger, which keeps an ended run for a week', () => {
-    expect(runOf(settle({ ...target, endedBeforeWait: true }, look(ledger(), [logOf('succeeded')]))).warnings).toEqual([
+    expect(runOf(settle(pickedEnded, look(ledger(), [logOf('succeeded')]))).warnings).toEqual([
       {
         code: 'not-in-ledger',
         message: `The run ledger ${LEDGER} no longer lists this run (it keeps an ended run for a week), so tco reads its log alone and cannot tell whether a newer run replaced it.`,

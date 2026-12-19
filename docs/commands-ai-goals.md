@@ -460,7 +460,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 
 - `--timeout <分>` は必ず書きます。0 より大きく 1440（1 日）まで、小数も使えます。AI の道具（Claude Code・Codex など）のコマンドには 2〜10 分の時間切れがあるので、それより短くします。
 - `--run <runId>` は、待つタスクが 1 つの時だけ使えます。形は `tco ai report` と同じ（`ai-run-` で始まり、小文字の英数字・`-`・`_`、128 字まで）です。`TCO_RUN_ID` は読みません（親の AI が自分の ID を持ったまま子を待つと、自分を待ってしまうため）。
-- `--run` を省くと、待ち始めた時に、そのタスクのまだ終わっていない一番新しい実行（順番待ちの物も）を実行台帳から選んで待ちます。無ければ、最後に終わった実行の結果を返し、注意 `ended-before-wait` を付けます。台帳にも実行ログにも無ければ `not_running` です。待つ相手は最初に 1 つに決め、途中で変えません。
+- `--run` を省くと、待ち始めた時に、そのタスクのまだ終わっていない一番新しい実行（順番待ちの物も）を実行台帳から選んで待ちます。無ければ、最後に終わった実行の結果を返し、注意 `ended-before-wait` を付けます。選んだ端末の実行を報告で返す時も、その報告（`reportedAt`）が待ち始める前の物なら、同じ注意を付けます（前の仕事の報告なので）。台帳にも実行ログにも無ければ `not_running` です。待つ相手は最初に 1 つに決め、途中で変えません。
 - `--any` は、どれか 1 つが終わったら返します。まだ終わっていない物も `done: false` で `runs` に入ります。付けなければ、全部が終わるまで待ちます。
 - 同じタスクを 2 回書くと `invalid_argument` です。AI タスクでないタスクは `ai_task` です。
 - 見直しは 1 秒ごとです。待っている間、標準エラーに 15 秒ごとに `tco ai wait: 0 of 1 runs done, 15s of 10m` の形の 1 行を出します（見せ方で、中身に頼らないでください）。期限に来たら、最後にもう 1 回だけ見てから返します。時間は単調な時計で数えるので、壁の時計がずれても待つ長さは変わりません。
@@ -523,7 +523,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 
 | `code` | 付く時 | 待つ側がすること |
 | --- | --- | --- |
-| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した | 起こした実行を待つなら、`--run` を付けて打ち直す |
+| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した。端末の実行を、待ち始める前に作られた報告で返した時も | 起こした実行を待つなら、`--run` を付けて打ち直す |
 | `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
 | `terminal-still-open` | 端末の実行を、報告で返した | 費用と時間は、後で `tco ai logs` で見る |
 | `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い。`done: false` の時は、読めなかったログがあり、次の回に読み直す | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
@@ -545,12 +545,12 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `--timeout` が無い・範囲の外、`--run` と 2 つ以上のタスク、ID の形、同じタスクを 2 回 | `invalid_argument` | | | 1 |
 | タスクが無い・同じ名前が複数・AI タスクでない | `not_found` / `ambiguous` / `ai_task` | | `ambiguous` に `candidates` | 1 |
 
-時間切れと置き換わりは失敗ではなく「まだ終わっていない」なので、ほかの失敗（1）と分けて 2 を返します。どちらも、終わった分の結果が `runs` に残ります。AI は止めません。
+時間切れと置き換わりは失敗ではなく「まだ終わっていない」なので、ほかの失敗（1）と分けて 2 を返します。どちらも、終わった分の結果が `runs` に残ります。AI は止めません。ただ、AI が動き続けているかも分かりません（Obsidian が閉じると、台帳は `running` のまま残ります）。時間切れの時、実行台帳が 180 秒より前から書かれていなければ（待っていた時間も数えます）、`error` の終わりにその時刻と「Obsidian が閉じたのかもしれない」を足します。終わったかは、後で `tco ai logs` で見ます。
 
 ```json
 {
   "success": false,
-  "error": "Timed out after 10m: 1 of 2 runs has not ended. Nothing was written; the runs go on.",
+  "error": "Timed out after 10m: 1 of 2 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.",
   "code": "conflict",
   "reason": "wait_timed_out",
   "timedOut": true,

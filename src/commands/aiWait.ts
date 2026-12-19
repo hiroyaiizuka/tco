@@ -64,6 +64,7 @@ export async function aiWaitCommand(
       any: options.any === true,
       timeoutMs: minutes * 60_000,
       timeoutText: `${minutes}m`,
+      begunAt: now,
     });
     if (result.kind !== 'done') throw unfinished(result, minutes);
 
@@ -106,8 +107,13 @@ function unfinished(result: WaitResult, minutes: number): TcoError {
   const open = result.runs.filter(run => !run.done).length;
   const { runs } = result;
   if (result.kind === 'timed-out') {
+    // tco stops no run, yet cannot tell one goes on: a ledger Obsidian left as it quit still says running.
+    const quiet = result.quietLedgerSince === null
+      ? ''
+      : ` The run ledger was last written at ${result.quietLedgerSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`;
     return new TcoError('conflict', `Timed out after ${minutes}m: ${open} of ${runs.length} runs ${open === 1 ? 'has' : 'have'} not ended. ` +
-      'Nothing was written; the runs go on.', { exitCode: 2, details: { reason: 'wait_timed_out', timedOut: true, runs } });
+      `Nothing was written and tco stopped no run: see tco ai logs to know whether ${open === 1 ? 'it' : 'they'} ended.${quiet}`,
+    { exitCode: 2, details: { reason: 'wait_timed_out', timedOut: true, runs } });
   }
   const replaced = runs.filter(run => !run.done && run.newRunId !== null).map(run => `${run.runId} by ${run.newRunId}`);
   return new TcoError('conflict', `A newer run of the task started before the run waited for ended: ${replaced.join(', ')}. ` +

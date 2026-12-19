@@ -50,12 +50,12 @@ export interface WaitTarget {
   taskId: string;
   title: string;
   runId: string;
-  /** No --run was given, and the run picked had ended by then. */
-  endedBeforeWait: boolean;
+  /** Null when --run gave the run. Else when the wait began (UTC), and whether the run picked had ended by then. */
+  picked: { at: string; endedBefore: boolean } | null;
 }
 
 export type LedgerLook =
-  | { kind: 'read'; path: string; runs: readonly LedgerRun[] } |
+  | { kind: 'read'; path: string; updatedAt: string; runs: readonly LedgerRun[] } |
   /** Missing, broken, of a later version or unreadable: `why` says which. */
   { kind: 'unusable'; why: string };
 
@@ -124,27 +124,43 @@ function reportOf(look: ReportLook, target: WaitTarget): { report: AiRunReport |
   }
 }
 
-/** The fields of a run but for `done` and `newRunId`, from its ledger entry and, when it is to be used, its log. */
-function fieldsOf(target: WaitTarget, listed: LedgerRun | null, log: AiRunLogEntry | null, report: AiRunReport | null):
-Omit<WaitRun, 'done' | 'newRunId' | 'warnings'> {
-  const startedAt = log?.run.startedAt ?? listed?.startedAt ?? null;
+interface Reading {
+  listed: LedgerRun | null;
+  log: AiRunLogEntry | null;
+  report: AiRunReport | null;
+}
+
+/**
+ * The run as `--json` lists it, its fields in the order of the docs' example, from its ledger entry and, when they are
+ * to be used, its log and report. The one place a WaitRun is made.
+ */
+function runOf(target: WaitTarget, { listed, log, report }: Reading, end: { done: boolean; newRunId: string | null },
+  warnings: readonly WaitWarning[] = []): WaitRun {
   const endedAt = log?.run.endedAt ?? (listed === null ? null : endedAtOf(listed));
   const logged = log === null ? null : durationOf(log);
   return {
     taskId: target.taskId,
     runId: target.runId,
     title: target.title,
+    done: end.done,
     queued: listed !== null && listed.startedAt === null && endedAtOf(listed) === null,
     status: log?.run.status ?? listed?.status ?? null,
     outcome: report?.outcome ?? null,
     summary: report?.summary ?? null,
     artifacts: report?.artifacts ?? [],
-    startedAt,
+    startedAt: log?.run.startedAt ?? listed?.startedAt ?? null,
     endedAt,
     durationSec: logged ?? (listed === null ? null : secondsBetween(listed.startedAt, endedAtOf(listed))),
     costUsd: log?.run.costUsd ?? null,
     exitCode: log?.run.exitCode ?? null,
+    newRunId: end.newRunId,
+    ...(warnings.length === 0 ? {} : { warnings: [...warnings] }),
   };
+}
+
+/** A run nothing was read of yet. */
+export function blankRun(target: WaitTarget): WaitRun {
+  return runOf(target, { listed: null, log: null, report: null }, { done: false, newRunId: null });
 }
 
 /** The log of this target's run, the one the plugin wrote last when there are several (newestFirst); and one of another task. */
@@ -194,7 +210,7 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
   const { ledger } = look;
   const unread = look.unread.filter(one => mayHoldLog(one, listed.startedAt)).map(({ path }) => path);
   const processEnded = listed.endedAt !== null;
-  const waiting = (): Settled => ({ kind: 'waiting', run: { ...fieldsOf(target, listed, null, report), done: false, newRunId: null, ...withWarnings(warnings) } });
+  const waiting = (): Settled => ({ kind: 'waiting', run: runOf(target, { listed, log: null, report }, { done: false, newRunId: null }, warnings) });
   // A log being saved, or in a state this tco does not know, is no end yet.
   if (processEnded && !SETTLED_LOGS.has(listed.log)) return waiting();
   const logDue = processEnded ? listed.log === 'saved' : listed.cliEndedAt !== undefined;
@@ -234,17 +250,28 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
       code: 'terminal-still-open',
       message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
     });
+    if (reportedBeforeWait(target, report)) {
+      warnings.push({
+        code: 'ended-before-wait',
+        message: `This run had reported its work done (at ${report.reportedAt}) before the wait began. To wait for a run you started, give --run <runId>.`,
+      });
+    }
     return done(target, ledger, listed, null, report, warnings);
   }
 
-  const run = { ...fieldsOf(target, listed, null, report), done: false, newRunId: newerRun(ledger, target, listed.startedAt) };
-  return { kind: run.newRunId === null ? 'waiting' : 'replaced', run: { ...run, ...withWarnings(warnings) } };
+  const newRunId = newerRun(ledger, target, listed.startedAt);
+  return { kind: newRunId === null ? 'waiting' : 'replaced', run: runOf(target, { listed, log: null, report }, { done: false, newRunId }, warnings) };
+}
+
+/** A run picked without --run that reported before the wait began: its report is of work done before then. */
+function reportedBeforeWait(target: WaitTarget, report: AiRunReport): boolean {
+  return target.picked !== null && timeOf(report.reportedAt) < timeOf(target.picked.at);
 }
 
 function settleUnlisted(target: WaitTarget, ledger: LedgerLook, listedElsewhere: string | null, log: AiRunLogEntry | null,
   report: AiRunReport | null, warnings: WaitWarning[]): Settled {
   warnings.push({ code: 'not-in-ledger', message: unlistedWhy(target, ledger, listedElsewhere) });
-  if (log === null) return { kind: 'waiting', run: { ...fieldsOf(target, null, null, report), done: false, newRunId: null, warnings } };
+  if (log === null) return { kind: 'waiting', run: runOf(target, { listed: null, log: null, report }, { done: false, newRunId: null }, warnings) };
   return done(target, ledger, null, log, report, warnings);
 }
 
@@ -255,32 +282,29 @@ function unlistedWhy(target: WaitTarget, ledger: LedgerLook, listedElsewhere: st
     return `The run ledger ${ledger.path} lists this run as one of ${listedElsewhere}, yet its log is of this task: tco follows the log, as tco ai report does, and ${unknown}`;
   }
   // A run the wait took from the log had ended; the plugin keeps an ended run in the ledger for a week.
-  if (target.endedBeforeWait) return `The run ledger ${ledger.path} no longer lists this run (it keeps an ended run for a week), so tco reads its log alone and ${unknown}`;
+  if (target.picked?.endedBefore === true) return `The run ledger ${ledger.path} no longer lists this run (it keeps an ended run for a week), so tco reads its log alone and ${unknown}`;
   return `The run ledger ${ledger.path} does not list this run (another window, or another computer, may run it), so tco waits for its log alone and ${unknown}`;
 }
 
 function done(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun | null, log: AiRunLogEntry | null, report: AiRunReport | null,
   warnings: WaitWarning[]): Settled {
-  const fields = fieldsOf(target, listed, log, report);
-  if (fields.status === 'interrupted') {
+  const reading = { listed, log, report };
+  // By the ledger's start only: a log may be of another computer's clock.
+  const end = { done: true, newRunId: listed === null ? null : newerRun(ledger, target, listed.startedAt) };
+  const { status, endedAt } = runOf(target, reading, end);
+  if (status === 'interrupted') {
     warnings.push({
       code: 'may-still-run',
       message: 'The run is interrupted, which is no proof its AI stopped (Obsidian quit or reloaded while it ran): do not start it again before you know it ended.',
     });
   }
-  if (target.endedBeforeWait) {
+  if (target.picked?.endedBefore === true) {
     warnings.push({
       code: 'ended-before-wait',
-      message: `This run had ended${fields.endedAt === null ? '' : ` (at ${fields.endedAt})`} before the wait began. To wait for a run you started, give --run <runId>.`,
+      message: `This run had ended${endedAt === null ? '' : ` (at ${endedAt})`} before the wait began. To wait for a run you started, give --run <runId>.`,
     });
   }
-  // By the ledger's start only: a log may be of another computer's clock.
-  const newRunId = listed === null ? null : newerRun(ledger, target, listed.startedAt);
-  return { kind: 'done', run: { ...fields, done: true, newRunId, ...withWarnings(warnings) } };
-}
-
-function withWarnings(warnings: WaitWarning[]): { warnings?: WaitWarning[] } {
-  return warnings.length === 0 ? {} : { warnings };
+  return { kind: 'done', run: runOf(target, reading, end, warnings) };
 }
 
 /**

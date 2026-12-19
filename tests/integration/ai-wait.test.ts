@@ -72,9 +72,9 @@ describe('tco ai wait (LEV-483)', () => {
       `cost_usd: ${cost}`, '---', ''].join('\n'));
   }
 
-  async function report(runId: string, taskId: string, summary = '3 件を要約した'): Promise<void> {
+  async function report(runId: string, taskId: string, summary = '3 件を要約した', reportedAt = time('01:05:00')): Promise<void> {
     await box.write(`${LOGS}/${runId}.report.json`, `${JSON.stringify({
-      schemaVersion: 1, runId, taskId, outcome: 'succeeded', summary, reportedAt: time('01:05:00'),
+      schemaVersion: 1, runId, taskId, outcome: 'succeeded', summary, reportedAt,
     }, null, 2)}\n`);
   }
 
@@ -142,6 +142,51 @@ describe('tco ai wait (LEV-483)', () => {
       expect((body.runs as Array<{ warnings: Array<{ code: string }> }>)[0].warnings.map(({ code }) => code)).toEqual(['not-in-ledger', 'ended-before-wait']);
     });
 
+    describe('a terminal run picked without --run, returned by its report', () => {
+      const terminalRun = {
+        ...openRun, outcome: 'succeeded', summary: '3 件を要約した',
+      };
+      const STILL_OPEN = {
+        code: 'terminal-still-open',
+        message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+      };
+
+      const before = new Date(NOW.getTime() - 1000).toISOString();
+
+      it('adds ended-before-wait when it reported before the wait began', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        await report(RUN, TASK, '3 件を要約した', before);
+
+        expect((await wait([TASK])).body).toEqual({
+          success: true,
+          action: 'ai-wait',
+          runs: [{
+            ...terminalRun,
+            done: true,
+            warnings: [STILL_OPEN, {
+              code: 'ended-before-wait',
+              message: `This run had reported its work done (at ${before}) before the wait began. To wait for a run you started, give --run <runId>.`,
+            }],
+          }],
+        });
+      });
+
+      it('adds no ended-before-wait when it reported after the wait began', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        clock.when(2000, () => report(RUN, TASK, '3 件を要約した', new Date(NOW.getTime() + 2000).toISOString()));
+
+        expect((await wait([TASK])).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+        expect(clock.sleeps).toEqual([1000, 1000]);
+      });
+
+      it('adds no ended-before-wait with --run, whenever it reported', async () => {
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        await report(RUN, TASK, '3 件を要約した', before);
+
+        expect((await wait([TASK], { run: RUN })).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+      });
+    });
+
     it('gives A as it ended with B as newRunId when B started after A ended', async () => {
       ledger(saved(RUN, TASK), ledgerRun(NEWER, TASK, time('02:00:00')));
       await log('a', RUN, TASK);
@@ -195,7 +240,7 @@ describe('tco ai wait (LEV-483)', () => {
         exitCode: 2,
         body: {
           success: false,
-          error: 'Timed out after 0.05m: 1 of 1 runs has not ended. Nothing was written; the runs go on.',
+          error: 'Timed out after 0.05m: 1 of 1 runs has not ended. Nothing was written and tco stopped no run: see tco ai logs to know whether it ended.',
           code: 'conflict',
           reason: 'wait_timed_out',
           timedOut: true,
@@ -203,6 +248,23 @@ describe('tco ai wait (LEV-483)', () => {
         },
       });
       expect(clock.sleeps).toEqual([1000, 1000, 1000]);
+    });
+
+    it('says so when the plugin had not written the ledger for over 3 minutes, as Obsidian left it running as it quit', async () => {
+      const quietSince = new Date(NOW.getTime() - 600_000).toISOString();
+      placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.05' })).body.error).toBe('Timed out after 0.05m: 1 of 1 runs has not ended. ' +
+        'Nothing was written and tco stopped no run: see tco ai logs to know whether it ended. ' +
+        `The run ledger was last written at ${quietSince}, over 3 minutes before: Obsidian may have quit, and the ledger no longer tells whether a run is at work.`);
+    });
+
+    it('counts the time it waited to tell a ledger quiet, not the time it began alone', async () => {
+      const quietSince = new Date(NOW.getTime() - 150_000).toISOString();
+      placeLedger(box.vault, composeLedger(quietSince, [ledgerRun(RUN, TASK, time('01:00:00'))]));
+
+      expect((await wait([TASK], { timeout: '0.4' })).body.error).not.toContain('The run ledger was last written');
+      expect((await wait([TASK], { timeout: '0.6' })).body.error).toContain(`The run ledger was last written at ${quietSince}, over 3 minutes before`);
     });
 
     it('takes a run that ends just at the deadline', async () => {
@@ -437,7 +499,7 @@ describe('tco ai wait (LEV-483)', () => {
 
       const { kind, runs } = await waiting.wait({
         tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-        runId: RUN, any: false, timeoutMs: 60_000, timeoutText: '1m',
+        runId: RUN, any: false, timeoutMs: 60_000, timeoutText: '1m', begunAt: NOW,
       });
 
       expect(kind).toBe('done');
@@ -460,7 +522,7 @@ describe('tco ai wait (LEV-483)', () => {
     };
     const waitFor = (service: AiWaitService) => service.wait({
       tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-      runId: RUN, any: false, timeoutMs: 1000, timeoutText: '1s',
+      runId: RUN, any: false, timeoutMs: 1000, timeoutText: '1s', begunAt: NOW,
     });
 
     it('looks again a moment later at a ledger it read before and cannot read now, so a run at work gets no not-in-ledger', async () => {
@@ -511,7 +573,7 @@ describe('tco ai wait (LEV-483)', () => {
 
       const { kind, runs } = await service.wait({
         tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
       });
 
       expect(kind).toBe('done');
@@ -527,7 +589,7 @@ describe('tco ai wait (LEV-483)', () => {
 
       const { kind, runs } = await service.wait({
         tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
       });
 
       expect(kind).toBe('done');
@@ -538,7 +600,7 @@ describe('tco ai wait (LEV-483)', () => {
     const service = (services: Awaited<ReturnType<typeof box.services>>) => new AiWaitService({ ...services, clock, note: line => notes.push(line) })
       .wait({
         tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
       });
 
     it('waits a look on while the Logs folder cannot be listed, then takes the cost of the run the ledger says was saved', async () => {
@@ -676,11 +738,31 @@ describe('tco ai wait (LEV-483)', () => {
 
       const { kind } = await waiting.wait({
         tasks: [{ taskId: TASK, title: 'digest', note: { taskId: TASK, filePath: 'TaskChute/Task/digest.md', name: 'digest' } }],
-        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s',
+        runId: RUN, any: false, timeoutMs: 5000, timeoutText: '5s', begunAt: NOW,
       });
 
       expect(kind).toBe('timed-out');
       expect(entryAt.mock.calls.map(([path]) => path).sort()).toEqual([`${MONTH}/a.md`, `${MONTH}/broken.md`]);
+    });
+  });
+
+  describe('the fields of a run', () => {
+    const ORDER = ['taskId', 'runId', 'title', 'done', 'queued', 'status', 'outcome', 'summary', 'artifacts', 'startedAt', 'endedAt',
+      'durationSec', 'costUsd', 'exitCode', 'newRunId'];
+    const keysOf = (body: Record<string, unknown>): string[][] => (body.runs as Array<Record<string, unknown>>).map(run => Object.keys(run));
+
+    it('lists them in the order of the docs, warnings last, for a run that ended and one that did not', async () => {
+      ledger(saved(RUN, TASK, 'interrupted'), ledgerRun(NEWER, OTHER, time('02:00:00')));
+      await log('a', RUN, TASK, 'interrupted');
+
+      expect(keysOf((await wait([TASK, OTHER], { timeout: '0.02' })).body)).toEqual([[...ORDER, 'warnings'], ORDER]);
+    });
+
+    it('lists them in the order of the docs for a terminal run returned by its report', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+      await report(RUN, TASK);
+
+      expect(keysOf((await wait([TASK], { run: RUN })).body)).toEqual([[...ORDER, 'warnings']]);
     });
   });
 
@@ -692,7 +774,7 @@ describe('tco ai wait (LEV-483)', () => {
       ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
       await report(RUN, TASK);
 
-      expect((await text()).stdout).toBe([
+      expect((await text({ run: RUN })).stdout).toBe([
         `digest (${RUN}): reported, its terminal still open`,
         '  reported succeeded: 3 件を要約した',
         '  Warning: The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
