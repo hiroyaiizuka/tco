@@ -1,4 +1,5 @@
 import type { AiRunLogEntry } from '../../src/services/AiRunLogService';
+import type { LogOwner } from '../../src/services/aiRunHistory';
 import type { LedgerRun } from '../../src/services/RunLedgerService';
 import {
   pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type Settled, type UnreadLog, type WaitRun, type WaitTarget,
@@ -48,8 +49,13 @@ const report = (outcome: 'succeeded' | 'failed', more: { taskId?: string; runId?
   path: `TaskChute/AI/Logs/${A}.report.json`,
   report: { taskId: more.taskId ?? TASK, runId: more.runId ?? A, outcome, summary: '受信箱の 12 件を 3 つに分けた', artifacts: ['Notes/Inbox.md'], reportedAt: T1 },
 });
+/** Whose run a log is, as ownersAmong tells it of a log whose task_path names no note with a taskId. */
+const ownerOf = ({ claim }: AiRunLogEntry): LogOwner => {
+  if (claim.by === 'taskId') return claim.taskId === TASK ? 'this' : 'other';
+  return claim.by === 'nobody' ? 'other' : 'untold';
+};
 const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: UnreadLog[] = []): RunLook =>
-  ({ ledger: ledgerLook, logs, unread, report: reportLook });
+  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook });
 
 const waitingRun = {
   taskId: TASK, runId: A, title: 'Digest', done: false, queued: false, status: 'running', outcome: null, summary: null, artifacts: [],

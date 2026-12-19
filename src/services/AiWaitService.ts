@@ -1,11 +1,13 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
+import type { FrontmatterService } from './FrontmatterService.js';
+import { ownersAmong, type OwnerOfLog } from './aiRunHistory.js';
 import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService } from './AiRunLogService.js';
 import { aiReportFromBytes, aiReportPath, isReportRunId } from './aiRunReport.js';
 import { isAlive, type RunLedgerReading, type RunLedgerService } from './RunLedgerService.js';
 import {
-  blankRun, pickRun, settle, type LedgerLook, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
+  blankRun, pickRun, settle, type LedgerLook, type OwnedLog, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
 } from './aiWaitSettle.js';
 import type { RunNote } from './aiRunOwner.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -64,6 +66,7 @@ export type WaitResult =
 interface WaitDeps {
   vault: VaultService;
   pathService: PathService;
+  frontmatterService: FrontmatterService;
   aiRunLogService: AiRunLogService;
   runLedgerService: Pick<RunLedgerService, 'read'>;
   clock?: WaitClock;
@@ -171,7 +174,8 @@ export class AiWaitService {
   async wait(request: WaitRequest): Promise<WaitResult> {
     const startedAt = this.clock.now();
     const deadline = startedAt + request.timeoutMs;
-    const targets = await this.targetsOf(request);
+    const owners = await this.targetsOf(request);
+    const targets = [...owners.keys()];
     // By target: two tasks may come to one run, from one log named after both.
     const runs = new Map<WaitTarget, WaitRun>();
     const settled = new Map<WaitTarget, WaitRun>();
@@ -180,12 +184,12 @@ export class AiWaitService {
     let ledgerRead = request.runId === undefined;
     let lastLedger: LedgerLook | null = null;
     for (;;) {
-      const waiting = targets.filter(target => !settled.has(target));
+      const waiting = new Map([...owners].filter(([target]) => !settled.has(target)));
       const looks = await this.lookAt(waiting, ledgerRead);
       lastLedger = [...looks?.values() ?? []][0]?.ledger ?? lastLedger;
       ledgerRead ||= lastLedger?.kind === 'read';
-      for (const target of waiting) {
-        const look = looks?.get(target.runId);
+      for (const target of waiting.keys()) {
+        const look = looks?.get(target);
         if (look === undefined) continue;
         const state = settle(target, look);
         if (state.kind === 'other-task') {
@@ -217,9 +221,13 @@ export class AiWaitService {
     }
   }
 
-  /** The runs to wait for, chosen once: the one given, or the one pickRun takes from the ledger, else the last logged. */
-  private async targetsOf({ tasks, runId, begunAt }: WaitRequest): Promise<WaitTarget[]> {
-    if (runId !== undefined) return tasks.map(({ taskId, title }) => ({ taskId, title, runId, picked: null }));
+  /**
+   * The runs to wait for, chosen once: the one given, or the one pickRun takes from the ledger, else the last logged.
+   * Each with whose run a log is, as tco ai report tells it by the task's note.
+   */
+  private async targetsOf({ tasks, runId, begunAt }: WaitRequest): Promise<Map<WaitTarget, OwnerOfLog>> {
+    const owned = (target: WaitTarget, note: RunNote): [WaitTarget, OwnerOfLog] => [target, ownersAmong(this.deps, { ...note, taskId: target.taskId })];
+    if (runId !== undefined) return new Map(tasks.map(({ taskId, title, note }) => owned({ taskId, title, runId, picked: null }, note)));
     const at = begunAt.toISOString();
     const ledger = await this.usableLedger();
     if (ledger.kind !== 'read') {
@@ -227,11 +235,11 @@ export class AiWaitService {
         details: { reason: 'run_record_unavailable' },
       });
     }
-    const targets: WaitTarget[] = [];
+    const targets = new Map<WaitTarget, OwnerOfLog>();
     for (const { taskId, title, note } of tasks) {
       const picked = pickRun(ledger.runs, taskId);
       if (picked !== null) {
-        targets.push({ taskId, title, runId: picked.runId, picked: { at, endedBefore: picked.endedBeforeWait } });
+        targets.set(...owned({ taskId, title, runId: picked.runId, picked: { at, endedBefore: picked.endedBeforeWait } }, note));
         continue;
       }
       const latest = await this.deps.aiRunLogService.latestEntry(note);
@@ -241,7 +249,7 @@ export class AiWaitService {
           : `the run ledger ${ledger.path} has none, and its last log ${latest.run.logPath} has no run_id (an older TaskChute wrote it)`;
         throw new TcoError('conflict', `${title} (${taskId}) has no AI run on this computer: ${logs}.`, { details: { reason: 'not_running' } });
       }
-      targets.push({ taskId, title, runId: latest.runId, picked: { at, endedBefore: true } });
+      targets.set(...owned({ taskId, title, runId: latest.runId, picked: { at, endedBefore: true } }, note));
     }
     return targets;
   }
@@ -261,7 +269,8 @@ export class AiWaitService {
    * another (LEV-538 2-2). A ledger read before that cannot be read now (the plugin swapping it in, a lock on Windows)
    * is looked at again a moment later, and taken as it is on the last try. Null when the runs kept changing.
    */
-  private async lookAt(targets: readonly WaitTarget[], ledgerRead: boolean): Promise<Map<string, RunLook> | null> {
+  private async lookAt(waiting: ReadonlyMap<WaitTarget, OwnerOfLog>, ledgerRead: boolean): Promise<Map<WaitTarget, RunLook> | null> {
+    const targets = [...waiting.keys()];
     if (targets.length === 0) return new Map();
     const taskIds = new Set(targets.map(({ taskId }) => taskId));
     const runIds = new Set(targets.map(({ runId }) => runId));
@@ -273,12 +282,9 @@ export class AiWaitService {
       const lost = ledgerRead && (before.kind !== 'read' || after.kind !== 'read') && tries < LOOK_TRIES - 1;
       if (lost) await this.clock.sleep(LEDGER_PAUSE_MS);
       else if (isDeepStrictEqual(partOf(before, taskIds), partOf(after, taskIds))) {
-        return new Map(targets.map((target, i) => [target.runId, {
-          ledger: after,
-          logs: logs.filter(entry => entry.runId === target.runId),
-          unread,
-          report: reports[i],
-        }]));
+        const owned = await Promise.all([...waiting].map(([{ runId }, ownerOf]) =>
+          Promise.all(logs.filter(entry => entry.runId === runId).map(async (log): Promise<OwnedLog> => ({ log, owner: await ownerOf(log) })))));
+        return new Map(targets.map((target, i) => [target, { ledger: after, logs: owned[i], unread, report: reports[i] }]));
       }
       before = after;
     }

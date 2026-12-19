@@ -1,4 +1,5 @@
 import { newestFirst, type AiRunLogEntry } from './AiRunLogService.js';
+import type { LogOwner } from './aiRunHistory.js';
 import type { AiReportOutcome, AiRunReport } from './aiRunReport.js';
 import { durationOf } from './aiRunTotals.js';
 import { endedAtOf, standingInLedger, type LedgerRun } from './RunLedgerService.js';
@@ -70,10 +71,16 @@ export interface UnreadLog {
   month: string | null;
 }
 
+/** A log with the run_id waited for, and whose run it is as tco ai report tells it (ownersAmong). */
+export interface OwnedLog {
+  log: AiRunLogEntry;
+  owner: LogOwner;
+}
+
 /** One read of what tells of the run: `logs` are those with its run_id, of any task. */
 export interface RunLook {
   ledger: LedgerLook;
-  logs: readonly AiRunLogEntry[];
+  logs: readonly OwnedLog[];
   /** What of the logs tco could not read on this look: one may be the log of this run. */
   unread: readonly UnreadLog[];
   report: ReportLook;
@@ -163,27 +170,33 @@ export function blankRun(target: WaitTarget): WaitRun {
   return runOf(target, { listed: null, log: null, report: null }, { done: false, newRunId: null });
 }
 
-/** A log of another task's run, or of a shell session, which is no task's run (as tco ai report takes it). */
-const isStray = ({ claim }: AiRunLogEntry, target: WaitTarget): boolean =>
-  claim.by === 'nobody' || (claim.by === 'taskId' && claim.taskId !== target.taskId);
+/** Whose run a log of another task's run is, as messages say it. */
+function strayOwner({ claim }: AiRunLogEntry): string {
+  switch (claim.by) {
+    case 'taskId': return claim.taskId;
+    case 'nobody': return 'no task (a shell session)';
+    case 'path': return `another task (its task_path is ${claim.taskPath})`;
+    case 'name': return 'another task';
+  }
+}
 
-/** Whose run a stray log is, as messages say it. */
-const strayOwner = ({ claim }: AiRunLogEntry): string => (claim.by === 'taskId' ? claim.taskId : 'no task (a shell session)');
-
-/** The log of this target's run, the one the plugin wrote last when there are several (newestFirst); and a stray one. */
-function ownLogOf(logs: readonly AiRunLogEntry[], target: WaitTarget): { log: AiRunLogEntry | null; stray: AiRunLogEntry | null } {
-  const own = logs.filter(log => !isStray(log, target));
-  const stray = logs.find(log => isStray(log, target)) ?? null;
-  return { log: [...own].sort(newestFirst)[0] ?? null, stray };
+/**
+ * The log of this run, the one the plugin wrote last when there are several (newestFirst), with one that names no
+ * task among them; one of another task's run; and whether a log says the run is of this task.
+ */
+function ownLogOf(logs: readonly OwnedLog[]): { log: AiRunLogEntry | null; stray: AiRunLogEntry | null; owned: boolean } {
+  const own = logs.filter(({ owner }) => owner !== 'other').map(({ log }) => log);
+  const stray = logs.find(({ owner }) => owner === 'other')?.log ?? null;
+  return { log: own.sort(newestFirst)[0] ?? null, stray, owned: logs.some(({ owner }) => owner === 'this') };
 }
 
 /** Where the run waited for stands in `look`. */
 export function settle(target: WaitTarget, look: RunLook): Settled {
   const listing = look.ledger.kind === 'read' ? standingInLedger(look.ledger.runs, target.taskId, target.runId) : null;
-  const { log, stray } = ownLogOf(look.logs, target);
-  // Whose run it is, a log with this task's task_id tells before the ledger does, as for tco ai report (reportStanding).
+  const { log, stray, owned } = ownLogOf(look.logs);
+  // Whose run it is, a log that says it is this task's tells before the ledger does, as for tco ai report (reportStanding).
   const listedElsewhere = listing?.kind === 'other-task' ? listing.run.taskId : null;
-  if (listedElsewhere !== null && look.ledger.kind === 'read' && log?.claim.by !== 'taskId') {
+  if (listedElsewhere !== null && look.ledger.kind === 'read' && !owned) {
     return { kind: 'other-task', because: `${target.runId} is a run of ${listedElsewhere} in the run ledger ${look.ledger.path}` };
   }
   const listed = listing?.kind === 'listed' ? listing.run : null;
@@ -212,7 +225,7 @@ function mayHoldLog({ month }: UnreadLog, startedAt: string | null): boolean {
   return Math.abs(year * 12 + monthOfYear - (startDate.getUTCFullYear() * 12 + startDate.getUTCMonth() + 1)) <= 1;
 }
 
-function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { log, stray }: ReturnType<typeof ownLogOf>,
+function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { log, stray }: Pick<ReturnType<typeof ownLogOf>, 'log' | 'stray'>,
   report: AiRunReport | null, warnings: WaitWarning[]): Settled {
   const { ledger } = look;
   const unread = look.unread.filter(one => mayHoldLog(one, listed.startedAt)).map(({ path }) => path);

@@ -416,6 +416,39 @@ describe('tco ai wait (LEV-483)', () => {
     });
   });
 
+  describe('a log with no task_id (TaskChute 3.1.6 and before, or a note without a taskId), as tco ai report takes it', () => {
+    async function pathLog(taskPath: string): Promise<void> {
+      await box.write(`${MONTH}/p.md`, ['---', `task_path: ${JSON.stringify(taskPath)}`, 'task_name: "digest"', 'status: succeeded',
+        `run_id: ${JSON.stringify(RUN)}`, `started_at: "${time('01:00:00')}"`, `ended_at: "${time('01:05:30')}"`, 'exit_code: 0', 'cost_usd: 0.12',
+        '---', ''].join('\n'));
+    }
+
+    it('is not_running when its task_path names the note of another task', async () => {
+      ledger();
+      await pathLog('TaskChute/Task/other.md');
+
+      expect(await wait([TASK], { run: RUN })).toEqual({
+        exitCode: 1,
+        body: {
+          success: false,
+          error: `digest (${TASK}) has no run ${RUN}: its log ${MONTH}/p.md is of another task (its task_path is TaskChute/Task/other.md).`,
+          code: 'conflict',
+          reason: 'not_running',
+        },
+      });
+    });
+
+    it('returns the run when its task_path names the note of this task', async () => {
+      ledger();
+      await pathLog('TaskChute/Task/digest.md');
+
+      const { exitCode, body } = await wait([TASK], { run: RUN });
+
+      expect(exitCode).toBeUndefined();
+      expect((body.runs as Array<{ done: boolean; costUsd: number }>)[0]).toMatchObject({ done: true, costUsd: 0.12 });
+    });
+  });
+
   describe('arguments', () => {
     it.each([
       [undefined, 'Invalid --timeout: none given.'],

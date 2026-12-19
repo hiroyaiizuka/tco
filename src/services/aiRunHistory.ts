@@ -2,7 +2,7 @@ import type { VaultService } from './VaultService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PathService } from './PathService.js';
 import { indexTaskNotes, monthFolders, type TaskNoteIndex } from './AiRunLogService.js';
-import { isRunOfNote, ownerOf, type AiRunOwner, type RunNote } from './aiRunOwner.js';
+import { isRunOfNote, ownerOf, type AiRunOwner, type RunClaim, type RunNote } from './aiRunOwner.js';
 import { utcTimeOf } from '../utils/date.js';
 
 /**
@@ -55,7 +55,7 @@ export function listed(paths: readonly string[]): string {
   return `${paths.slice(0, PATHS_SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
 }
 
-interface HistoryServices {
+export interface HistoryServices {
   vault: Pick<VaultService, 'readFile' | 'listFolders' | 'listMarkdownFiles'>;
   frontmatterService: Pick<FrontmatterService, 'noteFromText'>;
   pathService: Pick<PathService, 'getAiLogsPath' | 'getTaskFolderPath'>;
@@ -96,16 +96,16 @@ async function readLoggedRuns(
   return { runs, unreadable };
 }
 
-type Owner = 'this' | 'other' | 'untold';
-type OwnerOfLog = (log: LoggedRun) => Promise<Owner>;
+export type LogOwner = 'this' | 'other' | 'untold';
+export type OwnerOfLog = (log: { claim: RunClaim }) => Promise<LogOwner>;
 
 /**
  * Tells whose run a log is: `task`'s, another's, or untold. Its `task_id` always tells. Without one it is untold when its
  * `task_path` names no note with a taskId tco can read (the note was moved, renamed or deleted since, say), or when it
  * has no `task_path`, and its `task_name` is not the task's alone. Looks at each path once.
  */
-function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): OwnerOfLog {
-  const read = async (path: string): Promise<Owner> => {
+export function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): OwnerOfLog {
+  const read = async (path: string): Promise<LogOwner> => {
     const { taskId } = frontmatterService.noteFromText(await vault.readFile(path)).frontmatter;
     // As the plugin reads it: a blank taskId is none.
     if (typeof taskId !== 'string' || !taskId.trim()) return 'untold';
@@ -113,7 +113,7 @@ function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices
   };
   let index: Promise<TaskNoteIndex> | undefined;
   const notes = (): Promise<TaskNoteIndex> => index ??= indexTaskNotes(vault, pathService.getTaskFolderPath());
-  const ownerAt = (taskPath: string): Promise<Owner> => read(taskPath).catch(async () => {
+  const ownerAt = (taskPath: string): Promise<LogOwner> => read(taskPath).catch(async () => {
     // The plugin names a note in NFC, whatever the disk holds.
     const path = (await notes()).byPath.get(taskPath.normalize('NFC'));
     return path === undefined ? 'untold' : read(path);
@@ -121,7 +121,7 @@ function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices
   const hasItsNameAlone = (): Promise<boolean> =>
     notes().then(({ byName }) => typeof byName.get(task.name.normalize('NFC')) === 'string', () => false);
 
-  const known = new Map<string, Promise<Owner>>();
+  const known = new Map<string, Promise<LogOwner>>();
   return async ({ claim }) => {
     const isOurs = isRunOfNote(claim, task);
     switch (claim.by) {
