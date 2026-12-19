@@ -24,7 +24,7 @@ interface UnloggedServices {
 /**
  * The reports in scope whose run has no log, newest first: `tco ai logs` lists runs by their logs, so it shows none of
  * them. A run the ledger lists as not ended, or still saving its log, is left out: its log is to come (the plugin's
- * `isUnsettled`). So is a conversation whose CLI ended but whose tab is open (LEV-607): its run ends when the tab closes.
+ * `isUnsettled`). So is a conversation whose CLI ended but whose shell goes on (LEV-607): its run ends when the shell does.
  * A ledger the plugin stopped writing (isAlive) tells of no run at work.
  *
  * `ledger` is to be read, at `readAt`, before any log, the cached ones `tco ai logs` lists too: a run that ends

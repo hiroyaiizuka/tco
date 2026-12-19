@@ -79,7 +79,7 @@ tco ai stop --run ai-run-001 --timer --json
 ```
 
 - 既定（`--timer` なし）は AI プロセスだけを止めます（`op=stop-ai`）。`--timer` を付けると TaskChute のタイマーも一緒に止めます（`op=stop-timer`）。
-- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。止めるのは、`ai-status` の返りで `taskId` を持つ実行の計測だけです。`kind` にかかわらず、`taskId` が無い実行（シェル端末や、`taskId` の行が無いノートの実行）は `op=stop-timer` を送らず `code: "conflict"`（`reason: "not_ai_task"`）・exit 1 で断ります。ゴール／プロジェクトの壁打ちの実行も、`taskId` を持っていればほかの AI タスクと同じにそのタスクの計測を止めます。`ai-status` 時点で既に終了済みの `runId` では、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になります。AI の CLI が終わった壁打ちの実行（`cliEndedAt` がある物）は、シェルとして `running` のままです。プラグインはその計測を CLI が終わった後に止めますが、少し遅れて止め、止め損ねることもあります。そこで `ai-status` に載ったそのタスクの計測を、始まった時刻で `cliEndedAt` と比べます。`cliEndedAt` 以前に始まった計測が無ければ（開き直した回の新しい計測だけが動いている時も）、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 です。`cliEndedAt` 以前に始まった計測だけが残っていれば、それを `op=stop-timer` で止めます。この時、記録に残る終わりの時刻は `cliEndedAt` でなく止めた時刻です（`op=stop-timer` は終わりの時刻を受け取りません）。`cliEndedAt` 以前の計測と開き直した回の新しい計測が両方動いている時は、`op=stop-timer` が両方を止めてしまうので、**何も止めずに** `code: "conflict"`（`reason: "run_replaced"`・exit 1）を返します。始まった時刻が読めない計測がある時や、`cliEndedAt` が日付として読めない時（そのタスクの計測がある時）も同じです。古い計測は Obsidian で止めるか、新しい回が終わってから打ち直してください。それでも断られる時は、`tco ai stop <taskId> --timer` でそのタスクの計測を全部止めます。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます。このとき、`stop-timer` 応答の活動中 `runs` に別 `runId` が返った場合や、`ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`（`reason: "run_replaced"`・exit 1）で報告します（ただし新試行の AI プロセスがすでに終了して `runs: []` となり `instanceId` でも区別できない場合は、プラグイン側の `stop-timer` に原子的 `runId` 照合が入るまではクライアント事後検証だけでは識別できない限界があります）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
+- `--run <runId>` と `--timer` を併用した時は、プラグイン 3.1.3 の `op=stop-timer` が `taskId` 指定のみを受け取るため、`op=ai-status` → `op=stop-timer&taskId=<taskId>&runId=<runId>` の 2 段階で動きます。止めるのは、`ai-status` の返りで `taskId` を持つ実行の計測だけです。`kind` にかかわらず、`taskId` が無い実行（シェル端末や、`taskId` の行が無いノートの実行）は `op=stop-timer` を送らず `code: "conflict"`（`reason: "not_ai_task"`）・exit 1 で断ります。ゴール／プロジェクトの壁打ちの実行も、`taskId` を持っていればほかの AI タスクと同じにそのタスクの計測を止めます。`ai-status` 時点で既に終了済みの `runId` では、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 になります。AI の CLI が終わった壁打ちの実行（`cliEndedAt` がある物）は、シェルとして `running` のままです。プラグインはその計測を CLI が終わった後に止めますが、少し遅れて止め、止め損ねることもあります。そこで `ai-status` に載ったそのタスクの計測を、始まった時刻で `cliEndedAt` と比べます。`cliEndedAt` 以前に始まった計測が無ければ（開き直した回の新しい計測だけが動いている時も）、`op=stop-timer` を送らず `alreadyStopped: true, reason: "not_running"` で exit 0 です。`cliEndedAt` 以前に始まった計測だけが残っていれば、それを `op=stop-timer` で止めます。この時、記録に残る終わりの時刻は `cliEndedAt` でなく止めた時刻です（`op=stop-timer` は終わりの時刻を受け取りません）。`cliEndedAt` 以前の計測と開き直した回の新しい計測が両方動いている時は、`op=stop-timer` が両方を止めてしまうので、**何も止めずに** `code: "conflict"`（`reason: "run_replaced"`・exit 1）を返します。始まった時刻が読めない計測がある時や、`cliEndedAt` が日付として読めない時（そのタスクの計測がある時）も同じです。古い計測は Obsidian で止めるか、新しい回が終わってから打ち直してください。それでも断られる時は、`tco ai stop <taskId> --timer` でそのタスクの計測を全部止めます（同じタスクの新しい回の計測と AI も止めます。新しい回が動いていないと言い切れない時は、打たずに本人に任せます。見回り bot は、この断りの後には打ちません。[`tco ai close`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の片付けの手順）。別タスクや終了済み `runId` の誤停止は防げますが、2 つの URI のごく短い隙間に**同一タスク**で新しい `runId` が再起動された場合だけは新しいタイマーに当たりえます。このとき、`stop-timer` 応答の活動中 `runs` に別 `runId` が返った場合や、`ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`（`reason: "run_replaced"`・exit 1）で報告します（ただし新試行の AI プロセスがすでに終了して `runs: []` となり `instanceId` でも区別できない場合は、プラグイン側の `stop-timer` に原子的 `runId` 照合が入るまではクライアント事後検証だけでは識別できない限界があります）。AI プロセスだけを `runId` 単位で原子的に止めたい場合は `--timer` なしの `tco ai stop --run <runId>` を使ってください。
 - 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。プラグイン 3.1.5 の `op=stop-timer` は、`taskId` で最初に見つけたノートのタイマーを止め、渡した `runId` を見ないので、別のノートのタイマーに当たることがあります。
 - `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
@@ -136,7 +136,7 @@ tco ai stop --run ai-run-001 --timer --json
 # 終了済みの AI タスクのタブを一括で閉じる（既定 --scope task）
 tco ai close --json
 
-# ゴール・プロジェクトの壁打ちセッションや端末の終了済みタブも含めて全部閉じる
+# 単独のシェル端末や、タスクを持たない会話の終了済みタブも含めて全部閉じる
 tco ai close --scope all --json
 
 # 特定のタスク／特定の runId の終了済みタブだけ閉じる
@@ -145,7 +145,25 @@ tco ai close --run ai-run-001 --json
 ```
 
 - `<taskId>` と `--run <runId>` は同時指定できません（両方省略は可）。
-- `--scope` は `task`（既定：AI タスク自身の終了済みタブと、その横に開かれた付属分割シェル端末（`parentRunId` を持つタブ）を閉じ、単独シェル端末やゴール／プロジェクトの壁打ちセッションタブは残す）または `all`（単独シェル端末やゴール／プロジェクトの壁打ちセッションも含めて終了済みタブをすべて閉じる）を指定します。
+- `--scope` は `task`（既定）か `all` です。どちらも、閉じるのは終了済みのタブだけです。
+  - `task`：タスクを持つ実行（`runs` の `kind` が `"task"` の物）の終了済みタブと、その実行の横に開かれた終了済みタブ（`parentRunId` がその実行を指すタブ。付属分割シェル端末や、横に開き直した会話）を閉じます。それ以外の単独シェル端末と、タスクを持たない会話のタブ（その横に開かれたタブも）は残します。シェル端末とタスクを持たない会話は、どれも `kind` が `"session"` です。
+  - `all`：単独シェル端末やタスクを持たない会話も含めて、終了済みタブをすべて閉じます。
+  - `<taskId>` か `--run` を指した時は、プラグインは `--scope` を見ません（tco は値を確かめ、JSON の `scope` にそのまま返します）。`--run` は、`kind` にかかわらず、その実行が終了済みならタブを閉じます。追加の指示を送ったヘッドレスの会話では、前の回の `runId` を渡しても、その会話のタブを指します（返りの `runs[0].runId` は今の回の物です）。
+- ゴール・プロジェクトの壁打ちの会話（「壁打ち」「進める」「AI と作る」で始めた物）のタブを既定の `task` で閉じるかは、プラグインの版で違います。プラグインが閉じる実行を選ぶ規則（シェル端末でなく、タスクのノートを持つ実行）は同じで、壁打ちの会話がタスクを持つかが違います。
+  - LEV-607 の入っていない版（今の配布版）：壁打ちの会話はタスクを持ちません（`kind: "session"`）。既定の `task` では残り（タスクを持つ実行の横に開いた物は閉じます）、`--scope all` か `--run <runId>` で閉じます。
+  - LEV-607 の入ったプラグイン（まだ配られていません）：壁打ちの会話は、その日の AI タスクとして動きます（`kind: "task"`）。終わった会話のタブは、既定の `task` でも閉じます。`tco ai close <taskId>` で、その会話のタスクを指して閉じることもできます。タスクを持たないまま始まった会話（タスクとして開き直せない過去の会話を開き直した物など）は、LEV-607 の入っていない版と同じく既定の `task` では残り（タスクを持つ実行の横に開いた物は閉じます）、`--scope all` か `--run <runId>` で閉じます。
+  - どの版でも、壁打ちの会話は、AI の CLI が終わっても、端末がシェルとして動いている間は終了済みではありません（`status: "running"`）。どの `--scope` でもこの会話のタブは閉じず、`--run` で指すと `code: "conflict"`（`reason: "run_active"`）です。LEV-607 の入ったプラグインでは、タスクを持つ会話にだけ `cliEndedAt`（CLI が終わった時刻）が付きます（LEV-607 の入っていない版の会話と、タスクを持たない会話には付きません）。その会話のタスクを `<taskId>` で指した時は断らず、この会話のタブだけを残して、そのタスクのほかの終了済みタブ（この会話の横で終わった付属分割シェル端末も）を閉じます（無ければ `closedCount: 0` で exit 0）。
+  - LEV-607 の入ったプラグインで、CLI が終わった会話（`cliEndedAt` がある物）のタブを片付ける手順です。
+    - 片付ける前に、次の 4 つを確かめます。1 つでも欠けるか確かめられなければ、打たずに本人に任せます。
+      - その会話の実行の確かな `runId` がある。tco には動いている実行を一覧するコマンドが無いので、ログなどから推しません（推すと、同じタスクの別の会話を止めることがあります）。
+      - `tco ai close --run <runId> --json` が `code: "conflict"`（`reason: "run_active"`）で断り、返りの `runs[0].runId` が渡した `runId` と同じで、`runs[0].cliEndedAt` が `null` でない。`null` か項目が無ければ、CLI が終わったとは言えません（AI がまだ動いているか、LEV-607 の入っていないプラグインです）。このコマンドは終了済みのタブしか閉じないので、確かめるために打ってかまいません。
+      - 巡回の決まりが、このシェルを止めてよいとしている。このシェルは本人が使っていることがあります（端末で AI の CLI を手で起こし直しても、`cliEndedAt` は付いたままです）。
+      - `tco list --json` に、この会話の `taskId`（上の返りの `runs[0].taskId`）の `filePath` が 1 種類だけある（無い時は確かめられません）。同じ `taskId` のノートが 2 枚あると、手順 1 の `--timer` が別のノートの計測に当たることがあります（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の注意）。その日の一覧に出ていないもう 1 枚は、これでは見つからず、その時は手順 1 がそちらの計測に当たることがあります（前からの制限です。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。
+    1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。`alreadyStopped: false` の成功なら 2 に進みます。`alreadyStopped: true` の時は、`runs[0].status` が `"running"` の時だけ 2 に進みます（`runs` が空の時は別のノートに当たったかもしれず、`runs[0].status` がほかの状態の時は計測が止まったと言えないので、どちらも本人に任せます）。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
+    2. `tco ai stop --run <runId> --json`（`--timer` なし）でシェルを止めます。`alreadyStopped: false` で `runs[0].status` が `"stopping"` か `"stopped"` なら、これで終わりです（タブは、シェルの後片付けが済むとプラグインが閉じます。残った終了済みのタブは、次の巡回の `tco ai close` が閉じます）。`alreadyStopped: true` で `runs[0].status` が終了済み（`succeeded`・`failed`・`interrupted`・`stopped`）なら、その間にシェルが終わっているので 3 に進みます。ほかの返りは本人に任せます。
+    3. `tco ai close --run <runId> --json` で、残った終了済みのタブを閉じます。`code: "not_found"` なら、タブはもう閉じています。ほかの断りは本人に任せます。
+    - 残った計測を `tco ai stop <taskId> --timer` で止めるのは、見回り bot はやらずに本人に任せます（そのタスクの計測を全部止め、同じタスクの新しい回の計測と AI も止めます）。`tco ai stop <taskId>`（`--timer` なし）は、CLI が終わった会話のシェルを止めません（同じタスクの新しい回が動いていれば、その回を止めます）。
+- `tco ai close` はタブを閉じるだけで、計測は止めません。壁打ちの会話の CLI が終わった後に残った計測は、上の手順の 1 のとおり、シェルを止める前に `tco ai stop --run <runId> --timer` で止めます。シェルが終わった後は、`--run` で計測を止められません。
 
 **JSON出力例：**
 
@@ -189,8 +207,8 @@ tco ai close --run ai-run-001 --json
    tco ai stop <taskId> --timer --dry-run --json
    ```
 3. **終了済みタブ掃除（旧：タブの × を押す）を置き換える**：
-   - AI タスクの終了済みタブ（およびその横に開かれた付属分割シェル端末）を片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブ・単独シェル端末・ゴール／プロジェクトの壁打ちセッションタブには触れません。`closedCount` で閉じた件数を確認できます）。
-   - 単独シェル端末や壁打ちセッションの終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
+   - AI タスクの終了済みタブ（およびその横に開かれたタブ）を片付ける巡回処理は、1 コマンド `tco ai close --json` に置き換えます（実行中のタブ・単独シェル端末・タスクを持たない会話のタブとその横に開かれたタブには触れません。`closedCount` で閉じた件数を確認できます）。ゴール／プロジェクトの壁打ちの会話の終わったタブは、LEV-607 の入っていない版（今の配布版）では残し、LEV-607 の入ったプラグイン（まだ配られていません）では AI タスクとして閉じます（[`--scope`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の説明）。AI の CLI が終わってシェルが動いている壁打ちの会話のタブは、`tco ai close` でも、この乗り換えの手順 4 の `tco ai stop --run <runId> --timer` でも閉じずに残ります。LEV-607 の入ったプラグインでの片付けは、[`tco ai close`](#tco-ai-close---終了した-ai-タスクのタブを閉じる) の片付けの手順に従います（確かめる 4 つが揃わなければ、本人に任せます）。
+   - 単独シェル端末やタスクを持たない会話（LEV-607 の入っていない版では壁打ちの会話も）の終了済みタブも掃除したい巡回だけ `--scope all` を付けます。
 4. **滞留した AI タスクの停止（旧：■ を押す）を置き換える**：
    - タイムアウト等で止める対象が `taskId` で分かっている場合は `tco ai stop <taskId> --timer --json` に置き換えます。
    - 特定の実行（`runId`）を対象にする場合は `tco ai stop --run <runId> --timer --json` を使います（`ai-status` → `stop-timer` の 2 段階で動作し、`taskId` を持つ実行の計測だけを止めます。`taskId` の無い実行は `reason: "not_ai_task"` で断り、`ai-status` 時点で終了済みの実行は `alreadyStopped: true` で戻ります。AI の CLI が終わった壁打ちの実行（`cliEndedAt` がある物）は、それ以前に始まった計測が残っていれば止め、無ければ `alreadyStopped: true` で戻ります。開き直した回の新しい計測が同じタスクで動いている時は、何も止めずに `reason: "run_replaced"` を返します。2 つの URI のごく短い隙間に同一タスクで別の `runId` が再起動された場合だけは新タイマーに当たりえ、`stop-timer` 応答の `runs` に別 `runId` が返った場合や `ai-status` 時と異なるタイマー `instanceId` が返った場合は `code: "conflict"`・`reason: "run_replaced"` を返しますが、新試行がすでに終了して `runs: []` かつ `instanceId` でも区別できないケースは事後検証では識別できません。AI プロセスだけを `runId` 単位で原子的に止めるなら `--timer` なしの `tco ai stop --run <runId> --json` を使ってください）。
@@ -438,7 +456,7 @@ tco ai report tc-task-abc12345 --run ai-run-1796169600000-1 --outcome succeeded 
 - 判定の順番は変わりません。別のタスクの実行なら `run_task_mismatch`、報告済みなら同じ内容は成功・違う内容は `report_conflict`、初めての報告だけを `stale_run` で断ります。この実行のログがまだ無く、台帳がこの `runId` を別のタスクの実行と書いていれば、`run_task_mismatch` です（どのタスクの実行かは、ログが言えればログで決めます。ログから分からない時は台帳で決めます）。台帳の空の `taskId` は、`taskId` の無い実行と読みます。
 - 台帳でこの実行が `stopped`・`interrupted` なら、ログが何と書いていても `stale_run` で断ります（プラグインは追加の指示も新しい `run_id` で始めるので、終わった実行は続きません）。`stopping`（止めている途中）は、まだ断りません。
 - 新しいかどうかは、台帳とログの実行を、始まった時刻（`startedAt`・`started_at`）で比べて決めます。この実行より後に始まった同じタスクの実行が、台帳かログにあれば `stale_run` です。台帳でまだ始まっていない（順番待ちの）実行と、`taskId` の無い実行は数えません。
-- プラグインの LEV-607 が入った版（まだ配られていません）では、会話の回は、AI の CLI が終わってもタブを閉じるまで台帳で `running` のままで、`cliEndedAt` に CLI が終わった時刻が入ります。今のプラグインは、台帳に `cliEndedAt` をまだ書きません。この回の後に同じタスクの新しい回が始まっていれば、この回の報告は `stale_run` で、`currentRunId` は新しい回です。`tco ai logs` の `Note:` は、タブを閉じるまでこの回をログがこれから来る回として扱い、この回の報告を知らせません。
+- プラグインの LEV-607 が入った版（まだ配られていません）では、会話の回は、AI の CLI が終わっても、端末がシェルとして動いている間は台帳で `running` のままで、`cliEndedAt` に CLI が終わった時刻が入ります。今のプラグインは、台帳に `cliEndedAt` をまだ書きません。この回の後に同じタスクの新しい回が始まっていれば、この回の報告は `stale_run` で、`currentRunId` は新しい回です。`tco ai logs` の `Note:` は、シェルが終わるまで（端末で `exit` を打つ、`--timer` なしの `tco ai stop --run <runId>`、タブの × などで終わります）この回をログがこれから来る回として扱い、この回の報告を知らせません。
 - 台帳の並びは、始まった順とは限りません（プラグインは、台帳を開けなかった間の実行を後ろに足します）。新旧は並びでなく、始まった時刻で決めます。
 - `currentRunId` は、ログと台帳の両方の実行を始まった時刻で比べて、一番新しいと言い切れる実行です。言い切れない時（読めないログがある、時刻が並ぶ、など）は `null` です。
 - 台帳にこの実行がまだ片付いていない実行（終わっていない、またはログを保存している途中）として載っていて、断る理由も疑いも無ければ、「この `run_id` のログが無い」の `warning` を付けません。ほかの理由の `warning` は付きます。プラグインは実行が動いている間 30 秒ごとに台帳を書き直すので、180 秒より前から書かれていない台帳（Obsidian を閉じた・落ちた、AI タスクを切った、前の版に戻した）は、実行が動いている印にしません。その時はこの `warning` も付きます。
