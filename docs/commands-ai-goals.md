@@ -156,9 +156,9 @@ tco ai close --run ai-run-001 --json
   - LEV-607 の入ったプラグインで、CLI が終わった会話（`cliEndedAt` がある物）のタブを片付ける手順です。
     - 片付ける前に、次の 3 つを確かめます。1 つでも欠けたら、打たずに本人に任せます。
       - その会話の実行の確かな `runId` がある。tco には動いている実行を一覧するコマンドが無いので、ログなどから推しません（推すと、同じタスクの別の会話を止めることがあります）。
-      - `tco ai close --run <runId> --json` が `code: "conflict"`（`reason: "run_active"`）で断り、返りの `runs[0].cliEndedAt` が `null` でない。`null` か項目が無ければ、AI がまだ動いています。このコマンドは終了済みのタブしか閉じないので、確かめるために打ってかまいません。
+      - `tco ai close --run <runId> --json` が `code: "conflict"`（`reason: "run_active"`）で断り、返りの `runs[0].cliEndedAt` が `null` でない。`null` か項目が無ければ、CLI が終わったとは言えません（AI がまだ動いているか、LEV-607 より前のプラグインです）。このコマンドは終了済みのタブしか閉じないので、確かめるために打ってかまいません。
       - 巡回の決まりが、このシェルを止めてよいとしている。このシェルは本人が使っていることがあります（端末で AI の CLI を手で起こし直しても、`cliEndedAt` は付いたままです）。
-    1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。成功か `alreadyStopped: true` なら 2 に進みます。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
+    1. `tco ai stop --run <runId> --timer --json` で、CLI が終わる前から残った計測を止めます（[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める)）。成功（exit 0）なら 2 に進みます。ただし、`alreadyStopped: true` で `runs[0].status` が終了済み（`succeeded`・`failed`・`interrupted`・`stopped`）なら、シェルが先に終わっていて計測は見ていないので、本人に任せます。断られたら（どの `code`・`reason` でも）、ここで止めて本人に任せます。
     2. `tco ai stop --run <runId> --json`（`--timer` なし）でシェルを止めます。返りの `runs[0].status` が `"stopping"` か `"stopped"` なら、これで終わりです（タブは、シェルの後片付けが済むとプラグインが閉じます）。`succeeded`・`failed`・`interrupted` なら、その間にシェルが終わっているので 3 に進みます。ほかの返りは本人に任せます。
     3. `tco ai close --run <runId> --json` で、残った終了済みのタブを閉じます。
     - 残った計測を `tco ai stop <taskId> --timer` で止めるのは、見回り bot はやらずに本人に任せます（そのタスクの計測を全部止め、同じタスクの新しい回の計測と AI も止めます）。`tco ai stop <taskId>`（`--timer` なし）は、CLI が終わった会話のシェルを止めません（同じタスクの新しい回が動いていれば、その回を止めます）。
