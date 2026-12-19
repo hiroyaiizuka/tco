@@ -80,7 +80,7 @@ describe('tco ai logs, of the runs that reported but have no log (LEV-565)', () 
     expect(await stderr()).toBe(one(RUN));
   });
 
-  it('says nothing of a conversation whose CLI ended, still running until its tab closes and its log is written (LEV-607)', async () => {
+  it('says nothing of a conversation whose CLI ended, still running until its shell ends and its log is written (LEV-607)', async () => {
     await reported(RUN, time('2026-02-26', '09:00:00'));
     await reported('ai-run-new', time('2026-02-26', '09:40:00'));
     const start = time('2026-02-26', '08:00:00');

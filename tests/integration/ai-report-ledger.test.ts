@@ -310,7 +310,7 @@ describe('tco ai report with the run ledger (LEV-565)', () => {
     });
   });
 
-  describe('a run whose CLI ended, still running in the ledger until its tab is closed (LEV-607)', () => {
+  describe('a run whose CLI ended, still running in the ledger until its shell ends (LEV-607)', () => {
     const cliEnded = { ...ledgerRun(RUN, TASK, time('01:00:00')), cliEndedAt: time('01:30:00') };
 
     it('is refused once a new run of the task is at work, which is named as the current run', async () => {
