@@ -123,7 +123,7 @@ where tco
 
 ### まだ npm に出していない版の時だけ
 
-依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取った時だけ読みます。tgz は「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、上の PowerShell と Git Bash のそれぞれで、`npm install -g @hiroyaiizuka/tco@<版>` の行の代わりに、次の 2 行を打ちます（`<tgz の名前>` は受け取ったファイルの名前に変えます）。PowerShell の `npm view` は飛ばし、`npm view` の版は比べません。
+依頼と一緒に tgz（例：`hiroyaiizuka-tco-0.1.1.tgz`）を受け取った時だけ読みます。tgz は「ダウンロード」フォルダに置き、PowerShell で `Get-FileHash ~/Downloads/<tgz の名前>` を打って、`Hash` が依頼に書いた SHA-256 と同じかを見ます（違う時は、進めずに知らせてください）。同じなら、上の PowerShell と Git Bash のそれぞれで、`npm install -g @hiroyaiizuka/tco@0.1.0` の行（`0.1.0` を変えていれば、変えた行）の代わりに、次の 2 行を打ちます（`<tgz の名前>` は受け取ったファイルの名前に変えます）。PowerShell の `npm view` は飛ばし、`npm view` の版は比べません。
 
 ```bash
 cd ~/Downloads
@@ -371,7 +371,7 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 | 実行ポリシー（`Get-ExecutionPolicy -List` の `CurrentUser` と `LocalMachine`） | |
 | Node.js の版（`node -v`）・npm の版（`npm -v`） | |
 | もとから入っていた tco（手順 0 の `Get-Command tco` が出した物。無ければ ―） | |
-| 入れた tco の版（手順 2 の `tco --version`）と入れ方（npm か tgz か。tgz なら `Get-FileHash` の `Hash`） | |
+| 入れた tco の版（手順 2 の `tco --version`）と入れ方（npm か tgz か。npm なら `npm view` の版、tgz なら `Get-FileHash` の `Hash`） | |
 | Git for Windows の版（Git Bash で `git --version`） | |
 | Claude Code の版（`claude --version`） | |
 | ユーザー名に日本語・空白があるか | |
