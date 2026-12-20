@@ -1,10 +1,12 @@
 import type { ServiceContainer } from '../cli.js';
 import { isValidTaskId } from '../utils/security.js';
-import { taskNoteName } from '../utils/taskTitle.js';
+import { readFrontMatter } from '../utils/obsidianFrontmatter.js';
 import { TcoError, UsageError } from '../utils/tcoError.js';
 import { ownersAmong, readLoggedRuns } from './aiRunHistory.js';
 import { aiReportPath, isReportRunId, readAiReport } from './aiRunReport.js';
-import { resolveTaskProjectPath } from './goalConfig.js';
+import { isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
+import type { FoundTask } from './TaskMutationService.js';
+import type { VaultService } from './VaultService.js';
 
 export type AskSource = { runId: string } & (
   | { taskId: string; bot?: never } |
@@ -41,11 +43,11 @@ export function askSource(args: { task?: string; bot?: string; run?: string }, e
   return { bot, runId };
 }
 
-export type AskServices = Pick<ServiceContainer, 'vault' | 'pathService' | 'frontmatterService' | 'taskMutationService' | 'runLedgerService'>;
+export type AskServices = Pick<ServiceContainer, 'vault' | 'pathService' | 'frontmatterService' | 'taskMutationService' | 'runLedgerService' | 'aiRunLogService'>;
 
 /** A run can ask before it has a log. A newer run does not invalidate an earlier question. */
-export async function checkAskRun(services: AskServices, { taskId, runId }: AskSource, resolveProject = false): Promise<string | null> {
-  const { vault, pathService, runLedgerService, taskMutationService } = services;
+export async function checkAskRun(services: AskServices, { taskId, runId }: AskSource): Promise<void> {
+  const { vault, pathService, runLedgerService, aiRunLogService } = services;
   const logs = pathService.getAiLogsPath();
   const ledger = await runLedgerService.read();
   if (ledger.kind === 'read' && ledger.runs.some(run => run.runId === runId && run.taskId !== null && run.taskId !== taskId)) {
@@ -57,21 +59,42 @@ export async function checkAskRun(services: AskServices, { taskId, runId }: AskS
   const { runs } = await readLoggedRuns(services, logs);
   const matching = runs.filter(run => run.runId === runId);
   if (matching.some(({ claim }) => claim.by === 'taskId' && claim.taskId !== taskId)) throw mismatch(runId);
+  const named = matching.filter(({ claim }) => claim.by === 'name');
+  const ids = await aiRunLogService.taskIdsOf(named.map(({ claim, logPath }) => ({ claim, run: { logPath } })));
+  if (ids.some(id => id !== null && id !== taskId)) throw mismatch(runId);
   if (taskId === undefined) {
     if (matching.some(({ claim }) => claim.by === 'path')) throw mismatch(runId);
-    return null;
+    return;
   }
-
-  const tasks = await taskMutationService.findTasksByTaskId(taskId);
-  if (!tasks.length) throw new TcoError('not_found', `Task not found: ${taskId}`);
-  if (tasks.length > 1) throw new TcoError('ambiguous', `Several notes have taskId ${taskId}.`);
-  const { filePath, frontmatter } = tasks[0];
-  const owner = ownersAmong(services, { taskId, filePath, name: taskNoteName(filePath) });
+  // A path may still identify another task even if the log was renamed or the note was archived.
+  const owner = ownersAmong(services, { taskId });
   for (const log of matching) {
     if (await owner(log) === 'other') throw mismatch(runId);
   }
-  if (!resolveProject || (!frontmatter.project_path && !frontmatter.project)) return null;
-  const { files, unreadableDirs } = await vault.listMarkdownFilesPartial('');
-  if (unreadableDirs.length && !frontmatter.project_path) return null;
-  return resolveTaskProjectPath(filePath, frontmatter, files.sort());
+}
+
+/** Only a new question needs a current, unique task note. */
+export async function creationTask({ taskMutationService }: AskServices, { taskId }: AskSource): Promise<FoundTask | null> {
+  if (taskId === undefined) return null;
+  const tasks = await taskMutationService.findTasksByTaskId(taskId);
+  if (!tasks.length) throw new TcoError('not_found', `Task not found: ${taskId}`);
+  if (tasks.length > 1) throw new TcoError('ambiguous', `Several notes have taskId ${taskId}.`);
+  return tasks[0];
+}
+
+export async function questionProject(vault: VaultService, task: FoundTask | null): Promise<string | null> {
+  if (!task) return null;
+  try {
+    const frontmatter = readFrontMatter(task.read.content);
+    if (!frontmatter.project_path && !frontmatter.project) return null;
+    const { files, unreadableDirs } = await vault.listMarkdownFilesPartial('');
+    if (unreadableDirs.length && !frontmatter.project_path) return null;
+    const path = resolveTaskProjectPath(task.filePath, frontmatter, files.sort());
+    if (!path) return null;
+    const project = readFrontMatter(await vault.readFrontmatterText(path));
+    return isProjectInstructionsFrontmatter(project) ? null : path;
+  } catch {
+    // An unreadable link or project is not a confirmed affiliation.
+    return null;
+  }
 }

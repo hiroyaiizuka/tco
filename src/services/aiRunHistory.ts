@@ -104,7 +104,7 @@ export type OwnerOfLog = (log: { claim: RunClaim }) => Promise<LogOwner>;
  * `task_path` names no note with a taskId tco can read (the note was moved, renamed or deleted since, say), or when it
  * has no `task_path`, and its `task_name` is not the task's alone. Looks at each path once.
  */
-export function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask): OwnerOfLog {
+export function ownersAmong({ vault, frontmatterService, pathService }: HistoryServices, task: RunTask | Pick<RunTask, 'taskId'>): OwnerOfLog {
   const read = async (path: string): Promise<LogOwner> => {
     const { taskId } = frontmatterService.noteFromText(await vault.readFile(path)).frontmatter;
     // As the plugin reads it: a blank taskId is none.
@@ -118,18 +118,17 @@ export function ownersAmong({ vault, frontmatterService, pathService }: HistoryS
     const path = (await notes()).byPath.get(taskPath.normalize('NFC'));
     return path === undefined ? 'untold' : read(path);
   }).catch(() => 'untold');
-  const hasItsNameAlone = (): Promise<boolean> =>
-    notes().then(({ byName }) => typeof byName.get(task.name.normalize('NFC')) === 'string', () => false);
+  const hasItsNameAlone = (name: string): Promise<boolean> =>
+    notes().then(({ byName }) => typeof byName.get(name.normalize('NFC')) === 'string', () => false);
 
   const known = new Map<string, Promise<LogOwner>>();
   return async ({ claim }) => {
-    const isOurs = isRunOfNote(claim, task);
     switch (claim.by) {
-      case 'taskId': return isOurs ? 'this' : 'other';
+      case 'taskId': return claim.taskId === task.taskId ? 'this' : 'other';
       case 'nobody': return 'other';
-      case 'name': return isOurs && await hasItsNameAlone() ? 'this' : 'untold';
+      case 'name': return 'name' in task && isRunOfNote(claim, task) && await hasItsNameAlone(task.name) ? 'this' : 'untold';
       case 'path': {
-        if (isOurs) return 'this';
+        if ('filePath' in task && isRunOfNote(claim, task)) return 'this';
         const owner = known.get(claim.taskPath) ?? ownerAt(claim.taskPath);
         known.set(claim.taskPath, owner);
         return owner;

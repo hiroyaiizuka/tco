@@ -201,20 +201,6 @@ export class VaultService {
     }
   }
 
-  /** An inbox item must have its own path, with no redirects even inside the vault. */
-  async assertUnlinked(path: string): Promise<void> {
-    let current = '';
-    for (const part of path.split(/[\\/]/)) {
-      if (!part || part === '.' || part === '..') throw new TcoError('invalid_argument', 'Invalid vault path.');
-      current = current ? `${current}/${part}` : part;
-      const info = await lstat(this.resolve(current)).catch(err => {
-        if (isMissing(err)) return null;
-        throw err;
-      });
-      if (info?.isSymbolicLink()) throw new TcoError('conflict', `Refusing a symbolic link at ${current}.`);
-    }
-  }
-
   /** Vault folder name (matches Obsidian's window.app.vault.getName()). */
   getVaultName(): string {
     return basename(this.vaultPath);

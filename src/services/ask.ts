@@ -1,7 +1,7 @@
 import { setTimeout as pause } from 'node:timers/promises';
 import { FolderChangedError, ForeignLockError, LockBusyError } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
-import { checkAskRun, type AskServices } from './askSource.js';
+import { checkAskRun, creationTask, questionProject, type AskServices } from './askSource.js';
 import { identify, questionText, readQuestion, type Question, type QuestionState } from './questionNote.js';
 
 type Result = { itemId: string; changed: boolean } & QuestionState;
@@ -25,11 +25,17 @@ export async function ask(services: AskServices, request: Question, waitMs?: num
   let state = await read();
   let changed = false;
   if (!state) {
+    await creationTask(services, request);
     try {
       state = await vault.withLockIn(ITEMS, '.tco-ask.lock', async () => {
-        const project = await checkAskRun(services, request, true);
+        await checkAskRun(services, request);
         const existing = await read();
         if (existing) return existing;
+        const task = await creationTask(services, request);
+        const project = await questionProject(vault, task);
+        // The lookup can walk the vault. Check the target and its parents again before publishing.
+        const arrived = await read();
+        if (arrived) return arrived;
         try {
           await vault.writeFileIfUnchanged(path, questionText(item, project), null);
           changed = true;

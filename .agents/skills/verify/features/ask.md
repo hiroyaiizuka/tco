@@ -10,7 +10,9 @@
 
 ## Driving it
 
-Actions の Check → e2e → `e2e/ask.test.ts`。見本 Vault のコピーで実 CLI の JSON、終了コード、`TaskChute/AI/Items/<itemId>.md` の YAML と件数を照合する。回答・取消は試験がノートに書く。並行実行と回答待ちは Actions で確認する。
+Actions の Check → e2e → `e2e/ask.test.ts` と `e2e/ask-retry.test.ts`。見本 Vault のコピーで実 CLI の JSON、終了コード、`TaskChute/AI/Items/<itemId>.md` の YAML と件数を照合する。回答・取消は試験がノートに書く。並行実行と回答待ちは Actions で確認する。
+
+再送時は `ai logs` と同じく一意なタスク名とログのファイル名を照合する。別タスクの試行は拒否し、元タスクの保管後も既存の回答・取消は返す。破損した YAML の原文がエラーに出ないこと、日付形式の所属名を読み取れること、指示専用ノートを所属にしないことも確認する。
 
 ## Gotchas
 

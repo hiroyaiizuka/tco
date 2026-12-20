@@ -2,6 +2,7 @@ import fsp from 'node:fs/promises';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { ask } from '../../src/services/ask';
+import { identify } from '../../src/services/questionNote';
 import { processFrontMatter, readFrontMatter } from '../../src/utils/obsidianFrontmatter';
 import { composeLedger, ledgerRun, placeLedger } from '../runLedger';
 import { ExecutionSandbox } from './execution-sandbox';
@@ -13,6 +14,21 @@ describe('publishing a question', () => {
   const box = new ExecutionSandbox();
   beforeEach(() => box.setUp());
   afterEach(() => box.tearDown());
+
+  if (process.platform !== 'win32') {
+    it('keeps a dangling item link placed during the check of the current task', async () => {
+      const services = await box.services();
+      const path = box.path(`${folder}/${identify(request).itemId}.md`);
+      const tasks = services.taskMutationService;
+      const find = tasks.findTasksByTaskId.bind(tasks);
+      jest.spyOn(tasks, 'findTasksByTaskId').mockImplementation(async id => {
+        if (existsSync(box.path(`${folder}/.tco-ask.lock`))) await fsp.symlink('absent.md', path);
+        return find(id);
+      });
+      await expect(ask(services, request)).rejects.toMatchObject({ code: 'conflict' });
+      expect(await fsp.readlink(path)).toBe('absent.md');
+    });
+  }
 
   it('reads an answer that arrived during the temporary write without replacing it', async () => {
     const services = await box.services();
