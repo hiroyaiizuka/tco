@@ -186,6 +186,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 | [`tco ai schedule <taskId>`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-schedule---ai-タスクを今日の時刻に予約する) | AI タスクを今日の時刻に予約し、プラグインの自動実行に走らせる |
 | [`tco ai link` / `tco ai unlink`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-link--tco-ai-unlink---ai-タスクを人間タスクに連動させる) | AI タスクを人間タスクに連動させる・外す |
 | [`tco ai logs`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-logs---ai-の実行ログを一覧する) | AI の実行ログを新しい順に出す。読むだけ |
+| [`tco ask`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ask---人に質問する) | タスクや Bot が選択肢付きの質問を置き、質問の ID を受け取る |
 | [`tco ai report [taskId]`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-report---ai-の実行の終わりを-1-回だけ報告する) | 作業した AI が、実行の終わり（`--outcome succeeded\|failed`）と要約を 1 回だけ残す（`--run` `--summary` `--artifact`） |
 | [`tco ai wait <taskId>...`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-ai-wait---ai-の実行が終わるまで待つ) | AI の実行が終わるまで待ち、終わり方・報告・時間・費用を返す（`--timeout` は必須、`--run` `--any`）。読むだけ。時間切れと置き換わりは exit 2 |
 | [`tco goal list` / `tco goal tree`](https://github.com/hiroyaiizuka/tco/blob/main/docs/commands-ai-goals.md#tco-goal-list--tco-goal-tree---ゴールの一覧と親子ツリーを読む) | ゴールの一覧と親子のツリーを出す。読むだけ |

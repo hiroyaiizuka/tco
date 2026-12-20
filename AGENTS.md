@@ -38,11 +38,13 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
 - 層は `src/cli.ts`（commander の登録と配線だけ）→ `src/commands/`（1 コマンド 1 ファイル、入出力）→ `src/services/`（Vault の読み書きとデータの規則）→ `src/utils/`。ロジックを `cli.ts` に書かない。
   - `src/cli/` は `cli.ts` から分けたコマンドの登録（`tco ai` は `aiCommands.ts`）。ここにもロジックを書かない。
 - 全コマンドが `--json` を持つ。失敗は `{ "success": false, "error": ... }` を出して exit 1。成功は exit 0。
+  - 例外: `tco ask --wait --timeout <分>` の時間切れは未回答のまま `wait_timed_out` を出し、`TcoError` の `exitCode: 2` で終える（LEV-488）。
   - 例外: `tco ai wait` の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）は exit 2（まだ終わっていない、で失敗と分ける。LEV-483）。`process.exit(2)` を直に呼ばず、`TcoError` の `exitCode: 2` で投げる。
 - 何度実行しても壊れない（冪等）。消す・上書きするは既定でやらない（`--permanent` などの明示の指定でだけ）。
   - 例外: `tco ai link` は既存の `obsidian_sync` を既定で置き換える（対象は 1 キーだけで、置き換え時に warning を出す）。
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。
   - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
+  - 例外: `tco ask` は Items の `.tco-ask.lock` を既存のファイルロックと同じ手順で回収する。質問ノートは新規作成だけ（LEV-488）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
   - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートを作る。AI の部屋は、同じ名前のフォルダーがどのノートの物でもなければそれを使い（無い物だけ足す）、そうでなければ番号を足して作る（ある物は上書きしない。`docs/architecture.md` の LEV-581）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す（その部屋を別のノートが指しているかもしれない時は、部屋は残す）。
   - 例外: `tco project edit --instructions` は、部屋を作る時に使うフォルダーの `AGENTS.md` が空白だけなら、そこに指示を書く（プラグインの保存と同じ。読んだ版のままの時だけ。後の手順が失敗したら元に戻す）。

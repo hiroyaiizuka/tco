@@ -117,6 +117,11 @@ describe('--dry-run and TCO_READONLY', () => {
 
   const cases: Case[] = [
     {
+      command: 'ask',
+      prepare: async () => ['ask', '--bot', 'manager', '--run', 'ai-run-42', '--question', 'Which?', '--option', 'A', '--option', 'B'],
+      writes: () => [expect.stringMatching(/^write vault\/TaskChute\/AI\/Items\/q-[a-z0-9_-]{1,126}\.md$/)],
+    },
+    {
       command: 'add',
       prepare: async () => ['add', 'Planned task'],
       writes: () => ['create vault/TaskChute/Task/Planned task.md'],

@@ -370,6 +370,38 @@ tco ai logs --task tc-task-abc12345 --limit 5
 
 ---
 
+## `tco ask` - 人に質問する
+
+タスクや Bot が人の判断を必要とするとき、選択肢付きの質問を1件置きます。通常は `itemId` を返してすぐに終了します。
+
+```bash
+tco --json ask --task tc-task-abc12345 --run ai-run-42 --question='動画の一覧はどの形式で作りますか？' --option='CSV（タイトル,再生数）' --option='Markdown の表' --recommend='Markdown の表'
+tco --json ask --bot manager --run ai-run-43 --question='今週の集計期間は？' --option='月曜から' --option='日曜から'
+```
+
+- 発信元は `--task <taskId>` か `--bot <bot>` の一方です。タスクは ID で指定します。Bot 名は英数字で始め、英数字と `-`、`_` を使います。`--run` は `ai-run-` で始まる実行 ID です。
+- 起動元が `TCO_TASK_ID` または `TCO_BOT_ID` と `TCO_RUN_ID` を渡す場合は省略できます。別の発信元に環境変数の試行を使えません。台帳・ログ・報告で別タスクの試行と分かった場合も、`conflict` の `run_task_mismatch` で終了します。
+- `--option` は1つずつ、表示順に2回以上指定します。空白とカンマはそのまま残ります。`--recommend` は選択肢のどれかと同じ文にします。`-` で始まる文は `--option=-1` のように `=` でつなぎます。
+
+初回と回答後の再送では、同じ ID が返ります。以下の ID は例です。
+
+```jsonl
+{"success":true,"action":"ask","itemId":"q-7a","status":"needs_you","changed":true,"answer":null}
+{"success":true,"action":"ask","itemId":"q-7a","status":"done","changed":false,"answer":"Markdown の表"}
+```
+
+保管先は Vault 直下の `TaskChute/AI/Items/<itemId>.md` です。タスクの保存先を指定していても共通です。作成時に所属を解決できれば、`project` にプロジェクトノートの Vault 相対パスが残ります。
+
+同じ発信元・同じ試行・同じ質問文で再送すると、所属が変わっても元の質問を返します。`changed` は今回作成したときだけ `true` です。未回答の `needs_you` と取消済みの `canceled` では `answer` は `null` です。選択肢・順序・推奨が違うと `code: "conflict"`、`reason: "question_conflict"` と元の `itemId` を返して exit 1 で終了します。別の試行なら新しい質問です。前回の未回答も残ります。
+
+回答を待つ場合だけ `--wait --timeout <分>` を両方付けます。0 より大きく 1440 以下で、小数も使えます。回答か取消で exit 0、期限に未回答なら質問を残し、次の形式で出力して exit 2 で終了します。
+
+```json
+{"success":false,"code":"conflict","reason":"wait_timed_out","timedOut":true,"itemId":"q-7a","error":"Question q-7a is still unanswered."}
+```
+
+`--dry-run` は書き込み予定を表示し、`TCO_READONLY=1` は新規作成を拒否します。どちらも回答を待ちません。回答は人が画面で行う前提です。このコマンドは回答の登録、操作の承認、AI の再開、端末間の競合解消を行いません。
+
 ## `tco ai report` - AI の実行の終わりを 1 回だけ報告する
 
 作業した AI が、仕事の結果（`succeeded` / `failed`）と 1〜3 行の要約を、1 回の実行につき 1 つだけ残します。残した報告は [`tco show`](commands.md#tco-show---タスク-1-つの全容) の `lastAiRun`、[`tco today`](commands.md#tco-today---今日の全体像) の予約の AI タスクの `lastRun`、[`tco ai logs`](#tco-ai-logs---ai-の実行ログを一覧する) に出ます。実行ログの `status` と `exitCode` は「AI のプロセスがどう終わったか」、報告の `outcome` は「頼まれた仕事が終わったか」です。

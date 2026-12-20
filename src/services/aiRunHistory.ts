@@ -65,7 +65,7 @@ export interface HistoryServices {
  * Every run log under `logsPath`, of every month and task: the run asked about may be logged under any of them. What
  * could not be read (a log, or a folder that could not be listed whole) is in `unreadable`.
  */
-async function readLoggedRuns(
+export async function readLoggedRuns(
   { vault, frontmatterService }: HistoryServices,
   logsPath: string,
 ): Promise<{ runs: LoggedRun[]; unreadable: string[] }> {
