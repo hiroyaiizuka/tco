@@ -32,6 +32,18 @@ function media(files, pr) {
 }
 
 const images = '![before](https://example.org/a.png) ![after](https://example.org/b.png)';
+const demo = '![demo](https://example.org/demo.gif)';
+const interactive = 'UI: interactive\n';
+const relative = 'UI: static\n![before](imgs/before.png) ![after](imgs/after.png)';
+const inline = [...images.split(' '), demo].map(example => '`' + example + '`').join(' ');
+assert.equal(media([], { body: interactive + inline }), 'missing before/after');
+assert.equal(media([], { body: interactive + images + ' ``' + demo + '``' }), 'missing recording');
+assert.equal(media([], { body: interactive + images + ' ' + demo }), 'pass');
+assert.equal(media([], { body: relative }), 'warning');
+assert.equal(media([], { body: relative }, new Set(['imgs/before.png', 'imgs/after.png'])), 'pass');
+assert.equal(media([], { body: 'UI: static\n![before][a] ![after][b]\n\n[a]: imgs/a.png\n[b]: imgs/b.png' }), 'warning');
+assert.equal(media([], { body: 'UI: static\n![before](imgs/before.png)' }), 'missing before/after');
+console.log('Media controls passed: inline examples rejected, real recording accepted, tracked pair accepted, uncertain paths and references warned, single image rejected');
 const ui = ['src/ui/Board.ts'];
 const controls = ['src/ui/Drag.ts'];
 assert.equal(media(ui, { body: '<!-- ' + images + ' -->' }), 'missing before/after');
