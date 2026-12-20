@@ -4,6 +4,8 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 
 ## テストの層
 
+毎PRの Check → verify で、[CLI の表示と保存](../.agents/skills/verify/SKILL.md)と[目印付き追加の競合](../.agents/skills/marked-add/SKILL.md)を調べる。実行記録は同じ run の artifact `verify` に残る。
+
 | 層 | コマンド | どこで回るか | 何を見るか |
 | --- | --- | --- | --- |
 | 整形 | （自動） / `npm run format` | Claude の編集後フック、pre-commit | `eslint --fix`（`@stylistic`：2 スペース・シングルクォート・セミコロン） |
