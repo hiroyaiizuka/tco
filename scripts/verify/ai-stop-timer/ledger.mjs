@@ -199,6 +199,7 @@ async function exercise(test, steps, fault = '') {
   try {
     await observe('start');
     for (const step of steps) {
+      let verifyReadback;
       if (step === 'report') {
         report = aiReportText({
           runId: id, taskId, reportedAt: iso(Date.now()), outcome: 'succeeded', summary: 'fixture', artifacts: [],
@@ -208,7 +209,7 @@ async function exercise(test, steps, fault = '') {
       if (step === 'exit') await exit();
       if (step === 'next') startB();
       if (step === 'stop') {
-        await stop({ Service, api, manager, a, vaultPath, exit, startB, test, watchSessionTaskEnds, fault });
+        verifyReadback = await stop({ Service, api, manager, a, vaultPath, exit, startB, test, watchSessionTaskEnds, fault });
         assert.deepEqual(stopped, ['stopFirst', 'reportStop', 'badReply'].includes(test) ? [id] : []);
       }
       if (step === 'shell') {
@@ -217,6 +218,7 @@ async function exercise(test, steps, fault = '') {
         assert.deepEqual(cliLogs, [id]);
       }
       await observe(step);
+      verifyReadback?.();
     }
   } finally {
     ledger.close();

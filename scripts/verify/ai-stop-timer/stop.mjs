@@ -161,7 +161,10 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
   if (beforeClaim || ['natural', 'deferred'].includes(test)) assert.equal(timer.stopTime.getTime(), a.cliEndedAt);
   const b = manager.getRun('ai-run-b');
   if (b) assert.deepEqual(savedB.map(row => [row.instanceId, row.startTime, row.date]), [[b.instanceId, iso(b.timerStartedAt), day]]);
-  if (test === 'reserve') assert.equal(manager.preparedStartReservations.get(path), reservation);
+  if (test === 'reserve') {
+    assert.equal(reservation.taskPath, path);
+    assert.equal(manager.preparedStartReservations.get(path), reservation);
+  }
   if (test === 'inherit') assert.equal(a.turns.runId, 'ai-run-b');
   const verify = () => assert.deepEqual(left, b ? [[b.instanceId, iso(b.timerStartedAt)]] : retained ? [[instanceId, iso(timerStartedAt)]] : []);
   if (fault === 'omitRestore') {
@@ -169,5 +172,5 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
     assert.deepEqual(left, []);
     assert.throws(verify, assert.AssertionError);
     console.log('caught', fault, test);
-  } else verify();
+  } else return verify;
 }

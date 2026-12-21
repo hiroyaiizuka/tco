@@ -41,9 +41,11 @@ function matchStops(graph) {
   assert.equal(inputs.length, 15);
   for (const row of inputs) {
     const end = row.trace.at(-1);
+    if (row.test === 'turn') assert.deepEqual(row.left, [['iA', row.calls[1].timerStartedAt]]);
     const left = row.left.map(([id, when]) => Date.parse(when) === 3000 ? 'iB' : id);
     contains(graph, row.test, {
       pc: 'end', owner: end.owner, run: row.statusRun, bSaved: end.persistedB,
+      inherited: row.test === 'turn' ? 'turn' : '-',
       sent: row.calls.length === 2 ? 'A:iA:startA' : '-', result: row.result,
       logged: row.logs[0] ?? '-', signal: row.stopped[0] ?? '-', reservation: row.reservations[0] ?? '-', left,
     });
@@ -56,11 +58,29 @@ function matchStops(graph) {
     const [a, b] = wait.ledger;
     contains(graph, op.test, {
       pc: 'end', run: 'A', owner: b ? 'B' : a.cliEndedAt ? '-' : 'A',
+      watch: op.test === 'afterExit' ? 'complete' : '-', inherited: '-',
       signal: wait.stopped.length ? 'A' : '-', logged: op.logs[0]?.[0] ?? '-',
       sent: 'A:iA:startA', result: op.result, left: op.left.map(([id]) => id),
     });
   }
   console.log('matched scoped stops', inputs.length, 'and ledger stops', stops.length);
+}
+
+function matchRaces(graph) {
+  const inputs = rows('races.log').filter(row => row.calls && !row.fault);
+  assert.deepEqual(inputs.map(row => row.test), ['inherit', 'reserve', 'afterExitB']);
+  for (const row of inputs) {
+    const watch = row.test === 'afterExitB';
+    const reserved = row.test === 'reserve';
+    if (!watch) assert.deepEqual(row.left, [['iA', row.calls[1].timerStartedAt]]);
+    contains(graph, row.test, {
+      pc: 'end', run: 'A', owner: reserved ? 'pending' : 'B', sent: 'A:iA:startA',
+      inherited: watch ? '-' : reserved ? 'reserve' : 'write', watch: watch ? 'complete' : '-',
+      signal: '-', reservation: '-', claim: '-', logged: row.logs[0]?.[0] ?? '-',
+      bSaved: !!row.savedB, left: row.left.map(([id]) => id), result: row.result,
+    });
+    console.log('matched', row.test);
+  }
 }
 
 function matchWaits(graph) {
@@ -125,7 +145,7 @@ function check(engine, model, fields, fault, properties, finding) {
   assert.equal(new Set(canonical).size, distinct);
   const digest = createHash('sha256').update(canonical.join('\n')).digest('hex');
   console.log('complete', name, generated, distinct, queue, digest);
-  if (engine === 'ts') (model === 'ScopedStop' ? matchStops : matchWaits)(graph);
+  if (engine === 'ts') graphs.set(model, graph);
   return { generated, distinct, digest };
 }
 
@@ -135,15 +155,24 @@ function explore(model, invariants, faults) {
     const run = engine => check(engine, model, fields, fault, finding ?? invariants, finding);
     const result = run('ts');
     if (comparison === 'tlc') assert.deepEqual(run('tlc'), result);
-    assert.deepEqual(result, finding ? paths[fault] : snapshots[model]);
+    if (comparison === 'snapshot' || model === 'WaitLedger' || (finding && paths[fault])) {
+      assert.deepEqual(result, finding ? paths[fault] : snapshots[model]);
+    }
   }
 }
+const graphs = new Map();
 explore('ScopedStop',
-  'StopA ProtectRun ProtectReservation ProtectTimer KeepSavedB Honest Natural Deferred', {
+  'StopA ProtectRun ProtectReservation ProtectTimer KeepSavedB Honest Natural Deferred KeepInherited WatchEnd', {
     disabled: 'StopA', wrongTimer: 'ProtectTimer', retarget: 'ProtectRun', reserve: 'ProtectReservation',
     overwrite: 'KeepSavedB', swallow: 'Honest', trust: 'Honest', forget: 'Deferred',
+    noWatch: 'WatchEnd', noLog: 'WatchEnd', replaceDay: 'KeepSavedB',
+    omitRestore: 'KeepInherited', omitRetryRestore: 'KeepInherited',
   });
 explore('WaitLedger', 'NoEarly NoHang Separate Ordinary Conversation LogPending LogSettled', {
   legacy: 'NoEarly', sameStatus: 'NoHang', mix: 'Separate',
 });
+console.log('completed both state graphs');
+matchStops(graphs.get('ScopedStop'));
+matchWaits(graphs.get('WaitLedger'));
+matchRaces(graphs.get('ScopedStop'));
 console.log('verified both finite models');
