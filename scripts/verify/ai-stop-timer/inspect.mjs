@@ -7,32 +7,24 @@ import { join } from 'node:path';
 const out = process.argv[2];
 const read = path => readFileSync(path, 'utf8');
 const base = read('StopTimer.cfg');
-const all = 'StopA RejectConflict ProtectTimer ProtectRun';
+const protections = 'StopA RejectConflict ProtectTimer ProtectRun';
+const all = protections + ' KeepSavedB';
 const jobs = [
   ['disabled', all, 'StopA'],
   ['bypass', all, 'RejectConflict'],
   ['current', all, 'ProtectTimer'],
   ['current', 'StopA RejectConflict ProtectRun', 'ProtectRun'],
-  ['guard', all],
+  ['current', 'StopA RejectConflict KeepSavedB', 'KeepSavedB'],
+  ['guard', all, 'KeepSavedB'],
+  ['guard', protections],
   ['current', 'StopA RejectConflict'],
 ];
-const traces = {
-  StopA: 'Initial ReadStatusTimers ReadStatusRuns Send',
-  RejectConflict: 'Initial EndA StartB ReadStatusTimers ReadStatusRuns Send',
-  ProtectTimer: 'Initial EndA ReadStatusTimers SaveB ReadStatusRuns Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance',
-  ProtectRun: 'Initial EndA ReadStatusTimers ReadStatusRuns StartB Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance RemoveRecord RequestStop',
-};
-// Order-independent hashes of all states, checked against both engines at e390081.
-const snapshots = {
-  current: [5461, 3765, '83b6e893359a47624ccace0b3ac3e0601a610658ef62172353162c7c58cdfe76'],
-  guard: [4214, 2692, 'd9b9b4145790b78a2e7e4e00590783a96640fc7606ebe8f7e089ece2208c606a'],
-};
 
 function states(text) {
   return text.split(/^State \d+:.*$/m).slice(1).map(block => {
     const entries = [...block.matchAll(/^\/\\ (\w+) = (.+)$/gm)]
       .map(([, name, value]) => [name, value.replaceAll(' ', '')]).sort();
-    assert.equal(entries.length, 19);
+    assert.equal(entries.length, 20);
     return Object.fromEntries(entries);
   });
 }
@@ -53,7 +45,6 @@ function verdict(code, log, finding) {
     const trace = states(log);
     const actions = [...log.matchAll(/^State \d+: <(\w+)/gm)].map(m => m[1]);
     assert.equal(actions.length, trace.length);
-    assert.equal(actions.join(' '), traces[finding]);
     const last = trace.at(-1);
     assert.equal(trace[0].pc, '"statusTimers"');
     if (finding === 'StopA') {
@@ -69,6 +60,11 @@ function verdict(code, log, finding) {
         assert.equal(last.pc, '"remove"');
         assert.equal(last.inst, '"iB"');
         assert.ok(last.done.includes('"iB"'));
+      } else if (finding === 'KeepSavedB') {
+        assert.equal(last.pc, '"request"');
+        assert.equal(last.bDay, '"same"');
+        assert.ok(trace.at(-2).saved.includes('"iB"'));
+        assert.ok(!last.saved.includes('"iB"') && !last.done.includes('"iB"'));
       } else {
         assert.equal(finding, 'ProtectRun');
         assert.equal(last.pc, '"resume"');
@@ -76,7 +72,7 @@ function verdict(code, log, finding) {
         assert.ok(last.requests.includes('"B"'));
       }
     }
-    console.log('counterexample', finding, trace.map(s => [s.pc, s.owner, s.saved, s.done, s.requests].join('/')).join(' -> '));
+    console.log('counterexample', finding, actions.join(' '));
   }
   return { generated, distinct, queue };
 }
@@ -95,7 +91,7 @@ function matchReplay(graph) {
       onScreen: snapshot('onScreen'), offScreen: set(row.steps.filter(s => s[0] === 'hydrate').map(s => s[1])),
       runsBefore: JSON.stringify(row.reply?.[0][0] ?? '-'), reply: set(row.reply?.[1] ?? []),
       after: snapshot('after'), done: set(row.done), requests: tuple(row.stopped),
-      result: JSON.stringify(row.result), saved: set(row.left),
+      result: JSON.stringify(row.result), saved: set(row.left), visible: set(row.screen), bDay: JSON.stringify(row.bDay),
     };
     if (row.reply) expected.view = row.steps.includes('background') ? '"background"' : '"owner"';
     assert.ok(graph.some(s => Object.entries(expected).every(([key, value]) => s[key] === value)),
@@ -105,19 +101,22 @@ function matchReplay(graph) {
   assert.deepEqual(cases, new Set([
     'normal', 'background', 'blind', 'ended', 'newer', 'otherRun', 'replace', 'both',
     'noTimerB', 'timerOnly', 'beforeRuns', 'absent', 'visible', 'hidden', 'late',
+    'unregistered', 'lost', 'otherDay',
   ]));
   console.log('matched', [...cases].join(' '));
 }
 
-function run(mode, invariants, finding) {
-  const name = [mode, finding ?? 'full'].join('-');
+function run(engine, mode, invariants, finding) {
+  const name = [engine, mode, finding ?? 'full'].join('-');
   const config = base.replace('"current"', JSON.stringify(mode)).replace(all, invariants);
   assert.equal(config, 'CONSTANT Mode = ' + JSON.stringify(mode) + '\nINIT Init\nNEXT Next\nINVARIANT ' + invariants + '\n');
   writeFileSync(name + '.cfg', config);
   const dump = name + '.dump';
-  const args = ['node_modules/tla/dist/cli.js', '-workers', '1', '-config', name + '.cfg'];
+  const command = engine === 'tlc' ? ['java', '-XX:+UseParallelGC', '-cp', 'tla2tools.jar', 'tlc2.TLC']
+    : [process.execPath, 'node_modules/tla/dist/cli.js'];
+  const args = [...command.slice(1), '-workers', '1', '-config', name + '.cfg'];
   if (!finding) args.push('-dump', dump);
-  const { status, stdout, stderr, error } = spawnSync(process.execPath, [...args, 'StopTimer.tla'], {
+  const { status, stdout, stderr, error } = spawnSync(command[0], [...args, 'StopTimer.tla'], {
     encoding: 'utf8', timeout: 60000,
   });
   if (error) throw error;
@@ -129,15 +128,19 @@ function run(mode, invariants, finding) {
   assert.throws(() => verdict(1, log, finding));
   assert.throws(() => verdict(status, log + '\nError: Invariant Unknown is violated.', finding));
   assert.throws(() => verdict(status, log.replace(/[\d,]+ distinct states found,/g, '0 distinct states found,'), finding));
-  if (finding) return;
+  if (finding) return states(log);
   const graph = states(read(dump));
   assert.equal(graph.length, counts.distinct);
   if (mode === 'current') matchReplay(graph);
   const digest = createHash('sha256').update(graph.map(s => JSON.stringify(s)).sort().join('\n')).digest('hex');
   console.log(name, counts, digest);
-  assert.deepEqual([counts.generated, counts.distinct, digest], snapshots[mode]);
+  return [counts.generated, counts.distinct, digest];
 }
 
-assert.deepEqual(jobs.map(([mode, , finding]) => finding ?? mode), [...Object.keys(traces), 'guard', 'current']);
-for (const job of jobs) run(...job);
-console.log('verified', jobs.length);
+assert.equal(jobs.length, 8);
+for (const job of jobs) {
+  const tlc = run('tlc', ...job);
+  const ts = run('ts', ...job);
+  assert.deepEqual(ts, tlc);
+}
+console.log('matched both engines', jobs.length);

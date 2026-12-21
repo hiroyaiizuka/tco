@@ -36,6 +36,11 @@ export function control(fault) {
   function load(file) {
     if (modules.has(file)) return modules.get(file);
     let code = source(file);
+    if (file === 'src/services/aiControlExchange.ts' && fault === 'newer') {
+      const line = "if (left.length < timers.length) return { kind: 'newer', timers };";
+      assert.ok(code.includes(line));
+      code = code.replace(line, '');
+    }
     if (file === 'src/services/AiControlService.ts') {
       const mutation = {
         disable: ['if (!ACTIVE_AI_RUN_STATUSES.has(matched.status))', 'if (true)'],
@@ -90,9 +95,14 @@ const owner = evaluate('taskRunOwner.ts', 'const { CLI_ENDED_AT } = require("cli
 const dependencies = { ...cli, ...protocol, ...parse, ...turns, ...owner };
 export const { AiRequestHandler } = evaluate('AiRequestHandler.ts', whole(uri + 'AiRequestHandler'), () => dependencies);
 
-export function parts(running, broken = false) {
+export class TFile {}
+const storage = evaluate('RunningTasksService.ts', whole('core/services/RunningTasksService'), () => ({ TFile }));
+export const { RunningTasksService } = storage;
+
+export function parts(broken = false) {
   const view = slice('core/views/TaskChuteView', [
     'hasRunningTimerOnScreen', 'stopTaskTimersForRequest', 'stopInstance', 'stopInstanceFor', 'maybeStopAiRunForInstance',
+    'saveRunningTasksState', 'removeRunningTaskRecord', 'createRunningInstanceFromRecord',
   ]);
   const execution = slice('core/services/TaskExecutionService', ['stopInstance']);
   let manager = slice(services + 'AiTaskManager', [
@@ -105,11 +115,12 @@ export function parts(running, broken = false) {
   const host = slice(uri + 'aiRequestHost', ['createAiRequestHost', 'inView'], ['BACKGROUND_VIEW_METHODS']);
   const code = [
     'const { holdsTask, isOwnedByTaskNote, RunningTasksService, Notice, HeatmapService } = require("host")',
+    'const { taskFromRunningRecord, refreshTaskProject } = require("host")',
     host, manager, view, execution,
     'export { createAiRequestHost, AiTaskManager, TaskChuteView, TaskExecutionService }',
   ].join('\n');
   return evaluate('parts.ts', code, () => ({
-    ...owner, RunningTasksService: class { constructor() { return running; } },
+    ...owner, ...storage, refreshTaskProject: async () => {},
     Notice: class {}, HeatmapService: class { async updateDailyStats() {} },
   }));
 }

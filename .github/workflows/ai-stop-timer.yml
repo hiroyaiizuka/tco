@@ -1,5 +1,6 @@
 name: AI stop timer
 on:
+  workflow_dispatch:
   push:
     branches: [hiroyaiizuka/lev-659-impl]
 

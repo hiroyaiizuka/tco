@@ -1,11 +1,11 @@
 ---------------------------- MODULE StopTimer ----------------------------
 EXTENDS Sequences
 CONSTANT Mode
-VARIABLES pc, owner, saved, visible, statusTimers, statusRun, sent, before,
+VARIABLES pc, owner, saved, visible, bDay, statusTimers, statusRun, sent, before,
           runsBefore, view, onScreen, offScreen, todo, inst, done, requests,
           after, reply, result
 
-world == <<owner, saved, visible>>
+world == <<owner, saved, visible, bDay>>
 query == <<statusTimers, statusRun, sent>>
 plan == <<before, runsBefore, view, onScreen, offScreen, todo, inst>>
 effects == <<done, requests>>
@@ -14,6 +14,7 @@ vars == <<pc, world, query, plan, effects, answer>>
 
 Init ==
   /\ pc = "statusTimers" /\ owner = "A" /\ saved = {"iA"} /\ visible \in {{}, {"iA"}}
+  /\ bDay = "-"
   /\ statusTimers = {} /\ statusRun = "-" /\ sent = <<>>
   /\ before = {} /\ runsBefore = "-" /\ view = "-"
   /\ onScreen = {} /\ offScreen = {} /\ todo = {} /\ inst = "-"
@@ -22,23 +23,27 @@ Init ==
 
 \* CLI exit, UI start and persistence may intervene at these awaits.
 Gap == pc \in {"statusTimers","statusRun","send","resolve","before","runsBefore",
-               "background","remove","request","resume","offScreen","hydrate",
+               "background","remove","save","request","resume","offScreen","hydrate",
                "after","reply","result"}
 EndA ==
   /\ Gap /\ owner = "A" /\ owner' = "-"
-  /\ UNCHANGED <<pc, saved, visible, query, plan, effects, answer>>
+  /\ UNCHANGED <<pc, saved, visible, bDay, query, plan, effects, answer>>
 StartB ==
   /\ Gap /\ owner = "-" /\ owner' = "B"
-  /\ UNCHANGED <<pc, saved, visible, query, plan, effects, answer>>
+  /\ UNCHANGED <<pc, saved, visible, bDay, query, plan, effects, answer>>
 SaveB ==
-  /\ Gap /\ owner # "A" /\ "iB" \notin (saved \cup done)
-  /\ saved' = saved \cup {"iB"} /\ visible' \in {visible, visible \cup {"iB"}}
-  /\ UNCHANGED <<pc, owner, query, plan, effects, answer>>
+  /\ Gap /\ owner # "A" /\ bDay = "-"
+  /\ saved' = saved \cup {"iB"} /\ bDay' \in {"same","other"}
+  /\ UNCHANGED <<pc, owner, visible, query, plan, effects, answer>>
+ShowB ==
+  /\ Gap /\ bDay = "same" /\ "iB" \in saved /\ "iB" \notin (visible \cup done)
+  /\ visible' = visible \cup {"iB"}
+  /\ UNCHANGED <<pc, owner, saved, bDay, query, plan, effects, answer>>
 RetireOldTimer ==
   /\ pc \in {"send","resolve","before","runsBefore","background"}
   /\ owner # "A" /\ "iA" \in saved
   /\ saved' = saved \ {"iA"} /\ visible' = visible \ {"iA"}
-  /\ UNCHANGED <<pc, owner, query, plan, effects, answer>>
+  /\ UNCHANGED <<pc, owner, bDay, query, plan, effects, answer>>
 
 ReadStatusTimers ==
   /\ pc = "statusTimers" /\ statusTimers' = saved /\ pc' = "statusRun"
@@ -81,16 +86,22 @@ ReadOffScreen ==
 StopInstance ==
   /\ pc \in {"stop","hydrate"} /\ inst' \in todo /\ todo' = todo \ {inst'}
   /\ IF Mode = "guard" /\ inst' # "iA"
-     THEN /\ pc' = "resume" /\ UNCHANGED done
+     THEN /\ pc' = "resume" /\ UNCHANGED <<done, visible>>
      ELSE /\ pc' = "remove" /\ done' = done \cup {inst'}
-  /\ UNCHANGED <<world, query, before, runsBefore, view, onScreen, offScreen, requests, answer>>
+          /\ visible' = IF inst' \in onScreen THEN visible \ {inst'} ELSE visible
+  /\ UNCHANGED <<owner, saved, bDay, query, before, runsBefore, view, onScreen, offScreen, requests, answer>>
 RemoveRecord ==
-  /\ pc = "remove" /\ saved' = saved \ {inst} /\ pc' = "request"
-  /\ UNCHANGED <<owner, visible, query, plan, effects, answer>>
+  /\ pc = "remove" /\ saved' = saved \ {inst} /\ pc' = "save"
+  /\ UNCHANGED <<owner, visible, bDay, query, plan, effects, answer>>
+\* Off-screen iA belongs to the previous day. Mutations on the adapter are serialized.
+OtherDates == ({"iA"} \ onScreen) \cup (IF bDay = "other" THEN {"iB"} ELSE {})
+SaveDay ==
+  /\ pc = "save" /\ saved' = (saved \cap OtherDates) \cup visible /\ pc' = "request"
+  /\ UNCHANGED <<owner, visible, bDay, query, plan, effects, answer>>
 \* No await from sibling test through manager lookup and handle.stop.
 RequestStop ==
   /\ pc = "request" /\ pc' = "resume"
-  /\ requests' = IF (visible \ done) = {} /\ owner # "-" /\ (Mode # "guard" \/ owner = sent[2])
+  /\ requests' = IF (visible \ {inst}) = {} /\ owner # "-" /\ (Mode # "guard" \/ owner = sent[2])
                  THEN Append(requests, owner) ELSE requests
   /\ UNCHANGED <<world, query, plan, done, answer>>
 Resume ==
@@ -112,9 +123,9 @@ CheckResponse ==
   /\ UNCHANGED <<world, query, plan, effects, after, reply>>
 Finish == pc = "end" /\ UNCHANGED vars
 
-Next == EndA \/ StartB \/ SaveB \/ RetireOldTimer \/ ReadStatusTimers \/ ReadStatusRuns
+Next == EndA \/ StartB \/ SaveB \/ ShowB \/ RetireOldTimer \/ ReadStatusTimers \/ ReadStatusRuns
         \/ Send \/ ResolveTask \/ ReadBefore \/ ReadRuns \/ ChooseView \/ OnScreen
-        \/ ReadOffScreen \/ StopInstance \/ RemoveRecord \/ RequestStop \/ Resume
+        \/ ReadOffScreen \/ StopInstance \/ RemoveRecord \/ SaveDay \/ RequestStop \/ Resume
         \/ ReadAfter \/ Respond \/ CheckResponse \/ Finish
 
 StopA == (pc = "end" /\ owner = "A") =>
@@ -122,5 +133,6 @@ StopA == (pc = "end" /\ owner = "A") =>
 RejectConflict == (Conflict /\ pc \notin {"statusTimers","statusRun","send"}) =>
                   (sent = <<>> /\ done = {} /\ requests = <<>> /\ result = "run_replaced")
 ProtectTimer == "iB" \notin done
+KeepSavedB == bDay # "-" => "iB" \in (saved \cup done)
 ProtectRun == \A i \in DOMAIN requests : requests[i] # "B"
 =============================================================================

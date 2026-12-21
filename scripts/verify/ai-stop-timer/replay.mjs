@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { homedir } from 'node:os';
 import { existsSync } from 'node:fs';
-import { control, parts, AiRequestHandler } from './sources.mjs';
+import { control, parts, AiRequestHandler, RunningTasksService } from './sources.mjs';
+import { day, ids, memoryVault } from './persistence.mjs';
 
 assert.equal(homedir(), process.env.HOME);
 assert.equal(process.env.TCO_VAULT_PATH, homedir() + '/vault');
@@ -9,10 +10,10 @@ assert.ok(existsSync(process.env.TCO_VAULT_PATH));
 const task = { taskId: 'tc-task-demo', path: 'Demo.md', name: 'Demo', isAiTask: true };
 const noop = () => {};
 const time = id => new Date(id === 'A' ? 1000 : 3000);
-const row = id => ({ instanceId: 'i' + id, state: 'running', task, startTime: time(id) });
+const row = id => ({ instanceId: 'i' + id, state: 'running', task, startTime: time(id), date: day });
 const record = inst => ({
   taskId: task.taskId, taskTitle: task.name, taskPath: task.path,
-  instanceId: inst.instanceId, startTime: inst.startTime.toISOString(),
+  instanceId: inst.instanceId, startTime: inst.startTime.toISOString(), date: inst.date,
 });
 
 async function replay(test, fault) {
@@ -20,16 +21,28 @@ async function replay(test, fault) {
   const a = row('A'), b = row('B');
   const background = test === 'background' || test === 'blind';
   const visible = background || test === 'timerOnly' ? [] : [a];
+  if (!visible.length) a.date = '1969-12-31';
+  if (test === 'otherDay') b.date = '1970-01-02';
   const saved = new Map([['iA', record(a)]]);
-  const read = () => [...saved.values()];
-  const running = { async loadAll() {
-    const rows = read();
-    steps.push(['offScreen read', rows.map(t => t.instanceId)]);
+  let bDay = '-';
+  function saveB() {
+    saved.set('iB', record(b));
+    bDay = b.date === day ? 'same' : 'other';
+    steps.push(['save iB', b.date]);
+  }
+  const plugin = {
+    app: { vault: memoryVault(saved, steps) },
+    pathManager: { getTaskFolderPath: () => '', getLogDataPath: () => 'Log' },
+  };
+  const running = new RunningTasksService(plugin);
+  running.loadAll = async () => {
+    const rows = await RunningTasksService.prototype.loadAll.call(running);
+    steps.push(['offScreen read', ids(rows)]);
     await Promise.resolve();
     if (test === 'late') replace('hidden');
     return rows;
-  } };
-  const { AiTaskManager, TaskExecutionService, TaskChuteView, createAiRequestHost } = parts(running, fault === 'mute');
+  };
+  const { AiTaskManager, TaskExecutionService, TaskChuteView, createAiRequestHost } = parts(fault === 'mute');
   const manager = Object.assign(new AiTaskManager(), {
     runs: new Map(), pendingStarts: new Map(), preparedStartReservations: new Map(), notifyChange: noop,
   });
@@ -57,39 +70,49 @@ async function replay(test, fault) {
   function replace(where) {
     endA();
     add('B');
-    if (where !== 'absent') saved.set('iB', record(b));
+    if (where !== 'absent') saveB();
     if (where === 'visible') visible.push(b);
     steps.push(['start B', where]);
   }
-  if (['ended', 'timerOnly', 'noTimerB'].includes(test)) endA();
+  if (['ended', 'timerOnly', 'lost', 'noTimerB'].includes(test)) endA();
   if (test === 'newer') replace('visible');
   if (test === 'otherRun') replace('absent');
+  if (test === 'unregistered') {
+    endA();
+    saveB();
+    visible.push(b);
+  }
 
-  const plugin = { aiTaskManager: manager, pathManager: { getTaskFolderPath: () => '' } };
+  plugin.aiTaskManager = manager;
   const execution = new TaskExecutionService();
   const instances = new Map([['iA', a], ['iB', b]]);
   const getViewDate = () => new Date(0);
   execution.host = {
     plugin, getViewDate, getCurrentInstance: noop, getInstanceDisplayTitle: () => task.name,
     calculateCrossDayDuration: () => 60000, sortTaskInstancesByTimeOrder: noop, renderTaskList: noop,
-    saveRunningTasksState: noop, saveTaskOrders: noop, tv: noop,
-    async removeRunningTaskRecord({ instanceId }) {
+    saveTaskOrders: noop, tv: noop,
+    async saveRunningTasksState() {
+      if (fault !== 'noSave') await view.saveRunningTasksState();
+      steps.push(['resave', [...saved.keys()]]);
+    },
+    async removeRunningTaskRecord(params) {
+      const { instanceId } = params;
       const state = instances.get(instanceId).state;
       steps.push([instanceId, state]);
       assert.equal(state, 'done');
       done.push(instanceId);
-      assert.ok(saved.delete(instanceId));
-      await Promise.resolve();
-      if (instanceId === 'iA' && ['visible', 'hidden', 'absent'].includes(test)) replace(test);
+      await view.removeRunningTaskRecord(params);
+      assert.ok(!saved.has(instanceId));
+      if (instanceId === 'iA' && ['visible', 'hidden', 'absent', 'otherDay'].includes(test)) replace(test);
     },
     executionLogService: { saveTaskLog: inst => logs.push(inst.instanceId) },
   };
   const view = Object.assign(new TaskChuteView(), {
     plugin, taskInstances: visible, taskExecutionService: execution, runningTasksService: running,
-    invalidateAiStartAttempt: inst => selected.push(inst.instanceId), getViewDate,
+    invalidateAiStartAttempt: inst => selected.push(inst.instanceId), getViewDate, getCurrentDateString: () => day,
     aiTaskObsidianLinkCoordinator: { handleSourceStopped: noop }, aiTaskLinkSync: { afterStopped: noop },
     async createRunningInstanceFromRecord(t) {
-      const inst = row(t.instanceId.slice(1));
+      const inst = await TaskChuteView.prototype.createRunningInstanceFromRecord.call(this, t);
       instances.set(t.instanceId, inst);
       steps.push(['hydrate', t.instanceId]);
       return inst;
@@ -108,24 +131,25 @@ async function replay(test, fault) {
         endA();
         saved.delete('iA');
         add('B');
-        saved.set('iB', record(b));
+        saveB();
         visible.push(b);
         steps.push('background switch to B');
       }
       return { view, close: noop };
     },
   });
+  const loadTimers = host.loadRunningTimers;
   let reads = 0;
   Object.assign(host, {
     unavailableReason: () => null, taskAtPath: path => path === task.path ? task : null,
     findTask: id => id === task.taskId ? task : null,
     async loadRunningTimers() {
-      const rows = read();
+      const rows = await loadTimers();
       steps.push([['status', 'before', 'after'][reads++], rows.map(t => t.instanceId)]);
       await Promise.resolve();
-      if (reads === 1 && test === 'timerOnly') {
-        saved.set('iB', record(b));
-        visible.push(b);
+      if (reads === 1 && ['timerOnly', 'lost'].includes(test)) {
+        saveB();
+        if (test === 'timerOnly') visible.push(b);
         steps.push('save iB before run registration');
       }
       if (reads === 2 && test === 'beforeRuns') replace('visible');
@@ -173,20 +197,21 @@ async function replay(test, fault) {
     if (e.code !== 'conflict') throw e;
     result = e.details.reason;
   }
-  const observation = { test, fault, steps, statusRun, selected, done, logs, stopped, reply, left: [...saved.keys()], result };
+  const screen = ids(visible.filter(t => t.state === 'running'));
+  const observation = { test, fault, steps, statusRun, selected, done, logs, stopped, reply, left: [...saved.keys()], screen, bDay, result };
   console.log(JSON.stringify(observation));
   assert.deepEqual(selected, done);
   assert.deepEqual(logs, done);
   assert.equal(steps.includes('background'), background);
   assert.ok(steps.filter(s => s[0] === 'handle.stop').every(s => s[2] === 'stopping'));
   if (fault !== 'mute') assert.deepEqual(steps.filter(s => s[0] === 'stopRun').map(s => s[1]), stopped);
-  return { calls, done, stopped, reply, left: observation.left, result };
+  return { calls, done, stopped, reply, left: observation.left, result, screen };
 }
 
 const ok = 'ok', warning = 'run_replaced';
 const send = [{ op: 'ai-status' }, { op: 'stop-timer', taskId: task.taskId, runId: 'A' }];
-const expected = (done, stopped, runs, timers, result, left = []) => ({
-  calls: runs ? send : send.slice(0, 1), done, stopped, reply: runs && [runs, timers], result, left,
+const expected = (done, stopped, runs, timers, result, left = [], screen = runs ? [] : left) => ({
+  calls: runs ? send : send.slice(0, 1), done, stopped, reply: runs && [runs, timers], result, left, screen,
 });
 const ia = ['iA'], both = ['iA', 'iB'], A = ['A'], B = ['B'];
 const cases = {
@@ -195,15 +220,18 @@ const cases = {
   blind: expected(['iB'], B, A, ia, ok),
   ended: expected(ia, [], [], ia, ok),
   newer: expected([], [], undefined, [], warning, both),
+  unregistered: expected([], [], undefined, [], warning, both),
   otherRun: expected([], [], undefined, [], warning, ia),
   replace: expected(['iB'], B, B, ['iB'], warning),
   both: expected(both, B, B, both, warning),
   noTimerB: expected(ia, B, B, ia, warning),
   timerOnly: expected(['iB', 'iA'], [], [], both, warning),
+  lost: expected(ia, [], [], both, warning),
   beforeRuns: expected(both, B, B, ia, warning),
   absent: expected(ia, B, A, ia, ok),
-  visible: expected(both, B, A, ia, ok),
-  hidden: expected(both, ['B', 'B'], A, ia, ok),
+  visible: expected(both, B, A, ia, 'stop_failed', ['iB'], ['iB']),
+  hidden: expected(ia, B, A, ia, ok),
+  otherDay: expected(both, ['B', 'B'], A, ia, ok),
   late: expected(ia, A, A, ia, 'stop_failed', ['iB']),
 };
 const verify = async name => assert.deepEqual(await replay(name), cases[name], name);
@@ -213,6 +241,9 @@ for (const [name, fault, broken] of [
   ['normal', 'mute', expected(ia, [], A, ia, ok)],
   ['otherRun', 'bypass', cases.noTimerB],
   ['replace', 'ignore', expected(['iB'], B, B, ['iB'], ok)],
+  ['unregistered', 'newer', expected(both, [], [], both, ok)],
+  ['visible', 'noSave', expected(both, B, A, ia, ok, [], ['iB'])],
+  ['hidden', 'noSave', cases.otherDay],
 ]) {
   const actual = await replay(name, fault);
   assert.deepEqual(actual, broken);
