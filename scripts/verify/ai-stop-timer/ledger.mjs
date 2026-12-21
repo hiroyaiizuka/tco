@@ -133,7 +133,8 @@ async function exercise(test, steps) {
     const warnings = run.warnings?.map(w => w.code) ?? [];
     console.log(JSON.stringify({ mode, test, step, ledger: reading.runs, stopped, cliLogs, kind, run }));
     assert.deepEqual(reservations, []);
-    assert.equal(run.newRunId, b ? next : null);
+    const pendingLog = !fixed && !!a.cliEndedAt && step === 'shell';
+    assert.equal(run.newRunId, b && !pendingLog ? next : null);
     assert.equal(run.outcome, report ? 'succeeded' : null);
     if (b) {
       const other = await look(next);
@@ -141,7 +142,6 @@ async function exercise(test, steps) {
       assert.equal(other.runs[0].endedAt, null);
     }
     const byReport = terminal && report && (!session || !fixed);
-    const pendingLog = !!a.endedAt && first.log === 'saving';
     const done = !pendingLog && !!(a.endedAt || (fixed && a.cliEndedAt) || byReport);
     assert.equal(kind, done ? 'done' : b && !pendingLog ? 'replaced' : 'timed-out');
     assert.equal(run.done, done);
@@ -151,7 +151,7 @@ async function exercise(test, steps) {
       assert.equal(run.exitCode, 0);
     }
     if (step === 'shell') {
-      assert.equal(first.log, !fixed && a.cliEndedAt ? 'saving' : log ? 'saved' : 'failed');
+      assert.equal(first.log, pendingLog ? 'saving' : log ? 'saved' : 'failed');
     }
   }
   try {

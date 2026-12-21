@@ -55,10 +55,10 @@ function matchWaits(graph) {
   console.log('matched ledger reads', inputs.length);
 }
 
-function states(text, count) {
+function states(text, fields) {
   return text.split(/^State \d+:.*$/m).slice(1).map(block => {
     const entries = [...block.matchAll(/^\/\\ (\w+) = (.+)$/gm)].map(([, k, v]) => [k, v.replaceAll(' ', '')]);
-    assert.equal(entries.length, count, block);
+    assert.deepEqual(entries.map(([key]) => key).sort(), fields, block);
     return Object.fromEntries(entries.sort());
   });
 }
@@ -106,19 +106,20 @@ function check(engine, model, fields, fault, properties, finding) {
   return { generated, distinct, digest };
 }
 
-function explore(model, fields, invariants, faults) {
+function explore(model, invariants, faults) {
+  const fields = read(model + '.tla').match(/^VARIABLES ([\s\S]*?)\n\n/m)[1].split(/,\s*/).sort();
   for (const [fault, finding] of [...Object.entries(faults), ['fixed', undefined]]) {
     const run = engine => check(engine, model, fields, fault, finding ?? invariants, finding);
     const result = run('ts');
     assert.deepEqual(run('tlc'), result);
   }
 }
-explore('ScopedStop', 15,
+explore('ScopedStop',
   'StopA ProtectRun ProtectReservation ProtectTimer KeepSavedB Honest Natural Deferred', {
     disabled: 'StopA', wrongTimer: 'ProtectTimer', retarget: 'ProtectRun', reserve: 'ProtectReservation',
     overwrite: 'KeepSavedB', swallow: 'Honest', trust: 'Honest', forget: 'Deferred',
   });
-explore('WaitLedger', 14, 'NoEarly NoHang Separate Ordinary Conversation LogPending LogSettled', {
+explore('WaitLedger', 'NoEarly NoHang Separate Ordinary Conversation LogPending LogSettled', {
   legacy: 'NoEarly', sameStatus: 'NoHang', mix: 'Separate',
 });
 console.log('verified both finite models');
