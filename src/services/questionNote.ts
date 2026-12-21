@@ -88,7 +88,7 @@ export async function readQuestion(vault: VaultService, path: string, item: Iden
   if (text === null) throw new TcoError('io_error', `${path} is not a regular file.`);
   let data;
   try {
-    data = readFrontMatter(text);
+    data = readFrontMatter(text.replace(/^\uFEFF/, ''));
   } catch (cause) {
     // YAML parser messages can include the answer and terminal control characters.
     throw invalidNote(item.itemId, cause);

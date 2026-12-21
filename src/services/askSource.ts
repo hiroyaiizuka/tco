@@ -85,13 +85,14 @@ export async function creationTask({ taskMutationService }: AskServices, { taskI
 export async function questionProject(vault: VaultService, task: FoundTask | null): Promise<string | null> {
   if (!task) return null;
   try {
-    const frontmatter = readFrontMatter(task.read.content);
+    const frontmatter = readFrontMatter(task.read.content.replace(/^\uFEFF/, ''));
     if (!frontmatter.project_path && !frontmatter.project) return null;
     const { files, unreadableDirs } = await vault.listMarkdownFilesPartial('');
     if (unreadableDirs.length && !frontmatter.project_path) return null;
     const path = resolveTaskProjectPath(task.filePath, frontmatter, files.sort());
     if (!path) return null;
-    const project = readFrontMatter(await vault.readFrontmatterText(path));
+    const text = await vault.readFrontmatterText(path);
+    const project = readFrontMatter(text.replace(/^\uFEFF/, ''));
     return isProjectInstructionsFrontmatter(project) ? null : path;
   } catch {
     // An unreadable link or project is not a confirmed affiliation.
