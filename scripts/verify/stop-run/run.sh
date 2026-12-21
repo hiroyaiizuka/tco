@@ -14,7 +14,7 @@ mkdir -p "$results"
 control=84a3fadb6091b5f9645afe125192ffbd1c6fc1f3
 base=bbdc6263e3dcbe7aca9fa87652f2a19018301b12
 old=0edb7751a54a7ed994716b9c9e2fc229692d8968
-fixed=d8c9d65191dca5f0a69f7a827d67b399ef3eb4c1
+fixed=a721ec09fc79779e1e7464e5d16eb10521f21142
 
 checkout() {
   git init -q "$1"
