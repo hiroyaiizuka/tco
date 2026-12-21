@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import type { Page } from '@playwright/test';
+import type { Page, TestInfo } from '@playwright/test';
 import { CLI, TCO_TZ } from '../../e2e/tco';
 import { expect, test } from '../fixtures';
 import { todayKey } from '../helpers/taskchute';
@@ -66,6 +66,17 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
     return app.metadataCache.getCache(p)?.frontmatter?.ai_task === true;
   }, filePath);
 
+  await checkUnlicensed(page, vaultDir, tco.home, testInfo, ['start', taskId], 'start-ai');
+});
+
+test('3.1.3 refuses the scoped stop without a fallback after a simulated ai-status', async ({ obsidian, tco }, testInfo) => {
+  test.skip(process.platform !== 'linux', 'Uses Linux pgrep/xdg-open shim');
+  await checkUnlicensed(obsidian.page, obsidian.vaultDir, tco.home, testInfo, ['stop', '--run', 'ai-run-A', '--timer'], 'stop-run-timer');
+});
+
+async function checkUnlicensed(
+  page: Page, vaultDir: string, home: string, testInfo: TestInfo, args: string[], op: string,
+): Promise<void> {
   // Stub pgrep and xdg-open in an isolated temp bin/ and restrict PATH strictly to binDir
   // so tco can never fall back to the host OS xdg-open or pgrep.
   const binDir = testInfo.outputPath('bin');
@@ -82,13 +93,12 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
     { mode: 0o755 },
   );
 
-  // Launch tco ai start asynchronously; it dispatches the URI and polls for the plugin's JSON answer.
-  const child = spawn(process.execPath, [CLI, 'ai', 'start', taskId, '--json', '--vault', vaultDir], {
-    cwd: tco.home,
+  const child = spawn(process.execPath, [CLI, 'ai', ...args, '--json', '--vault', vaultDir], {
+    cwd: home,
     env: {
       PATH: binDir,
-      HOME: tco.home,
-      USERPROFILE: tco.home,
+      HOME: home,
+      USERPROFILE: home,
       TCO_VAULT_PATH: vaultDir,
       TZ: TCO_TZ,
     },
@@ -107,12 +117,39 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
   });
 
   try {
-    // Wait for stub xdg-open to record the URI, then hand it to the test Obsidian window.
-    await expect.poll(() => (fs.existsSync(uriFile) ? fs.readFileSync(uriFile, 'utf8').trim() : ''), {
-      timeout: 10_000,
-    }).toMatch(/^obsidian:\/\/taskchute\?/);
+    async function takeUri(): Promise<string> {
+      await expect.poll(() => fs.existsSync(uriFile), { timeout: 10_000 }).toBe(true);
+      const uri = fs.readFileSync(uriFile, 'utf8');
+      fs.unlinkSync(uriFile);
+      return uri;
+    }
 
-    const dispatchedUri = fs.readFileSync(uriFile, 'utf8').trim();
+    // CI has no Pro license. Only the lookup is simulated so the real plugin receives the stop.
+    if (op === 'stop-run-timer') {
+      const status = new URL(await takeUri()).searchParams;
+      expect(status.get('op')).toBe('ai-status');
+      expect(status.get('vault')).toBe(await page.evaluate(() => window.app.vault.getName()));
+      const requestId = status.get('requestId');
+      expect(requestId).toMatch(/^tco-req-[a-z0-9-]+$/i);
+      const dir = path.join(vaultDir, 'TaskChute', 'Log', 'ai-requests');
+      fs.mkdirSync(dir, { recursive: true });
+      const answer = path.join(dir, `${requestId}.json`);
+      const taskId = 'tc-task-e2e-ai-control';
+      const taskPath = 'TaskChute/Task/AI Control Roundtrip.md';
+      const startedAt = new Date().toISOString();
+      fs.writeFileSync(answer + '.partial', JSON.stringify({
+        schemaVersion: 1, requestId, op: 'ai-status', ok: true, handledAt: startedAt,
+        runs: [{
+          runId: 'ai-run-A', taskId, taskPath, kind: 'task', status: 'running', tabOpen: true, startedAt,
+          name: 'A', host: 'claude', mode: 'headless', endedAt: null, parentRunId: null,
+        }],
+        timers: [{ taskId, path: taskPath, name: 'A', instanceId: 'inst-A', startedAt }],
+      }));
+      fs.renameSync(answer + '.partial', answer);
+    }
+    const dispatchedUri = await takeUri();
+    const request = new URL(dispatchedUri).searchParams;
+    expect(request.get('op')).toBe(op);
     await deliverUriToObsidian(page, dispatchedUri);
 
     // Wait for tco to read the plugin's answer, delete it, and exit.
@@ -131,6 +168,8 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
       reason: 'unlicensed',
     });
     expect(parsed.requestId).toMatch(/^tco-req-/);
+    expect(parsed.requestId).toBe(request.get('requestId'));
+    expect(fs.existsSync(uriFile)).toBe(false);
 
     // Verify tco consumed and deleted the plugin's response file.
     const answerPath = path.join(vaultDir, 'TaskChute', 'Log', 'ai-requests', `${parsed.requestId}.json`);
@@ -140,4 +179,4 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
       child.kill('SIGKILL');
     }
   }
-});
+}

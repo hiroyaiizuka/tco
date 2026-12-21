@@ -386,151 +386,128 @@ describe('tco ai start / stop / close (integration)', () => {
       ]);
     });
 
-    it('--run <runId> --timer: active task run queries ai-status then sends stop-timer with both taskId and runId', async () => {
-      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
-        if (params.op === 'ai-status') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'ai-status',
-            ok: true,
-            runs: [sampleRun({ runId: 'ai-run-live', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
-            timers: [],
-          });
-        } else if (params.op === 'stop-timer') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
-            ok: true,
-            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
-            runs: [sampleRun({ runId: 'ai-run-live', status: 'stopped' })],
-            timers: [{ taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest', instanceId: 'i1', startedAt: '2026-12-14T01:00:00.000Z' }],
-          });
-        }
+    describe('--run <runId> --timer', () => {
+      const task = { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' };
+      const a = sampleRun({ runId: 'ai-run-A' });
+      const b = sampleRun({ runId: 'ai-run-B' });
+      const timer = { ...task, instanceId: 'inst-1', startedAt: '2026-12-14T01:00:03.123Z' };
+      const restarted = { ...timer, startedAt: '2026-12-14T01:02:00.000Z' };
+      const status = { runs: [a], timers: [timer] };
+      const stopped = { task, runs: [{ ...a, status: 'stopped' }], timers: [timer] };
+
+      async function stopA(
+        before: Partial<AiRequestResponse>,
+        after: Partial<AiRequestResponse> | null = stopped,
+      ) {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          const response = params.op === 'ai-status' ? before : after;
+          if (response) await writeAtomicAnswer(logFolder, params.requestId, { op: params.op, ...response });
+        }, { timeoutMs: 50 });
+        const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: a.runId, timer: true }, NOW));
+        const requests = dispatcher.dispatched.map(d => d.params);
+        return { ...run, requests, ops: requests.map(p => p.op) };
+      }
+
+      it('binds the stop to A and the observed timer start while preserving the public op', async () => {
+        const { requests, body, exitCode } = await stopA(status, {
+          ...stopped, timers: [{ ...timer, startedAt: '2026-12-14T10:00:03.123+09:00' }],
+        });
+        expect(requests).toEqual([
+          { vault: 'vault', op: 'ai-status', requestId: 'tco-req-test-1' },
+          {
+            vault: 'vault', op: 'stop-run-timer', requestId: 'tco-req-test-2',
+            taskId: AI_TASK_ID, runId: a.runId, instanceId: timer.instanceId, timerStartedAt: timer.startedAt,
+          },
+        ]);
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({
+          success: true, action: 'ai-stop', op: 'stop-timer', taskId: AI_TASK_ID,
+          runId: a.runId, timer: true, alreadyStopped: false, runs: stopped.runs,
+        });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-live', timer: true }, NOW));
-
-      expect(run.exitCode).toBeUndefined();
-      expect(run.body).toMatchObject({
-        success: true,
-        action: 'ai-stop',
-        op: 'stop-timer',
-        taskId: AI_TASK_ID,
-        runId: 'ai-run-live',
-        timer: true,
-        alreadyStopped: false,
-      });
-      expect(dispatcher.dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
-        ['ai-status', undefined, undefined],
-        ['stop-timer', AI_TASK_ID, 'ai-run-live'],
-      ]);
-    });
-
-    it('--run <runId> --timer: detects run replacement race (run A replaced by run B) and fails with conflict / run_replaced', async () => {
-      const replacedRun = sampleRun({ runId: 'ai-run-B', status: 'stopped', taskId: AI_TASK_ID });
-      const { services } = await createHarness(async ({ params }, logFolder) => {
-        if (params.op === 'ai-status') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'ai-status',
-            ok: true,
-            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
-          });
-        } else if (params.op === 'stop-timer') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
-            ok: true,
-            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
-            runs: [replacedRun],
-            timers: [{ taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest', instanceId: 'i2', startedAt: '2026-12-14T01:01:00.000Z' }],
-          });
-        }
+      it.each([
+        ['duplicate run ID', { runs: [a, { ...a, status: 'stopped' }] }],
+        ['unknown status', { runs: [{ ...a, status: 'unknown' }] }],
+        ['another live run', { runs: [a, b] }],
+        ['pending run on the same path', { runs: [a, { ...b, status: 'starting', taskId: null }] }],
+        ['missing path', { runs: [{ ...a, taskPath: null }] }],
+        ['no timer', { timers: [] }],
+        ['two timers', { timers: [timer, restarted] }],
+        ['different path', { timers: [{ ...timer, path: 'Other.md' }] }],
+        ['different task', { timers: [{ ...timer, taskId: HUMAN_TASK_ID }] }],
+        ['missing task', { timers: [{ ...timer, taskId: null }] }],
+        ['missing instance', { timers: [{ ...timer, instanceId: null }] }],
+        ['blank instance', { timers: [{ ...timer, instanceId: '  ' }] }],
+        ['control character', { timers: [{ ...timer, instanceId: 'i\n1' }] }],
+        ['missing start', { timers: [{ ...timer, startedAt: null }] }],
+        ['missing time zone', { timers: [{ ...timer, startedAt: '2026-12-14T01:00:03' }] }],
+        ['invalid date', { timers: [{ ...timer, startedAt: '2026-02-30T01:00:00Z' }] }],
+        ['invalid CLI exit', { runs: [{ ...a, cliEndedAt: '0' }] }],
+      ] satisfies [string, Partial<AiRequestResponse>][])('rejects %s before any stop', async (_label, change) => {
+        const { ops, body, exitCode } = await stopA({ ...status, ...change });
+        expect(ops).toEqual(['ai-status']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: a.runId });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({
-        success: false,
-        code: 'conflict',
-        reason: 'run_replaced',
-        expectedRunId: 'ai-run-A',
-        runs: [replacedRun],
-      });
-    });
-
-    it('--run <runId> --timer: detects timer instanceId replacement even when stop-timer returns runs: []', async () => {
-      const newTimer = {
-        taskId: AI_TASK_ID,
-        path: 'TaskChute/Task/AI Digest.md',
-        name: 'AI Digest',
-        instanceId: 'inst-2',
-        startedAt: '2026-12-14T01:02:00.000Z',
-      };
-      const { services } = await createHarness(async ({ params }, logFolder) => {
-        if (params.op === 'ai-status') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'ai-status',
-            ok: true,
-            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
-            timers: [{
-              taskId: AI_TASK_ID,
-              path: 'TaskChute/Task/AI Digest.md',
-              name: 'AI Digest',
-              instanceId: 'inst-1',
-              startedAt: '2026-12-14T01:00:00.000Z',
-            }],
-          });
-        } else if (params.op === 'stop-timer') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
-            ok: true,
-            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
-            runs: [],
-            timers: [newTimer],
-          });
-        }
+      it.each([
+        ['B instead of A', { runs: [b] }],
+        ['A and B', { runs: [a, b] }],
+        ['missing run', { runs: [] }],
+        ['wrong run path', { runs: [{ ...a, taskPath: 'Other.md' }] }],
+        ['missing task', { task: undefined }],
+        ['different task', { task: { ...task, taskId: HUMAN_TASK_ID } }],
+        ['different note', { task: { ...task, path: 'Other.md' } }],
+        ['missing timer', { timers: [] }],
+        ['different timer task', { timers: [{ ...timer, taskId: HUMAN_TASK_ID }] }],
+        ['different instance and empty runs', { runs: [], timers: [{ ...timer, instanceId: 'inst-2' }] }],
+        ['same row restarted', { timers: [restarted] }],
+        ['extra timer', { timers: [timer, restarted] }],
+        ['wrong reason', { reason: 'queued' }],
+        ['not_running with B', { reason: 'not_running', runs: [b], timers: [] }],
+        ['not_running with a stopped timer', { reason: 'not_running' }],
+      ] satisfies [string, Partial<AiRequestResponse>][])('does not report success for %s', async (_label, change) => {
+        const answer = { ...stopped, ...change };
+        const { body, exitCode } = await stopA(status, answer);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({
+          success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: a.runId,
+          runs: answer.runs, timers: answer.timers,
+        });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
-
-      expect(run.exitCode).toBe(1);
-      expect(run.body).toMatchObject({
-        success: false,
-        code: 'conflict',
-        reason: 'run_replaced',
-        expectedRunId: 'ai-run-A',
-        runs: [],
-        timers: [newTimer],
-      });
-    });
-
-    it('--run <runId> --timer: returns stopResponse.runs verbatim (never synthesizes stale running matched entry)', async () => {
-      const { services } = await createHarness(async ({ params }, logFolder) => {
-        if (params.op === 'ai-status') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'ai-status',
-            ok: true,
-            runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
-          });
-        } else if (params.op === 'stop-timer') {
-          await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
-            ok: true,
-            reason: 'not_running',
-            task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' },
-            runs: [],
-            timers: [],
-          });
-        }
+      it('returns not_running without synthesizing a stale running entry', async () => {
+        const { body, exitCode } = await stopA(status, { reason: 'not_running', task, runs: [], timers: [] });
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({ success: true, alreadyStopped: true, reason: 'not_running', runs: [], timers: [] });
       });
 
-      const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+      it('explains the plugin upgrade on the legacy unknown_op reply without falling back', async () => {
+        const { ops, body, exitCode } = await stopA(status, {
+          op: 'stop-run-timer', ok: false, reason: 'unknown_op', message: 'Unknown op: stop-run-timer', runs: [],
+        });
+        expect(ops).toEqual(['ai-status', 'stop-run-timer']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({
+          success: false, code: 'invalid_argument', reason: 'unknown_op', error: expect.stringMatching(/update.*TaskChute/i),
+        });
+      });
 
-      expect(run.exitCode).toBeUndefined();
-      expect(run.body).toMatchObject({
-        success: true,
-        alreadyStopped: true,
-        reason: 'not_running',
-        runs: [],
-        timers: [],
+      it('keeps the plugin conflict and does not retry after replacement', async () => {
+        const { ops, body, exitCode } = await stopA(status, {
+          ok: false, reason: 'run_replaced' as AiRequestResponse['reason'], message: 'Target changed.', runs: [b], timers: [restarted],
+        });
+        expect(ops).toEqual(['ai-status', 'stop-run-timer']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', error: 'Target changed.', runs: [b], timers: [restarted] });
+      });
+
+      it.each([null, { ...stopped, op: 'stop-timer' }, { ...stopped, requestId: 'other' }])('does not retry a missing or unrelated reply %#', async answer => {
+        const { ops, body, exitCode } = await stopA(status, answer);
+        expect(ops).toEqual(['ai-status', 'stop-run-timer']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'io_error', ...(answer === null ? { reason: 'timeout' } : {}) });
       });
     });
 
@@ -622,9 +599,9 @@ describe('tco ai start / stop / close (integration)', () => {
             runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
             timers: [goalTimer],
           });
-        } else if (params.op === 'stop-timer') {
+        } else if (params.op === 'stop-run-timer') {
           await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
+            op: 'stop-run-timer',
             ok: true,
             task: goalTask,
             runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
@@ -647,7 +624,7 @@ describe('tco ai start / stop / close (integration)', () => {
       });
       expect(dispatcher.dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
         ['ai-status', undefined, undefined],
-        ['stop-timer', goalTask.taskId, 'ai-run-goal'],
+        ['stop-run-timer', goalTask.taskId, 'ai-run-goal'],
       ]);
     });
 
@@ -675,7 +652,7 @@ describe('tco ai start / stop / close (integration)', () => {
         statusTimers: AiRequestResponse['timers'],
         statusRuns: AiRequestRunInfo[] = [shellRun],
         stopTimers: AiRequestResponse['timers'] = statusTimers,
-        stopRuns: AiRequestRunInfo[] = [],
+        stopRuns: AiRequestRunInfo[] = [shellRun],
       ): Promise<{ run: Awaited<ReturnType<typeof runCommand>>; dispatched: ParsedUri[] }> {
         const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
           if (params.op === 'ai-status') {
@@ -685,9 +662,9 @@ describe('tco ai start / stop / close (integration)', () => {
               runs: statusRuns,
               timers: statusTimers,
             });
-          } else if (params.op === 'stop-timer') {
+          } else if (params.op === 'stop-run-timer') {
             await writeAtomicAnswer(logFolder, params.requestId, {
-              op: 'stop-timer',
+              op: 'stop-run-timer',
               ok: true,
               task: goalTask,
               runs: stopRuns,
@@ -748,7 +725,7 @@ describe('tco ai start / stop / close (integration)', () => {
         const { run, dispatched } = await stopShellRun([olderTimer], [shellRun, other]);
 
         expect(run.body).toMatchObject({ success: true, alreadyStopped: false, timers: [olderTimer] });
-        expect(dispatched.map(d => d.params.op)).toEqual(['ai-status', 'stop-timer']);
+        expect(dispatched.map(d => d.params.op)).toEqual(['ai-status', 'stop-run-timer']);
       });
 
       it('with a timer started before its CLI ended still running, stops it with taskId and runId', async () => {
@@ -766,13 +743,12 @@ describe('tco ai start / stop / close (integration)', () => {
         });
         expect(dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
           ['ai-status', undefined, undefined],
-          ['stop-timer', goalTask.taskId, 'ai-run-shell'],
+          ['stop-run-timer', goalTask.taskId, 'ai-run-shell'],
         ]);
       });
 
       it.each([
         ['started at the same moment its CLI ended', { ...olderTimer, startedAt: '2026-12-14T01:05:00.000Z' }],
-        ['matched by its path alone, with no taskId', { ...olderTimer, taskId: null }],
       ])('with a timer %s, stops it with taskId and runId', async (_label, timer) => {
         const { run, dispatched } = await stopShellRun([timer]);
 
@@ -780,7 +756,7 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(run.body).toMatchObject({ success: true, runId: 'ai-run-shell', alreadyStopped: false, reason: null, timers: [timer] });
         expect(dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
           ['ai-status', undefined, undefined],
-          ['stop-timer', goalTask.taskId, 'ai-run-shell'],
+          ['stop-run-timer', goalTask.taskId, 'ai-run-shell'],
         ]);
       });
 
@@ -792,7 +768,7 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(run.body).toMatchObject({ success: true, runId: 'ai-run-shell', alreadyStopped: false, reason: null, timers: [olderTimer] });
         expect(dispatched.map(d => [d.params.op, d.params.taskId, d.params.runId])).toEqual([
           ['ai-status', undefined, undefined],
-          ['stop-timer', goalTask.taskId, 'ai-run-shell'],
+          ['stop-run-timer', goalTask.taskId, 'ai-run-shell'],
         ]);
       });
 
@@ -820,11 +796,11 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(run.body).toMatchObject({ success: false, reason: 'run_replaced', runs: [shellRun, reopenedRun] });
       });
 
-      it('names the run it was asked to stop when stop-timer lists the reopened session first', async () => {
+      it('rejects a reply that lists the reopened session first', async () => {
         const { run } = await stopShellRun([olderTimer], [shellRun], [olderTimer], [reopenedRun, shellRun]);
 
-        expect(run.exitCode).toBeUndefined();
-        expect(run.body).toMatchObject({ success: true, runId: 'ai-run-shell', runs: [reopenedRun, shellRun] });
+        expect(run.exitCode).toBe(1);
+        expect(run.body).toMatchObject({ success: false, reason: 'run_replaced', runs: [reopenedRun, shellRun] });
       });
 
       it('reports run_replaced when stop-timer also stopped a timer started after its CLI ended', async () => {
@@ -1115,10 +1091,11 @@ describe('tco ai start / stop / close (integration)', () => {
             op: 'ai-status',
             ok: true,
             runs: [sampleRun({ runId: 'ai-run-A', status: 'running', kind: 'task', taskId: AI_TASK_ID })],
+            timers: [{ taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest', instanceId: 'inst-1', startedAt: '2026-12-14T01:00:00.000Z' }],
           }));
         } else {
           stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
+            op: 'stop-run-timer',
             ok: true,
             runs: [sampleRun({ runId: 'ai-run-B', status: 'stopped', taskId: AI_TASK_ID })],
           }));
@@ -1209,7 +1186,7 @@ describe('tco ai start / stop / close (integration)', () => {
           }));
         } else {
           stepFiles.push(await writeAtomicAnswer(logFolder, params.requestId, {
-            op: 'stop-timer',
+            op: 'stop-run-timer',
             ok: true,
             runs: [],
             timers: [null] as unknown as AiRequestResponse['timers'],
