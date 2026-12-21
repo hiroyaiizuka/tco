@@ -49,6 +49,48 @@ describe('tco ask source and retries', () => {
     return { path, itemId, saved };
   }
 
+  describe.each([['LF', '\n'], ['CRLF', '\r\n']])('UTF-8 BOM with %s', (_, eol) => {
+    it.each(['needs_you', 'done', 'canceled'] as const)('returns the same %s item without rewriting it', status => {
+      const { path, itemId } = status === 'needs_you' ? create() : settle(status);
+      const text = readFileSync(path, 'utf8').replace(/\r?\n/g, eol);
+      for (const prefix of ['', '\uFEFF']) {
+        const bytes = Buffer.from(prefix + text);
+        writeFileSync(path, bytes);
+        const result = box.runWithEnv({ TCO_READONLY: '1' }, ...args, '--json');
+        expect(result.status).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({
+          success: true, action: 'ask', itemId, status, changed: false, answer: status === 'done' ? 'CSV' : null,
+        });
+        expect(readFileSync(path)).toEqual(bytes);
+      }
+    });
+
+    it('keeps the project path from a task with a BOM', () => {
+      const original = ['\uFEFF---', `taskId: ${taskId}`, 'project_path: 2026-12-21.md', '---', ''].join(eol);
+      writeFileSync(task, original);
+      writeFileSync(box.path('2026-12-21.md'), '# Project');
+      expect(create().note.project).toBe('2026-12-21.md');
+      expect(readFileSync(task, 'utf8')).toBe(original);
+    });
+
+    it('excludes a project-instructions note with a BOM', () => {
+      const path = box.path('Instructions.md');
+      const original = ['\uFEFF---', 'taskchute_kind: project-instructions', '---', ''].join(eol);
+      writeFileSync(path, original);
+      writeFileSync(task, `---\ntaskId: ${taskId}\nproject_path: Instructions.md\n---\n`);
+      expect(create().note).not.toHaveProperty('project');
+      expect(readFileSync(path, 'utf8')).toBe(original);
+    });
+  });
+
+  it('does not strip a second BOM or expose a malformed question', () => {
+    const { path, saved } = settle('done');
+    const text = '\uFEFF\uFEFF' + saved;
+    writeFileSync(path, text);
+    expect(box.json(...args)).toMatchObject({ status: 1, body: { code: 'io_error' } });
+    expect(readFileSync(path, 'utf8')).toBe(text);
+  });
+
   it('agrees with ai logs on a unique name before returning an answer or creating another item', () => {
     const { path, saved } = settle('done');
     log('task_name: weekly-routine');
