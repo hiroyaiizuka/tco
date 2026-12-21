@@ -75,19 +75,21 @@ tco ai start tc-task-abc12345 --dry-run --json
 tco ai stop tc-task-abc12345 --json
 tco ai stop --run ai-run-001 --json
 
-# AI と TaskChute のタイマーを両方止める（画面の ■ と同じ。op=stop-timer）
+# タスクの計測と AI を止める
 tco ai stop tc-task-abc12345 --timer --json
+# 指定した回とその計測だけを止める（対応版のプラグインが必要）
 tco ai stop --run ai-run-001 --timer --json
 ```
 
 - `--timer` なし（`op=stop-ai`）で `--run <runId>` を指定すると、壁打ちの端末が `running` なら `cliEndedAt` があってもシェルごと止めます。`<taskId>` 指定で残ったシェルが対象から外れるのは、プラグインが CLI の終了を検知した時だけです。検知できていなければ、`<taskId>` でもシェルごと止めることがあります。検知済みでも、同じタスクの新しい回の AI が動いていればその回を止めます。
-- `--timer` を付けると、画面の ■ と同じく計測を止め、連動する AI も止めます（`op=stop-timer`）。
-- `--run <runId> --timer` でも、**同じタスクの新しい回の AI と計測を止めることがあります**。tco は `op=ai-status` で実行を探し、`op=stop-timer` に `taskId` と `runId` を渡します。プラグイン 3.1.10 でも、`stop-timer` は `taskId` でノートを選び、`runId` を照合せずにそのノートの計測をまとめて止めます。
-  - 既に終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `code: "conflict"`・`reason: "not_ai_task"` で exit 1 です。どちらも `stop-timer` は送りません。活動中で `taskId` があり、`cliEndedAt` が `null` か項目が無い時は、会話中でも送ることがあります。
-  - 壁打ちの CLI が終わった後も、シェルが動いている間は `running` です。プラグインは CLI の終了時刻（`cliEndedAt`）までに始まった計測をその時刻で止めますが、処理が遅れたり、失敗したりすることがあります。
-  - `cliEndedAt` を確認する版の tco では、その時刻までに始まった計測が無ければ `alreadyStopped: true` で返ります。新旧の計測が混在する時や、計測があって開始・終了時刻を読めない時は、送信前に `code: "conflict"`・`reason: "run_replaced"` で断ります。古い計測だけが残っている時も送信することがあります。その場合、計測の終了時刻は `stop-timer` で止めた時刻になります。
-  - 古い計測だけが見えても、新しい回の計測が保存されず AI が動いていることがあります。2 つの URI の間に新しい回が始まることもあります。停止後の応答に実行があるのに指定の `runId` が無い場合や、計測の ID を比較できて `ai-status` になかった `instanceId` が返った場合も `run_replaced`（exit 1）です。すでに止めた回は元に戻りません。`runs: []` で計測の ID でも区別できない時などは、入れ替わりを検出できません。
-- 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。プラグイン 3.1.5 の `op=stop-timer` は、`taskId` で最初に見つけたノートのタイマーを止め、渡した `runId` を見ないので、別のノートのタイマーに当たることがあります。
+- `<taskId> --timer` は、画面の ■ と同じくタスクの計測と連動する AI を止めます（`op=stop-timer`）。
+- `--run <runId> --timer` は指定した回とその計測だけを止めます。**見回りには使いません。**
+  - 先に `ai-status` で照会します。実行が終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `conflict`・`not_ai_task` で exit 1 です。どちらも停止要求は送りません。
+  - 壁打ちの CLI が終了してもシェルは `running` のまま残ることがあります。`cliEndedAt` までに始まった計測が残っていなければ終了済みとして扱います。
+  - ノートと計測を一意に確認できた時だけ、`stop-run-timer` に `taskId`、`runId`、`instanceId`、計測の開始時刻 `timerStartedAt` を渡します。成功時の JSON は従来どおり `op: "stop-timer"` です。`--dry-run` は照会の予定だけを示します。
+  - 対象が曖昧な時、照会後に別の回に替わった時、停止結果が指定と合わない時は `conflict`・`run_replaced` で exit 1 です。送信後は一部の処理が済んでいる可能性があります。時間切れも含め、再送せず Obsidian で状態を確かめます。
+  - TaskChute Plus 3.1.3 や 3.1.10 はこの停止要求に未対応です。`unknown_op` が返ったら対応版が必要です。tco はタスク全体や AI だけの停止に切り替えません。
+- 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。
 - `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
 
@@ -203,7 +205,7 @@ tco ai close --run ai-run-001 --json
 4. **残った会話は止めずに確認します。**
    - その回の確かな `runId` があり、終了済みなら閉じてよい時だけ、`tco ai close --run <runId> --json` を使います。`runId` が分からなければ、ログや `taskId` から推測せず本人に任せます。成功したらそこで終わりです。
    - exit 1 で `code: "conflict"`・`reason: "run_active"` なら、URI の応答にある `runs[0].runId` が指定した回と一致し、`runs[0].cliEndedAt` が有効な終了日時かを見ます。`run_active` には `starting`・`running`・`stopping` が含まれます。3.1.9 以前のように項目が無い時、`null`、不正な日時、別の回の応答は終了の証拠になりません。確かめられない時は本人に任せます。
-   - 日時があっても、終わったと分かるのはその回の CLI だけです。本人がシェルで AI を起動し直しても時刻は残ります。残った計測も本人に任せます。[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の `--timer` は `--run` を付けても別の回を止め得るため、見回りでは使いません。
+   - 日時があっても、終わったと分かるのはその回の CLI だけです。本人がシェルで AI を起動し直しても時刻は残ります。残った計測も本人に任せます。[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) は `--run` や `--timer` の有無にかかわらず見回りでは使いません。
 5. `reason: "obsidian_not_running"` なら Obsidian を起動せず見送ります。`reason: "timeout"` なら要求が後で処理されることがあるため、すぐに再送しません。以前の停止要求が `run_replaced` で断られた場合も、すでに停止した可能性があります。`tco list --json` で計測を確認し、停止を再試行せず本人に伝えます。
 
 ---

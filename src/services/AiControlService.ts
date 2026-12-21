@@ -3,7 +3,6 @@ import type { PathService } from './PathService.js';
 import type { TaskMutationService } from './TaskMutationService.js';
 import type { UriDispatchService } from './UriDispatchService.js';
 import {
-  ACTIVE_AI_RUN_STATUSES,
   validateRunId,
   type AiCloseOptions,
   type AiCloseResult,
@@ -14,17 +13,15 @@ import {
 } from './aiControlProtocol.js';
 import {
   attachWarningsToError,
-  buildCliEndedConflict,
-  buildRunReplacedError,
   exchangeAiRequest,
-  expectedTimerInstanceIds,
-  timersAtCliEnd,
+  resolveRunTimer,
+  verifyRunTimerStop,
   withWarnings,
   type ExchangeConfig,
   type RequestExchangeResult,
 } from './aiControlExchange.js';
 import { isAiTask } from '../utils/aiTask.js';
-import { isSafeString, isValidTaskId } from '../utils/security.js';
+import { isSafeString } from '../utils/security.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -150,11 +147,6 @@ export class AiControlService {
     }, warnings);
   }
 
-  /**
-   * Two-step stop for `--run <runId> --timer`: plugin v3.1.3 `op=stop-timer` only
-   * reads `taskId` and stops any single running AI task when `taskId` is omitted.
-   * Query `ai-status` first, verify run & taskId, then pass both `taskId` and `runId`.
-   */
   private async stopRunWithTimer(runId: string): Promise<AiStopResult> {
     const statusExchange = await this.send('ai-status', {});
     const statusResponse = statusExchange.response;
@@ -173,84 +165,42 @@ export class AiControlService {
       }, statusExchange.warnings);
     }
 
-    const matched = statusResponse.runs.find(run => run.runId === runId);
-    if (!matched) {
-      throw attachWarningsToError(
-        new TcoError('not_found', `No run has runId ${runId}.`, {
-          details: { reason: 'run_not_found', requestId: statusResponse.requestId },
-        }),
-        statusExchange.warnings,
-      );
-    }
-    const alreadyStopped = (): AiStopResult => withWarnings({
-      op: 'stop-timer' as const,
-      requestId: statusResponse.requestId,
-      taskId: matched.taskId,
-      runId: matched.runId,
-      timer: true,
-      alreadyStopped: true,
-      reason: 'not_running' as const,
-      runs: [matched],
-      timers: [],
-      handledAt: statusResponse.handledAt,
-    }, statusExchange.warnings);
-    if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) return alreadyStopped();
-
-    const resolvedTaskId = matched.taskId?.trim() ?? '';
-    if (resolvedTaskId === '') {
-      throw attachWarningsToError(
-        new TcoError('conflict', `Run ${runId} has no taskId, so tco cannot stop its timer; omit --timer to stop its AI run, and stop the timer in Obsidian.`, {
-          details: { reason: 'not_ai_task', requestId: statusResponse.requestId },
-        }),
-        statusExchange.warnings,
-      );
-    }
-    if (!isValidTaskId(resolvedTaskId)) {
-      throw attachWarningsToError(
-        new TcoError('io_error', `TaskChute returned an invalid taskId for active run ${runId}.`, {
-          details: { requestId: statusResponse.requestId, runId },
-        }),
-        statusExchange.warnings,
-      );
-    }
-
-    const expectedInstanceIds = expectedTimerInstanceIds(statusResponse, resolvedTaskId, matched);
-    if (typeof matched.cliEndedAt === 'string') {
-      const atCliEnd = timersAtCliEnd(statusResponse, resolvedTaskId, matched, matched.cliEndedAt);
-      if (atCliEnd.kind === 'none') return alreadyStopped();
-      if (atCliEnd.kind !== 'left') {
-        throw attachWarningsToError(
-          buildCliEndedConflict(statusResponse, matched, resolvedTaskId, matched.cliEndedAt, atCliEnd),
-          statusExchange.warnings,
-        );
-      }
-    }
-    let stopExchange: RequestExchangeResult;
+    const warnings = [...statusExchange.warnings];
     try {
-      stopExchange = await this.send('stop-timer', { taskId: resolvedTaskId, runId: matched.runId });
+      const { run, target } = resolveRunTimer(statusResponse, runId);
+      if (!target) {
+        return withWarnings({
+          op: 'stop-timer' as const,
+          requestId: statusResponse.requestId,
+          taskId: run.taskId,
+          runId,
+          timer: true,
+          alreadyStopped: true,
+          reason: 'not_running' as const,
+          runs: [run],
+          timers: [],
+          handledAt: statusResponse.handledAt,
+        }, warnings);
+      }
+
+      const { response: stopResponse, warnings: stopWarnings } = await this.send('stop-run-timer', target);
+      warnings.push(...stopWarnings);
+      verifyRunTimerStop(stopResponse, target, run.taskPath);
+      return withWarnings({
+        op: 'stop-timer' as const,
+        requestId: stopResponse.requestId,
+        taskId: target.taskId,
+        runId,
+        timer: true,
+        alreadyStopped: stopResponse.reason === 'not_running',
+        reason: stopResponse.reason ?? null,
+        runs: stopResponse.runs,
+        timers: stopResponse.timers ?? [],
+        handledAt: stopResponse.handledAt,
+      }, warnings);
     } catch (err) {
-      throw attachWarningsToError(err, statusExchange.warnings, { prepend: true });
+      throw attachWarningsToError(err, warnings, { prepend: true });
     }
-
-    const allWarnings = [...statusExchange.warnings, ...stopExchange.warnings];
-    const stopResponse = stopExchange.response;
-    const replacedError = buildRunReplacedError(runId, resolvedTaskId, expectedInstanceIds, stopResponse);
-    if (replacedError !== null) {
-      throw attachWarningsToError(replacedError, allWarnings);
-    }
-
-    return withWarnings({
-      op: 'stop-timer' as const,
-      requestId: stopResponse.requestId,
-      taskId: stopResponse.task?.taskId ?? resolvedTaskId,
-      runId: matched.runId,
-      timer: true,
-      alreadyStopped: stopResponse.reason === 'not_running',
-      reason: stopResponse.reason ?? null,
-      runs: stopResponse.runs,
-      timers: stopResponse.timers ?? [],
-      handledAt: stopResponse.handledAt,
-    }, allWarnings);
   }
 
   private send(op: string, params: Record<string, string | undefined>): Promise<RequestExchangeResult> {

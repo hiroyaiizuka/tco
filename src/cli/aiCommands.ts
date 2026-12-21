@@ -102,7 +102,7 @@ export function registerAiCommands(
     .description('Stop a running AI task in Obsidian (AI process only by default; pass --timer to also stop the TaskChute timer)')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
     .option('--run <runId>', 'Specific AI runId to stop (mutually exclusive with <taskId>)')
-    .option('--timer', 'Also stop the TaskChute timer (as pressing ■ in Obsidian)', false);
+    .option('--timer', 'Also stop the TaskChute timer (--run requires a plugin that supports stop-run-timer)', false);
   aiStop.action(async (taskId: string | undefined, cmdOpts: { run?: string; timer: boolean }) => {
     await withWritingServices(program, async (services, { json }) => {
       await aiStopCommand(services, taskId, { json, ...cmdOpts, help: aiStop.helpInformation() });

@@ -69,13 +69,15 @@ test('tco ai start round-trips URI -> plugin ai-requests/<requestId>.json -> con
   await checkUnlicensed(page, vaultDir, tco.home, testInfo, ['start', taskId], 'start-ai');
 });
 
-test('3.1.3 refuses the scoped stop without a fallback after a simulated ai-status', async ({ obsidian, tco }, testInfo) => {
+test('3.1.3 refuses ai-status and, after a simulated lookup, the scoped stop without a fallback', async ({ obsidian, tco }, testInfo) => {
   test.skip(process.platform !== 'linux', 'Uses Linux pgrep/xdg-open shim');
-  await checkUnlicensed(obsidian.page, obsidian.vaultDir, tco.home, testInfo, ['stop', '--run', 'ai-run-A', '--timer'], 'stop-run-timer');
+  const args = ['stop', '--run', 'ai-run-A', '--timer'];
+  await checkUnlicensed(obsidian.page, obsidian.vaultDir, tco.home, testInfo, args, 'ai-status');
+  await checkUnlicensed(obsidian.page, obsidian.vaultDir, tco.home, testInfo, args, 'stop-run-timer');
 });
 
 async function checkUnlicensed(
-  page: Page, vaultDir: string, home: string, testInfo: TestInfo, args: string[], op: string,
+  page: Page, vaultDir: string, home: string, testInfo: TestInfo, args: string[], op: 'start-ai' | 'ai-status' | 'stop-run-timer',
 ): Promise<void> {
   // Stub pgrep and xdg-open in an isolated temp bin/ and restrict PATH strictly to binDir
   // so tco can never fall back to the host OS xdg-open or pgrep.

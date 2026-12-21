@@ -515,7 +515,7 @@ describe('tco ai start / stop / close (integration)', () => {
 
       it('keeps the plugin conflict and does not retry after replacement', async () => {
         const { ops, body, exitCode } = await stopA(status, {
-          ok: false, reason: 'run_replaced' as AiRequestResponse['reason'], message: 'Target changed.', runs: [b], timers: [restarted],
+          ok: false, reason: 'run_replaced', message: 'Target changed.', runs: [b], timers: [restarted],
         });
         expect(ops).toEqual(['ai-status', 'stop-run-timer']);
         expect(exitCode).toBe(1);

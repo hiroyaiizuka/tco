@@ -16,6 +16,7 @@ export type AiRequestReason =
   'task_not_found' |
   'not_ai_task' |
   'run_not_found' |
+  'run_replaced' |
   'already_running' |
   'queued' |
   'not_running' |
@@ -56,6 +57,13 @@ export interface AiRequestTimerInfo {
   instanceId: string | null;
   startedAt: string | null;
 }
+
+export type RunTimerTarget = {
+  taskId: string;
+  runId: string;
+  instanceId: string;
+  timerStartedAt: string;
+};
 
 export interface AiRequestResponse {
   schemaVersion: number;
@@ -261,6 +269,7 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
     case 'ai_disabled':
     case 'not_desktop':
     case 'ai_unavailable':
+    case 'run_replaced':
     case 'run_active':
     case 'start_failed':
     case 'stop_failed':
@@ -273,6 +282,9 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
 }
 
 function messageForFailure(response: AiRequestResponse): string {
+  if (response.op === 'stop-run-timer' && response.reason === 'unknown_op') {
+    return 'Update TaskChute to a version that supports stop-run-timer to stop a specific run and its timer.';
+  }
   switch (response.reason) {
     case 'unlicensed':
       return 'TaskChute Plus Pro license is not active in Obsidian; controlling AI tasks requires Pro.';
@@ -285,11 +297,12 @@ function messageForFailure(response: AiRequestResponse): string {
   }
 }
 
-export function mapPluginFailureToError(response: AiRequestResponse): TcoError {
+export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);
   const details: Record<string, unknown> = {
     reason: response.reason ?? 'internal_error',
     requestId: response.requestId,
+    ...(response.reason === 'run_replaced' ? { expectedRunId, timers: response.timers ?? [] } : {}),
     ...(response.candidates ? { candidates: response.candidates } : {}),
     ...(response.runs.length > 0 ? { runs: response.runs } : {}),
   };
