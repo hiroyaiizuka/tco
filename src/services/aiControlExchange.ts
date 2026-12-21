@@ -94,7 +94,18 @@ function instanceIdsOf(matching: readonly AiRequestTimerInfo[]): ReadonlySet<str
 export type CliEndedTimers =
   | { kind: 'none' } |
   { kind: 'left' } |
-  { kind: 'newer' | 'unreadableEnd' | 'unreadableStart'; timers: AiRequestTimerInfo[] };
+  { kind: 'newer' | 'otherRun' | 'unreadableEnd' | 'unreadableStart'; timers: AiRequestTimerInfo[] };
+
+function activeRunsOfTask(
+  statusResponse: AiRequestResponse,
+  resolvedTaskId: string,
+  matched: AiRequestRunInfo,
+): AiRequestRunInfo[] {
+  return statusResponse.runs.filter(
+    run => ACTIVE_AI_RUN_STATUSES.has(run.status) &&
+      (run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath)),
+  );
+}
 
 /**
  * Sort the task's timers in step-1 `ai-status` around a goal session's `cliEndedAt` (plugin
@@ -116,10 +127,15 @@ export function timersAtCliEnd(
   const left = timers.filter((_, i) => startedAt[i] <= endedAt);
   if (left.length === 0) return { kind: 'none' };
   if (left.length < timers.length) return { kind: 'newer', timers };
+  const otherRun = activeRunsOfTask(statusResponse, resolvedTaskId, matched).some(
+    run => run.runId !== matched.runId &&
+      (typeof run.cliEndedAt !== 'string' || Number.isNaN(Date.parse(run.cliEndedAt))),
+  );
+  if (otherRun) return { kind: 'otherRun', timers };
   return { kind: 'left' };
 }
 
-/** Refuse before `stop-timer` when it would also stop a timer that is not this run's to stop. */
+/** The plugin's task-wide `stop-timer` can stop another run even if its timer was never saved. */
 export function buildCliEndedConflict(
   statusResponse: AiRequestResponse,
   matched: AiRequestRunInfo,
@@ -129,6 +145,7 @@ export function buildCliEndedConflict(
 ): TcoError {
   const why = {
     newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
+    otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${resolvedTaskId}), so nothing was stopped. Try again after the other run ends.`,
     unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${resolvedTaskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`,
     unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${resolvedTaskId}) it left, and nothing was stopped. Stop the timer in Obsidian.`,
   }[conflict.kind];
@@ -137,10 +154,7 @@ export function buildCliEndedConflict(
       reason: 'run_replaced',
       expectedRunId: matched.runId,
       requestId: statusResponse.requestId,
-      runs: statusResponse.runs.filter(
-        run => ACTIVE_AI_RUN_STATUSES.has(run.status) &&
-          (run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath)),
-      ),
+      runs: activeRunsOfTask(statusResponse, resolvedTaskId, matched),
       timers: conflict.timers,
     },
   });
