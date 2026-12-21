@@ -68,7 +68,7 @@ tco ai start tc-task-abc12345 --dry-run --json
 
 起動中の Obsidian へ停止リクエストを送り、AI タスクを止めます。`<taskId>` と `--run <runId>` のどちらか一方のみ指定します（両方省略・両方同時は `code: "invalid_argument"` で exit 1）。
 
-**本人が端末を使っている時や、使用中か分からない時は `tco ai stop --run <runId>` を打ちません。** `--timer` なしでも、壁打ちの CLI が終わった後にその端末で作業を続けていると、シェルごと止めてしまいます。
+**本人が端末を使っている時や、使用中か分からない時は、どの指定でも `tco ai stop` を打ちません。** `<taskId>` と `--run <runId>` のどちらでも、`--timer` の有無にかかわらず、本人の作業を止める恐れがあります。
 
 ```bash
 # タスクまたは実行を指定して止める（op=stop-ai）
@@ -80,7 +80,7 @@ tco ai stop tc-task-abc12345 --timer --json
 tco ai stop --run ai-run-001 --timer --json
 ```
 
-- `--timer` なし（`op=stop-ai`）の `--run <runId>` は、その実行を止めます。壁打ちの端末が `running` なら、`cliEndedAt` があってもシェルを止めます。`<taskId>` を指定すると、CLI 終了後に残ったシェルは止めず、同じタスクの新しい回の AI が動いていればその回を止めます。
+- `--timer` なし（`op=stop-ai`）で `--run <runId>` を指定すると、壁打ちの端末が `running` なら `cliEndedAt` があってもシェルごと止めます。`<taskId>` 指定で残ったシェルが対象から外れるのは、プラグインが CLI の終了を検知した時だけです。検知できていなければ、`<taskId>` でもシェルごと止めることがあります。検知済みでも、同じタスクの新しい回の AI が動いていればその回を止めます。
 - `--timer` を付けると、画面の ■ と同じく計測を止め、連動する AI も止めます（`op=stop-timer`）。
 - `--run <runId> --timer` でも、**同じタスクの新しい回の AI と計測を止めることがあります**。tco は `op=ai-status` で実行を探し、`op=stop-timer` に `taskId` と `runId` を渡します。プラグイン 3.1.10 でも、`stop-timer` は `taskId` でノートを選び、`runId` を照合せずにそのノートの計測をまとめて止めます。
   - 既に終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `code: "conflict"`・`reason: "not_ai_task"` で exit 1 です。どちらも `stop-timer` は送りません。活動中で `taskId` があり、`cliEndedAt` が `null` か項目が無い時は、会話中でも送ることがあります。
