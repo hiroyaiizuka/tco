@@ -159,12 +159,14 @@ export function verifyRunTimerStop(response: AiRequestResponse, target: RunTimer
   const matchesRun = runs.length === 1 && run.runId === target.runId &&
     run.taskId === target.taskId && run.taskPath === path;
   const ended = matchesRun && (FINISHED_STATUSES.has(run.status) || cliHasEnded(run));
+  const timerStartedAt = instant(target.timerStartedAt);
   if (reason === 'not_running') {
     if ((!task || matchesTask) && (runs.length === 0 || ended) && timers.length === 0) return;
   } else if (reason === undefined && matchesTask && (ended || (matchesRun && run.status === 'stopping')) &&
     timers.length === 1 &&
     timer.taskId === target.taskId && timer.path === path && timer.instanceId === target.instanceId &&
-    instant(timer.startedAt) === instant(target.timerStartedAt)) {
+    instant(timer.startedAt) === timerStartedAt &&
+    (run.cliEndedAt == null || timerStartedAt <= instant(run.cliEndedAt))) {
     return;
   }
   throw replaced(response, target.runId, `TaskChute did not confirm the requested run ${target.runId} and timer. Check the result in Obsidian.`);
