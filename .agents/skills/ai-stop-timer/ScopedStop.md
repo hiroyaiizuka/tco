@@ -46,6 +46,7 @@
 - `beforeAck-ledger.log` の lostAck はシェル終了後と再読み込み後に log=failed、done、succeeded、終了コードなし、log-unavailable となる。
 - `beforeReady-ledger.log` はログ作成と書き込み失敗のそれぞれで、一覧準備の前後にシェル終了またはブローカー不在を通知する8通りの対照。中間版は一覧準備前に検索してしまい、作成済みのログでも準備後と次の再読で log=failed が残る。ブローカー不在なら台帳の状態は interrupted になる。
 - `fixed-ledger.log` は同じ run_id のログを検索し log=saved、done、failed、終了コード7、警告なしを要求する。保存確認済みなら検索しない。別回の同名ログだけ、書き込み失敗、検索例外では log=failed と警告を要求する。どのケースもログの件数と内容を保つ。
+- 修正版の8通りでは、一覧準備後に A の検索を保留して同じタスクの B を管理器へ登録する。A は saving の間は未完了、完了通知は検索後に1回。B は検索中、終了後、管理器を再生成して接続した後も running でログと終了時刻がない。tco では A の確定後に newRunId が B になる。ブローカー不在でログもない場合は log-unavailable と may-still-run が残る。後続のない保存応答消失も別に調べる。
 
 CLI 終了は開始4秒後、復元直後のブローカー不在は5秒後、シェル終了は65秒後とする。準備前は Obsidian 側だけファイルを未発見にして、`onLayoutReady` を保留する。修正版は `RunLedger.whenVaultListed` が解決してから `findRunLog` を呼ぶ。実機でこの通知順になるかは未確認。この検査は台帳モデルの WriteLog の内側にある保存応答を扱う。モデルの探索数には含めない。接続、終了マーカー、シェル終了が同一処理内で続く場合の通知順も検査しない。
 

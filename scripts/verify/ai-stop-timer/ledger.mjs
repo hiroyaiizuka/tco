@@ -229,4 +229,4 @@ if (mode === 'legacy' || fixed) {
   for (const [test, steps] of Object.entries(cases)) await exercise(test, steps);
   console.log('verified', mode, Object.keys(cases).length);
 }
-if (mode !== 'legacy') await checkReload({ source, plugin, fixture, mode, id, taskId });
+if (mode !== 'legacy') await checkReload({ source, plugin, fixture, mode, id, taskId, next });
