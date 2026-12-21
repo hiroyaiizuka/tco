@@ -21,7 +21,7 @@
 | Resolve、Inspect、Claim | `parseAiRequest` → `stopRunTimer`。ノートと回を照合し、`inspectTimers` の前後で対応を確かめて pendingTimerStopRunId を置く。タスク全体への停止予約とは区別する。 |
 | PrepareView、Select、Commit | `aiRequestHost.inView` は背景画面の準備を待つ。`TaskChuteView.stopRunTimerForRequest` は画面と開始時刻を確認。`RunningTasksService.completeTimerIf` の書き込み中にも保有者は変わる。照合が崩れれば同じキュー内で元の一覧に戻す。 |
 | Exit、ReserveStart、StartB、SaveB | CLI 終了で holdsTask から外れ、次の開始予約と登録、B の同日保存が別に進む。保存は直列。B が表示される前に保存される場合もある。 |
-| PriorEnd、RetireA、RecordEnd、SaveDay | 照会前の終了済み行は環境が取り除く。照会後、予約前の CLI 終了は `watchSessionTaskEnds` が拾う。`TaskChuteView.stopTaskTimersForRequest` → `TaskExecutionService.stopInstance` の通常経路で行を削除し、終了時刻でログを書き、`saveRunningTasksState` が画面の日の一覧を保存する。再読は監視完了まで待つ。 |
+| PriorEnd、RetireA、RecordEnd、SaveDay | 照会前の終了済み行は環境が取り除く。照会後、予約前の CLI の自然終了を `watchSessionTaskEnds` が検知する。`TaskChuteView.stopTaskTimersForRequest` → `TaskExecutionService.stopInstance` の `cli-ended` 経路では、開始時刻も照合して対象の計測だけを削除し、CLI の終了時刻で完了ログを記録する。同日の一覧は再保存しない。モデルの `SaveDay` は同日に保存済みの後続の計測を保持する契約を表し、`replaceDay` は旧版が画面上の一覧で上書きする動作を再現する。監視完了後に保存内容を再読する。 |
 | Inherit | 行と開始時刻を保ったまま、送信前の交代、削除書き込み中の交代、再試行中の開始予約を区別する。書き込み中は同じ保存キューで元の行を戻すところまでを Commit または RetryCommit として検査する。 |
 | FailIO、Retry、RetryCommit | `sessionTaskEnd` が予約中の回を見送ったとき、削除失敗なら `stopRunTimer` の finally が同じ計測を再照合する。1回の一時障害で他の開始がなければ A の終了を記録し、要求自体はエラーのまま返す。 |
 | SaveLog、FinalInspect、MissingHandle | `TaskExecutionService.stopInstance` の timer-removed は完了行のコピーを strict で保存。最後の `inspectTimers` から `AiTaskManager.stopRun` と handle.stop まで同期。自然終了ならシェルに停止を送らない。 |
