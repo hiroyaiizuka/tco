@@ -465,6 +465,11 @@ describe('tco ai start / stop / close (integration)', () => {
         ['same row restarted', { timers: [restarted] }],
         ['extra timer', { timers: [timer, restarted] }],
         ['wrong reason', { reason: 'queued' }],
+        ['starting A', { runs: [{ ...a, status: 'starting' }] }],
+        ['running A', { runs: [a] }],
+        ['running A with a malformed CLI end', { runs: [{ ...a, cliEndedAt: '0' }] }],
+        ['not_running with running A', { reason: 'not_running', runs: [a], timers: [] }],
+        ['not_running with stopping A', { reason: 'not_running', runs: [{ ...a, status: 'stopping' }], timers: [] }],
         ['not_running with B', { reason: 'not_running', runs: [b], timers: [] }],
         ['not_running with a stopped timer', { reason: 'not_running' }],
       ] satisfies [string, Partial<AiRequestResponse>][])('does not report success for %s', async (_label, change) => {
@@ -475,6 +480,20 @@ describe('tco ai start / stop / close (integration)', () => {
           success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: a.runId,
           runs: answer.runs, timers: answer.timers,
         });
+      });
+
+      it('accepts a confirmed stop while the process is stopping', async () => {
+        const runs = [{ ...a, status: 'stopping' }];
+        const { body, exitCode } = await stopA(status, { ...stopped, runs });
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({ success: true, alreadyStopped: false, runs });
+      });
+
+      it('accepts not_running for a shell whose CLI ended', async () => {
+        const runs = [{ ...a, cliEndedAt: '2026-12-14T01:01:00.000Z' }];
+        const { body, exitCode } = await stopA(status, { task, reason: 'not_running', runs, timers: [] });
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({ success: true, alreadyStopped: true, runs });
       });
 
       it('returns not_running without synthesizing a stale running entry', async () => {
@@ -604,7 +623,7 @@ describe('tco ai start / stop / close (integration)', () => {
             op: 'stop-run-timer',
             ok: true,
             task: goalTask,
-            runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'running', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
+            runs: [sampleRun({ runId: 'ai-run-goal', kind, status: 'stopping', taskId: goalTask.taskId, taskPath: goalTask.path, cliEndedAt: null })],
             timers: [goalTimer],
           });
         }
@@ -747,9 +766,8 @@ describe('tco ai start / stop / close (integration)', () => {
         ]);
       });
 
-      it.each([
-        ['started at the same moment its CLI ended', { ...olderTimer, startedAt: '2026-12-14T01:05:00.000Z' }],
-      ])('with a timer %s, stops it with taskId and runId', async (_label, timer) => {
+      it('stops a timer started at the same moment its CLI ended', async () => {
+        const timer = { ...olderTimer, startedAt: '2026-12-14T01:05:00.000Z' };
         const { run, dispatched } = await stopShellRun([timer]);
 
         expect(run.exitCode).toBeUndefined();
@@ -803,7 +821,7 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(run.body).toMatchObject({ success: false, reason: 'run_replaced', runs: [reopenedRun, shellRun] });
       });
 
-      it('reports run_replaced when stop-timer also stopped a timer started after its CLI ended', async () => {
+      it('reports run_replaced when the reply includes a timer started after its CLI ended', async () => {
         const { run } = await stopShellRun([olderTimer], [shellRun], [olderTimer, newerTimer]);
 
         expect(run.exitCode).toBe(1);
@@ -1147,7 +1165,7 @@ describe('tco ai start / stop / close (integration)', () => {
       expect(stderrText).toContain('Warning: Failed to delete response file');
     });
 
-    it('rejects timers: [null] in ai-status and stop-timer with io_error and propagates delete warnings (JSON & stderr)', async () => {
+    it('rejects timers: [null] in ai-status and stop-run-timer with io_error and propagates delete warnings (JSON & stderr)', async () => {
       // Case A: corrupted timers in step 1 (ai-status)
       let step1File = '';
       const h1 = await createHarness(async ({ params }, logFolder) => {
