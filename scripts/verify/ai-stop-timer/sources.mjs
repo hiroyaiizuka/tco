@@ -31,15 +31,21 @@ function evaluate(file, code, imports) {
   return exports;
 }
 
-export function control(disable = false) {
+export function control(fault) {
   const modules = new Map();
   function load(file) {
     if (modules.has(file)) return modules.get(file);
     let code = source(file);
-    if (disable && file === 'src/services/AiControlService.ts') {
-      const branch = 'if (!ACTIVE_AI_RUN_STATUSES.has(matched.status)) return alreadyStopped();';
-      assert.ok(code.includes(branch));
-      code = code.replace(branch, 'return alreadyStopped();');
+    if (file === 'src/services/AiControlService.ts') {
+      const mutation = {
+        disable: ['if (!ACTIVE_AI_RUN_STATUSES.has(matched.status))', 'if (true)'],
+        bypass: ["if (typeof matched.cliEndedAt === 'string')", 'if (false)'],
+        ignore: ['if (replacedError !== null)', 'if (false)'],
+      }[fault];
+      if (mutation) {
+        assert.ok(code.includes(mutation[0]));
+        code = code.replace(...mutation);
+      }
     }
     const result = evaluate(file, code, id => id.startsWith('.')
       ? load(join(dirname(file), id.replace(/\.js$/, '.ts'))) : require(id));

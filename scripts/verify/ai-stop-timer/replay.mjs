@@ -19,12 +19,13 @@ async function replay(test, fault) {
   const steps = [], calls = [], stopped = [], done = [], logs = [], selected = [];
   const a = row('A'), b = row('B');
   const background = test === 'background' || test === 'blind';
-  const visible = background ? [] : [a];
+  const visible = background || test === 'timerOnly' ? [] : [a];
   const saved = new Map([['iA', record(a)]]);
   const read = () => [...saved.values()];
   const running = { async loadAll() {
     const rows = read();
     steps.push(['offScreen read', rows.map(t => t.instanceId)]);
+    await Promise.resolve();
     if (test === 'late') replace('hidden');
     return rows;
   } };
@@ -32,9 +33,15 @@ async function replay(test, fault) {
   const manager = Object.assign(new AiTaskManager(), {
     runs: new Map(), pendingStarts: new Map(), preparedStartReservations: new Map(), notifyChange: noop,
   });
+  for (const method of ['requestStopForTask', 'stopRun']) {
+    manager[method] = (...args) => {
+      steps.push([method, args[0]]);
+      return AiTaskManager.prototype[method].apply(manager, args);
+    };
+  }
   function add(id) {
     const record = {
-      id, host: 'codex', mode: 'terminal', endsWithProcess: true, status: 'running', taskName: task.name,
+      id, instanceId: 'i' + id, host: 'codex', mode: 'terminal', endsWithProcess: true, status: 'running', taskName: task.name,
       taskPath: task.path, taskId: task.taskId, startedAt: time(id).getTime(),
     };
     manager.runs.set(id, { record, handle: { stop() {
@@ -54,7 +61,7 @@ async function replay(test, fault) {
     if (where === 'visible') visible.push(b);
     steps.push(['start B', where]);
   }
-  if (test === 'ended') endA();
+  if (['ended', 'timerOnly', 'noTimerB'].includes(test)) endA();
   if (test === 'newer') replace('visible');
   if (test === 'otherRun') replace('absent');
 
@@ -72,6 +79,7 @@ async function replay(test, fault) {
       assert.equal(state, 'done');
       done.push(instanceId);
       assert.ok(saved.delete(instanceId));
+      await Promise.resolve();
       if (instanceId === 'iA' && ['visible', 'hidden', 'absent'].includes(test)) replace(test);
     },
     executionLogService: { saveTaskLog: inst => logs.push(inst.instanceId) },
@@ -87,10 +95,15 @@ async function replay(test, fault) {
       return inst;
     },
     reloadTasksAndRestore: () => steps.push('background'),
+    stopTaskTimersForRequest(...args) {
+      steps.push(['onScreen', visible.map(t => t.instanceId)]);
+      return TaskChuteView.prototype.stopTaskTimersForRequest.apply(this, args);
+    },
   });
   const host = createAiRequestHost(plugin, {
     getViews: () => [view],
     createBackgroundView: async () => {
+      await Promise.resolve();
       if (test === 'blind') {
         endA();
         saved.delete('iA');
@@ -109,6 +122,12 @@ async function replay(test, fault) {
     async loadRunningTimers() {
       const rows = read();
       steps.push([['status', 'before', 'after'][reads++], rows.map(t => t.instanceId)]);
+      await Promise.resolve();
+      if (reads === 1 && test === 'timerOnly') {
+        saved.set('iB', record(b));
+        visible.push(b);
+        steps.push('save iB before run registration');
+      }
       if (reads === 2 && test === 'beforeRuns') replace('visible');
       return rows;
     },
@@ -135,12 +154,16 @@ async function replay(test, fault) {
           replace('visible');
         }
         if (test === 'both') replace('visible');
+        if (test === 'noTimerB') {
+          add('B');
+          steps.push(['start B', 'absent']);
+        }
       } else {
         reply = [response.runs.map(r => r.runId), response.timers.map(t => t.instanceId)];
       }
     },
   };
-  const Service = control(fault === 'disable');
+  const Service = control(fault);
   const service = new Service(vault, { getLogDataPath: () => 'Log' }, null, dispatch);
   let result;
   try {
@@ -156,6 +179,7 @@ async function replay(test, fault) {
   assert.deepEqual(logs, done);
   assert.equal(steps.includes('background'), background);
   assert.ok(steps.filter(s => s[0] === 'handle.stop').every(s => s[2] === 'stopping'));
+  if (fault !== 'mute') assert.deepEqual(steps.filter(s => s[0] === 'stopRun').map(s => s[1]), stopped);
   return { calls, done, stopped, reply, left: observation.left, result };
 }
 
@@ -174,21 +198,25 @@ const cases = {
   otherRun: expected([], [], undefined, [], warning, ia),
   replace: expected(['iB'], B, B, ['iB'], warning),
   both: expected(both, B, B, both, warning),
+  noTimerB: expected(ia, B, B, ia, warning),
+  timerOnly: expected(['iB', 'iA'], [], [], both, warning),
   beforeRuns: expected(both, B, B, ia, warning),
   absent: expected(ia, B, A, ia, ok),
   visible: expected(both, B, A, ia, ok),
   hidden: expected(both, ['B', 'B'], A, ia, ok),
   late: expected(ia, A, A, ia, 'stop_failed', ['iB']),
 };
-const verify = async (name, fault) => assert.deepEqual(await replay(name, fault), cases[name], name);
+const verify = async name => assert.deepEqual(await replay(name), cases[name], name);
 await verify('normal');
-for (const [fault, broken] of [
-  ['disable', expected([], [], undefined, [], 'not_running', ia)],
-  ['mute', expected(ia, [], A, ia, ok)],
+for (const [name, fault, broken] of [
+  ['normal', 'disable', expected([], [], undefined, [], 'not_running', ia)],
+  ['normal', 'mute', expected(ia, [], A, ia, ok)],
+  ['otherRun', 'bypass', cases.noTimerB],
+  ['replace', 'ignore', expected(['iB'], B, B, ['iB'], ok)],
 ]) {
-  const actual = await replay('normal', fault);
+  const actual = await replay(name, fault);
   assert.deepEqual(actual, broken);
-  assert.throws(() => assert.deepEqual(actual, cases.normal), assert.AssertionError);
+  assert.throws(() => assert.deepEqual(actual, cases[name]), assert.AssertionError);
   console.log('caught', fault);
 }
 for (const name of Object.keys(cases)) await verify(name);

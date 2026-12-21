@@ -16,6 +16,17 @@ const jobs = [
   ['guard', all],
   ['current', 'StopA RejectConflict'],
 ];
+const traces = {
+  StopA: 'Initial ReadStatusTimers ReadStatusRuns Send',
+  RejectConflict: 'Initial EndA StartB ReadStatusTimers ReadStatusRuns Send',
+  ProtectTimer: 'Initial EndA ReadStatusTimers SaveB ReadStatusRuns Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance',
+  ProtectRun: 'Initial EndA ReadStatusTimers ReadStatusRuns StartB Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance RemoveRecord RequestStop',
+};
+// Order-independent hashes of all states, checked against both engines at e390081.
+const snapshots = {
+  current: [5461, 3765, '83b6e893359a47624ccace0b3ac3e0601a610658ef62172353162c7c58cdfe76'],
+  guard: [4214, 2692, 'd9b9b4145790b78a2e7e4e00590783a96640fc7606ebe8f7e089ece2208c606a'],
+};
 
 function states(text) {
   return text.split(/^State \d+:.*$/m).slice(1).map(block => {
@@ -40,9 +51,11 @@ function verdict(code, log, finding) {
   } else {
     assert.deepEqual(errors, ['Error: Invariant ' + finding + ' is violated.', 'Error: The behavior up to this point is:']);
     const trace = states(log);
+    const actions = [...log.matchAll(/^State \d+: <(\w+)/gm)].map(m => m[1]);
+    assert.equal(actions.length, trace.length);
+    assert.equal(actions.join(' '), traces[finding]);
     const last = trace.at(-1);
     assert.equal(trace[0].pc, '"statusTimers"');
-    assert.ok(trace.length > 2);
     if (finding === 'StopA') {
       assert.equal(last.owner, '"A"');
       assert.equal(last.result, '"not_running"');
@@ -69,7 +82,7 @@ function verdict(code, log, finding) {
 }
 
 const tuple = ids => '<<' + ids.map(id => JSON.stringify(id)).join(',') + '>>';
-const set = ids => '{' + ids.map(id => JSON.stringify(id)).join(',') + '}';
+const set = ids => '{' + [...ids].sort().map(id => JSON.stringify(id)).join(',') + '}';
 function matchReplay(graph) {
   const cases = new Set();
   for (const line of read(join(out, 'replay.log')).split('\n').filter(l => l.startsWith('{'))) {
@@ -79,6 +92,7 @@ function matchReplay(graph) {
     const expected = {
       pc: '"end"', statusRun: JSON.stringify(row.statusRun), statusTimers: snapshot('status'),
       sent: row.reply ? tuple(['tc-task-demo', 'A']) : '<<>>', before: snapshot('before'),
+      onScreen: snapshot('onScreen'), offScreen: set(row.steps.filter(s => s[0] === 'hydrate').map(s => s[1])),
       runsBefore: JSON.stringify(row.reply?.[0][0] ?? '-'), reply: set(row.reply?.[1] ?? []),
       after: snapshot('after'), done: set(row.done), requests: tuple(row.stopped),
       result: JSON.stringify(row.result), saved: set(row.left),
@@ -88,44 +102,42 @@ function matchReplay(graph) {
       row.test + ' missing ' + JSON.stringify(expected));
     cases.add(row.test);
   }
-  assert.equal(cases.size, 13);
+  assert.deepEqual(cases, new Set([
+    'normal', 'background', 'blind', 'ended', 'newer', 'otherRun', 'replace', 'both',
+    'noTimerB', 'timerOnly', 'beforeRuns', 'absent', 'visible', 'hidden', 'late',
+  ]));
   console.log('matched', [...cases].join(' '));
 }
 
-function run(engine, mode, invariants, finding) {
-  const name = [engine, mode, finding ?? 'full'].join('-');
+function run(mode, invariants, finding) {
+  const name = [mode, finding ?? 'full'].join('-');
   const config = base.replace('"current"', JSON.stringify(mode)).replace(all, invariants);
   assert.equal(config, 'CONSTANT Mode = ' + JSON.stringify(mode) + '\nINIT Init\nNEXT Next\nINVARIANT ' + invariants + '\n');
   writeFileSync(name + '.cfg', config);
-  const command = engine === 'tlc'
-    ? ['java', '-XX:+UseParallelGC', '-cp', 'tla2tools.jar', 'tlc2.TLC']
-    : [process.execPath, 'node_modules/tla/dist/cli.js'];
   const dump = name + '.dump';
-  const args = ['-workers', '1', '-config', name + '.cfg', ...finding ? [] : ['-dump', dump], 'StopTimer.tla'];
-  const { status, stdout, stderr, error } = spawnSync(command[0], [...command.slice(1), ...args], {
+  const args = ['node_modules/tla/dist/cli.js', '-workers', '1', '-config', name + '.cfg'];
+  if (!finding) args.push('-dump', dump);
+  const { status, stdout, stderr, error } = spawnSync(process.execPath, [...args, 'StopTimer.tla'], {
     encoding: 'utf8', timeout: 60000,
   });
   if (error) throw error;
   const log = stdout + stderr;
   writeFileSync(join(out, name + '.log'), log);
   writeFileSync(join(out, name + '.cfg'), config);
-  console.log(name, status, log.slice(-420));
+  console.log(name, status, log.slice(-650));
   const counts = verdict(status, log, finding);
   assert.throws(() => verdict(1, log, finding));
   assert.throws(() => verdict(status, log + '\nError: Invariant Unknown is violated.', finding));
   assert.throws(() => verdict(status, log.replace(/[\d,]+ distinct states found,/g, '0 distinct states found,'), finding));
-  if (finding) return { finding, depth: states(log).length };
+  if (finding) return;
   const graph = states(read(dump));
   assert.equal(graph.length, counts.distinct);
   if (mode === 'current') matchReplay(graph);
   const digest = createHash('sha256').update(graph.map(s => JSON.stringify(s)).sort().join('\n')).digest('hex');
   console.log(name, counts, digest);
-  return { ...counts, digest };
+  assert.deepEqual([counts.generated, counts.distinct, digest], snapshots[mode]);
 }
 
-for (const job of jobs) {
-  const tlc = run('tlc', ...job);
-  const ts = run('ts', ...job);
-  assert.deepEqual(ts, tlc);
-}
-console.log('matched both engines', jobs.length);
+assert.deepEqual(jobs.map(([mode, , finding]) => finding ?? mode), [...Object.keys(traces), 'guard', 'current']);
+for (const job of jobs) run(...job);
+console.log('verified', jobs.length);

@@ -15,8 +15,6 @@ git -C "$work/plugin" fetch -q --depth 1 https://github.com/hiroyaiizuka/taskchu
 nice -n 15 node "$scripts/replay.mjs" "$work/plugin" | tee "$out/replay.log"
 cp .agents/skills/ai-stop-timer/StopTimer.{tla,cfg} "$work/"
 cd "$work"
-curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
 fetch_package() {
   curl -fsSL --retry 2 -o package.tgz "https://registry.npmjs.org/$1"
   [[ "$(openssl dgst -sha512 -binary package.tgz | openssl base64 -A)" == "$3" ]]
