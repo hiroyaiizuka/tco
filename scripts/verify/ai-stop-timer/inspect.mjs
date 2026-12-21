@@ -9,6 +9,18 @@ const read = path => readFileSync(path, 'utf8');
 const base = read('StopTimer.cfg');
 const protections = 'StopA RejectConflict ProtectTimer ProtectRun';
 const all = protections + ' KeepSavedB';
+const traces = {
+  StopA: 'Initial ReadStatusTimers ReadStatusRuns Send',
+  RejectConflict: 'Initial EndA StartB ReadStatusTimers ReadStatusRuns Send',
+  ProtectTimer: 'Initial EndA ReadStatusTimers SaveB ShowB ReadStatusRuns Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance',
+  ProtectRun: 'Initial EndA ReadStatusTimers ReadStatusRuns StartB Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance RemoveRecord SaveDay RequestStop',
+  KeepSavedB: 'Initial EndA ReadStatusTimers SaveB ReadStatusRuns Send ResolveTask ReadBefore ReadRuns ChooseView OnScreen StopInstance RemoveRecord SaveDay',
+};
+// State counts and order-independent hashes from the comparison at d9cbbeb.
+const snapshots = {
+  current: [9480, 6444, '7f5df364fe5ae2c298019eab3c29b59fcf8b7eb202df11271ace91c96201743a'],
+  guard: [7251, 4426, 'f909ed233651c9e21c7162ca4df688edee82c88930c129f488941acd744b6f32'],
+};
 const jobs = [
   ['disabled', all, 'StopA'],
   ['bypass', all, 'RejectConflict'],
@@ -45,6 +57,7 @@ function verdict(code, log, finding) {
     const trace = states(log);
     const actions = [...log.matchAll(/^State \d+: <(\w+)/gm)].map(m => m[1]);
     assert.equal(actions.length, trace.length);
+    assert.equal(actions.join(' '), traces[finding]);
     const last = trace.at(-1);
     assert.equal(trace[0].pc, '"statusTimers"');
     if (finding === 'StopA') {
@@ -106,17 +119,15 @@ function matchReplay(graph) {
   console.log('matched', [...cases].join(' '));
 }
 
-function run(engine, mode, invariants, finding) {
-  const name = [engine, mode, finding ?? 'full'].join('-');
+function run(mode, invariants, finding) {
+  const name = [mode, finding ?? 'full'].join('-');
   const config = base.replace('"current"', JSON.stringify(mode)).replace(all, invariants);
   assert.equal(config, 'CONSTANT Mode = ' + JSON.stringify(mode) + '\nINIT Init\nNEXT Next\nINVARIANT ' + invariants + '\n');
   writeFileSync(name + '.cfg', config);
   const dump = name + '.dump';
-  const command = engine === 'tlc' ? ['java', '-XX:+UseParallelGC', '-cp', 'tla2tools.jar', 'tlc2.TLC']
-    : [process.execPath, 'node_modules/tla/dist/cli.js'];
-  const args = [...command.slice(1), '-workers', '1', '-config', name + '.cfg'];
+  const args = ['node_modules/tla/dist/cli.js', '-workers', '1', '-config', name + '.cfg'];
   if (!finding) args.push('-dump', dump);
-  const { status, stdout, stderr, error } = spawnSync(command[0], [...args, 'StopTimer.tla'], {
+  const { status, stdout, stderr, error } = spawnSync(process.execPath, [...args, 'StopTimer.tla'], {
     encoding: 'utf8', timeout: 60000,
   });
   if (error) throw error;
@@ -128,19 +139,15 @@ function run(engine, mode, invariants, finding) {
   assert.throws(() => verdict(1, log, finding));
   assert.throws(() => verdict(status, log + '\nError: Invariant Unknown is violated.', finding));
   assert.throws(() => verdict(status, log.replace(/[\d,]+ distinct states found,/g, '0 distinct states found,'), finding));
-  if (finding) return states(log);
+  if (finding) return;
   const graph = states(read(dump));
   assert.equal(graph.length, counts.distinct);
   if (mode === 'current') matchReplay(graph);
   const digest = createHash('sha256').update(graph.map(s => JSON.stringify(s)).sort().join('\n')).digest('hex');
   console.log(name, counts, digest);
-  return [counts.generated, counts.distinct, digest];
+  assert.deepEqual([counts.generated, counts.distinct, digest], snapshots[mode]);
 }
 
-assert.equal(jobs.length, 8);
-for (const job of jobs) {
-  const tlc = run('tlc', ...job);
-  const ts = run('ts', ...job);
-  assert.deepEqual(ts, tlc);
-}
-console.log('matched both engines', jobs.length);
+assert.deepEqual(jobs.map(([mode, , finding]) => finding ?? mode), [...Object.keys(traces), 'KeepSavedB', 'guard', 'current']);
+for (const job of jobs) run(...job);
+console.log('verified', jobs.length);

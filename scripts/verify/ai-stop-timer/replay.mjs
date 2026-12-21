@@ -70,9 +70,9 @@ async function replay(test, fault) {
   function replace(where) {
     endA();
     add('B');
+    steps.push(['start B', where]);
     if (where !== 'absent') saveB();
     if (where === 'visible') visible.push(b);
-    steps.push(['start B', where]);
   }
   if (['ended', 'timerOnly', 'lost', 'noTimerB'].includes(test)) endA();
   if (test === 'newer') replace('visible');
@@ -202,6 +202,7 @@ async function replay(test, fault) {
   console.log(JSON.stringify(observation));
   assert.deepEqual(selected, done);
   assert.deepEqual(logs, done);
+  assert.equal(steps.filter(s => s[0] === 'write').length, done.length * (fault === 'noSave' ? 1 : 2));
   assert.equal(steps.includes('background'), background);
   assert.ok(steps.filter(s => s[0] === 'handle.stop').every(s => s[2] === 'stopping'));
   if (fault !== 'mute') assert.deepEqual(steps.filter(s => s[0] === 'stopRun').map(s => s[1]), stopped);
@@ -248,7 +249,7 @@ for (const [name, fault, broken] of [
   const actual = await replay(name, fault);
   assert.deepEqual(actual, broken);
   assert.throws(() => assert.deepEqual(actual, cases[name]), assert.AssertionError);
-  console.log('caught', fault);
+  console.log('caught', fault, name);
 }
 for (const name of Object.keys(cases)) await verify(name);
 console.log('restored', Object.keys(cases).length);
