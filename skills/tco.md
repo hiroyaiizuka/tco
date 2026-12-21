@@ -20,7 +20,7 @@ tco doctor --json
 ## 2. 出力の読み方
 
 - 全コマンドに `--json` があります。AI は必ず `--json` を付けて、JSON だけを読みます。人向けの出力（表や文）は形が変わるので解析しません。
-- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。例外は `tco ai wait` の時間切れと置き換わりで、exit 2 です（5 章の「AI の実行が終わるまで待つ」）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
+- 成功は exit 0、失敗は exit 1 で `{ "success": false, "error": "...", "code": "<種類>" }` です（候補がある曖昧一致時は `candidates` も付きます）。例外は `tco ai wait` の時間切れと置き換わり、`tco ask --wait` の時間切れで、exit 2 です（5 章の「AI の実行が終わるまで待つ」）。成否は exit code で判断し、失敗理由の分岐には `code` を使います（英文の `error` を文字列解析しません。`running-task.json` のエラーは例外で、下の表の前に書いた手順に従います。目印付きの `tco add`（`--source`）も例外で、すぐ下の箇条書きに従います）。成功の JSON はたいてい `{ "success": true, ... }` ですが、`tco list --json` だけは `{ "date", "tasks", "count", "dayComments" }` で `success` を持ちません。
 - 目印付きの `tco add`（`--source`）の失敗は、取り込みの手引きごとに次のとおり分けます。`error` の中の `--source <出どころ> --source-id <ID>` の部分と、パスの中の語は、見分けに数えません（元のツールから来た ID や名前に、同じ語が入っていることがあるため）。
   - 予定の取り込み（`tco skills get calendar`）だけ：ロックとタスクのフォルダの `conflict` と、その 4 節が挙げるパス（プラグインの設定・タスクのフォルダ・ノート・リンク）を示す `io_error` は、その 4 節に従います。ただし `error` に `ENAMETOOLONG` とある `io_error` は、この表に従います。
   - `import` の取り込み（`tco skills get import`）だけ：目印付きの `tco add` が返した `io_error`・`conflict` と、新しいノートかその一時ファイルのパスに `ENOENT` が出た `not_found` は、その 10 節に従います。
@@ -275,6 +275,18 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。`tco init` で上書きせず、消しもしません（`deviceId` を失います。上の「実行ログを読めない時」と同じ）。
 
+### 人に質問する（`tco ask`）
+
+本人の判断が要るときは、発信元と試行を確認し、質問を置いてそのターンを終えます。回答だけで操作が許可されたと判断しないでください。
+
+```bash
+tco ask --task tc-task-abc12345 --run ai-run-42 --question="形式は？" --option="CSV" --option="表" --recommend="表" --json
+```
+
+- Bot は `--task` の代わりに `--bot` を使います。実行元が `TCO_TASK_ID` か `TCO_BOT_ID` と `TCO_RUN_ID` を渡したときは省略できます。
+- 同じ回の同じ質問は同じ引数で再送します。`status` が `done` なら `answer` を読みます。`canceled` なら取り消しです。`needs_you` なら回答を待ちます。別の回に答えを流用しません。
+- `--wait --timeout 0.5` は最長30秒待ちます。時間切れなら exit 2 で、質問は残ります。`itemId` を控えてください。
+
 ### AI の実行の終わりを報告する（`tco ai report`）
 
 AI タスクとして動いている AI は、仕事を終える時に、結果を 1 回だけ残します。本人が `tco today`・`tco show`・`tco ai logs` で読みます。
@@ -374,6 +386,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco ai close [taskId]` | 終了した AI タスクのタブを閉じる（`--run <runId>` `--scope`） | ○ |
 | `tco ai schedule <taskId>` | AI タスクを今日の時刻に予約する（`--at <HH:mm>`） | ○ |
 | `tco ai logs` | AI の実行ログ（`--task` `--date` `--month` `--limit`） | |
+| `tco ask` | 人に選択肢付きの質問をする（`--question`、`--option` を2回以上、任意で `--recommend`） | ○ |
 | `tco ai report [taskId]` | 作業した AI が、実行の結果と要約を 1 回だけ残す（`--run` `--outcome` `--summary` `--artifact`） | ○ |
 | `tco ai wait <taskId>...` | AI の実行が終わるまで待ち、結果を返す（`--timeout` 必須、`--run` `--any`）。時間切れと置き換わりは exit 2 | |
 | `tco ai link <aiTaskId>` | AI タスクを人間タスクに連動させる（`--to` `--match`） | ○ |

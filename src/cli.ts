@@ -61,6 +61,7 @@ import { runWriting, writeModeOf, type WriteMode } from './utils/writeGuard.js';
 import { TCO_VERSION } from './utils/version.js';
 import { editCommand, type EditOptions } from './commands/edit.js';
 import { registerAiCommands } from './cli/aiCommands.js';
+import { registerAsk } from './cli/ask.js';
 import { keepVersionFlagOutOfValues } from './cli/versionFlag.js';
 import { goalAddCommand } from './commands/goalAdd.js';
 import { goalEditCommand, type GoalEditOptions } from './commands/goalEdit.js';
@@ -664,6 +665,7 @@ export function createProgram(): Command {
   });
 
   registerAiCommands(program, { withServices, withWritingServices });
+  registerAsk(program, withWritingServices);
 
   // tco goal <subcommand>: Goals
   const goal = program

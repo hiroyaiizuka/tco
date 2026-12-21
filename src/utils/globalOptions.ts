@@ -31,6 +31,9 @@ export function refuseGlobalOptionsAsValues(program: Command, args: readonly str
         throw new UsageError(`option '${option.flags}' needs a value, but tco reads the '${value}' after it as its own option. ` +
           `Write that option after the value, or join the value with =, as in ${option.flags.replace(' ', '=')}, to pass that text.`);
       }
+      if (command.name() === 'ask' && value?.startsWith('-')) {
+        throw new UsageError(`Expected a value after ${word}. Join it with = to pass text beginning with a dash.`);
+      }
       if (value !== '--') i++;
     } else if (command.commands.length > 0) {
       const sub = command.commands.find(candidate => candidate.name() === word);

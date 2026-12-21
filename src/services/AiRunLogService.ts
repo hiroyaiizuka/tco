@@ -196,7 +196,7 @@ export class AiRunLogService {
    * the log is named after that note, as --task reads it (isLogOf). Reads the
    * frontmatter of those notes only.
    */
-  async taskIdsOf(entries: AiRunLogEntry[]): Promise<Array<string | null>> {
+  async taskIdsOf(entries: { claim: RunClaim; run: Pick<AiRunSummary, 'logPath'> }[]): Promise<Array<string | null>> {
     const told = entries.flatMap(({ claim }) => (claim.by === 'taskId' ? [claim.taskId] : []));
     if (told.length === entries.length) return told;
     const { byPath, byName } = await indexTaskNotes(this.vault, this.pathService.getTaskFolderPath());

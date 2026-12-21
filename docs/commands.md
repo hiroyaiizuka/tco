@@ -1,6 +1,6 @@
 # tco のコマンド
 
-tco の全体のオプションと、タスクを扱うコマンドの使い方・出力例です。入れ方と最初の操作は [README](../README.md)、AI タスク・ゴール・プロジェクト・手引きのコマンド（`tco ai` `tco goal` `tco project` `tco context` `tco skills`）は [commands-ai-goals.md](commands-ai-goals.md) にあります。
+tco の全体のオプションと、タスクを扱うコマンドの使い方・出力例です。入れ方と最初の操作は [README](../README.md)、AI タスク・ゴール・プロジェクト・手引きのコマンド（`tco ask` `tco ai` `tco goal` `tco project` `tco context` `tco skills`）は [commands-ai-goals.md](commands-ai-goals.md) にあります。
 
 - [Setup](#setup)：Vault の指定と、その優先順位
 - [Global Options](#global-options)：`--vault` `--json` `--dry-run`。[書かずに試す：`--dry-run` と `TCO_READONLY=1`](#書かずに試す--dry-run-と-tco_readonly1)、[タスクの指し方とエラーコード](#タスクの指し方とエラーコード)
@@ -63,6 +63,8 @@ tco add "新しいタスク" --time 10:00 --dry-run --json
 
 ### タスクの指し方とエラーコード
 
+`tco ask --task` は発信元を ID で指定します。短い呼び名は使えません。
+
 `<taskId>`（または `tco ai logs --task`）を受け取るコマンド（`show` `context` `move` `delete` `routinize` `remind` `start` `stop` `comment` `review` `duplicate` `reset` `restore` `edit` `ai schedule` `ai logs --task` `ai link` `ai unlink` `ai report` `ai wait` など）は、従来の `tc-task-<id>` に加えて次の短い呼び名を受け付けます。
 
 - **`running`**：実行中のタイマーが 1 件のとき、そのタスクに解決します。`stop`・`comment`・`reset` では `--date` や `--instance` を省略しても、複製行 1 件のみの実行中や前日開始の日付跨ぎタイマー 1 件をそのまま操作できます。0 件なら `code: "not_found"`、2 件以上なら `code: "ambiguous"`（`candidates` 付き）で exit 1 になります（`show` / `edit` / `context` 等のタスクノート単位コマンドでは同一 `taskId` の複数タイマーは 1 タスクへ解決）。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は断ります（[`running` が計測中のノートに当たらない時](#running-が計測中のノートに当たらない時)）。
@@ -78,7 +80,7 @@ tco show "title:朝のメールチェック" --json
 tco edit "title:朝のメールチェック" --estimate 20 --json
 ```
 
-全コマンドの `--json` 失敗時は、既存の `success: false`・`error`・追加フィールド（`reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` 等）に加えて、機械判別用の **`code`** を返します。失敗の終了コードは 1 です。例外は [`tco ai wait`](commands-ai-goals.md#tco-ai-wait---ai-の実行が終わるまで待つ) の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）で、まだ終わっていないことを表す 2 です。
+全コマンドの `--json` 失敗時は、既存の `success: false`・`error`・追加フィールド（`reason` / `isAiTask` / `candidates` / `skills` / `plannedWrites` 等）に加えて、機械判別用の **`code`** を返します。失敗の終了コードは 1 です。例外は [`tco ai wait`](commands-ai-goals.md#tco-ai-wait---ai-の実行が終わるまで待つ) の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）、[`tco ask --wait`](commands-ai-goals.md#tco-ask---人に質問する) の時間切れ（`reason: "wait_timed_out"`）で、まだ終わっていないことを表す 2 です。
 
 | `code` | 主な発生条件 |
 | --- | --- |
