@@ -482,6 +482,26 @@ describe('tco ai start / stop / close (integration)', () => {
         });
       });
 
+      it.each([
+        ['running', '2026-12-14T01:05:00.000Z'],
+        ['stopping', '2026-12-14T01:05:00.000Z'],
+        ['stopped', 'invalid'],
+      ])('rejects a %s stop reply whose newly reported CLI end %s cannot cover the timer', async (runStatus, cliEndedAt) => {
+        const timers = [{ ...timer, startedAt: '2026-12-14T01:06:00.000Z' }];
+        const runs = [{ ...a, status: runStatus, cliEndedAt }];
+        const { body, exitCode, ops } = await stopA({ ...status, timers }, { task, runs, timers });
+        expect(ops).toEqual(['ai-status', 'stop-run-timer']);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', expectedRunId: a.runId, runs, timers });
+        expect(exitCode).toBe(1);
+      });
+
+      it('accepts a timer starting at the exact CLI end first reported in the stop reply', async () => {
+        const runs = [{ ...a, cliEndedAt: '2026-12-14T10:00:03.123+09:00' }];
+        const { body, exitCode } = await stopA(status, { ...stopped, runs });
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({ success: true, alreadyStopped: false, runs, timers: [timer] });
+      });
+
       it('accepts a confirmed stop while the process is stopping', async () => {
         const runs = [{ ...a, status: 'stopping' }];
         const { body, exitCode } = await stopA(status, { ...stopped, runs });
@@ -489,8 +509,8 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(body).toMatchObject({ success: true, alreadyStopped: false, runs });
       });
 
-      it('accepts not_running for a shell whose CLI ended', async () => {
-        const runs = [{ ...a, cliEndedAt: '2026-12-14T01:01:00.000Z' }];
+      it.each(['2026-12-14T01:01:00.000Z', '2026-12-14T01:00:02.000Z'])('accepts not_running without a stopped timer when the CLI ended at %s', async cliEndedAt => {
+        const runs = [{ ...a, cliEndedAt }];
         const { body, exitCode } = await stopA(status, { task, reason: 'not_running', runs, timers: [] });
         expect(exitCode).toBeUndefined();
         expect(body).toMatchObject({ success: true, alreadyStopped: true, runs });
