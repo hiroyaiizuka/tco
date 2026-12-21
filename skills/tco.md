@@ -2,7 +2,9 @@
 
 TaskChute for Obsidian のタスクを tco で読み書きする手順と、本人の Vault を壊さないための安全弁。
 
-tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。`tco start`・`tco stop` などで書いた物は、Obsidian の TaskChute の画面にもそのまま出ます。`tco add` で足したタスクや `tco edit` で直した所は、開いたままの画面には、本人がコマンドパレットで「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶか、TaskChute のタブを開き直した後に出ます。本人に「画面に出ない」と言われても足し直さず、先に `tco list` で確かめます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
+tco は、Obsidian を開かずに TaskChute プラグインのデータ（Vault の中のタスクノートと日次状態の JSON）を直接読み書きする CLI です。`tco start`・`tco stop` などで書いた物は、Obsidian の TaskChute の画面にもそのまま出ます。この手引きは、いま入っている tco の版と同じ版のものです（1 行目の目印）。
+
+TaskChute Plus 3.1.10 では、`tco add` で足したタスクや `tco edit` で変えた表示名・予定時刻は、該当の日を開いたままの一覧に自動で反映されます。行をドラッグ中なら手を離して少し待ちます。3.1.9 以前や、待っても出ない時は、足し直さず `tco list <日付>` で確かめます。一覧にあれば、本人にその日を開き直してもらいます。今日ならコマンドパレットの「TaskChute Plus: 今日のタスクを表示」（英語では「TaskChute Plus: Show today's tasks」）も使えます。
 
 ## 1. 最初にやること：使う Vault を確かめる
 
@@ -235,6 +237,8 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
 - 過去の日に残ったタスクは `tco start <taskId> --date <元の日> --json` で、今日へ移して始めます。途中で強制終了されると、タイマーだけが残り、タスクは元の日のままのことがあります。もう一度打つと `alreadyRunning: true` が返り、二重には計測しません。この時 `tco list <元の日> --json` にまだ同じタスクがあれば、計測を続けるなら `tco move <taskId> --from <元の日> --date <開始した日> --json`（`--from` は省かない。省くと打った日からの移動になり、開始した日のうちなら、成功と返して何も動かしません）、始める前に戻すなら `tco reset <taskId> --date <開始した日> --json` を打ちます（`<開始した日>` は `alreadyRunning` の答えの `date`。ふつうは今日）。同じ機械の中の tco は、ふだんはタイマーを順番に書くので、並べて打てます。順番にならない時もあります（ロックを取れなかった時、書いている tco が遅く、待っている tco が 2 秒でロックを外した時、ほかの機械や Obsidian も同時に書いた時）。タイマーを始めたり止めたりするコマンドを並べて打った時や、`alreadyRunning: true` と返った時に同じタスクを過去の日から始める別の tco がまだ動いていた時（その開始がノートを書けずに失敗すると、タイマーは取り消されます）は、全部終わってから `tco list --json` で確かめます。始めたタスクが `running` でも `done` でもなければ始め直します（タスクが過去の日のままなら `--date <その日>` を付けます）。
 - AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。今すぐ AI を走らせるには起動中の Obsidian へ送る `tco ai start <taskId> --json`（停止は `tco ai stop <taskId> --json` / `--timer`、終了タブの掃除は `tco ai close --json`）、時刻予約なら `tco ai schedule <taskId> --at 14:30 --json` を使います。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
+- 見回りでは `tco ai close --json` で終了済みのタブだけを閉じます。時間切れでも `tco ai stop` は打ちません。3.1.10 では壁打ちも `taskId` と計測を持ち、`--run` と `--timer` を併用しても同じタスクの新しい回を止めることがあります。
+- 終了済みなら閉じてよい回の `runId` が確かな時だけ `tco ai close --run <runId> --json` で確かめます。`conflict`・`run_active` で `runs[0].runId` が一致し、`runs[0].cliEndedAt` が有効な日時なら、その回の CLI は終了しています。旧版で項目が無い時、`null`、不正な日時、別の回などは終了不明です。日時があっても本人が端末を使っていることがあります。残ったシェルと計測は本人に任せます。
 - AI タスクを追加・編集する時の `--host` は `claude` / `codex` / `cursor` / `antigravity`（既定 `claude`）です（`tco add <name> --ai --host antigravity --json`、`tco edit <taskId> --host antigravity --json`）。
 
 ### エラーに `running-task.json` とある時（タイマーのファイル）

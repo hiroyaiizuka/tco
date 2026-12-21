@@ -113,7 +113,9 @@ Tasks for 2026-02-27 (3 tasks):
 
 ### 足したタスクや直した所が Obsidian の画面に出ない時
 
-Claude Code などが `tco add` で今日に足したタスクや、`tco edit` などでノートだけを直した所（時刻など）は、開いたままの TaskChute の画面には出ないことがあります（`tco start`・`tco stop` はすぐ出ます）。その時は、次のどれかで出ます。
+TaskChute Plus 3.1.10 では、`tco add` で足したタスクや `tco edit` で変えた表示名・予定時刻が、該当の日を開いたままの一覧に自動で反映されます。行のドラッグ中は、手を離してから少し待ちます。
+
+3.1.9 以前を使っている時や、待っても出ない時は、足し直す前に `tco list <日付>` で確かめます。一覧にあれば、次の方法で画面を更新します。
 
 - コマンドパレット（Mac は `Cmd`+`P`、Windows は `Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶ。
 - TaskChute のタブを閉じて開き直す。
@@ -149,7 +151,7 @@ tco を使う前に `tco skills get tco` を読む。ゴールのあるタスク
 
 ## ゴール機能を使うには
 
-ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上（今は 3.1.9）でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
+ゴールのコマンド（`tco goal`・`--goal`）は、TaskChute プラグイン 3.0.9 以上でゴール機能をオンにした Vault で使えます。`tco today`・`tco project`・`tco context` はオフでも動き、ゴールなしで返ります。
 
 ## コマンド早見表
 
