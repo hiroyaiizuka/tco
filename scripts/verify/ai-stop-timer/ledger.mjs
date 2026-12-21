@@ -238,7 +238,15 @@ if (mode === 'races') {
     await exercise(test, ['stop'], 'omitRestore');
     await exercise(test, ['stop']);
   }
-  await exercise('afterExitB', ['stop']);
+  const failures = [];
+  for (const test of ['afterExitB', 'beforeRetire']) {
+    try {
+      await exercise(test, ['stop']);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, 'Watched timer checks failed');
 } else if (mode === 'legacy' || fixed) {
   for (const [test, steps] of Object.entries(cases)) await exercise(test, steps);
   console.log('verified', mode, Object.keys(cases).length);

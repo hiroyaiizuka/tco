@@ -23,7 +23,7 @@ gh run rerun "$(gh run list --commit "$(git rev-parse HEAD)" --json name,databas
 
 Actions の入口は `bash scripts/verify/ai-stop-timer/run.sh`。Linux、Node 22、履歴を含む checkout、`npm ci --ignore-scripts` が必要。手元で実行しない。検査用の一時 HOME に見本 Vault を複製する。固定版プラグインのソースと SHA-512 固定の npm `tla@0.0.24`、`@typescript/typescript6@6.0.2`、`typescript@6.0.2` は検査中だけ取得する。
 
-artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で故障7ケースの `caught` と `restored 18` を確認する。これらは旧版の対照。修正版は `revisions.log` の比較元と合流親、`observed.log` の15例、`fixed-ledger.log` の各待機結果、`explored.log` の `verified both finite models` まで確認する。違反時は各ログの State 1 から最初に破れた条件までを操作順にたどる。手元で起動しない。
+artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で故障7ケースの `caught` と `restored 18` を確認する。これらは旧版の対照。修正版は `revisions.log` の比較元と合流親、`observed.log` の15例、`fixed-ledger.log` の各待機結果を読む。`races.log` の復元省略2件が検出され、復元後は元の行と時刻が残り、自然終了後は後続の計測が残ることを確かめる。`explored.log` の `verified both finite models` とジョブの成功まで確認する。違反時は各ログの State 1 から最初に破れた条件までを操作順にたどる。手元で起動しない。
 
 ## 比較対象の固定版
 

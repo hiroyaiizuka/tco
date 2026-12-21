@@ -8,9 +8,10 @@ const out = process.argv[2];
 const comparison = process.argv[3];
 assert.ok(['snapshot', 'tlc'].includes(comparison));
 console.log('comparison', comparison);
-// TLC and TLA-ts at 4f915332, Actions 50877189267.
+// TLC and TLA-ts at a4ffc052, Actions 50880921296. These fingerprints
+// describe the contract. The product comparison remains a separate gate.
 const snapshots = {
-  ScopedStop: { generated: 2408, distinct: 1102, digest: '9ac74eb60fa4894cbee246619b097e24c76583002ed73a850ef3d9613a75de88' },
+  ScopedStop: { generated: 3538, distinct: 1394, digest: '4872df000a5f9a6c2f628b5c0e0c4abfffd50b55db97aeac18b1ef9cdde6af11' },
   WaitLedger: { generated: 619, distinct: 296, digest: '0f5971a20287e9d66de236a241239d02c8dce31c48158a95bb0a6ec0f78296a4' },
 };
 const paths = {
@@ -22,6 +23,11 @@ const paths = {
   swallow: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Select FailIO VerifyReply',
   trust: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Select Commit SaveLog FinalInspect VerifyReply',
   forget: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select FailIO Retry RetryCommit VerifyReply ReadBack',
+  noWatch: 'Initial ReadTimers ReadRuns Exit Send Resolve VerifyReply ReadBack',
+  noLog: 'Initial ReadTimers ReadRuns Exit RetireA RecordEnd SaveDay Send Resolve VerifyReply ReadBack',
+  replaceDay: 'Initial ReadTimers ReadRuns Exit SaveB RetireA RecordEnd SaveDay',
+  omitRestore: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Select Inherit Commit',
+  omitRetryRestore: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select FailIO Retry Inherit RetryCommit',
   legacy: 'Initial Report ReadWait',
   sameStatus: 'Initial CliExit WriteLog ReadWait',
   mix: 'Initial CliExit StartNext',
@@ -68,19 +74,28 @@ function matchStops(graph) {
 
 function matchRaces(graph) {
   const inputs = rows('races.log').filter(row => row.calls && !row.fault);
-  assert.deepEqual(inputs.map(row => row.test), ['inherit', 'reserve', 'afterExitB']);
+  assert.deepEqual(inputs.map(row => row.test), ['inherit', 'reserve', 'afterExitB', 'beforeRetire']);
+  const failures = [];
   for (const row of inputs) {
-    const watch = row.test === 'afterExitB';
+    const earlySave = row.test === 'beforeRetire';
+    const watch = earlySave || row.test === 'afterExitB';
     const reserved = row.test === 'reserve';
     if (!watch) assert.deepEqual(row.left, [['iA', row.calls[1].timerStartedAt]]);
-    contains(graph, row.test, {
-      pc: 'end', run: 'A', owner: reserved ? 'pending' : 'B', sent: 'A:iA:startA',
+    const fields = {
+      pc: 'end', run: 'A', owner: reserved ? 'pending' : earlySave ? '-' : 'B', sent: 'A:iA:startA',
       inherited: watch ? '-' : reserved ? 'reserve' : 'write', watch: watch ? 'complete' : '-',
       signal: '-', reservation: '-', claim: '-', logged: row.logs[0]?.[0] ?? '-',
       bSaved: !!row.savedB, left: row.left.map(([id]) => id), result: row.result,
-    });
-    console.log('matched', row.test);
+    };
+    try {
+      contains(graph, row.test, fields);
+      console.log('matched', row.test);
+    } catch (error) {
+      console.log('mismatch', row.test, JSON.stringify(fields));
+      failures.push(error);
+    }
   }
+  if (failures.length) throw new AggregateError(failures, 'Timer observations outside the contract');
 }
 
 function matchWaits(graph) {
@@ -155,9 +170,7 @@ function explore(model, invariants, faults) {
     const run = engine => check(engine, model, fields, fault, finding ?? invariants, finding);
     const result = run('ts');
     if (comparison === 'tlc') assert.deepEqual(run('tlc'), result);
-    if (comparison === 'snapshot' || model === 'WaitLedger' || (finding && paths[fault])) {
-      assert.deepEqual(result, finding ? paths[fault] : snapshots[model]);
-    }
+    assert.deepEqual(result, finding ? paths[fault] : snapshots[model]);
   }
 }
 const graphs = new Map();

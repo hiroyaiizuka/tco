@@ -20,10 +20,22 @@
 | ReadTimers、ReadRuns、Send | TaskChute の `AiRequestHandler.status` が保存一覧と会話を順に読み、tco の `AiControlService.stopRunWithTimer` が `resolveRunTimer` を呼ぶ。終了後に古い行がなければ not_running。交代や複数行は拒否する。送信は stop-run-timer に taskId、runId、instanceId、timerStartedAt を付ける。 |
 | Resolve、Inspect、Claim | `parseAiRequest` → `stopRunTimer`。ノートと回を照合し、`inspectTimers` の前後で対応を確かめて pendingTimerStopRunId を置く。タスク全体への停止予約とは区別する。 |
 | PrepareView、Select、Commit | `aiRequestHost.inView` は背景画面の準備を待つ。`TaskChuteView.stopRunTimerForRequest` は画面と開始時刻を確認。`RunningTasksService.completeTimerIf` の書き込み中にも保有者は変わる。照合が崩れれば同じキュー内で元の一覧に戻す。 |
-| Exit、ReserveStart、StartB、SaveB、RetireA | CLI 終了で holdsTask から外れ、次の開始予約と登録、B の保存が別に進む。保存は直列。B の画面表示と同日保存、A の自然終了による行の消失を環境の入力にする。 |
+| Exit、ReserveStart、StartB、SaveB | CLI 終了で holdsTask から外れ、次の開始予約と登録、B の同日保存が別に進む。保存は直列。B が表示される前に保存される場合もある。 |
+| PriorEnd、RetireA、RecordEnd、SaveDay | 照会前の終了済み行は環境が取り除く。照会後、予約前の CLI 終了は `watchSessionTaskEnds` が拾う。`TaskChuteView.stopTaskTimersForRequest` → `TaskExecutionService.stopInstance` の通常経路で行を削除し、終了時刻でログを書き、`saveRunningTasksState` が画面の日の一覧を保存する。再読は監視完了まで待つ。 |
+| Inherit | 行と開始時刻を保ったまま、送信前の交代、削除書き込み中の交代、再試行中の開始予約を区別する。書き込み中は同じ保存キューで元の行を戻すところまでを Commit または RetryCommit として検査する。 |
 | FailIO、Retry、RetryCommit | `sessionTaskEnd` が予約中の回を見送ったとき、削除失敗なら `stopRunTimer` の finally が同じ計測を再照合する。1回の一時障害で他の開始がなければ A の終了を記録し、要求自体はエラーのまま返す。 |
 | SaveLog、FinalInspect、MissingHandle | `TaskExecutionService.stopInstance` の timer-removed は完了行のコピーを strict で保存。最後の `inspectTimers` から `AiTaskManager.stopRun` と handle.stop まで同期。自然終了ならシェルに停止を送らない。 |
 | VerifyReply、ReadBack | `verifyRunTimerStop` は応答の回・行・時刻を照合し、公開結果は stop-timer。実装側は新しい RunningTasksService で保存後に再読する。 |
+
+## 監視と引き継ぎの実測
+
+`afterExit` は ai-status の後で CLI を終了させる。実際の `goal/sessionTaskEnd.ts` の監視から画面への依頼を、停止要求が run_replaced を返すまで保留する。監視の完了後、A の計測ログは終了時刻どおり1件、停止要求と停止予約は0件。予約後の `natural` と `deferred` では監視から画面への依頼がなく、予約した処理が完了を担う。AI の Markdown と計測ログ呼び出しを別々に数える。
+
+`races.log` の `afterExitB` では監視が A のログを保存している間に、同日で画面外の iB を別の RunningTasksService から保存する。`savedB` はその直後の再読、`left` は監視終了後の再読。両方に同じ iB が必要。モデルの SaveDay はこれを守る場合の契約で、`replaceDay` は画面にない同日の行を消す実装を表す。実装がこの反例と一致した場合も検査を失敗させる。
+
+`replaceDay` の最短反例は ReadTimers → ReadRuns → Exit → SaveB → RetireA → RecordEnd → SaveDay。`beforeRetire` では照会後、停止送信より先にこの順を通す。B の AI はまだ登録せず、iA を残して iB を upsert する。監視処理の完了まで待ってから停止要求に進む。iB が残っていれば別の計測なので run_replaced となる。
+
+`turn` は #81 の送信前の交代。`inherit` では削除の書き込み直後に管理器の同じレコードに次の回を設定する。`reserve` では初回の削除を失敗させ、再試行の書き込み中に実際の `reserveTaskStart` を呼ぶ。会話起動は模擬する。いずれも iA と元の開始時刻を再読し、ログも停止も発生しないことを確認する。後の2例は adapter で復元だけを省いたときに再読検査が落ちることと、故障を外した後の復元を続けて確かめる。
 
 ## 台帳と待機
 
@@ -52,7 +64,7 @@ CLI 終了は開始4秒後、復元直後のブローカー不在は5秒後、�
 
 ## 証拠と限界
 
-[4f915332 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)では、停止は生成2,408・異なる状態1,102、台帳は生成619・異なる状態296。両方とも未探索0。11件の最短手順と状態集合の SHA-256 は `explore.mjs` の paths と snapshots に固定した。通常は TLA-ts の結果をこの記録と照合する。`.tla`、`.cfg`、検査用 npm パッケージに差分があれば TLC との比較も行う。
+[監視と引き継ぎを追加した a4ffc052 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50880921296)では、停止は生成3,538・異なる状態1,394、台帳は生成619・異なる状態296。両方とも未探索0。16件の最短手順と状態集合の SHA-256 が TLA-ts と TLC で一致した。製品照合は `afterExitB` の計測消失で失敗している。通常は TLA-ts の結果を `explore.mjs` の paths と snapshots に照合する。`.tla`、`.cfg`、検査用 npm パッケージに差分があれば TLC との比較も行う。[監視追加前の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)は対象が異なる。
 
 `explore.mjs` は1ワーカーの幅優先探索で、故障ごとに指定条件の違反と終了コード12を要求する。`shortest` が最短手順。停止無効化、別の行・会話への作用、停止予約、同日上書き、例外の成功扱い、応答照合抜け、自然終了の消失、旧台帳、同じ status の更新漏れ、B への終了混入を分ける。復元後は全条件、終了コード0、残りキュー0、全状態の変数名、実観測との一致を確認する。新モデル導入時は SHA-256 固定の TLC 1.8.0 でも最短長と完走時の生成数・状態数・状態集合の指紋を比較する。既存の対照は従来どおり TLA-ts で実行する。
 
