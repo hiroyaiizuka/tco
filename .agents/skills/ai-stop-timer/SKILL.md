@@ -30,6 +30,10 @@ artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で�
 ```
 sync: bbdc6263e3dcbe7aca9fa87652f2a19018301b12
 plugin: 0edb7751a54a7ed994716b9c9e2fc229692d8968
+sender: b6aed6e3a1c79128d925812ab20695dc939fefa8
+receiver: d8c9d65191dca5f0a69f7a827d67b399ef3eb4c1
+legacyLedger: 1fbaa4598ae14abc2a48ad4d5afc72e62328a381
+ledger: 6fd45b0cb754e96a916c33a7e56078d1bfbf66f7
 ```
 
 [StopTimer.tla](StopTimer.tla) と [StopTimer.cfg](StopTimer.cfg) は1タスク、会話 A と後続 B、計測 iA と iB、停止要求1回を扱う。tco は `src/services/`、TaskChute 3.1.10 は `src/features/` から読む。

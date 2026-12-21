@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import ts from 'typescript';
+import { evaluate } from './evaluate.mjs';
 
 const require = createRequire(import.meta.url);
 const plugin = process.argv[2];
@@ -19,16 +20,6 @@ function source(file) {
     cache.set(file, value);
   }
   return cache.get(file);
-}
-
-// Transpile in memory. Keep imports inside the selected slice and inject only its host services.
-function evaluate(file, code, imports) {
-  const js = ts.transpileModule(code, {
-    fileName: file, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
-  }).outputText;
-  const exports = {};
-  new Function('exports', 'require', js)(exports, imports);
-  return exports;
 }
 
 export function control(fault) {

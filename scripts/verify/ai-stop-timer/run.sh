@@ -10,10 +10,9 @@ cp -R tests/fixtures/vault "$work/vault"
 out="$PWD/artifacts/ai-stop-timer"
 mkdir -p "$out"
 scripts="$PWD/scripts/verify/ai-stop-timer"
-git init -q "$work/plugin"
-git -C "$work/plugin" fetch -q --depth 1 https://github.com/hiroyaiizuka/taskchute-for-obsidian.git 0edb7751a54a7ed994716b9c9e2fc229692d8968
-nice -n 15 node "$scripts/replay.mjs" "$work/plugin" | tee "$out/replay.log"
-cp .agents/skills/ai-stop-timer/StopTimer.{tla,cfg} "$work/"
+models="$PWD/.agents/skills/ai-stop-timer"
+source "$scripts/compare.sh" | tee "$out/revisions.log"
+cp "$models"/*.tla "$models"/*.cfg "$work/"
 cd "$work"
 fetch_package() {
   curl -fsSL --retry 2 -o package.tgz "https://registry.npmjs.org/$1"
@@ -25,3 +24,7 @@ fetch_package tla/-/tla-0.0.24.tgz tla s02uOpbVp5R1N9en4KEKn+vpHTewPT5D1Ik/lwcE/
 fetch_package @typescript/typescript6/-/typescript6-6.0.2.tgz @typescript/typescript6 mbCddXd+jm7hfx7w2YU64/Av4/NqqeG3GoRZgxPcgoTxYjhrcfJRw9ULch71SS4G+Q3bOXFhRvPqjguN0Hyp5w==
 fetch_package typescript/-/typescript-6.0.2.tgz @typescript/old bGdAIrZ0wiGDo5l8c++HWtbaNCWTS4UTv7RaTH/ThVIgjkveJt83m74bBHMJkuCbslY8ixgLBVZJIOiQlQTjfQ==
 nice -n 15 node "$scripts/inspect.mjs" "$out" | tee "$out/results.log"
+nice -n 15 node "$work/joined/scripts/verify/stop-run/model.mjs" "$out" | tee "$out/observed.log"
+curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
+nice -n 15 node "$scripts/explore.mjs" "$out" | tee "$out/explored.log"
