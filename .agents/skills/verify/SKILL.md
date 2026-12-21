@@ -20,6 +20,7 @@ description: tco CLI の出力・終了コードと実保存を照合する。�
 | 書き込み予定と副作用 | `scripts/verify/check.sh preview` → cli.jsonl |
 | 全経路と保存IDの破損・復元 | Actions の Check → verify → `scripts/verify/check.sh save` → cli.jsonl |
 | 目印とロック | [marked-add](../marked-add/SKILL.md) → model.txt、decisions.json |
+| AI の停止と待機 | [ai-stop-timer](../ai-stop-timer/SKILL.md) → 専用 Actions の explored.log、fixed-ledger.log |
 | 画面変更の資料 | `scripts/verify/check.sh media` → media.txt。手元は対照だけ、PRでは本文と変更パスも調べる。 |
 
 再実行は対象ブランチの Check を `workflow_dispatch` で起動する。PR本文の検査には pull_request イベントが必要。画面変更なら本文に前後の別画像を埋め込み、操作変更なら `UI: interactive` の行と操作から結果までのGIFか動画も添える。検査はURLの形まで。警告時は対象範囲を判断し、GitHub上の表示と内容も確認する。

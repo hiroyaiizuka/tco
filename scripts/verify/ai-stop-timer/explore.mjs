@@ -5,6 +5,27 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const out = process.argv[2];
+const comparison = process.argv[3];
+assert.ok(['snapshot', 'tlc'].includes(comparison));
+console.log('comparison', comparison);
+// TLC and TLA-ts at 4f915332, Actions 50877189267.
+const snapshots = {
+  ScopedStop: { generated: 2408, distinct: 1102, digest: '9ac74eb60fa4894cbee246619b097e24c76583002ed73a850ef3d9613a75de88' },
+  WaitLedger: { generated: 619, distinct: 296, digest: '0f5971a20287e9d66de236a241239d02c8dce31c48158a95bb0a6ec0f78296a4' },
+};
+const paths = {
+  disabled: 'Initial ReadTimers ReadRuns Send ReadBack',
+  wrongTimer: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit SaveB WrongTimer',
+  retarget: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select Commit StartB SaveLog FinalInspect',
+  reserve: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select Commit StartB SaveLog FinalInspect',
+  overwrite: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select Commit SaveB SaveLog',
+  swallow: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Select FailIO VerifyReply',
+  trust: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Select Commit SaveLog FinalInspect VerifyReply',
+  forget: 'Initial ReadTimers ReadRuns Send Resolve Inspect Claim Exit Select FailIO Retry RetryCommit VerifyReply ReadBack',
+  legacy: 'Initial Report ReadWait',
+  sameStatus: 'Initial CliExit WriteLog ReadWait',
+  mix: 'Initial CliExit StartNext',
+};
 const read = file => readFileSync(file, 'utf8');
 const rows = file => read(join(out, file)).split('\n').filter(line => line.startsWith('{')).map(line => JSON.parse(line));
 const literal = x => typeof x === 'boolean' ? String(x).toUpperCase() : JSON.stringify(x);
@@ -28,7 +49,9 @@ function matchStops(graph) {
     });
   }
   const bridge = rows('fixed-ledger.log');
-  for (const op of bridge.filter(row => row.calls)) {
+  const stops = bridge.filter(row => row.calls);
+  assert.equal(stops.length, 10);
+  for (const op of stops) {
     const wait = bridge.find(row => row.test === op.test && row.step === 'stop');
     const [a, b] = wait.ledger;
     contains(graph, op.test, {
@@ -37,12 +60,12 @@ function matchStops(graph) {
       sent: 'A:iA:startA', result: op.result, left: op.left.map(([id]) => id),
     });
   }
-  console.log('matched scoped stops', inputs.length, 'and ledger stops', bridge.filter(row => row.calls).length);
+  console.log('matched scoped stops', inputs.length, 'and ledger stops', stops.length);
 }
 
 function matchWaits(graph) {
   const inputs = rows('fixed-ledger.log').filter(row => row.ledger);
-  assert.ok(inputs.length);
+  assert.equal(inputs.length, 49);
   for (const { test, step, ledger: [a, b], stopped, kind, run } of inputs) {
     contains(graph, test + '/' + step, {
       kind: a.endsWithProcess ? 'session' : a.mode === 'terminal' ? 'ordinary' : 'conversation',
@@ -90,7 +113,7 @@ function check(engine, model, fields, fault, properties, finding) {
     assert.equal(trace.length, actions.length);
     assert.ok(trace.length > 1);
     console.log('shortest', name, actions.join(' '));
-    return { depth: trace.length - 1 };
+    return actions.join(' ');
   }
   assert.equal(run.status, 0);
   assert.deepEqual(errors, []);
@@ -111,7 +134,8 @@ function explore(model, invariants, faults) {
   for (const [fault, finding] of [...Object.entries(faults), ['fixed', undefined]]) {
     const run = engine => check(engine, model, fields, fault, finding ?? invariants, finding);
     const result = run('ts');
-    assert.deepEqual(run('tlc'), result);
+    if (comparison === 'tlc') assert.deepEqual(run('tlc'), result);
+    assert.deepEqual(result, finding ? paths[fault] : snapshots[model]);
   }
 }
 explore('ScopedStop',

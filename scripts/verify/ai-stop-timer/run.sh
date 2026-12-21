@@ -12,6 +12,12 @@ mkdir -p "$out"
 scripts="$PWD/scripts/verify/ai-stop-timer"
 models="$PWD/.agents/skills/ai-stop-timer"
 source "$scripts/compare.sh" | tee "$out/revisions.log"
+reference=4f915332399aa2eae8ee9821135a5777555bcb85
+comparison=snapshot
+if ! git diff --quiet "$reference" -- '.agents/skills/ai-stop-timer/*.tla' '.agents/skills/ai-stop-timer/*.cfg' ||
+   ! diff -q <(git show "$reference:scripts/verify/ai-stop-timer/run.sh" | grep '^fetch_package ') <(grep '^fetch_package ' "$scripts/run.sh"); then
+  comparison=tlc
+fi
 cp "$models"/*.tla "$models"/*.cfg "$work/"
 cd "$work"
 fetch_package() {
@@ -25,6 +31,8 @@ fetch_package @typescript/typescript6/-/typescript6-6.0.2.tgz @typescript/typesc
 fetch_package typescript/-/typescript-6.0.2.tgz @typescript/old bGdAIrZ0wiGDo5l8c++HWtbaNCWTS4UTv7RaTH/ThVIgjkveJt83m74bBHMJkuCbslY8ixgLBVZJIOiQlQTjfQ==
 nice -n 15 node "$scripts/inspect.mjs" "$out" | tee "$out/results.log"
 nice -n 15 node "$work/joined/scripts/verify/stop-run/model.mjs" "$out" | tee "$out/observed.log"
-curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
-nice -n 15 node "$scripts/explore.mjs" "$out" | tee "$out/explored.log"
+if [[ $comparison == tlc ]]; then
+  curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+  echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
+fi
+nice -n 15 node "$scripts/explore.mjs" "$out" "$comparison" | tee "$out/explored.log"

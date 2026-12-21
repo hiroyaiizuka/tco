@@ -1,0 +1,58 @@
+# 会話を指定した停止と台帳の完了を照合する
+
+[再実行と固定版](SKILL.md)を確認する。合格には旧版の反例、実関数の観測、新しい2モデルの探索がすべて必要。実行は GitHub Actions に限る。
+
+## どのコードを実行するか
+
+`scripts/verify/ai-stop-timer/compare.sh` は一時 HOME に比較用のツリーを作る。`revisions.log` の各 tree と parents を確認する。
+
+- 旧 tco の `src` は #80 の `84a3fadb6091b5f9645afe125192ffbd1c6fc1f3` と `sync` が一致することを検査する。旧版の抽出と故障注入はこの版でのみ行う。
+- #80 のみなら `sender`（#81）との仮合流を作る。合流済みならそのツリーを読む。どちらも `src` と `scripts/verify/stop-run` の全差分が `sender` に対して空であることを要求する。以前の `Recheck sync for src/services/AiControlService.ts` は、旧送信処理に対する置換を新送信処理に使おうとして止まったもの。固定した旧版を進めて回避しない。
+- #81 の `load.mjs` と `replay.mjs` を直接使う。旧同士、新送信のみ、新受信のみ、両方をそれぞれ `legacy.log`、`unsupported.log`、`old-sender.log`、`fixed.log` に15行ずつ保存する。未対応の受け手は `unknown_op` で停止も再送もない。旧送信でも runId のある場合は新受信側の照合を通す。#81 の `model.mjs` はこの観測を旧モデルの5条件に当てる。
+- `receiver`（#432）に `legacyLedger`、`beforeAck`、`beforeReady`、`ledger`（#403）を別々に合流する。各組でその版の `AiTaskManager` を使う。合流失敗、未確認のソース、観測の欠落は失敗。実行中の手順やモデルを更新した場合はその版の実行記録を残す。
+
+## 停止の順序
+
+[ScopedStop.tla](ScopedStop.tla) は同じタスクの A と後続 B、同日、各計測1件、停止1回を扱う。計測は行 ID と開始時刻の組を iA、iB と呼ぶ。同じ行を再利用しても開始時刻が違えば別の計測になる。
+
+| 操作 | 実装と待ち位置 |
+| --- | --- |
+| ReadTimers、ReadRuns、Send | TaskChute の `AiRequestHandler.status` が保存一覧と会話を順に読み、tco の `AiControlService.stopRunWithTimer` が `resolveRunTimer` を呼ぶ。終了後に古い行がなければ not_running。交代や複数行は拒否する。送信は stop-run-timer に taskId、runId、instanceId、timerStartedAt を付ける。 |
+| Resolve、Inspect、Claim | `parseAiRequest` → `stopRunTimer`。ノートと回を照合し、`inspectTimers` の前後で対応を確かめて pendingTimerStopRunId を置く。タスク全体への停止予約とは区別する。 |
+| PrepareView、Select、Commit | `aiRequestHost.inView` は背景画面の準備を待つ。`TaskChuteView.stopRunTimerForRequest` は画面と開始時刻を確認。`RunningTasksService.completeTimerIf` の書き込み中にも保有者は変わる。照合が崩れれば同じキュー内で元の一覧に戻す。 |
+| Exit、ReserveStart、StartB、SaveB、RetireA | CLI 終了で holdsTask から外れ、次の開始予約と登録、B の保存が別に進む。保存は直列。B の画面表示と同日保存、A の自然終了による行の消失を環境の入力にする。 |
+| FailIO、Retry、RetryCommit | `sessionTaskEnd` が予約中の回を見送ったとき、削除失敗なら `stopRunTimer` の finally が同じ計測を再照合する。1回の一時障害で他の開始がなければ A の終了を記録し、要求自体はエラーのまま返す。 |
+| SaveLog、FinalInspect、MissingHandle | `TaskExecutionService.stopInstance` の timer-removed は完了行のコピーを strict で保存。最後の `inspectTimers` から `AiTaskManager.stopRun` と handle.stop まで同期。自然終了ならシェルに停止を送らない。 |
+| VerifyReply、ReadBack | `verifyRunTimerStop` は応答の回・行・時刻を照合し、公開結果は stop-timer。実装側は新しい RunningTasksService で保存後に再読する。 |
+
+## 台帳と待機
+
+[WaitLedger.tla](WaitLedger.tla) は壁打ち、通常端末、通常会話を分ける。各操作は最大1回。時刻は A の開始、CLI 終了、B の開始の順に異なる。`Report`、`Stop`、`CliExit`、`StartNext`、`WriteLog`、`TerminalExit` の順を変える。`SettleLog` はシェル終了後のログ状態の確定。`ReadWait` は `AiWaitService.lookAt` の前後で台帳の対象が一致した1回の観測である。
+
+`ledger.mjs` は `AiTaskManager.notifyChange` → `ledgerStateOf` → `RunLedger.observe` → `withRunState` → `createLedgerStore.write` を通す。`readCliExit` に終了ファイルを2回読ませ、同じ status でも終了が1回だけ記録されることを調べる。シェル終了は `handleExit` → `queueExitPersist`。実ファイルをプラグインの parseLedger と tco の RunLedgerService で再読し、`AiWaitService.wait` の時間制限を0にして各時点の結果を得る。`stop.mjs` は同じ管理器に対して #81 の送信から #432 の停止を通し、削除中の自然終了、ログ中の交代、保存失敗、ハンドル不在、開始時刻の異なる返答も検査する。
+
+| 観測 | 旧 #403 だけに要求する結果 | 修正版 |
+| --- | --- | --- |
+| early の report | terminal-still-open で早期完了 | 未完了 |
+| silent の exit | ログがあっても未完了 | シェルを残して完了 |
+| silent の shell | saving のまま待ち、newRunId なし | saved で完了、B は running |
+| 通常端末の報告 | terminal-still-open で完了 | 同じ |
+| 会話の報告 | 未完了 | 同じ |
+
+## ログ作成後の再読み込み
+
+`reload.mjs` は実装だけの追加検査。CLI の終了コードを7に固定し、`AiTaskLogWriter.writeTerminalRunLog` が Markdown を作った時点で応答を保留する。`prepareForRendererReload` で保存した後に応答を返し、新しい管理器で端末を再接続する。シェルは0で終了させ、もう一度管理器を作り直す。各回とも同じ一時 Vault の台帳とログを tco が読み直す。
+
+- `beforeAck-ledger.log` の lostAck はシェル終了後と再読み込み後に log=failed、done、succeeded、終了コードなし、log-unavailable となる。
+- `beforeReady-ledger.log` はログ作成と書き込み失敗のそれぞれで、一覧準備の前後にシェル終了またはブローカー不在を通知する8通りの対照。中間版は一覧準備前に検索してしまい、作成済みのログでも準備後と次の再読で log=failed が残る。ブローカー不在なら台帳の状態は interrupted になる。
+- `fixed-ledger.log` は同じ run_id のログを検索し log=saved、done、failed、終了コード7、警告なしを要求する。保存確認済みなら検索しない。別回の同名ログだけ、書き込み失敗、検索例外では log=failed と警告を要求する。どのケースもログの件数と内容を保つ。
+
+CLI 終了は開始4秒後、復元直後のブローカー不在は5秒後、シェル終了は65秒後とする。準備前は Obsidian 側だけファイルを未発見にして、`onLayoutReady` を保留する。修正版は `RunLedger.whenVaultListed` が解決してから `findRunLog` を呼ぶ。実機でこの通知順になるかは未確認。この検査は台帳モデルの WriteLog の内側にある保存応答を扱う。モデルの探索数には含めない。接続、終了マーカー、シェル終了が同一処理内で続く場合の通知順も検査しない。
+
+## 証拠と限界
+
+[4f915332 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)では、停止は生成2,408・異なる状態1,102、台帳は生成619・異なる状態296。両方とも未探索0。11件の最短手順と状態集合の SHA-256 は `explore.mjs` の paths と snapshots に固定した。通常は TLA-ts の結果をこの記録と照合する。`.tla`、`.cfg`、検査用 npm パッケージに差分があれば TLC との比較も行う。
+
+`explore.mjs` は1ワーカーの幅優先探索で、故障ごとに指定条件の違反と終了コード12を要求する。`shortest` が最短手順。停止無効化、別の行・会話への作用、停止予約、同日上書き、例外の成功扱い、応答照合抜け、自然終了の消失、旧台帳、同じ status の更新漏れ、B への終了混入を分ける。復元後は全条件、終了コード0、残りキュー0、全状態の変数名、実観測との一致を確認する。新モデル導入時は SHA-256 固定の TLC 1.8.0 でも最短長と完走時の生成数・状態数・状態集合の指紋を比較する。既存の対照は従来どおり TLA-ts で実行する。
+
+保存の検査は一時ファイルと代役の Vault adapter を使う。台帳、AI の実行ログ、報告を実ファイルから読み、計測のログは呼び出し先で検査する。タスクノート、画面、端末、URI 配送は代役。開始は管理器への登録から、停止はハンドルへの呼び出しまで。実 CLI の起動・終了、実機、競合の頻度、別日の全面的な再保存、複数画面、リンク先、繰り返す障害、進行保証は対象外。2モデルの境界は実処理を通る観測で照合する。全体の直積は探索しない。

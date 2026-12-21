@@ -1,11 +1,11 @@
 ---
 name: ai-stop-timer
-description: tco ai stop --run A --timer の対象判定、計測、会話停止、交代検出を変える時に後続 B の誤停止を調べる。
+description: tco ai stop --run A --timer、ai wait、TaskChute の停止予約・計測保存・台帳を変える時に、後続 B の誤停止と完了の誤判定を調べる。
 ---
 
 # 指定した回だけを止められるか
 
-交代がなければ A の計測を完了し、会話 A に停止を要求する。交代後の B にどちらも行わない。現行版では B の作業を中断し、誤った完了記録を残すおそれがある。
+交代がなければ A の計測を完了し、会話 A に停止を要求する。交代後の B にどちらも行わない。壁打ち中の報告だけで完了せず、シェルが残っても CLI の終了を認識する。[修正版の探索と台帳照合](ScopedStop.md)と旧版の反例を同じ実行で確認する。
 
 ## 再実行
 
@@ -23,9 +23,9 @@ gh run rerun "$(gh run list --commit "$(git rev-parse HEAD)" --json name,databas
 
 Actions の入口は `bash scripts/verify/ai-stop-timer/run.sh`。Linux、Node 22、履歴を含む checkout、`npm ci --ignore-scripts` が必要。手元で実行しない。検査用の一時 HOME に見本 Vault を複製する。固定版プラグインのソースと SHA-512 固定の npm `tla@0.0.24`、`@typescript/typescript6@6.0.2`、`typescript@6.0.2` は検査中だけ取得する。
 
-artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で故障7ケースの `caught` と `restored 18` を確認する。緑でも現行の反例は残る。全結果を pstack `/statechart` の読み方で確認する。違反時は各ログの State 1 から最初に破れた条件までを操作順にたどる。通った時は状態遷移と探索数を読む。大きいモデルでは全体図が出ない。Java を導入する描画コマンドは手元で起動しない。
+artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で故障7ケースの `caught` と `restored 18` を確認する。これらは旧版の対照。修正版は `revisions.log` の比較元と合流親、`observed.log` の15例、`fixed-ledger.log` の各待機結果、`explored.log` の `verified both finite models` まで確認する。違反時は各ログの State 1 から最初に破れた条件までを操作順にたどる。手元で起動しない。
 
-## コードとの対応
+## 比較対象の固定版
 
 ```
 sync: bbdc6263e3dcbe7aca9fa87652f2a19018301b12
@@ -33,8 +33,12 @@ plugin: 0edb7751a54a7ed994716b9c9e2fc229692d8968
 sender: b6aed6e3a1c79128d925812ab20695dc939fefa8
 receiver: d8c9d65191dca5f0a69f7a827d67b399ef3eb4c1
 legacyLedger: 1fbaa4598ae14abc2a48ad4d5afc72e62328a381
-ledger: 6fd45b0cb754e96a916c33a7e56078d1bfbf66f7
+beforeAck: 6fd45b0cb754e96a916c33a7e56078d1bfbf66f7
+beforeReady: 74aa595b0bd697f35a431c480799a929739211fb
+ledger: a686ea727c64c4accf4b9fa272cba06bfe8705dc
 ```
+
+## 旧版のコードとの対応
 
 [StopTimer.tla](StopTimer.tla) と [StopTimer.cfg](StopTimer.cfg) は1タスク、会話 A と後続 B、計測 iA と iB、停止要求1回を扱う。tco は `src/services/`、TaskChute 3.1.10 は `src/features/` から読む。
 
@@ -56,7 +60,7 @@ ledger: 6fd45b0cb754e96a916c33a7e56078d1bfbf66f7
 - `visible` は同日の画面に後から現れた iB。兄弟確認が一度停止を見送る。再読したコピーは done になるが画面の running が再保存され、B に停止を要求し stop_failed が返る。
 - KeepSavedB の `lost` は同日の画面外の iB が iA の完了に伴う再保存で消える。iB 自体は done にならない。`hidden` は B 登録済みで停止要求1回。`otherDay` は別日の iB が再読まで残り、ハンドルが残れば B に停止要求2回。
 
-## 判定と限界
+## 旧版の判定と限界
 
 `scripts/verify/ai-stop-timer/` の sources.mjs と replay.mjs は対象の関数をメモリで実行する。URI の受け渡し、タスク検索、画面の生成、Vault adapter、時計の一部、ハンドルは代役。done、保存行、画面行、ログ呼び出し、handle.stop、応答を別々に記録する。実ファイルへの永続化、実プロセス終了、実機での発生頻度は未検証。
 

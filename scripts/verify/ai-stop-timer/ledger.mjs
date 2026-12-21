@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import { cpSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { loadFrom } from './evaluate.mjs';
 import { stop } from './stop.mjs';
+import { checkReload } from './reload.mjs';
 
 const [sender, plugin, mode] = process.argv.slice(2);
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(homedir(), process.env.HOME);
 assert.equal(process.env.TCO_VAULT_PATH, join(homedir(), 'vault'));
-assert.ok(['legacy', 'fixed'].includes(mode));
+assert.ok(['legacy', 'beforeAck', 'beforeReady', 'fixed'].includes(mode));
 const fixed = mode === 'fixed';
 const { loadStop } = await import(join(sender, 'scripts/verify/stop-run/load.mjs'));
 const Service = loadStop(sender, false);
@@ -17,10 +18,16 @@ const api = loadStop(plugin, true);
 const tco = loadFrom(join(sender, 'src/services'));
 const { RunLedgerService } = tco('RunLedgerService');
 const { AiWaitService } = tco('AiWaitService');
+const { AiRunLogService } = tco('AiRunLogService');
+const { FrontmatterService } = tco('FrontmatterService');
+const { VaultService } = tco('VaultService');
 const { aiReportText } = tco('aiRunReport');
+const obsidian = { Platform: { isDesktop: true }, TFile: api.TFile, TFolder: api.TFolder, normalizePath: p => p };
 const source = loadFrom(join(plugin, 'src/features/ai-task/ledger'), {
-  obsidian: { Platform: { isDesktop: true } }, '@/i18n': {}, '../services/AiTaskLogWriter': {},
+  obsidian, '@/i18n': { t: (_, fallback) => fallback }, '@/utils/stableTimer': {},
+  '@/utils/vaultFiles': loadFrom(join(plugin, 'src/utils'), { obsidian })('vaultFiles'),
 });
+const { AiTaskLogWriter } = source('../services/AiTaskLogWriter');
 globalThis.window = { crypto: globalThis.crypto };
 const { createRunLedger } = source('createRunLedger');
 const { parseLedger } = source('runLedgerFormat');
@@ -29,16 +36,60 @@ const taskId = 'tc-task-demo';
 const id = 'ai-run-a';
 const next = 'ai-run-b';
 
-async function exercise(test, steps) {
+function fixture(test) {
   const vaultPath = join(homedir(), mode + '-' + test);
   cpSync(process.env.TCO_VAULT_PATH, vaultPath, { recursive: true });
-  const ledger = createRunLedger({
-    app: { workspace: { onLayoutReady: ready => ready() } },
-    home: homedir(), vaultPath, listLogFiles: () => [],
+  let listed = true;
+  const waiting = [];
+  const workspace = { onLayoutReady: ready => listed ? ready() : waiting.push(ready) };
+  const layout = {
+    suspend() { listed = false; },
+    resume() {
+      listed = true;
+      for (const ready of waiting.splice(0)) ready();
+    },
+    listed: () => listed,
+  };
+  const reader = new RunLedgerService(vaultPath);
+  const vault = new VaultService(vaultPath);
+  const pathService = {
+    getAiLogsPath: () => 'Logs', getAiLogsMonthPath: month => 'Logs/' + month,
+    ensureFolderExists: async path => mkdirSync(vault.resolve(path), { recursive: true }),
+  };
+  mkdirSync(vault.resolve('Logs'), { recursive: true });
+  const aiRunLogService = new AiRunLogService(vault, pathService, new FrontmatterService(vault));
+  function entry(path) {
+    if (!listed) return null;
+    const file = vault.resolve(path);
+    if (!existsSync(file)) return null;
+    if (statSync(file).isDirectory()) return { path, children: readdirSync(file).map(name => entry(join(path, name))) };
+    return Object.assign(new api.TFile(), { path });
+  }
+  const app = {
+    workspace,
+    vault: {
+      getAbstractFileByPath: entry,
+      create: async (path, text) => writeFileSync(vault.resolve(path), text, { flag: 'wx' }),
+      read: async file => readFileSync(vault.resolve(file.path), 'utf8'),
+    },
+  };
+  const writer = new AiTaskLogWriter({
+    app,
+    pathManager: pathService, getRetentionDays: () => 0,
   });
+  const open = () => createRunLedger({ app, home: homedir(), vaultPath, listLogFiles: () => writer.listLogFiles() });
+  const look = runId => new AiWaitService({ runLedgerService: reader, pathService, vault, aiRunLogService }).wait({
+    tasks: [{ taskId, title: 'Demo', note: { filePath: 'Demo.md', name: 'Demo' } }],
+    runId, begunAt: new Date(Date.now()), timeoutMs: 0, any: false,
+  });
+  return { vaultPath, open, reader, writer, aiRunLogService, vault, look, app, layout };
+}
+
+async function exercise(test, steps) {
+  const { vaultPath, open, reader, writer, aiRunLogService, vault, look } = fixture(test);
+  const ledger = open();
   ledger.begin([]);
   await ledger.ready();
-  const reader = new RunLedgerService(vaultPath);
   const terminal = test !== 'conversation';
   const session = terminal && test !== 'ordinary';
   const epoch = Math.floor(Date.now() / 1000) * 1000 - 10000;
@@ -52,23 +103,22 @@ async function exercise(test, steps) {
     deps: {
       terminal: { cliExitFile: { read: async file => readFileSync(file, 'utf8'), remove: async () => {} } },
       logWriter: {
-        async writeRunLog(record) {
+        async writeTerminalRunLog(record, transcript) {
           cliLogs.push(record.id);
           if (test === 'failedLog') throw new Error('injected note failure');
-          log = {
-            at: record.startedAt, runId: record.id, claim: { by: 'taskId', taskId: record.taskId },
-            run: { status: record.status, startedAt: iso(record.startedAt), endedAt: iso(record.endedAt), exitCode: record.exitCode },
-          };
-          return 'Logs/fixture.md';
+          const path = await writer.writeTerminalRunLog(record, transcript);
+          log = await aiRunLogService.entryAt(path);
+          return path;
         },
-        pruneOldLogs: async () => {},
+        findRunLog: record => writer.findRunLog(record),
+        pruneOldLogs: () => writer.pruneOldLogs(),
       },
     },
   });
   function start(runId, at) {
     const record = {
       id: runId, host: 'codex', mode: terminal ? 'terminal' : 'headless', status: 'running',
-      taskId, taskPath: 'Demo.md', taskName: 'Demo', startedAt: at,
+      taskId, taskPath: 'Demo.md', taskName: 'Demo', startedAt: at, events: [],
       instanceId: runId === id ? 'iA' : 'iB', timerStartedAt: at - 100,
       ...(session ? { endsWithProcess: true } : {}),
     };
@@ -92,6 +142,10 @@ async function exercise(test, steps) {
     assert.equal(a.cliEndedAt, cliTime);
     await internal.persistQueue;
     assert.deepEqual(cliLogs, [id]);
+    if (test !== 'failedLog') {
+      assert.equal(log.runId, id);
+      assert.equal(log.run.endedAt, iso(cliTime));
+    }
   }
   async function observe(step) {
     const reading = await reader.read();
@@ -111,24 +165,6 @@ async function exercise(test, steps) {
         [next, 'running', undefined, null, null]);
       assert.equal(second.endsWithProcess, fixed ? true : undefined);
     }
-    const wait = new AiWaitService({
-      runLedgerService: reader,
-      pathService: { getAiLogsPath: () => 'Logs' },
-      vault: {
-        listFolders: async () => log ? ['2026-12'] : [],
-        listMarkdownFiles: async () => ['Logs/2026-12/fixture.md'],
-        stat: async () => ({ mtime: 1, size: 1 }),
-        async readFileBytes(path) {
-          if (report && path === 'Logs/' + id + '.report.json') return Buffer.from(report);
-          throw Object.assign(new Error('no report'), { code: 'ENOENT' });
-        },
-      },
-      aiRunLogService: { logsPath: 'Logs', entryAt: async () => log },
-    });
-    const look = runId => wait.wait({
-      tasks: [{ taskId, title: 'Demo', note: { filePath: 'Demo.md', name: 'Demo' } }],
-      runId, begunAt: new Date(epoch), timeoutMs: 0, any: false,
-    });
     const { kind, runs: [run] } = await look(id);
     const warnings = run.warnings?.map(w => w.code) ?? [];
     console.log(JSON.stringify({ mode, test, step, ledger: reading.runs, stopped, cliLogs, kind, run }));
@@ -157,9 +193,12 @@ async function exercise(test, steps) {
   try {
     await observe('start');
     for (const step of steps) {
-      if (step === 'report') report = aiReportText({
-        runId: id, taskId, reportedAt: iso(Date.now()), outcome: 'succeeded', summary: 'fixture', artifacts: [],
-      });
+      if (step === 'report') {
+        report = aiReportText({
+          runId: id, taskId, reportedAt: iso(Date.now()), outcome: 'succeeded', summary: 'fixture', artifacts: [],
+        });
+        writeFileSync(vault.resolve('Logs/' + id + '.report.json'), report, { flag: 'wx' });
+      }
       if (step === 'exit') await exit();
       if (step === 'next') startB();
       if (step === 'stop') {
@@ -183,7 +222,11 @@ const cases = {
   late: ['exit', 'report', 'shell'], ordinary: ['report', 'shell'], conversation: ['report'],
   stopFirst: ['stop', 'exit', 'next', 'shell'], reportStop: ['report', 'stop', 'exit'],
   afterExit: ['stop', 'next'], duringLog: ['stop', 'shell'], natural: ['stop', 'next'], deferred: ['stop', 'shell'],
-  failedLog: ['exit', 'shell'], writeError: ['stop'], logError: ['stop'], noHandle: ['stop'], badReply: ['stop'],
+  failedLog: ['exit', 'shell'],
+  writeError: ['stop'], logError: ['stop'], noHandle: ['stop'], badReply: ['stop'],
 };
-for (const [test, steps] of Object.entries(cases)) await exercise(test, steps);
-console.log('verified', mode, Object.keys(cases).length);
+if (mode === 'legacy' || fixed) {
+  for (const [test, steps] of Object.entries(cases)) await exercise(test, steps);
+  console.log('verified', mode, Object.keys(cases).length);
+}
+if (mode !== 'legacy') await checkReload({ source, plugin, fixture, mode, id, taskId });

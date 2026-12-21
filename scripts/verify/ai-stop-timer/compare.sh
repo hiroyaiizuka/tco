@@ -10,8 +10,10 @@ sender=$(pin sender)
 old=$(pin plugin)
 receiver=$(pin receiver)
 legacy=$(pin legacyLedger)
+beforeAck=$(pin beforeAck)
+beforeReady=$(pin beforeReady)
 ledger=$(pin ledger)
-[[ $legacy != "$ledger" ]]
+[[ $legacy != "$ledger" && $beforeAck != "$ledger" && $beforeReady != "$ledger" ]]
 head=$(git rev-parse HEAD)
 joined="$work/joined"
 plugin="$work/plugin"
@@ -39,7 +41,7 @@ git diff --exit-code HEAD -- src
 git -C "$joined" diff --exit-code "$sender" -- src scripts/verify/stop-run
 ln -s "$PWD/node_modules" "$joined/node_modules"
 git init -q "$plugin"
-git -C "$plugin" fetch -q --no-tags --depth=48 https://github.com/hiroyaiizuka/taskchute-for-obsidian.git "$old" "$receiver" "$legacy" "$ledger"
+git -C "$plugin" fetch -q --no-tags --depth=48 https://github.com/hiroyaiizuka/taskchute-for-obsidian.git "$old" "$receiver" "$legacy" "$beforeAck" "$beforeReady" "$ledger"
 git -C "$plugin" worktree add -q --detach "$work/old" "$old"
 git -C "$plugin" checkout -q --detach "$receiver"
 echo "control $base plugin $old sender $sender receiver $receiver"
@@ -55,7 +57,11 @@ replay "$joined" "$work/old" unsupported
 replay "$work/base" "$plugin" old-sender
 replay "$joined" "$plugin" fixed
 
-combine "$plugin" "$receiver" "$legacy"
-nice -n 15 node "$scripts/ledger.mjs" "$joined" "$plugin" legacy | tee "$out/legacy-ledger.log"
-combine "$plugin" "$receiver" "$ledger"
-nice -n 15 node "$scripts/ledger.mjs" "$joined" "$plugin" fixed | tee "$out/fixed-ledger.log"
+check_ledger() {
+  combine "$plugin" "$receiver" "$1"
+  nice -n 15 node "$scripts/ledger.mjs" "$joined" "$plugin" "$2" | tee "$out/$2-ledger.log"
+}
+check_ledger "$legacy" legacy
+check_ledger "$beforeAck" beforeAck
+check_ledger "$beforeReady" beforeReady
+check_ledger "$ledger" fixed
