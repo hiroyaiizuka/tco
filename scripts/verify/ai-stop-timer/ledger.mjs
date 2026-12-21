@@ -10,8 +10,8 @@ const [sender, plugin, mode] = process.argv.slice(2);
 assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(homedir(), process.env.HOME);
 assert.equal(process.env.TCO_VAULT_PATH, join(homedir(), 'vault'));
-assert.ok(['legacy', 'beforeAck', 'beforeReady', 'fixed'].includes(mode));
-const fixed = mode === 'fixed';
+assert.ok(['legacy', 'beforeAck', 'beforeReady', 'fixed', 'races'].includes(mode));
+const fixed = mode === 'fixed' || mode === 'races';
 const { loadStop } = await import(join(sender, 'scripts/verify/stop-run/load.mjs'));
 const Service = loadStop(sender, false);
 const api = loadStop(plugin, true);
@@ -28,6 +28,11 @@ const source = loadFrom(join(plugin, 'src/features/ai-task/ledger'), {
   '@/utils/vaultFiles': loadFrom(join(plugin, 'src/utils'), { obsidian })('vaultFiles'),
 });
 const { AiTaskLogWriter } = source('../services/AiTaskLogWriter');
+const { watchSessionTaskEnds } = loadFrom(join(plugin, 'src/features/goal'), {
+  '@/features/ai-task/services/cliExit': source('../services/cliExit'),
+  '@/features/ai-task/services/aiRunTurns': source('../services/aiRunTurns'),
+  '@/features/core/services/RunningTasksService': api,
+})('sessionTaskEnd');
 globalThis.window = { crypto: globalThis.crypto };
 const { createRunLedger } = source('createRunLedger');
 const { parseLedger } = source('runLedgerFormat');
@@ -85,19 +90,20 @@ function fixture(test) {
   return { vaultPath, open, reader, writer, aiRunLogService, vault, look, app, layout };
 }
 
-async function exercise(test, steps) {
-  const { vaultPath, open, reader, writer, aiRunLogService, vault, look } = fixture(test);
+async function exercise(test, steps, fault = '') {
+  const { vaultPath, open, reader, writer, aiRunLogService, vault, look } = fixture(test + fault);
   const ledger = open();
   ledger.begin([]);
   await ledger.ready();
   const terminal = test !== 'conversation';
   const session = terminal && test !== 'ordinary';
-  const epoch = Math.floor(Date.now() / 1000) * 1000 - 10000;
+  const epoch = mode === 'races' ? Date.UTC(2026, 11, 16, 12) : Math.floor(Date.now() / 1000) * 1000 - 10000;
   const cliTime = epoch + 4000;
   let report, log;
   const stopped = [], reservations = [], cliLogs = [];
   const manager = Object.assign(Object.create(api.AiTaskManager.prototype), {
     ledger, runs: new Map(), listeners: new Set(), pendingStarts: new Map(), preparedStartReservations: new Map(),
+    orphanedTaskPathReconciliationClaims: new Map(), interruptedTaskPathReconciliationClaims: new Map(),
     requestStopForTask: path => reservations.push(path),
     captureTerminalSnapshot: async () => '',
     deps: {
@@ -202,7 +208,7 @@ async function exercise(test, steps) {
       if (step === 'exit') await exit();
       if (step === 'next') startB();
       if (step === 'stop') {
-        await stop({ Service, api, manager, a, vaultPath, exit, startB, test });
+        await stop({ Service, api, manager, a, vaultPath, exit, startB, test, watchSessionTaskEnds, fault });
         assert.deepEqual(stopped, ['stopFirst', 'reportStop', 'badReply'].includes(test) ? [id] : []);
       }
       if (step === 'shell') {
@@ -225,8 +231,14 @@ const cases = {
   failedLog: ['exit', 'shell'],
   writeError: ['stop'], logError: ['stop'], noHandle: ['stop'], badReply: ['stop'],
 };
-if (mode === 'legacy' || fixed) {
+if (mode === 'races') {
+  for (const test of ['inherit', 'reserve']) {
+    await exercise(test, ['stop'], 'omitRestore');
+    await exercise(test, ['stop']);
+  }
+  await exercise('afterExitB', ['stop']);
+} else if (mode === 'legacy' || fixed) {
   for (const [test, steps] of Object.entries(cases)) await exercise(test, steps);
   console.log('verified', mode, Object.keys(cases).length);
 }
-if (mode !== 'legacy') await checkReload({ source, plugin, fixture, mode, id, taskId, next });
+if (mode !== 'legacy' && mode !== 'races') await checkReload({ source, plugin, fixture, mode, id, taskId, next });

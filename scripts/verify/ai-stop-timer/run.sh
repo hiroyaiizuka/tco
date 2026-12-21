@@ -12,6 +12,9 @@ mkdir -p "$out"
 scripts="$PWD/scripts/verify/ai-stop-timer"
 models="$PWD/.agents/skills/ai-stop-timer"
 source "$scripts/compare.sh" | tee "$out/revisions.log"
+# Collect the independent model evidence even when the product loses a timer.
+races=0
+nice -n 15 node "$scripts/ledger.mjs" "$work/joined" "$work/plugin" races | tee "$out/races.log" || races=$?
 reference=4f915332399aa2eae8ee9821135a5777555bcb85
 comparison=snapshot
 if ! git diff --quiet "$reference" -- '.agents/skills/ai-stop-timer/*.tla' '.agents/skills/ai-stop-timer/*.cfg' ||
@@ -36,3 +39,4 @@ if [[ $comparison == tlc ]]; then
   echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
 fi
 nice -n 15 node "$scripts/explore.mjs" "$out" "$comparison" | tee "$out/explored.log"
+exit "$races"

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 
 const noop = () => {};
 const iso = time => new Date(time).toISOString();
 
 // Drive a real stop on the same manager that writes the ledger.
-export async function stop({ Service, api, manager, a, vaultPath, exit, startB, test }) {
+export async function stop({ Service, api, manager, a, vaultPath, exit, startB, test, watchSessionTaskEnds, fault }) {
   const { TFile, AiRequestHandler, createAiRequestHost, TaskChuteView, TaskExecutionService, RunningTasksService } = api;
   const { taskPath: path, taskName: name, taskId, timerStartedAt, instanceId, id } = a;
   const task = { taskId, path, name, isAiTask: true };
@@ -17,6 +18,11 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
   const key = 'Log/running-task.json';
   const disk = join(vaultPath, 'running-task.json');
   const claims = [], logs = [], writes = [], calls = [];
+  const beforeClaim = test === 'afterExit' || test === 'afterExitB';
+  const inherited = test === 'inherit' || test === 'reserve';
+  const watched = [], finishes = [];
+  const allowEnd = Promise.withResolvers();
+  let reservation, savedB, skipped = 0;
   const adapter = {
     exists: async p => p === key,
     async read(p) {
@@ -26,17 +32,25 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
     async write(p, json) {
       assert.equal(p, key);
       const ids = JSON.parse(json).map(row => row.instanceId);
-      if (!ids.length) {
+      if (!ids.length && a.pendingTimerStopRunId !== undefined) {
         claims.push(a.pendingTimerStopRunId);
-        if (test === 'deferred' && claims.length === 1) {
+        if (['deferred', 'reserve'].includes(test) && claims.length === 1) {
           await exit();
           throw new Error('injected first delete failure');
         }
         if (test === 'writeError') throw new Error('injected timer failure');
         if (test === 'natural') await exit();
       }
+      if (fault === 'omitRestore' && writes.at(-1)?.length === 0 && ids[0] === instanceId) {
+        skipped++;
+        return;
+      }
       writeFileSync(disk, json);
       writes.push(ids);
+      if (inherited && !ids.length) {
+        if (test === 'reserve') reservation = manager.reserveTaskStart(path, taskId);
+        else a.turns = { runId: 'ai-run-b', startedAt: a.startedAt + 1000, earlierRunIds: [id] };
+      }
     },
   };
   const app = {
@@ -58,21 +72,34 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
     invalidateAiStartAttempt: noop, getCurrentDateString: () => day,
     aiTaskObsidianLinkCoordinator: { handleSourceStopped: noop }, aiTaskLinkSync: { partnerOf: noop, afterStopped: noop },
   });
+  const watcherView = Object.create(view);
+  watcherView.stopTaskTimersForRequest = (taskPath, at) => {
+    watched.push([taskPath, at?.getTime()]);
+    const pending = allowEnd.promise.then(() => view.stopTaskTimersForRequest(taskPath, at));
+    finishes.push(pending);
+    return pending;
+  };
+  plugin.taskChuteViews = { getViews: () => [watcherView] };
+  watchSessionTaskEnds(plugin);
+  assert.equal(manager.listeners.size, 1);
   execution.host = {
     plugin, getViewDate: () => new Date(0), getCurrentInstance: noop, getInstanceDisplayTitle: () => name,
+    removeRunningTaskRecord: params => view.removeRunningTaskRecord(params),
+    saveRunningTasksState: () => view.saveRunningTasksState(),
     calculateCrossDayDuration: () => 60000, sortTaskInstancesByTimeOrder: noop, renderTaskList: noop,
     saveTaskOrders: noop, tv: noop,
     executionLogService: { async saveTaskLog(inst, seconds, options) {
       assert.equal(inst.state, 'done');
-      assert.equal(options.strict, true);
+      assert.equal(options?.strict, beforeClaim ? undefined : true);
       if (test === 'logError') throw new Error('injected log failure');
       logs.push([inst.instanceId, inst.startTime.getTime()]);
-      if (test === 'duringLog') {
-        await exit();
+      if (test === 'duringLog' || test === 'afterExitB') {
+        if (!beforeClaim) await exit();
         const b = startB();
         await new RunningTasksService(plugin).save([
           { task, instanceId: b.instanceId, startTime: new Date(b.timerStartedAt) },
         ], day);
+        savedB = await new RunningTasksService(plugin).loadAll();
       }
     } },
   };
@@ -92,7 +119,7 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
       assert.equal(vault, 'fixture');
       calls.push(params);
       reply = await handler.handle({ requestId, ...params });
-      if (params.op === 'ai-status' && test === 'afterExit') await exit();
+      if (params.op === 'ai-status' && beforeClaim) await exit();
       if (params.op === 'stop-run-timer' && test === 'badReply') reply.timers[0].startedAt = iso(timerStartedAt + 1);
     },
   };
@@ -108,22 +135,39 @@ export async function stop({ Service, api, manager, a, vaultPath, exit, startB, 
     result = error.details.reason;
     assert.equal(error.code, result === 'internal_error' ? 'internal_error' : 'conflict');
   }
+  // The watcher starts an unawaited read. Its adapter uses only resolved
+  // promises here, so one turn drains that read even for a suppressed watch.
+  await setImmediate();
+  allowEnd.resolve();
+  await Promise.all(finishes);
   const left = (await new RunningTasksService(plugin).loadAll()).map(row => [row.instanceId, row.startTime]);
-  console.log(JSON.stringify({ test, calls, claims, writes, logs, left, result }));
+  console.log(JSON.stringify({ test, fault, calls, claims, writes, logs, left, result, watched, savedB,
+    turn: a.turns?.runId, reserved: reservation?.taskPath, skipped, ended: a.cliEndedAt, stopTime: timer.stopTime?.getTime() }));
   assert.deepEqual(calls, [{ op: 'ai-status' }, {
     op: 'stop-run-timer', taskId, runId: id, instanceId, timerStartedAt: iso(timerStartedAt),
   }]);
   const expected = {
     writeError: 'internal_error', logError: 'internal_error', deferred: 'internal_error', noHandle: 'stop_failed',
-    afterExit: 'run_replaced', duringLog: 'run_replaced', badReply: 'run_replaced',
+    afterExit: 'run_replaced', afterExitB: 'run_replaced', duringLog: 'run_replaced', badReply: 'run_replaced',
+    inherit: 'run_replaced', reserve: 'internal_error',
   };
   assert.equal(result, expected[test] ?? 'ok');
-  const retained = ['writeError', 'afterExit'].includes(test);
-  assert.deepEqual(claims, test === 'afterExit' ? [] : test === 'deferred' ? [id, id] : [id]);
+  const retained = test === 'writeError' || inherited;
+  assert.deepEqual(watched, beforeClaim ? [[path, a.cliEndedAt]] : []);
+  assert.deepEqual(claims, beforeClaim ? [] : ['deferred', 'reserve'].includes(test) ? [id, id] : [id]);
   assert.equal(a.pendingTimerStopRunId, undefined);
   assert.deepEqual(logs, retained || test === 'logError' ? [] : [[instanceId, timerStartedAt]]);
   assert.equal(timer.state, retained ? 'running' : 'done');
-  if (['natural', 'deferred'].includes(test)) assert.equal(timer.stopTime.getTime(), a.cliEndedAt);
+  if (beforeClaim || ['natural', 'deferred'].includes(test)) assert.equal(timer.stopTime.getTime(), a.cliEndedAt);
   const b = manager.getRun('ai-run-b');
-  assert.deepEqual(left, b ? [[b.instanceId, iso(b.timerStartedAt)]] : retained ? [[instanceId, iso(timerStartedAt)]] : []);
+  if (b) assert.deepEqual(savedB.map(row => [row.instanceId, row.startTime, row.date]), [[b.instanceId, iso(b.timerStartedAt), day]]);
+  if (test === 'reserve') assert.equal(manager.preparedStartReservations.get(path), reservation);
+  if (test === 'inherit') assert.equal(a.turns.runId, 'ai-run-b');
+  const verify = () => assert.deepEqual(left, b ? [[b.instanceId, iso(b.timerStartedAt)]] : retained ? [[instanceId, iso(timerStartedAt)]] : []);
+  if (fault === 'omitRestore') {
+    assert.equal(skipped, 1);
+    assert.deepEqual(left, []);
+    assert.throws(verify, assert.AssertionError);
+    console.log('caught', fault, test);
+  } else verify();
 }
