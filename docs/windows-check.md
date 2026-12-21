@@ -199,7 +199,7 @@ tco list --json | Out-String | ConvertFrom-Json | Select-Object -ExpandProperty 
 
 ## 手順 6. `tco add`（5 分）
 
-ここは 1 行ずつ打ちます。`--dry-run` の行を打ったら一度止まり、下の「今日のタスクを表示」を選んで何も増えないのを見てから、次の行を打ちます。
+Obsidian で今日の一覧を開いたまま、1 行ずつ打ちます。`--dry-run` の後に何も増えないことを確かめてから、次の行を打ちます。
 
 PowerShell：
 
@@ -217,10 +217,10 @@ tco add "テスト Git Bash"
 
 確かめる所：
 
-- `--dry-run` の後に下の「今日のタスクを表示」を選んでも、Obsidian の今日の一覧に何も増えない。
-- `--dry-run` を付けずに打った後、下の「今日のタスクを表示」を選ぶと、Obsidian の今日の一覧に `テスト PowerShell`・`テスト Git Bash` が出る。
+- `--dry-run` の後は `tco list` にも今日の画面にもタスクが増えない。
+- 実際に追加した後、TaskChute Plus 3.1.10 では開いたままの一覧に `テスト PowerShell`・`テスト Git Bash` がそれぞれ出る。行をドラッグ中なら、手を離して少し待つ。
 
-`tco add` で足したタスクは、開いたままの TaskChute の画面には出ないことがあります（Mac でも同じです。プラグインの画面は、ログのフォルダの状態ファイル（`*-state.json`）が変わると読み直しますが、タスクのノートが作られた時やプロパティが変わった時は読み直さないため。LEV-627）。コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選ぶと出ます。TaskChute のタブを閉じて開き直しても出ます。
+3.1.9 以前や、待っても出ない時は、足し直さず `tco list` で確かめます。一覧にあれば、コマンドパレット（`Ctrl`+`P`）を開いて「今日のタスクを表示」と打ち（英語の画面では `Show today` と打ち）、出てきた「TaskChute Plus: 今日のタスクを表示」（英語の画面では「TaskChute Plus: Show today's tasks」）を選びます。TaskChute のタブを閉じて開き直してもかまいません。再表示が必要だった時は結果の表に書きます。
 
 ## 手順 7. `tco start` → `tco stop`（5 分）
 
@@ -388,7 +388,7 @@ CI では見られないのは、日本語の Windows そのもの、Obsidian �
 | 3. 新しい Vault・TaskChute・ゴール機能オン | ― | ― | ― | ― | Obsidian の画面で |
 | 4. `tco init` → `tco doctor`（Git Bash は `/c/...` と `C:/...`） | | | | ― | |
 | 5. `tco list`（画面・`--json`・PowerShell が受け取った時） | | | | ― | |
-| 6. `tco add`（`--dry-run` で増えない・「今日のタスクを表示」の後に出る） | | | ― | ― | |
+| 6. `tco add`（`--dry-run` で増えない・追加後は自動で出たか、再表示が必要だったか） | | | ― | ― | |
 | 7. `tco start` → `tco stop`（画面とログ・3 回のくり返し） | | | ― | ― | |
 | 8. `tco goal tree`・`tco context --format prompt` | | | ― | ― | |
 | 9. 「今日のタスクを見て」（化けたか） | ― | ― | ― | | どのツールで打ったか |
