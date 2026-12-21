@@ -30,8 +30,8 @@ artifact `ai-stop-timer` の `results.log` で `verified 8`、`replay.log` で�
 ```
 sync: bbdc6263e3dcbe7aca9fa87652f2a19018301b12
 plugin: 0edb7751a54a7ed994716b9c9e2fc229692d8968
-sender: b6aed6e3a1c79128d925812ab20695dc939fefa8
-receiver: 48b2c88e23f05ac34dccee3b208583e22c6853a6
+sender: d20a2850aa01ad393ec0d7679f78aca378c9d89e
+receiver: a721ec09fc79779e1e7464e5d16eb10521f21142
 legacyLedger: 1fbaa4598ae14abc2a48ad4d5afc72e62328a381
 beforeAck: 6fd45b0cb754e96a916c33a7e56078d1bfbf66f7
 beforeReady: 74aa595b0bd697f35a431c480799a929739211fb
