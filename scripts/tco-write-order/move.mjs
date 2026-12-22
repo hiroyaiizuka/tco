@@ -81,24 +81,30 @@ export async function moveCase(tco, order) {
   assert.deepEqual(select(saved[2]), empty);
   const partial = await snapshot();
   row.partial = partial;
-  let rollback = true;
   if (conflict) {
     assert.equal(row.first.code, 'conflict');
     assert.equal(row.first.exit, 1);
     assert.equal(row.first.success, false);
     assert.deepEqual(saved.slice(3).map(e => e.saved), refusal ? [from] : [from, to]);
-    rollback = equal(partial.from, source) && equal(partial.to, refusal ? edited : empty) &&
-      partial.note === original + '手編集\n' && equal(partial.comments, extra) &&
-      (refusal ? row.first.error.includes('another writer changed') && !row.first.error.includes('Nothing was moved')
-        : row.first.error.includes('Nothing was moved'));
     row.retry = await move();
   }
-  const final = await snapshot();
-  row.final = final;
+  row.final = await snapshot();
+  return { ...row, ...moveChecks(row) };
+}
+
+export function moveChecks(row) {
+  const { order, partial, final } = row;
+  const conflict = order !== 'normal';
+  const refusal = order === 'refuse';
   const result = row.retry ?? row.first;
-  row.ok = rollback && result.success && result.exit === 0 && result.taskId === task &&
-    equal(result.movedDate, { from, to }) && equal(final.from, empty) &&
-    equal(final.to, refusal ? edited : source) && equal(final.comments, extra) &&
-    final.target === to && (!conflict || final.note.endsWith('手編集\n'));
-  return row;
+  const rollback = !conflict || (equal(partial.from, source) && equal(partial.to, refusal ? edited : empty) &&
+    partial.target === from && equal(partial.comments, extra) &&
+    row.first.error.includes('Nothing was moved') === !refusal);
+  const modelOk = rollback && result.success === true && final.target === to && equal(final.from, empty) &&
+    equal(final.to, refusal ? edited : source) && equal(final.comments, extra);
+  const detailsOk = result.exit === 0 && result.taskId === task && equal(result.movedDate, { from, to }) &&
+    (!conflict || (row.first.exit === 1 && row.first.success === false && row.first.code === 'conflict' &&
+      partial.note === row.initial.note + '手編集\n' && final.note.endsWith('手編集\n'))) &&
+    (!refusal || row.first.error.includes('another writer changed'));
+  return { modelOk, detailsOk, ok: modelOk && detailsOk };
 }

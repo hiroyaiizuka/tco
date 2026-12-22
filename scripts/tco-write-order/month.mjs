@@ -35,8 +35,8 @@ export async function monthCase(tco, plugin, order) {
     }
     row.touch = await touch();
     assert.equal(events[0], 'tco.read');
-    row.ok = !row.touch && events.length === 1 && before === box.read(path);
-    return row;
+    row.unchanged = before === box.read(path);
+    return { ...row, ...monthChecks(row) };
   }
 
   globalThis.activeWindow = {
@@ -88,20 +88,38 @@ export async function monthCase(tco, plugin, order) {
       ['tco.read', ...race, 'tco.rename.ready', 'tco.renamed']);
   }
   const late = order === 'last' || order === 'create';
-  if (late) {
-    await view.notify(create ? 'create' : 'modify');
-    await save();
-  }
+  if (order === 'reopen') view = fresh();
+  // getDayState would populate a cold cache in the two notification-first cases.
+  row.beforeNotifyLive = late ? null : await view.read();
+  row.beforeNotify = disk();
+  events.push('sample.beforeNotify');
+  await view.notify(order === 'create' ? 'create' : 'modify');
+  row.afterNotify = disk();
+  events.push('sample.afterNotify');
+  row.afterNotifyLive = late ? null : await view.read();
+  if (late) await save();
   assert(row.comment);
   assert(events.includes(order === 'new' ? 'plugin.create' : 'plugin.modify'));
-  if (order === 'reopen') view = fresh();
-  row.beforeNotify = await view.read();
-  if (!late) await view.notify();
   row.live = await view.read();
   row.final = disk();
   row.reopened = await fresh().read();
-  const observations = [row.final, row.reopened, row.live, row.beforeNotify];
-  if (!late) observations.push(row.before, row.after);
-  row.ok = observations.every(comments => isDeepStrictEqual(comments, [row.comment]));
-  return row;
+  return { ...row, ...monthChecks(row) };
+}
+
+export function monthChecks(row) {
+  if (row.order === 'unreadable') {
+    const detailsOk = row.touch === false && row.unchanged && isDeepStrictEqual(row.events, ['tco.read']);
+    return { modelOk: true, detailsOk, ok: detailsOk };
+  }
+  const late = row.order === 'last' || row.order === 'create';
+  const present = comments => isDeepStrictEqual(comments, [row.comment]);
+  const modelOk = [row.final, row.live, row.reopened].every(present) &&
+    (late || [row.after, row.beforeNotify, row.afterNotify, row.beforeNotifyLive, row.afterNotifyLive].every(present));
+  const timingOk = late
+    ? [row.after, row.beforeNotify, row.afterNotify].every(list => isDeepStrictEqual(list, [])) &&
+      row.beforeNotifyLive === null && row.afterNotifyLive === null
+    : present(row.before);
+  const detailsOk = timingOk && row.touch === true && row.month === month && row.day === day &&
+    row.comment.text === '別日の記録' && present(row.saved);
+  return { modelOk, detailsOk, ok: modelOk && detailsOk };
 }

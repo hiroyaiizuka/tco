@@ -12,6 +12,26 @@ const edit = '手で追記した行';
 const at = time => new Date(day + 'T' + time + ':00+09:00');
 export const stopFault = ['TaskExecutionService', 'if (review.executionComment &&', 'if (false && review.executionComment &&'];
 
+// Only interpret the messages emitted by the pinned execution paths.
+function failureReport({ order, first, initial, partial }) {
+  if (order === 'normal') return null;
+  const io = order === 'before';
+  const blocked = order === 'blocked';
+  const conflict = timers + ' kept changing, so tco took no timer out of it: the timer may still be running.' +
+    ' The run is in the execution log already, with any comment.';
+  const missing = ' The project note does not have the comment, for it kept changing while tco was copying it there.';
+  const expected = io ? 'cannot copy' : conflict + (blocked ? missing : '');
+  if (first.error !== expected || first.code !== (io ? 'io_error' : 'conflict') ||
+      first.exit !== 1 || first.success !== false) return { ok: false, reason: 'unexpected failure report' };
+  return {
+    log: io ? 'unreported' : 'saved',
+    timer: io ? 'unreported' : 'not removed',
+    project: blocked ? 'not copied' : 'unreported',
+    ok: io || (partial.logs.length === 1 && partial.logs[0].instanceId === initial[0].instanceId &&
+      equal(partial.timers, initial) && (!blocked || partial.copies === 0)),
+  };
+}
+
 export async function stopCase(tco, order) {
   const box = await sandbox(tco);
   box.write(project, '---\nstatus: in-progress\n---\n# Record\n');
@@ -81,7 +101,6 @@ tags: [task]
     if (blocked) {
       assert.equal(events.filter(e => e === 'before-copy').length, 10);
       assert.deepEqual(conflicts, Array(10).fill('conflict'));
-      assert(first.error.includes('project note does not have the comment'));
       assert(events.lastIndexOf('before-copy') < events.indexOf('timer.comparing'));
     } else if (before) assert(events.includes('before-copy'));
     else {
@@ -98,16 +117,28 @@ tags: [task]
   }
   const final = await state();
   row.final = final;
+  return { ...row, ...stopChecks(row) };
+}
+
+export function stopChecks(row) {
+  const { order, initial, partial, first, final, start } = row;
+  const retry = order !== 'normal';
+  const before = order === 'before' || order === 'blocked';
+  const report = failureReport(row);
   const result = row.retry ?? first;
   const matches = entry => entry.instanceId === start.instanceId && entry.taskId === task &&
     entry.executionComment === comment && entry.startTime === start.startTime;
   const logged = (state, count) => state.logs.length === 1 && matches(state.logs[0]) &&
     state.lines.length === count && state.lines.every(line => line.entryId && line.dateKey === day &&
       line.op === 'upsert' && matches(line.payload)) && new Set(state.lines.map(line => line.entryId)).size === count;
-  row.ok = logged(partial, 1) && partial.copies === (before ? 0 : 1) &&
-    (!retry || (equal(initial, partial.timers) && (before || first.error.includes('execution log already')))) &&
+  const modelOk = final.logs.length === 1 && final.logs[0].instanceId === start.instanceId &&
+    final.copies === 1 && !final.timers.some(t => t.instanceId === start.instanceId) &&
+    final.timers.some(t => equal(t, row.newTimer)) === retry && final.note.includes(edit) === (order === 'edit');
+  const detailsOk = (!retry || (report.ok && equal(initial, partial.timers))) &&
+    logged(partial, 1) && partial.copies === (before ? 0 : 1) &&
     result.exit === 0 && result.success === true && result.instanceId === start.instanceId && result.executionComment === comment &&
-    equal(final.lines[0], partial.lines[0]) && logged(final, retry ? 2 : 1) && final.logs[0].stopTime === result.stopTime && final.copies === 1 &&
+    equal(final.lines[0], partial.lines[0]) && logged(final, retry ? 2 : 1) && final.logs[0].stopTime === result.stopTime &&
+    [partial, final].every(s => s.copies === s.note.split('✓ ' + comment).length - 1) &&
     equal(final.timers, retry ? [row.newTimer] : []) && (order !== 'edit' || final.note.split(edit).length === 2);
-  return row;
+  return { report, modelOk, detailsOk, ok: modelOk && detailsOk };
 }

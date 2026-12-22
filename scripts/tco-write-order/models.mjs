@@ -32,11 +32,22 @@ function run(dir, name, fields, engine, cfg, dump) {
   const label = engine + (dump ? '-graph' : '-keep');
   const cwd = join(dir, label);
   mkdirSync(cwd);
-  const file = name + '.tla';
-  copyFileSync(join(skill, file), join(cwd, file));
-  writeFileSync(join(cwd, name + '.cfg'), cfg);
-  const result = spawnSync(command[0], [...command.slice(1), '-workers', '1', '-config', name + '.cfg',
-    ...(dump ? ['-dump', 'states.dump'] : []), file], { cwd, encoding: 'utf8', timeout: 30000 });
+  copyFileSync(join(skill, name + '.tla'), join(cwd, name + '.tla'));
+  // Record Keep at every state without stopping at the first violation.
+  const module = dump ? 'Tagged' : name;
+  if (dump) {
+    writeFileSync(join(cwd, 'Tagged.tla'), `---- MODULE Tagged ----
+EXTENDS ${name}
+VARIABLE kept
+First == Init /\\ kept = Keep
+Step == Next /\\ kept' = Keep'
+========================
+`);
+    cfg = cfg.replace('INIT Init\nNEXT Next\nINVARIANT Keep\n', 'INIT First\nNEXT Step\n');
+  }
+  writeFileSync(join(cwd, module + '.cfg'), cfg);
+  const result = spawnSync(command[0], [...command.slice(1), '-workers', '1', '-config', module + '.cfg',
+    ...(dump ? ['-dump', 'states.dump'] : []), module + '.tla'], { cwd, encoding: 'utf8', timeout: 30000 });
   if (result.error) throw result.error;
   const log = result.stdout + result.stderr;
   writeFileSync(join(cwd, 'result.log'), log);
@@ -47,10 +58,11 @@ function run(dir, name, fields, engine, cfg, dump) {
     const count = log.match(/^(\d+) states generated, (\d+) distinct states found, 0 states left on queue\.$/m);
     assert(count, label + ' incomplete');
     if (!dump) return { status: 'pass', count: Number(count[2]) };
-    const graph = states(read(join(cwd, 'states.dump')), fields);
+    const graph = states(read(join(cwd, 'states.dump')), [...fields, 'kept'].sort());
+    assert(graph.every(s => typeof s.kept === 'boolean'));
     const canonical = graph.map(state => JSON.stringify(state)).sort();
     assert.equal(graph.length, Number(count[2]));
-    assert.equal(new Set(canonical).size, graph.length);
+    assert.equal(new Set(graph.map(({ kept, ...state }) => JSON.stringify(state))).size, graph.length);
     return canonical.map(line => JSON.parse(line));
   }
   assert.equal(result.status, 12, log);
@@ -76,10 +88,14 @@ for (const [name, spec] of Object.entries(specs)) {
       assert.equal(base, 'CONSTANT Mode = "current"\nINIT Init\nNEXT Next\nINVARIANT Keep\n');
       const cfg = base.replace('current', label === 'restore' ? 'normal' : label);
       function explore(engine) {
-        const graph = run(dir, name, fields, engine, cfg.replace('INVARIANT Keep\n', ''), true);
+        const graph = run(dir, name, fields, engine, cfg, true);
         const verdict = run(dir, name, fields, engine, cfg, false);
+        assert.equal(verdict.status, graph.every(s => s.kept) ? 'pass' : 'violation');
         if (verdict.status === 'pass') assert.equal(verdict.count, graph.length);
-        else for (const state of verdict.trace) assert(graph.some(s => JSON.stringify(s) === JSON.stringify(state)));
+        else verdict.trace.forEach((state, index) => {
+          const kept = index < verdict.trace.length - 1;
+          assert(graph.some(s => s.kept === kept && fields.every(key => s[key] === state[key])));
+        });
         return { graph, verdict };
       }
       const ts = explore('ts');
@@ -95,8 +111,10 @@ for (const [name, spec] of Object.entries(specs)) {
         exit = Math.max(exit, 1);
       }
       const verify = evidence => match(spec, label, graph, evidence, verdict);
-      verify(rows);
+      const routes = verify(rows);
+      writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
       if (label === 'current') checkControls(spec.id, rows, verify);
+      console.log('MATCH', name, label);
     } catch (error) {
       console.error('INCOMPLETE', name, label, error);
       exit = 2;

@@ -20,6 +20,8 @@ bash scripts/tco-write-order/run.sh "$HOME/orca/taskchute-for-obsidian" preview 
 - `order.*/replay.jsonl` の各行は HEAD、経路名、待ち位置、実際の保存値と再読値。01 の経路名に TaskChute の SHA を含む。`replay.err` と `models.log` で違反と未到達を区別する。通常の製品違反は exit 1、取得失敗・不一致・未到達は失敗（照合器の INCOMPLETE は exit 2）。準備失敗や結果欠損も合格にしない。
 - モデルごとに normal → fault → restore → current を読む。fault のみ意図的な違反。実コードは一時コピーの1か所だけを変え、元のバンドルで同じ操作を再実行する。current は全経路を走らせ、既知の違反でも失敗する。
 - `*-graph` は不変条件で打ち切らず全状態を採り、`*-keep` は Keep を検査する。同じ入力を両エンジンに渡し、全変数の状態集合、判定、反例の操作と各状態を比較する。各結果は pstack の `/statechart` でも読み、最短の順を実装の記録で確かめる。TLC と重い比較は Actions 限定。
+- 全状態の列挙時だけ `Tagged.tla` が対象モデルを読み込み、各状態の Keep を `kept` に記録する。元の変数で重複がないことも確認する。`*-current/routes.json` で経路・版ごとに各観測点の `kept` と実測の判定 `modelOk` を照合する。実処理固有の条件は `detailsOk` に分け、両方が真なら `ok`。1行でも保存値、判定、モデルが食い違えば INCOMPLETE とする。
+- `controls.mjs` は実測のコピーだけを改変する。虚偽の停止報告、通知時点の混同、追記欠落、合否の反転がそれぞれ対象経路で REJECTED となり、原記録に戻して RESTORED が3件出ることを確認する。
 
 ## 同期点と対象
 
@@ -42,12 +44,14 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 
 - `src/services/DayStateService.ts:167–201` の touchMonth から `VaultService.ts:298–319,337–365` へ。月を読んで更新時刻を変え、一時ファイルが完成した後、実際の rename の直前で別日の保存を待つ。新規の競合は link の前で待つ。EEXIST 後の再読も数える。読取拒否だけは TCO 単独の対照。
 - TaskChute の `src/services/DayStateStoreService.ts:187,341` の addCommentTo から persist 完了まで待つ。両版の DayStatePersistenceService.saveDay と mergeExternalChange を使う。別バンドルの TCO と共有するのは見本 Vault のファイルだけ。
+- `beforeNotify` と `afterNotify` は通知前と処理完了直後のファイル、`saved` は追記完了時のファイル。last と create はこの順で 0 → 0 → 1 件。ビューを先に読むとキャッシュが変わるため、この2経路の `beforeNotifyLive` と `afterNotifyLive` は未取得を示す null。追記後の `live` と再作成後の `reopened` はどちらも読む。
 - `src/features/core/views/TaskChuteView.ts` の setupEventListeners と scheduleExternalStateChangeProcessing（約4545行と2841行）を含む6メソッドを構文木から抽出する。modify/create の登録先を呼び、500ms の予約、対象月の merge 完了、reloadTasksAndRestore 呼び出しを確認する。Obsidian のファイル API・通知配送・時計・再描画は代役。実時間の待機は短縮する。再作成時は新しいサービスとビューの getDayState で読む。実機の表示、配送頻度、バックアップ復元は範囲外。
 - 反例は ReadMonth → PluginSave → Rename。両版で置換直前の1件が消え、元のビューだけに残る。通知前に再作成するとそこにもない。故障対照は先に保存した日の情報を更新用データから外す。
 
 ### 05 停止の再試行
 
 - `src/services/TaskExecutionService.ts:253–293` の upsert → `ProjectNoteSyncService.ts:128–161` の転記 → `RunningTaskService.ts:113–163` の削除。比較直前に内容の末尾に空白を足し、実際の比較を10回競合させる。転記前の I/O 失敗だけは例外を注入する。
+- 初回の `first.error` を対象版の文面と照合し、報告内容を `report`、実際の保存を `partial` に残す。before の「cannot copy」は保存範囲を報告していない。blocked はログ保存済み・計測未削除・転記なし、after と edit はログ保存済み・計測未削除を報告する。`unreported` は未報告を表す。文面変更時は推測せず、表示と保存の対応を再確認する。
 - 反例は転記成功 → タイマー競合 → 他の計測開始 → 再試行。inbox の2行が同じ instanceId に集約されても、ノートに同じ文が2件残る。ExecutionLogService.loadExecutionsForDate で読み直す。故障対照は転記を飛ばす。AI 停止、別端末での集約は含まない。
 
 ### 06 月またぎの移動
