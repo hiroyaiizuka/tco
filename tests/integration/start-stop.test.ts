@@ -366,20 +366,20 @@ describe('tco start / stop', () => {
       };
     }
 
-    it.each(['start', 'stop'] as const)('%s changes only metadata.lastUpdated', async action => {
+    it.each(['start', 'stop'] as const)('%s appends one LF and keeps all month values', async action => {
       await box.writeJson(STATE, seededState());
       if (action === 'stop') {
         await box.start(DAILY, at(DAY, '09:00:00'));
         await box.writeJson(STATE, seededState());
       }
       const now = at(DAY, '09:30:00');
+      const before = await box.readText(STATE);
 
       const run = action === 'start' ? await box.start(DAILY, now) : await box.stop(DAILY, now);
 
       expect(run.body.success).toBe(true);
-      const expected = seededState();
-      (expected.metadata as Record<string, unknown>).lastUpdated = now.toISOString();
-      expect(await box.readJson(STATE)).toEqual(expected);
+      expect(await box.readText(STATE)).toBe(before + '\n');
+      expect(await box.readJson(STATE)).toEqual(seededState());
     });
 
     // The plugin reloads on the state file's create as on its modify. Without a
@@ -391,10 +391,11 @@ describe('tco start / stop', () => {
       const started = await box.start(DAILY, at(DAY, '09:00:00'));
       expect(started.body.success).toBe(true);
       expect(await box.readJson(STATE)).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: at(DAY, '09:00:00').toISOString() } });
+      const created = await box.readText(STATE);
 
       const stopped = await box.stop(DAILY, at(DAY, '09:10:00'));
       expect(stopped.body.success).toBe(true);
-      expect(await box.readJson(STATE)).toEqual({ days: {}, metadata: { version: '1.0', lastUpdated: at(DAY, '09:10:00').toISOString() } });
+      expect(await box.readText(STATE)).toBe(created + '\n');
     });
   });
 });

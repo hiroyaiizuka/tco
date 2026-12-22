@@ -98,9 +98,10 @@ describe('--dry-run and TCO_READONLY', () => {
 
   /** plannedWrites as `op path-under-the-sandbox` (or `uri obsidian://...`), for literal comparison. */
   function planned(body: Record<string, unknown>): string[] {
-    return (body.plannedWrites as Array<{ op: string; path: string }>).map(w => (
-      w.op === 'uri' ? `${w.op} ${w.path}` : `${w.op} ${posixRelative(sandbox.workDir, w.path)}`
-    ));
+    return (body.plannedWrites as Array<{ op: string; path: string; bytes?: number }>).map(w => {
+      if (w.op === 'append' && w.path.endsWith('-state.json')) expect(w.bytes).toBe(1);
+      return w.op === 'uri' ? `${w.op} ${w.path}` : `${w.op} ${posixRelative(sandbox.workDir, w.path)}`;
+    });
   }
 
   const month = (): string => formatDate(new Date()).slice(0, 7);
@@ -172,7 +173,7 @@ describe('--dry-run and TCO_READONLY', () => {
         'write home/.tcorc',
         `append ${LOG}/inbox/<new deviceId>/${month()}.jsonl`,
         `write ${LOG}/running-task.json`,
-        `write ${LOG}/${month()}-state.json`,
+        `append ${LOG}/${month()}-state.json`,
       ],
     },
     {
@@ -192,7 +193,7 @@ describe('--dry-run and TCO_READONLY', () => {
         await live('stop', taskId);
         return ['review', taskId, '--comment', 'good'];
       },
-      writes: () => [`append ${LOG}/inbox/${deviceIdIn()}/${month()}.jsonl`, `write ${LOG}/${month()}-state.json`],
+      writes: () => [`append ${LOG}/inbox/${deviceIdIn()}/${month()}.jsonl`, `append ${LOG}/${month()}-state.json`],
     },
     {
       command: 'reset',
@@ -201,7 +202,7 @@ describe('--dry-run and TCO_READONLY', () => {
         await live('start', taskId);
         return ['reset', taskId];
       },
-      writes: () => [`write ${LOG}/running-task.json`, `write ${LOG}/${month()}-state.json`],
+      writes: () => [`write ${LOG}/running-task.json`, `append ${LOG}/${month()}-state.json`],
     },
     {
       command: 'restore',

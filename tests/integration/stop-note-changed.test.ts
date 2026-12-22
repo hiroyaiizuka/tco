@@ -39,7 +39,7 @@ describe('tco stop --comment while the project note keeps changing', () => {
   const timers = (): Promise<Timer[]> => box.readJson<Timer[]>(RUNNING);
   const stop = (review = {}, now = STOPPED_AT, instance?: string): Promise<CommandRun> => box.stop(TASK_ID, now, undefined, review, instance);
 
-  type Write = 'writeFile' | 'writeFileIfUnchanged' | 'appendFile';
+  type Write = 'appendMonthNotification' | 'writeFileIfUnchanged' | 'appendFile';
   /** Run `before` each time tco is about to write a file this way. */
   const beforeEachWrite = (method: Write, before: (path: string) => Promise<void>): void => {
     const now = VaultService.prototype[method];
@@ -80,7 +80,7 @@ describe('tco stop --comment while the project note keeps changing', () => {
   it('leaves every file but the project note as a stop that copied the comment leaves it', async () => {
     const running = await box.readText(RUNNING);
     const state = await box.readText(STATE);
-    const written = async (): Promise<unknown[]> => [await box.readJson(RUNNING), await box.readJson(STATE), (await lines()).map(({ payload }) => payload)];
+    const written = async (): Promise<unknown[]> => [await box.readJson(RUNNING), await box.readText(STATE), (await lines()).map(({ payload }) => payload)];
     expect((await stop(REVIEW)).exitCode).toBeUndefined();
     const copied = await written();
     await box.write(RUNNING, running);
@@ -92,7 +92,7 @@ describe('tco stop --comment while the project note keeps changing', () => {
     expect((await stop(REVIEW)).exitCode).toBe(1);
 
     expect(await written()).toEqual(copied);
-    expect((copied[1] as { metadata: { lastUpdated: string } }).metadata.lastUpdated).toBe(STOPPED_AT.toISOString());
+    expect(copied[1]).toBe(state + '\n');
   });
 
   it.each([['with the comment', REVIEW], ['without it', {}]])('finds no timer when it is typed again %s, and leaves the run as it was logged', async (_how, review) => {
@@ -132,7 +132,7 @@ describe('tco stop --comment while the project note keeps changing', () => {
 
   it.each([
     ['take the timer out', 'writeFileIfUnchanged' as const, RUNNING, 1],
-    ['touch the state of the month', 'writeFile' as const, STATE, 0],
+    ['touch the state of the month', 'appendMonthNotification' as const, STATE, 0],
   ])('fails as before when it cannot %s, and says that the project note does not have the comment', async (_what, method, target, left) => {
     projectKeepsChanging();
     failsFor(method, target);
