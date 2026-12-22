@@ -29,6 +29,7 @@ const NON_WRITING = new Set([
   'readFrontmatterText',
   // A planned stop only reads the receipt. It never creates, confirms or clears it.
   'readRetryFile',
+  'isReplacement',
   // Lists a folder while a room is planned (roomFolder.ts), before any write.
   'listEntries',
   // Only checks whether a TaskChute folder exists and has entries, before writes happen.

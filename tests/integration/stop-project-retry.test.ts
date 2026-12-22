@@ -114,25 +114,36 @@ describe('retrying stop with a project comment', () => {
     expect(await copies()).toHaveLength(2);
   });
 
+  // Suspend without throwing. A thrown error would let stop undo its receipt.
+  async function suspendBeforeCopy(when: 'entry' | 'prepared') {
+    let reached: () => void;
+    const suspended = new Promise<void>(resolve => {
+      reached = resolve;
+    });
+    const pause = () => {
+      reached();
+      return new Promise<never>(() => {});
+    };
+    const write = VaultService.prototype.writeFileIfUnchanged;
+    const read = VaultService.prototype.readRetryFile;
+    const spy = when === 'entry'
+      ? jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(function (
+          this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
+        ) {
+          return path === PROJECT ? pause() : write.call(this, path, content, expected);
+        })
+      : jest.spyOn(VaultService.prototype, 'readRetryFile').mockImplementation(async function (this: VaultService, path: string) {
+          const receipt = await read.call(this, path);
+          return receipt ? pause() : null;
+        });
+    expect(await Promise.race([suspended, stop()])).toBeUndefined();
+    spy.mockRestore();
+  }
+
   it.each(['interruption', 'EIO'])('copies both instances when the first resumes after %s before writing', async failure => {
     const second = await startSecond();
-    if (failure === 'interruption') {
-      // Leave stop suspended before the note write. Throwing would let it roll back its receipt.
-      const write = VaultService.prototype.writeFileIfUnchanged;
-      let reached: () => void;
-      const suspended = new Promise<void>(resolve => {
-        reached = resolve;
-      });
-      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (
-        this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
-      ) {
-        if (path !== PROJECT) return write.call(this, path, content, expected);
-        reached();
-        return new Promise<never>(() => {});
-      });
-      expect(await Promise.race([suspended, stop()])).toBeUndefined();
-      spy.mockRestore();
-    } else {
+    if (failure === 'interruption') await suspendBeforeCopy('entry');
+    else {
       const read = VaultService.prototype.readRetryFile;
       const spy = jest.spyOn(VaultService.prototype, 'readRetryFile').mockImplementation(async function (this: VaultService, path: string) {
         if (box.exists(path)) throw Object.assign(new Error('receipt read failed'), { code: 'EIO' });
@@ -153,6 +164,23 @@ describe('retrying stop with a project comment', () => {
     expect(await logs()).toHaveLength(2);
     expect(await logs()).toEqual(expect.arrayContaining([entry(id), entry(second)]));
     expect(await copies()).toHaveLength(2);
+  });
+
+  it('does not confirm a pending replacement when only another instance wrote the expected bytes', async () => {
+    const second = await startSecond();
+    await suspendBeforeCopy('prepared');
+    expect(await copies()).toHaveLength(0);
+    expect(receipts()).toHaveLength(1);
+    expect((await stop(second)).body).toMatchObject({ success: true, instanceId: second });
+    expect(await copies()).toHaveLength(1);
+    const note = await box.readText(PROJECT);
+    expect(await stop()).toMatchObject({
+      exitCode: 1, body: { code: 'conflict', error: expect.stringContaining('Cannot tell whether the previous stop copied') },
+    });
+    expect(await active()).toEqual([expect.objectContaining({ instanceId: id })]);
+    expect(await box.readText(PROJECT)).toBe(note);
+    expect(await logs()).toEqual(expect.arrayContaining([entry(id), entry(second)]));
+    expect(receipts()).toHaveLength(1);
   });
 
   it('reports both the month notification and cleanup failures after removing only the requested timer', async () => {

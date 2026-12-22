@@ -291,8 +291,16 @@ export class TaskExecutionService {
 
     try {
       await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
-      await this.dayStateService.touchMonth(record.date.slice(0, 7), now)
-        .finally(() => this.projectNoteSyncService.clearStopReceipt(timer));
+      const notification = await this.dayStateService.touchMonth(record.date.slice(0, 7), now)
+        .then(() => null, (error: unknown) => ({ error }));
+      try {
+        await this.projectNoteSyncService.clearStopReceipt(timer);
+      } catch (cleanup) {
+        if (!notification) throw cleanup;
+        const { code, message, details } = classifyError(notification.error);
+        throw new TcoError(code, `${message} ${classifyError(cleanup).message}`, { details });
+      }
+      if (notification) throw notification.error;
     } catch (err) {
       if (!notCopied) throw err;
       const { code, message, details } = classifyError(err);
