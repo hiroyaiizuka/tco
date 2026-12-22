@@ -3,7 +3,7 @@ set -euo pipefail
 unset ZDOTDIR HISTFILE TCO_RUN_ID TCO_BOT_ID
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-export HOME="$work" USERPROFILE="$work" TCO_VAULT_PATH="$work/vault" TCO_READONLY=1 TZ=Asia/Tokyo
+export HOME="$work" USERPROFILE="$work" TMPDIR="$work" TCO_VAULT_PATH="$work/vault" TCO_READONLY=1 TZ=Asia/Tokyo
 nice -n 15 node -e 'require("node:assert/strict").equal(require("node:os").homedir(), process.argv[1])' "$work"
 git diff --exit-code HEAD -- src tests/fixtures/vault
 scripts=scripts/tco-write-order
