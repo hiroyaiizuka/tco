@@ -1,7 +1,9 @@
+import { stat } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 import { changedOnDisk, sha256Hex, VaultService, type ListOptions, type VaultFileSnapshot } from './VaultService.js';
 import type { FolderState } from './folderNames.js';
 import type { WritePlan } from '../utils/writePlan.js';
+import { isMissing } from '../utils/unreadable.js';
 import { canWriteIn, permissionDenied } from '../utils/writable.js';
 
 function notFound(absPath: string): NodeJS.ErrnoException {
@@ -166,6 +168,21 @@ export class PlannedVaultService extends VaultService {
     if (!this.overlay.has(absPath)) return super.assertUnchanged(vaultRelativePath, expected);
     const current = this.overlay.get(absPath) ?? null;
     if (current === null ? expected !== null : sha256Hex(current) !== expected?.sha256) throw changedOnDisk(vaultRelativePath, expected);
+  }
+
+  override async appendMonthNotification(vaultRelativePath: string, valid: () => Promise<boolean>): Promise<boolean> {
+    if (!await valid()) return false;
+    const path = this.resolve(vaultRelativePath);
+    try {
+      const current = await stat(path);
+      if (!current.isFile() || current.nlink !== 1) return false;
+    } catch (err) {
+      if (!isMissing(err)) throw err;
+      // A month created earlier in this plan has no file on disk yet.
+      if (!this.overlay.has(path)) return false;
+    }
+    await this.appendFile(vaultRelativePath, '\n');
+    return true;
   }
 
   override async appendFile(vaultRelativePath: string, content: string): Promise<void> {
