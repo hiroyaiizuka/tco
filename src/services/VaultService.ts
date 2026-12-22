@@ -216,6 +216,17 @@ export class VaultService {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
   }
 
+  /** A private retry file must never direct a write to a linked note. */
+  async readRetryFile(path: string): Promise<VaultFileSnapshot | null> {
+    const info = await lstat(this.resolve(path)).catch((err: unknown) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    if (!info) return null;
+    if (!info.isFile() || info.nlink !== 1) throw new TcoError('conflict', `Expected a regular file at ${path}.`);
+    return this.readFileWithSnapshot(path);
+  }
+
   /**
    * Read a regular file as text, or null when what is there is of another kind (a folder, a FIFO, a socket): its kind
    * is looked at before it is opened, and again on the handle, opened without waiting on a FIFO. Where it leads is

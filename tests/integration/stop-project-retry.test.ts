@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readdirSync } from 'node:fs';
 import { createServices } from '../../src/cli';
 import { TRIES } from '../../src/services/RunningTaskService';
 import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
@@ -34,8 +34,10 @@ describe('retrying stop with a project comment', () => {
   const logs = async () => (await box.log(DAY, STOP)).body.executions;
   const entry = (instanceId: string) => expect.objectContaining({ taskId: TASK, instanceId, startTime: '09:00:00', executionComment: TEXT });
   const copies = async () => (await box.readText(PROJECT)).split('\n').filter(line => line.trim() === `- ✓ ${TEXT}`);
+  const receipts = () => readdirSync(box.path(LOG)).filter(name => name.startsWith('.tco-stop-')).map(name => `${LOG}/${name}`);
 
-  async function interrupt(where: 'before' | 'after' | 'again') {
+  async function interrupt(where: 'before' | 'after' | 'again', instance: string | null = id) {
+    const instanceId = instance ?? undefined;
     const write = VaultService.prototype.writeFileIfUnchanged;
     let copied = false;
     let conflicts = 0;
@@ -51,11 +53,12 @@ describe('retrying stop with a project comment', () => {
       if (path === PROJECT) copied = true;
       return result;
     });
-    const result = await stop();
+    const result = await box.stop(TASK, STOP, DAY, { comment: TEXT }, instanceId);
     spy.mockRestore();
     expect(result).toMatchObject({ exitCode: 1, body: { success: false, code: where === 'before' ? 'io_error' : 'conflict' } });
     expect(conflicts).toBe(where === 'before' ? 0 : TRIES);
-    expect(await active()).toContainEqual(expect.objectContaining({ taskId: TASK, instanceId: id, startTime: START.toISOString() }));
+    const timer = (await active()).find(row => row.taskId === TASK && row.instanceId === instanceId);
+    expect(timer?.startTime).toBe(START.toISOString());
   }
 
   it.each(['before', 'after'] as const)('leaves one copy and one execution after failure %s the copy', async where => {
@@ -104,5 +107,110 @@ describe('retrying stop with a project comment', () => {
     expect(await logs()).toHaveLength(2);
     expect(await logs()).toEqual(expect.arrayContaining([entry(id), entry(second)]));
     expect(await copies()).toHaveLength(2);
+  });
+
+  it('keeps only digests until the timer is removed, including when the retry changes the text', async () => {
+    await interrupt('after');
+    expect(receipts()).toHaveLength(1);
+    const receipt = await box.readText(receipts()[0]);
+    for (const value of [TEXT, PROJECT, TASK, id, START.toISOString()]) expect(receipt).not.toContain(value);
+    expect((await stop(id, '修正')).body.success).toBe(true);
+    expect(await copies()).toHaveLength(1);
+    expect(await box.readText(PROJECT)).toContain('✓ 修正');
+    expect(receipts()).toEqual([]);
+  });
+
+  it('copies to the new destination even with the same text', async () => {
+    await interrupt('after');
+    const task = 'TaskChute/Task/Work.md';
+    const other = 'TaskChute/Projects/Other.md';
+    await box.write(other, '# Other\n');
+    await box.write(task, (await box.readText(task)).replace('[[Record]]', '[[Other]]'));
+    expect((await stop()).body.success).toBe(true);
+    expect(await copies()).toHaveLength(1);
+    expect(await box.readText(other)).toContain(`✓ ${TEXT}`);
+    expect(receipts()).toEqual([]);
+  });
+
+  it('leaves the first receipt alone when the same row starts again at a different instant', async () => {
+    await interrupt('after');
+    const first = receipts();
+    expect(first).toHaveLength(1);
+    const [timer] = await active();
+    await box.writeJson(TIMERS, [{ ...timer, startTime: new Date(START.getTime() + 1).toISOString() }]);
+    expect((await stop()).body.success).toBe(true);
+    expect(await copies()).toHaveLength(2);
+    expect(receipts()).toEqual(first);
+  });
+
+  it('recognizes a legacy timer with no instanceId on retry', async () => {
+    const [timer] = await active();
+    await box.writeJson(TIMERS, [{ ...timer, instanceId: undefined }]);
+    await interrupt('after', null);
+    expect((await box.stop(TASK, STOP, DAY, { comment: TEXT })).body.success).toBe(true);
+    expect(await copies()).toHaveLength(1);
+    expect(await logs()).toEqual([entry(id)]);
+    expect(await active()).toEqual([]);
+    expect(receipts()).toEqual([]);
+  });
+
+  it('refuses a replaced receipt without changing the file, the note or the timer', async () => {
+    await interrupt('after');
+    const [path] = receipts();
+    await box.write(path, 'unrelated');
+    expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    expect(await box.readText(path)).toBe('unrelated');
+    expect(await copies()).toHaveLength(1);
+    expect(await active()).toHaveLength(1);
+  });
+
+  it('does not copy when it cannot create the receipt', async () => {
+    const create = VaultService.prototype.createFile;
+    const spy = jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (
+      this: VaultService, path: string, content: string,
+    ) {
+      if (path.startsWith(`${LOG}/.tco-stop-`)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return create.call(this, path, content);
+    });
+    expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+    spy.mockRestore();
+    expect(await copies()).toHaveLength(0);
+    expect(await active()).toHaveLength(1);
+    expect((await stop()).body.success).toBe(true);
+    expect(await copies()).toHaveLength(1);
+    expect(receipts()).toEqual([]);
+  });
+
+  it.each([false, true])('checks the full note if confirming the copy failed and the note changed=%s', async edited => {
+    const write = VaultService.prototype.writeFileIfUnchanged;
+    const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (
+      this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
+    ) {
+      if (path.startsWith(`${LOG}/.tco-stop-`)) throw Object.assign(new Error('full'), { code: 'ENOSPC' });
+      return write.call(this, path, content, expected);
+    });
+    expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+    spy.mockRestore();
+    expect(await copies()).toHaveLength(1);
+    expect(await active()).toHaveLength(1);
+    if (edited) appendFileSync(box.path(PROJECT), 'manual\n');
+    const note = await box.readText(PROJECT);
+    const retry = await stop();
+    if (edited) expect(retry).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    else expect(retry.body.success).toBe(true);
+    expect(await box.readText(PROJECT)).toBe(note);
+    expect(await active()).toHaveLength(edited ? 1 : 0);
+    expect(receipts()).toHaveLength(edited ? 1 : 0);
+    expect(await logs()).toEqual([entry(id)]);
+  });
+
+  it('reports cleanup failure after stopping and never tells the user to retry', async () => {
+    const spy = jest.spyOn(VaultService.prototype, 'deleteFile').mockRejectedValue(Object.assign(new Error('denied'), { code: 'EACCES' }));
+    expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error', error: expect.stringContaining('timer is stopped') } });
+    spy.mockRestore();
+    expect(await active()).toEqual([]);
+    expect(await copies()).toHaveLength(1);
+    expect(await logs()).toEqual([entry(id)]);
+    expect(receipts()).toHaveLength(1);
   });
 });

@@ -1,3 +1,4 @@
+import { posix } from 'node:path';
 import type { ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
@@ -258,10 +259,17 @@ export class TaskExecutionService {
     // is out: the comment is saved, and a retry would log the run a second time.
     await this.executionLogService.appendUpsert(deviceId, startDateKey, payload, now);
 
+    const timer = {
+      logFolder: posix.dirname(this.runningTaskService.dataPath),
+      taskId,
+      instanceId: loggedId,
+      startTime: record.startTime,
+    };
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
     if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
       const synced = await this.projectNoteSyncService.syncExecutionComment({
+        timer,
         taskPath: note.taskPath,
         frontmatter: note.frontmatter,
         dateKey: startDateKey,
@@ -283,7 +291,8 @@ export class TaskExecutionService {
 
     try {
       await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
-      await this.dayStateService.touchMonth(record.date.slice(0, 7), now);
+      await this.dayStateService.touchMonth(record.date.slice(0, 7), now)
+        .finally(() => this.projectNoteSyncService.clearStopReceipt(timer));
     } catch (err) {
       if (!notCopied) throw err;
       const { code, message, details } = classifyError(err);
