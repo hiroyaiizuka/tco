@@ -1,18 +1,46 @@
 import { execFileSync } from 'node:child_process';
-import { constants } from 'node:fs';
+import { constants, copyFileSync, linkSync, mkdtempSync, rmSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DayStateService } from '../../src/services/DayStateService';
 import { PathService } from '../../src/services/PathService';
+import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { VaultService } from '../../src/services/VaultService';
 import type { MonthlyDayStateFile } from '../../src/types';
+import { WritePlan } from '../../src/utils/writePlan';
 import { itWithPosixPermissions } from '../permissions';
 
 const now = new Date('2026-02-26T12:00:00Z');
 const day = '2026-02-27';
 const at = Date.parse('2026-02-27T01:00:00Z');
 const comment = { id: 'plugin-27', at, text: '翌日のメモ', updatedAt: at };
+const state = 'TaskChute/Log/2026-02-state.json';
+
+function supportsHardLinks(): boolean {
+  const dir = mkdtempSync(join(tmpdir(), 'tco-link-check-'));
+  try {
+    const file = join(dir, 'month.json');
+    copyFileSync(join(__dirname, '../fixtures/vault', state), file);
+    try {
+      linkSync(file, file + '.backup');
+      return true;
+    } catch (err) {
+      if (['ENOSYS', 'ENOTSUP', 'EOPNOTSUPP', 'EPERM'].includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+      throw err;
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const itWithHardLinks = supportsHardLinks() ? it : it.skip;
+
+const rename = fs.rename;
+async function replaceOpenFile(replacement: string, path: string): Promise<void> {
+  // Windows permits moving the open file aside but can refuse overwriting it.
+  if (process.platform === 'win32') await rename(path, path + '.previous');
+  await rename(replacement, path);
+}
 
 // An independent writer that takes no tco locks. Wait for its save to finish.
 async function saveComment(path: string): Promise<string> {
@@ -32,7 +60,7 @@ async function saveComment(path: string): Promise<string> {
 
 // Interpose at the last filesystem call, after any recheck made by tco.
 function beforeNotification(path: string, run: (operation: string) => Promise<void>): void {
-  const { rename, open } = fs;
+  const { open } = fs;
   jest.spyOn(fs, 'rename').mockImplementation(async (from, to) => {
     if (to === path) await run('rename');
     return rename(from, to);
@@ -53,19 +81,91 @@ function beforeNotification(path: string, run: (operation: string) => Promise<vo
 describe('touchMonth while the plugin saves another day', () => {
   let root: string;
   let path: string;
-  function service(): DayStateService {
-    const vault = new VaultService(root);
+  function service(vault = new VaultService(root)): DayStateService {
     return new DayStateService(vault, new PathService({ useOrderBasedSort: true, slotKeys: {} }, vault));
   }
 
   beforeEach(async () => {
     root = await fs.realpath(await fs.mkdtemp(join(tmpdir(), 'tco-touch-')));
     await fs.cp(join(__dirname, '../fixtures/vault'), root, { recursive: true });
-    path = join(root, 'TaskChute', 'Log', '2026-02-state.json');
+    path = join(root, state);
   });
   afterEach(async () => {
     jest.restoreAllMocks();
     await fs.rm(root, { recursive: true, force: true });
+  });
+
+  itWithHardLinks.each(['before open', 'during validation'])('leaves both names untouched when linked %s', async when => {
+    const backup = path + '.backup';
+    const before = await fs.readFile(path, 'utf8');
+    const vault = new VaultService(root);
+    const validate = jest.fn(async () => {
+      if (when === 'during validation') await fs.link(path, backup);
+      return true;
+    });
+    if (when === 'before open') await fs.link(path, backup);
+    const notified = await vault.appendMonthNotification(state, validate);
+    expect((await fs.stat(path)).nlink).toBe(2);
+    expect({ notified, month: await fs.readFile(path, 'utf8'), backup: await fs.readFile(backup, 'utf8') })
+      .toEqual({ notified: false, month: before, backup: before });
+    expect(validate).toHaveBeenCalledTimes(when === 'before open' ? 0 : 1);
+  });
+
+  itWithHardLinks('reports false if a second name appears after the append', async () => {
+    const { open } = fs;
+    const backup = path + '.backup';
+    const before = await fs.readFile(path, 'utf8');
+    jest.spyOn(fs, 'open').mockImplementation(async (target, flags, mode) => {
+      const handle = await open(target, flags, mode);
+      if (target === path) {
+        const append = handle.appendFile.bind(handle);
+        jest.spyOn(handle, 'appendFile').mockImplementation(async (...args) => {
+          await append(...args);
+          await fs.link(path, backup);
+        });
+      }
+      return handle;
+    });
+    const notified = await service().touchMonth('2026-02', now);
+    expect(await fs.readFile(backup, 'utf8')).toBe(before + '\n');
+    expect(notified).toBe(false);
+  });
+
+  describe.each([['--dry-run', true], ['TCO_READONLY', false]] as const)('%s', (_mode, checkAccess) => {
+    itWithHardLinks('plans nothing for a linked month, then one byte once the backup is unlinked', async () => {
+      const plan = new WritePlan(checkAccess);
+      const vault = new PlannedVaultService(root, plan);
+      const current = service(vault);
+      const backup = path + '.backup';
+      const before = await fs.readFile(path, 'utf8');
+      await fs.link(path, backup);
+      const notified = await current.touchMonth('2026-02', now);
+      expect(await fs.readFile(path, 'utf8')).toBe(before);
+      expect(await fs.readFile(backup, 'utf8')).toBe(before);
+      expect({ notified, writes: plan.writes }).toEqual({ notified: false, writes: [] });
+      await fs.unlink(backup);
+      expect(await current.touchMonth('2026-02', now)).toBe(true);
+      expect(plan.writes).toEqual([{ op: 'append', path, bytes: 1 }]);
+      expect(await vault.readFile(state)).toBe(before + '\n');
+      expect(await fs.readFile(path, 'utf8')).toBe(before);
+    });
+
+    it('can notify a month created only in the plan', async () => {
+      const plan = new WritePlan(checkAccess);
+      const vault = new PlannedVaultService(root, plan);
+      const current = service(vault);
+      const next = 'TaskChute/Log/2026-03-state.json';
+      const march = new Date('2026-03-10T12:00:00Z');
+      expect(await current.touchMonth('2026-03', march)).toBe(true);
+      const created = await vault.readFile(next);
+      expect(await current.touchMonth('2026-03', march)).toBe(true);
+      expect(plan.writes).toEqual([
+        { op: 'create', path: join(root, next), bytes: Buffer.byteLength(created) },
+        { op: 'append', path: join(root, next), bytes: 1 },
+      ]);
+      expect(await vault.readFile(next)).toBe(created + '\n');
+      await expect(fs.stat(join(root, next))).rejects.toMatchObject({ code: 'ENOENT' });
+    });
   });
 
   it.each(['before', 'during', 'after'])('keeps a comment saved %s the notification', async order => {
@@ -142,7 +242,7 @@ describe('touchMonth while the plugin saves another day', () => {
         if (change === 'invalid') await fs.writeFile(path, '{');
         else {
           await fs.writeFile(path + '.new', original);
-          await fs.rename(path + '.new', path);
+          await replaceOpenFile(path + '.new', path);
         }
         changed = true;
         jest.spyOn(handle, 'appendFile').mockImplementation(append);
@@ -171,10 +271,9 @@ describe('touchMonth while the plugin saves another day', () => {
     const replacement = path + '.new';
     await fs.copyFile(path, replacement);
     const saved = await saveComment(replacement);
-    const { rename } = fs;
     const swap = jest.fn(async () => {
       if (change === 'deleted') await fs.unlink(path);
-      else await rename(replacement, path);
+      else await replaceOpenFile(replacement, path);
     });
     beforeNotification(path, swap);
     expect(await service().touchMonth('2026-02', now)).toBe(false);
