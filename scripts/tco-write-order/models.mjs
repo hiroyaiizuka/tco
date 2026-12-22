@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { git } from './sandbox.mjs';
 import { match, specs } from './match.mjs';
+import { checkControls } from './controls.mjs';
 
 const out = resolve(process.argv[2]);
 const compare = process.argv[3] === 'compare';
@@ -93,7 +94,9 @@ for (const [name, spec] of Object.entries(specs)) {
         console.error('VIOLATION', name, label, JSON.stringify(verdict.trace));
         exit = Math.max(exit, 1);
       }
-      match(spec, label, graph, rows, verdict);
+      const verify = evidence => match(spec, label, graph, evidence, verdict);
+      verify(rows);
+      if (label === 'current') checkControls(spec.id, rows, verify);
     } catch (error) {
       console.error('INCOMPLETE', name, label, error);
       exit = 2;
