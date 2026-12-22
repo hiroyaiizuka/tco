@@ -175,7 +175,12 @@ export class PlannedVaultService extends VaultService {
     const path = this.resolve(vaultRelativePath);
     try {
       const current = await stat(path);
-      if (!current.isFile() || current.nlink !== 1) return false;
+      if (!current.isFile()) return false;
+      if (current.nlink !== 1) {
+        // The real notification opens for writing before it checks the link count.
+        await this.assertWritable(vaultRelativePath, true);
+        return false;
+      }
     } catch (err) {
       if (!isMissing(err)) throw err;
       // A month created earlier in this plan has no file on disk yet.
