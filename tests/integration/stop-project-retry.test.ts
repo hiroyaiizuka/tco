@@ -93,12 +93,17 @@ describe('retrying stop with a project comment', () => {
     expect(await active()).toEqual([expect.objectContaining({ instanceId: other.body.instanceId })]);
   });
 
-  it('copies the same text for another instance started at the same instant', async () => {
+  async function startSecond() {
     const duplicate = await box.duplicate(TASK, START);
     const second = duplicate.body.instanceId as string;
     expect(second).toEqual(expect.any(String));
     expect(second).not.toBe(id);
     expect((await box.start(TASK, START, DAY, second)).body).toMatchObject({ success: true, instanceId: second });
+    return second;
+  }
+
+  it('copies the same text for another instance started at the same instant', async () => {
+    const second = await startSecond();
     await interrupt('after');
     expect((await stop(second)).body.success).toBe(true);
     expect(await copies()).toHaveLength(2);
@@ -107,6 +112,66 @@ describe('retrying stop with a project comment', () => {
     expect(await logs()).toHaveLength(2);
     expect(await logs()).toEqual(expect.arrayContaining([entry(id), entry(second)]));
     expect(await copies()).toHaveLength(2);
+  });
+
+  it.each(['interruption', 'EIO'])('copies both instances when the first resumes after %s before writing', async failure => {
+    const second = await startSecond();
+    if (failure === 'interruption') {
+      // Leave stop suspended before the note write. Throwing would let it roll back its receipt.
+      const write = VaultService.prototype.writeFileIfUnchanged;
+      let reached: () => void;
+      const suspended = new Promise<void>(resolve => {
+        reached = resolve;
+      });
+      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (
+        this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
+      ) {
+        if (path !== PROJECT) return write.call(this, path, content, expected);
+        reached();
+        return new Promise<never>(() => {});
+      });
+      expect(await Promise.race([suspended, stop()])).toBeUndefined();
+      spy.mockRestore();
+    } else {
+      const read = VaultService.prototype.readRetryFile;
+      const spy = jest.spyOn(VaultService.prototype, 'readRetryFile').mockImplementation(async function (this: VaultService, path: string) {
+        if (box.exists(path)) throw Object.assign(new Error('receipt read failed'), { code: 'EIO' });
+        return read.call(this, path);
+      });
+      expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error', error: 'receipt read failed' } });
+      spy.mockRestore();
+    }
+    expect(await logs()).toEqual([entry(id)]);
+    expect(await copies()).toHaveLength(0);
+    expect((await active()).map(timer => timer.instanceId).sort()).toEqual([id, second].sort());
+    expect((await stop(second)).body).toMatchObject({ success: true, instanceId: second });
+    expect(await copies()).toHaveLength(1);
+    expect(await active()).toEqual([expect.objectContaining({ instanceId: id })]);
+    expect((await stop()).body).toMatchObject({ success: true, instanceId: id });
+    expect(await active()).toEqual([]);
+    expect(receipts()).toEqual([]);
+    expect(await logs()).toHaveLength(2);
+    expect(await logs()).toEqual(expect.arrayContaining([entry(id), entry(second)]));
+    expect(await copies()).toHaveLength(2);
+  });
+
+  it('reports both the month notification and cleanup failures after removing only the requested timer', async () => {
+    const second = await startSecond();
+    const month = `${LOG}/2026-02-state.json`;
+    const denied = (path: string) => Promise.reject(Object.assign(new Error(`EACCES: ${path}`), { code: 'EACCES' }));
+    const notify = jest.spyOn(VaultService.prototype, 'appendMonthNotification').mockImplementation(denied);
+    const cleanup = jest.spyOn(VaultService.prototype, 'deleteFile').mockImplementation(denied);
+    const result = await stop();
+    const [receipt] = receipts();
+    expect(notify).toHaveBeenCalledWith(month, expect.any(Function));
+    expect(cleanup).toHaveBeenCalledWith(receipt);
+    expect(result).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+    expect(await logs()).toEqual([entry(id)]);
+    expect(await copies()).toHaveLength(1);
+    expect(await active()).toEqual([expect.objectContaining({ instanceId: second })]);
+    expect(result.body.error).toContain('The timer is stopped. Do not run stop again.');
+    expect(result.body.error).toContain(`EACCES: ${receipt}`);
+    expect(result.body.error).toContain(`EACCES: ${month}`);
   });
 
   it('keeps only digests until the timer is removed, including when the retry changes the text', async () => {
