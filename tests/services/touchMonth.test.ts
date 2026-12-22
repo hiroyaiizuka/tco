@@ -9,7 +9,7 @@ import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { VaultService } from '../../src/services/VaultService';
 import type { MonthlyDayStateFile } from '../../src/types';
 import { WritePlan } from '../../src/utils/writePlan';
-import { itWithPosixPermissions } from '../permissions';
+import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const now = new Date('2026-02-26T12:00:00Z');
 const day = '2026-02-27';
@@ -33,7 +33,8 @@ function supportsHardLinks(): boolean {
     rmSync(dir, { recursive: true, force: true });
   }
 }
-const itWithHardLinks = supportsHardLinks() ? it : it.skip;
+const hasHardLinks = supportsHardLinks();
+const itWithHardLinks = hasHardLinks ? it : it.skip;
 
 const rename = fs.rename;
 async function replaceOpenFile(replacement: string, path: string): Promise<void> {
@@ -129,6 +130,31 @@ describe('touchMonth while the plugin saves another day', () => {
     const notified = await service().touchMonth('2026-02', now);
     expect(await fs.readFile(backup, 'utf8')).toBe(before + '\n');
     expect(notified).toBe(false);
+  });
+
+  itUnlessRoot.each(hasHardLinks ? [1, 2] : [1])('checks write access before skipping a read-only month with nlink=%i', async links => {
+    const backup = path + '.backup';
+    if (links === 2) await fs.link(path, backup);
+    const before = await fs.readFile(path);
+    const { mode, nlink } = await fs.stat(path);
+    expect(nlink).toBe(links);
+    await fs.chmod(path, 0o444);
+    try {
+      const denied = process.platform === 'win32' ? expect.stringMatching(/^(EACCES|EPERM)$/) : 'EACCES';
+      await expect(service().touchMonth('2026-02', now)).rejects.toMatchObject({ code: denied });
+
+      const dry = new WritePlan(true);
+      await expect(service(new PlannedVaultService(root, dry)).touchMonth('2026-02', now)).rejects.toMatchObject({ code: 'EACCES' });
+      expect(dry.writes).toEqual([]);
+
+      const readonly = new WritePlan(false);
+      expect(await service(new PlannedVaultService(root, readonly)).touchMonth('2026-02', now)).toBe(links === 1);
+      expect(readonly.writes).toEqual(links === 1 ? [{ op: 'append', path, bytes: 1 }] : []);
+      expect(await fs.readFile(path)).toEqual(before);
+      if (links === 2) expect(await fs.readFile(backup)).toEqual(before);
+    } finally {
+      await fs.chmod(path, mode);
+    }
   });
 
   describe.each([['--dry-run', true], ['TCO_READONLY', false]] as const)('%s', (_mode, checkAccess) => {
