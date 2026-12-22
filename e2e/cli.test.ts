@@ -117,7 +117,8 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       metadata: { version: '1.0', lastUpdated: '2000-01-01T00:00:00.000Z', pluginMeta: 'kept' },
       futureTopLevel: [1, 2],
     };
-    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    const original = JSON.stringify(state, null, 2);
+    writeFileSync(statePath, original);
 
     const added = sandbox.json<{ taskId: string }>('add', 'e2e run', '--date', today);
     expect(added.status).toBe(0);
@@ -126,6 +127,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const started = sandbox.json<Record<string, unknown>>('start', taskId);
     expect(started.status).toBe(0);
     expect(started.body).toMatchObject({ success: true, action: 'start', taskId, date: today, alreadyRunning: false });
+    expect(readFileSync(statePath, 'utf8')).toBe(original + '\n');
     expect(sandbox.json<Record<string, unknown>>('start', taskId).body).toMatchObject({ success: true, alreadyRunning: true });
 
     const running = sandbox.json<ListBody>('list', today).body.tasks.find(task => task.taskId === taskId) as unknown as Record<string, unknown>;
@@ -150,9 +152,9 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(JSON.parse(lines[0])).toMatchObject({ op: 'upsert', deviceId, dateKey: today, payload: { taskId, durationSec: stopped.body.durationSec } });
     expect(existsSync(join(logDir, `${month}-tasks.json`))).toBe(false);
 
-    const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
-    expect(after.metadata.lastUpdated).not.toBe(state.metadata.lastUpdated);
-    expect({ ...after, metadata: { ...after.metadata, lastUpdated: 'x' } }).toEqual({ ...state, metadata: { ...state.metadata, lastUpdated: 'x' } });
+    const after = readFileSync(statePath, 'utf8');
+    expect(after).toBe(original + '\n\n');
+    expect(JSON.parse(after)).toEqual(state);
   });
 
   it('add → start → stop → list で done → reset → list で idle、inbox に delete 行が足され tasks.json は作られない', () => {

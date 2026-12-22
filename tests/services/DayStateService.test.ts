@@ -113,7 +113,7 @@ describe('DayStateService', () => {
 
         expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', now)).toBe(true);
 
-        expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ ...savedByPlugin, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+        expect(await readFile(path, 'utf-8')).toBe(JSON.stringify(savedByPlugin) + '\n');
       } finally {
         await rm(workDir, { recursive: true, force: true });
       }

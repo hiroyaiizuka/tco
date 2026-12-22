@@ -441,6 +441,34 @@ export class VaultService {
     return currentStat;
   }
 
+  /** Notify the board on an existing month only. Never replace the plugin's concurrent save. */
+  async appendMonthNotification(vaultRelativePath: string, valid: () => Promise<boolean>): Promise<boolean> {
+    const resolve = (): string => this.resolve(vaultRelativePath);
+    try {
+      const target = realpathSync(resolve());
+      const flags = constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+      const handle = await open(target, flags);
+      try {
+        const opened = await handle.stat({ bigint: true });
+        // An in-place append would also change a backup hard-linked to this month.
+        if (!opened.isFile() || !opened.ino || opened.nlink !== 1n) return false;
+        const stillHere = async (): Promise<boolean> => {
+          const current = await stat(resolve(), { bigint: true });
+          return current.dev === opened.dev && current.ino === opened.ino && current.nlink === 1n;
+        };
+        // The path may have changed since the first read, or point elsewhere by the time we append.
+        if (!await valid() || !await stillHere()) return false;
+        await handle.appendFile('\n');
+        return await stillHere();
+      } finally {
+        await handle.close();
+      }
+    } catch (err) {
+      if (isMissing(err)) return false;
+      throw err;
+    }
+  }
+
   /**
    * Append to a file, creating it and its folder when missing. Only ever adds
    * bytes at the end, so lines another writer already put there stay as they are.

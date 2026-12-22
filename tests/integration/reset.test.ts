@@ -51,6 +51,7 @@ describe('tco reset', () => {
   it('a running task: drops its running-task.json record, writes no log line, and lists idle', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     const now = at(DAY, '09:10:00');
+    const before = await box.readText(STATE);
 
     const run = await box.reset(DAILY, now);
 
@@ -68,13 +69,14 @@ describe('tco reset', () => {
     expect(box.exists(INBOX)).toBe(false);
     expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'idle', instanceId: BASE_ID, startTime: null })]);
     // Poked: an open Obsidian reloads and restores no timer.
-    expect((await box.readJson<{ metadata: { lastUpdated: string } }>(STATE)).metadata.lastUpdated).toBe(now.toISOString());
+    expect(await box.readText(STATE)).toBe(before + '\n');
   });
 
   it('a done task: appends the plugin\'s delete line (only instanceId, taskId, taskPath) and lists idle', async () => {
     await box.start(DAILY, at(DAY, '09:00:00'));
     await box.stop(DAILY, at(DAY, '09:30:00'));
     const now = at(DAY, '10:00:00');
+    const before = await box.readText(STATE);
 
     const run = await box.reset(DAILY, now);
 
@@ -104,7 +106,7 @@ describe('tco reset', () => {
     expect(Object.keys(lines[1].payload as object)).toEqual(['instanceId', 'taskId', 'taskPath']);
     expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'idle', instanceId: BASE_ID, actualMinutes: null })]);
     expect(box.exists(SNAPSHOT)).toBe(false);
-    expect((await box.readJson<{ metadata: { lastUpdated: string } }>(STATE)).metadata.lastUpdated).toBe(now.toISOString());
+    expect(await box.readText(STATE)).toBe(before + '\n');
   });
 
   it('an execution the plugin already folded into the snapshot is taken off by the same delete line', async () => {

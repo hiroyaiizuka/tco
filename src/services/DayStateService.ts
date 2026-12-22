@@ -149,8 +149,9 @@ export class DayStateService {
   }
 
   /**
-   * Make the plugin reload without changing any DayState: re-read the month
-   * file, set only metadata.lastUpdated, and write it back (atomically). The
+   * Make the plugin reload without writing back a stale month. A trailing LF
+   * changes the raw content hash the plugin checks for its own writes, while
+   * keeping every JSON value, including metadata.lastUpdated. The
    * plugin watches `*-state.json` and, 500 ms after a change it did not write,
    * reloads the board, which re-reads running-task.json and folds the inbox
    * (TaskChuteView.setupEventListeners / scheduleExternalStateChangeProcessing).
@@ -193,12 +194,15 @@ export class DayStateService {
       }
       if (parsed === null) return false;
     }
-    const metadata = parsed.metadata;
-    if (!isObject(metadata)) return false;
-    metadata.lastUpdated = now.toISOString();
-    await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));
-    this.cache.delete(monthKey);
-    return true;
+    if (!isObject(parsed.metadata)) return false;
+    try {
+      return await this.vault.appendMonthNotification(path, async () => {
+        const current = await this.readMonthFile(path).catch(() => null);
+        return isObject(current?.metadata);
+      });
+    } finally {
+      this.cache.delete(monthKey);
+    }
   }
 
   /** When the entry was deleted; an entry from an older plugin has only `timestamp` (plugin: getEffectiveDeletedAt). */
