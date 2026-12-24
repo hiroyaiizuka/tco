@@ -111,6 +111,18 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
     expect(await boardOf(ONE_OFF)).toEqual(['copy', 'done', 'idle']);
   });
 
+  it('runs under its own timer, which leaves the other duplicate to do', async () => {
+    await doneCopy(ONE_OFF);
+    const second = await duplicate(ONE_OFF);
+    await box.writeJson(`${LOG}/running-task.json`, [{
+      date: DAY, taskTitle: NAMES[ONE_OFF], taskPath: PATHS[ONE_OFF], startTime: at(DAY, '10:00:00').toISOString(),
+      slotKey: '8:00-12:00', instanceId: `${PATHS[ONE_OFF]}_${DAY}_base`, taskId: ONE_OFF,
+    }]);
+
+    expect(await rowsOf(ONE_OFF)).toEqual(['done copy', 'idle copy', 'running']);
+    expect((await box.start(ONE_OFF, at(DAY, '10:10:00'), undefined, second)).body).toMatchObject({ success: true, instanceId: second });
+  });
+
   describe('is not back', () => {
     const own: Array<[string, (taskId: string) => string | undefined]> = [
       ['the id tco gives', taskId => `${taskId}::${DAY}`],
