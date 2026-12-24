@@ -55,7 +55,7 @@ const ownerOf = ({ claim }: AiRunLogEntry): LogOwner => {
   return claim.by === 'nobody' ? 'other' : 'untold';
 };
 const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: UnreadLog[] = []): RunLook =>
-  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook });
+  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook, quietLedgerSince: null });
 
 const waitingRun = {
   taskId: TASK, runId: A, title: 'Digest', done: false, queued: false, status: 'running', outcome: null, summary: null, artifacts: [],
@@ -226,7 +226,7 @@ describe('settle: a terminal', () => {
         ...waitingRun, ...REPORTED, done: true,
         warnings: [{
           code: 'terminal-still-open',
-          message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+          message: 'The run reported its work done while its terminal was open, so this answer has no end, time or cost: see tco ai logs once its tab is closed.',
         }],
       },
     });
@@ -284,7 +284,7 @@ describe('settle: a chat', () => {
         ...waitingRun, ...REPORTED, done: true,
         warnings: [{
           code: 'terminal-still-open',
-          message: 'The run reported its work done while its chat stays open, so its end, time and cost are not known yet: see tco ai logs once its chat is closed.',
+          message: 'The run reported its work done while its chat was open, so this answer has no end, time or cost: see tco ai logs once its chat is closed.',
         }],
       },
     });

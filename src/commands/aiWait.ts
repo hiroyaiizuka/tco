@@ -138,7 +138,7 @@ function runLines(runs: WaitRun[]): string {
 }
 
 function stateOf(run: WaitRun): string {
-  if (run.warnings?.some(({ code }) => code === 'terminal-still-open')) return 'reported, still open';
+  if (run.warnings?.some(({ code }) => code === 'terminal-still-open')) return 'reported, end not known';
   // A run whose CLI ended keeps running in the ledger while its tab stays open (cliEndedAt).
   if (run.done && run.status === 'running') return 'its CLI ended';
   if (run.done) return `ended ${run.status ?? '(no status)'}`;
