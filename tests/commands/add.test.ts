@@ -14,7 +14,7 @@ function createMockServices(): ServiceContainer {
       createFile: jest.fn(),
     },
     dayStateService: {
-      freeRowOfNewNote: jest.fn(),
+      isPlaceHidden: () => Promise.resolve(false),
     },
   } as unknown as ServiceContainer;
 }

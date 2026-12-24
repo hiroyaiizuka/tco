@@ -40,3 +40,24 @@ test('a one-off task started in Obsidian leaves the board with tco delete, keeps
   await expect.poll(() => rowState(taskRow(page, task.filePath))).toBe('done');
   expect(listed()).toContain(task.taskId);
 });
+
+test('a task added under the name of one deleted for good that day has its own row on the board, and starts there (LEV-742)', async ({ obsidian, tco }) => {
+  const { page, vaultDir } = obsidian;
+  const deleted = await addTask(page, tco, 'Write report');
+  await showTask(page, deleted);
+  tco.json('delete', deleted.taskId, '--permanent');
+  await expect(taskRow(page, deleted.filePath)).toHaveCount(0);
+
+  const added = await addTask(page, tco, 'Write report');
+
+  expect(added.filePath).toBe(deleted.filePath.replace('.md', ' (1).md'));
+  // Loaded again, so the row is there by the day's state as saved, and the deleted one is not.
+  await reopenTaskChute(page);
+  const row = await showTask(page, added);
+  await expect(taskRow(page, deleted.filePath)).toHaveCount(0);
+  await row.locator('.play-stop-button').click();
+  await expect.poll(() => rowState(row)).toBe('running');
+  await expect.poll(() => runningRecords(vaultDir)).toHaveLength(1);
+  tco.json('stop', added.taskId);
+  await expect.poll(() => rowState(row)).toBe('done');
+});

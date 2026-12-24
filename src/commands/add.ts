@@ -92,7 +92,7 @@ export async function addCommand(
       goal = await chooseTaskGoal(services.goalService, goalQuery);
     }
 
-    const candidateFilePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
+    const candidateFilePath = await nextAvailableTaskFilePath(services, taskFolderPath, name, dateKey);
     let parentChoice: ParentTaskChosen | undefined;
     if (options.parent !== undefined) {
       parentChoice = await chooseParentTask(services, options.parent, {
@@ -122,7 +122,7 @@ export async function addCommand(
         await revalidateResolvedTaskActions(services, actions);
       }
       // Named after everything is checked and read, so the name is still free.
-      const filePath = nextAvailableTaskFilePath(services.vault, taskFolderPath, name);
+      const filePath = await nextAvailableTaskFilePath(services, taskFolderPath, name, dateKey);
       let chosenParent = parentChoice;
       if (chosenParent && (mayHaveWaited || filePath !== candidateFilePath)) {
         const revalidated = await revalidateParentTaskChoice(services, chosenParent, {
@@ -166,7 +166,6 @@ export async function addCommand(
         : undefined;
       const actionLines = taskActionsFrontmatterLines(actions);
 
-      await services.dayStateService.freeRowOfNewNote(filePath, dateKey, services.executionLogService);
       await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
         ...ai?.lines ?? [],
         ...goalLines?.lines ?? [],
@@ -298,17 +297,16 @@ function newTaskFrontmatter(dateKey: string, taskId: string, options: AddOptions
   return frontmatter;
 }
 
-/** Pick the next free vault path in `taskFolderPath` for `name`: `name.md`, `name (1).md`, ... */
-function nextAvailableTaskFilePath(
-  vault: Pick<ServiceContainer['vault'], 'fileExists'>,
+/** Pick the next vault path in `taskFolderPath` for `name` with no note and no deletion that day: `name.md`, `name (1).md`, ... */
+async function nextAvailableTaskFilePath(
+  { vault, dayStateService }: Pick<ServiceContainer, 'vault' | 'dayStateService'>,
   taskFolderPath: string,
   name: string,
-): string {
-  let fileName = name;
-  let counter = 1;
-  while (vault.fileExists(`${taskFolderPath}/${fileName}.md`)) {
-    fileName = `${name} (${counter})`;
-    counter++;
+  dateKey: string,
+): Promise<string> {
+  let path = `${taskFolderPath}/${name}.md`;
+  for (let counter = 1; vault.fileExists(path) || await dayStateService.isPlaceHidden(path, dateKey); counter++) {
+    path = `${taskFolderPath}/${name} (${counter}).md`;
   }
-  return `${taskFolderPath}/${fileName}.md`;
+  return path;
 }
