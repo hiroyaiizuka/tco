@@ -39,6 +39,7 @@ const OLD_RULES: Array<[string, string]> = [
   ['monthly as the plugin saves it', 'routine_type: monthly\nroutine_week: last\nroutine_weekday: 1\nroutine_weeks:\n  - last\nroutine_weekdays:\n  - 1\n'],
   ['monthly, only the older single fields', 'routine_type: monthly\nmonthly_week: 0\nmonthly_weekday: 1\n'],
   ['monthly, only the older lists', 'routine_type: monthly\nmonthly_weeks:\n  - 1\n  - last\nmonthly_weekdays:\n  - 1\n  - 2\n'],
+  ['the second Wednesday as tco wrote it before LEV-709', `routine_type: monthly\nroutine_week: 2\nroutine_weekday: 3\n${LEGACY_MONTHLY}`],
   ['monthly_date', 'routine_type: monthly_date\nroutine_monthday: 10\n'],
   ['monthly_date on several days', 'routine_type: monthly_date\nroutine_monthdays:\n  - 10\n  - last\n'],
   ['a field of every rule at once', 'routine_type: weekends\nroutine_weekday: 1\nroutine_weekdays: [1]\nweekday: 1\nweekdays: [1]\n' +

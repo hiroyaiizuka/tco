@@ -20,12 +20,15 @@ interface RoutinizeOptions {
 
 const VALID_ROUTINE_TYPES = ['daily', 'weekly', 'monthly', 'monthly_date'];
 
-// Fields to clean up when switching routine types
+// Fields to clean up when switching routine types. The plugin's save leaves monthly_weeks and monthly_weekdays in,
+// overridden by the lists it always writes; tco writes a single value without a list, so here they would win.
 const ROUTINE_FIELDS_TO_CLEAN = [
   'routine_weekday', 'routine_weekdays', 'weekdays',
   'weekday',
   'routine_week', 'routine_weeks',
   'routine_monthday', 'routine_monthdays',
+  'monthly_week', 'monthly_weekday',
+  'monthly_weeks', 'monthly_weekdays',
 ];
 
 function parseWeekdays(value: string): number[] {
