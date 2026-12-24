@@ -1,6 +1,7 @@
 import { aiWaitCommand } from '../../src/commands/aiWait';
 import { AiWaitService, type WaitClock } from '../../src/services/AiWaitService';
 import type { LedgerRun, RunLedgerReading } from '../../src/services/RunLedgerService';
+import { SKILLS } from '../../src/services/skills';
 import { runLedgerFile } from '../../src/utils/security';
 import { composeLedger, ledgerRun, placeLedger } from '../runLedger';
 import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
@@ -87,20 +88,20 @@ describe('tco ai wait (LEV-483)', () => {
     ...doneRun, done: false, status: 'running', outcome: null, summary: null, endedAt: null, durationSec: null, costUsd: null, exitCode: null,
   };
 
-  const stillOpen = (stays: string, closed: string) => ({
+  const stillOpen = (wasOpen: string, closed: string) => ({
     code: 'terminal-still-open',
-    message: `The run reported its work done while ${stays}, so its end, time and cost are not known yet: see tco ai logs once ${closed}.`,
+    message: `The run reported its work done while ${wasOpen}, so this answer has no end, time or cost: see tco ai logs once ${closed}.`,
   });
   const notKnownOpen = (quietSince: string, mode: string) => ({
     code: 'terminal-still-open',
-    message: `The run reported its work done, but whether its ${mode} is still open is not known: the run ledger was last written at ${quietSince}, ` +
-      'over 3 minutes before, and Obsidian may have quit. Its end, time and cost are not known yet: see tco ai logs later.',
+    message: `The run reported its work done, but whether its ${mode} is still open is not known from the run ledger tco read, last written at ${quietSince}, ` +
+      'over 3 minutes before: Obsidian may have quit. This answer has no end, time or cost: see tco ai logs later.',
   });
   const reportedBefore = (reportedAt: string, mode: string) => ({
     code: 'ended-before-wait',
     message: `This run had reported its work done (at ${reportedAt}) before the wait began: its report tells nothing of an instruction given to it after that. ` +
       'tco ai wait cannot wait for such a follow-up, as the runId stays the same and --run returns this same report: ' +
-      `ask the person, or look at its ${mode}. To wait for another run you started, give --run with the runId of that run.`,
+      `ask the person, or look at its ${mode} if it is still open. To wait for another run you started, give --run with the runId of that run.`,
   });
 
   describe('a run that ends', () => {
@@ -159,13 +160,13 @@ describe('tco ai wait (LEV-483)', () => {
     });
 
     describe.each([
-      ['terminal', 'its terminal stays open', 'its tab is closed'],
-      ['chat', 'its chat stays open', 'its chat is closed'],
-    ])('a %s run picked without --run, returned by its report', (mode, stays, closed) => {
+      ['terminal', 'its terminal was open', 'its tab is closed'],
+      ['chat', 'its chat was open', 'its chat is closed'],
+    ])('a %s run picked without --run, returned by its report', (mode, wasOpen, closed) => {
       const reportedRun = {
         ...openRun, outcome: 'succeeded', summary: '3 件を要約した',
       };
-      const STILL_OPEN = stillOpen(stays, closed);
+      const STILL_OPEN = stillOpen(wasOpen, closed);
 
       const before = new Date(NOW.getTime() - 1000).toISOString();
 
@@ -429,7 +430,7 @@ describe('tco ai wait (LEV-483)', () => {
     const chat = (runId: string, taskId: string): LedgerRun => ({ ...ledgerRun(runId, taskId, time('01:00:00')), mode: 'chat' });
     const closed = (taskId = TASK, logState = 'saved'): LedgerRun => ({ ...chat(RUN, taskId), status: 'stopped', endedAt: time('01:05:30'), log: logState });
     const B = chat(NEWER, OTHER);
-    const OPEN = { ...openRun, done: true, outcome: 'succeeded', summary: '3 件を要約した', warnings: [stillOpen('its chat stays open', 'its chat is closed')] };
+    const OPEN = { ...openRun, done: true, outcome: 'succeeded', summary: '3 件を要約した', warnings: [stillOpen('its chat was open', 'its chat is closed')] };
     const CLOSED = { ...doneRun, status: 'stopped' };
 
     /** A as it is returned when A reports at 2 s, `then` runs at 4 s, and B, which the wait ends with, reports at 6 s. */
@@ -514,6 +515,50 @@ describe('tco ai wait (LEV-483)', () => {
         await log('b', NEWER, OTHER);
         change();
       })).toEqual(OPEN);
+    });
+
+    /** A as it is returned when it becomes `ended`, with no log yet, at 1 s, `then` runs at 3 s, and B reports at 5 s. */
+    async function endedWithNoLog(ended: LedgerRun, then: () => Promise<void> | void): Promise<unknown> {
+      ledger({ ...ended, status: 'running', endedAt: null, log: null, cliEndedAt: undefined }, B);
+      clock.when(1000, () => ledger(ended, B));
+      clock.when(3000, then);
+      clock.when(5000, () => report(NEWER, OTHER));
+
+      const { exitCode, body } = await wait([TASK, OTHER]);
+
+      expect(exitCode).toBeUndefined();
+      expect(clock.sleeps).toEqual(Array(5).fill(1000));
+      return (body.runs as unknown[])[0];
+    }
+    const cliEnded: LedgerRun = { ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal', endsWithProcess: true, cliEndedAt: time('01:05:30') };
+    const cutOff = (logState: string): LedgerRun => ({ ...closed(TASK, logState), status: 'interrupted' });
+    const unreported = { outcome: null, summary: null };
+    const MAY_STILL_RUN = { code: 'may-still-run', message: expect.any(String) as string };
+
+    it('gives the cost of a run returned as its CLI ended once its log is there, with no log-unavailable', async () => {
+      expect(await endedWithNoLog(cliEnded, () => log('a', RUN, TASK))).toEqual({ ...doneRun, ...unreported });
+    });
+
+    it('gives the cost of a run cut off with no log once that is saved after all', async () => {
+      expect(await endedWithNoLog(cutOff('none'), async () => {
+        await log('a', RUN, TASK, 'interrupted');
+        ledger(cutOff('saved'), B);
+      })).toEqual({ ...doneRun, ...unreported, status: 'interrupted', warnings: [MAY_STILL_RUN] });
+    });
+
+    it('gives a run returned as its CLI ended as before while it still has no log', async () => {
+      expect(await endedWithNoLog(cliEnded, () => {})).toEqual({
+        ...doneRun, ...unreported, status: 'running', costUsd: null, exitCode: null,
+        warnings: [{
+          code: 'log-unavailable',
+          message: `The CLI of this run ended, yet no log in the vault has run_id ${RUN} so far: its cost and exit code are not known. See tco ai logs in a moment.`,
+        }],
+      });
+    });
+
+    it('gives a run cut off with no log as before while that is being saved', async () => {
+      expect(await endedWithNoLog(cutOff('none'), () => ledger(cutOff('saving'), B)))
+        .toEqual({ ...doneRun, ...unreported, status: 'interrupted', costUsd: null, exitCode: null, warnings: [MAY_STILL_RUN] });
     });
 
     it('gives it as before when another program holds its log', async () => {
@@ -997,20 +1042,32 @@ describe('tco ai wait (LEV-483)', () => {
       box.text(services => aiWaitCommand(services, [TASK], { json: false, timeout: '1', ...options }, { clock, note: line => notes.push(line) }, NOW));
 
     it.each([
-      ['terminal', 'its terminal stays open', 'its tab is closed'],
-      ['chat', 'its chat stays open', 'its chat is closed'],
-    ])('says a %s run that reported has no known end, and by its warning alone whether it stays open', async (mode, stays, closed) => {
+      ['terminal', 'its terminal was open', 'its tab is closed'],
+      ['chat', 'its chat was open', 'its chat is closed'],
+    ])('says a %s run that reported has no known end, and by its warning alone whether it was open', async (mode, wasOpen, closed) => {
       const linesWith = (warning: string): string =>
         [`digest (${RUN}): reported, end not known`, '  reported succeeded: 3 件を要約した', `  Warning: ${warning}`].join('\n');
       const open = { ...ledgerRun(RUN, TASK, time('01:00:00')), mode };
       await report(RUN, TASK);
 
       ledger(open);
-      expect((await text({ run: RUN })).stdout).toBe(linesWith(stillOpen(stays, closed).message));
+      expect((await text({ run: RUN })).stdout).toBe(linesWith(stillOpen(wasOpen, closed).message));
 
       const quietSince = new Date(NOW.getTime() - 600_000).toISOString();
       placeLedger(box.vault, composeLedger(quietSince, [open]));
       expect((await text({ run: RUN })).stdout).toBe(linesWith(notKnownOpen(quietSince, mode).message));
+    });
+
+    it('says with the words the tco guide tells agents to look for that an open chat is not known, and only then', async () => {
+      const words = 'is still open is not known';
+      const open = { ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'chat' };
+      await report(RUN, TASK);
+
+      ledger(open);
+      expect((await text({ run: RUN })).stdout).not.toContain(words);
+      placeLedger(box.vault, composeLedger(new Date(NOW.getTime() - 600_000).toISOString(), [open]));
+      expect((await text({ run: RUN })).stdout).toContain(words);
+      expect(SKILLS.find(({ name }) => name === 'tco')?.body).toMatch(new RegExp(`\\| \`terminal-still-open\` \\|.*\`${words}\``));
     });
 
     it('says a run whose CLI ended, which the ledger still says is running, is one whose CLI ended', async () => {

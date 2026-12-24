@@ -148,7 +148,7 @@ describe('tco ai wait（ビルド済み CLI、LEV-483）', () => {
           ...openChat, taskId, done: true, outcome: 'succeeded', summary: 'Done',
           warnings: [{
             code: 'terminal-still-open',
-            message: 'The run reported its work done while its chat stays open, so its end, time and cost are not known yet: see tco ai logs once its chat is closed.',
+            message: 'The run reported its work done while its chat was open, so this answer has no end, time or cost: see tco ai logs once its chat is closed.',
           }],
         }],
       });
