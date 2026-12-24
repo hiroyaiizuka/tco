@@ -115,6 +115,18 @@ export class DayStateService {
     return cloneDayState(month.days[dateStr]);
   }
 
+  /**
+   * The instanceIds of the duplicates registered on any day of any month, for `tco move` registers a running duplicate on
+   * the day moved to while its timer keeps its date. A month that cannot be read names none.
+   */
+  async duplicateIdsOfAllMonths(): Promise<Set<string>> {
+    const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch(() => null) ?? [];
+    const monthKeys = entries.map(({ name }) => /^(.{7})-state\.json$/u.exec(name)?.[1] ?? '').filter(isValidMonthKey);
+    const months = await Promise.all(monthKeys.map(monthKey => this.loadMonth(monthKey).catch(() => undefined)));
+    return new Set(months.flatMap(month => Object.values(month?.days ?? {}))
+      .flatMap(day => day.duplicatedInstances.map(entry => entry.instanceId)));
+  }
+
   /** Save DayState for a specific date */
   async saveDay(dateStr: string, state: DayState): Promise<void> {
     const monthKey = this.getMonthKey(dateStr);
