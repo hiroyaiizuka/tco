@@ -3,7 +3,7 @@ set -euo pipefail
 unset ZDOTDIR HISTFILE TCO_RUN_ID TCO_BOT_ID
 # 0: no violation. 1: a violation, and nothing else. 2: anything that kept the check from a verdict.
 status=2 work=
-trap 'rm -rf "$work"; (( status < 2 )) || echo "INCOMPLETE exit 2" >&2; exit "$status"' EXIT
+trap 'rm -rf "$work" || status=2; (( status < 2 )) || echo "INCOMPLETE exit 2" >&2; exit "$status"' EXIT
 conclude() {
   status=0
   for code; do

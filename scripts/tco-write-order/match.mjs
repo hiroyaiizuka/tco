@@ -92,6 +92,14 @@ export const specs = {
     paths: { fault: 'ToMonth FromMonth Append Conflict UndoFrom UndoTo' } },
 };
 
+/** The current code lost or repeated a record, which its model never does. Every other mismatch is a plain assertion. */
+export class Violation extends assert.AssertionError {
+  constructor(names, routes) {
+    super({ message: 'Lost or repeated record ' + names.join(' ') });
+    this.routes = routes;
+  }
+}
+
 export function match(spec, label, graph, rows, verdict) {
   const orders = spec.orders[label] ?? [spec.control];
   assert.equal(graph.filter(s => s.pc === 'start').length, 1);
@@ -103,6 +111,7 @@ export function match(spec, label, graph, rows, verdict) {
   });
   const observed = new Set();
   const routes = [];
+  const violations = [];
   for (const { name, order } of wanted) {
     const matches = rows.filter(r => r.name === name);
     assert.equal(matches.length, 1, 'Missing or repeated ' + name);
@@ -110,14 +119,27 @@ export function match(spec, label, graph, rows, verdict) {
     assert.equal(row.order, order);
     const checks = spec.checks(row);
     const checkpoints = [];
+    // Replay reported this route, and its saved values say so again here.
+    const broken = !['fault', 'unfixed'].includes(label) && checks.modelOk === false &&
+      Object.entries(checks).every(([key, value]) => equal(row[key], value));
     spec.match(row, (fields, order = row.order, expected = true) => {
       const states = graph.filter(s => s.order === order && Object.entries(fields).every(([k, v]) => s[k] === v));
+      if (broken) {
+        checkpoints.push({ order, pc: fields.pc, kept: states.length === 1 ? states[0].kept : null, observed: expected });
+        return;
+      }
       assert.equal(states.length, 1, name + ' unmatched or ambiguous ' + JSON.stringify({ order, ...fields }));
       const [state] = states;
       assert.equal(state.kept, expected, name + ' Keep at ' + fields.pc);
       observed.add(state);
       checkpoints.push({ order, pc: fields.pc, kept: state.kept });
     });
+    if (broken) {
+      assert(checkpoints.some(point => !point.observed && point.kept !== false), name + ' no disagreement with Keep');
+      violations.push(name);
+      routes.push({ name, checkpoints, ...checks });
+      continue;
+    }
     const kept = checkpoints.every(point => point.kept);
     assert.equal(checks.modelOk, kept, name + ' Keep / observed state');
     for (const [key, value] of Object.entries(checks)) {
@@ -128,5 +150,6 @@ export function match(spec, label, graph, rows, verdict) {
   }
   assert(graph.every(state => state.kept || observed.has(state)), 'Unmatched invariant violation');
   assert.equal(verdict.status, graph.every(state => state.kept) ? 'pass' : 'violation');
+  if (violations.length) throw new Violation(violations, routes);
   return routes;
 }

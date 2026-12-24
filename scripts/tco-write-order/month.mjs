@@ -15,17 +15,19 @@ const append = `return await this.vault.appendMonthNotification(path, async () =
         const current = await this.readMonthFile(path).catch(() => null);
         return isObject(current?.metadata);
       });`;
+const old = `metadata.lastUpdated = now.toISOString();
+    await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));`;
 const rewrite = `parsed.metadata.lastUpdated = now.toISOString();
       await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));
       return true;`;
 // The write that #83 replaced, and the same write with every other day dropped.
-export const monthUnfixed = ['DayStateService', append, rewrite];
-export const monthFault = ['DayStateService', append, 'parsed.days = {};\n      ' + rewrite];
+export const monthUnfixed = ['DayStateService', [append, old], rewrite];
+export const monthFault = ['DayStateService', [append, old], 'parsed.days = {};\n      ' + rewrite];
 
 export async function monthCase(tco, plugin, order, rewrites = false) {
   const box = await sandbox(tco);
   const events = [];
-  const row = { month, day, order, events, payload: [] };
+  const row = { month, day, order, rewrites, events, payload: [] };
   const commentsIn = text => JSON.parse(text).days[day]?.comments ?? [];
   const disk = () => commentsIn(box.read(path));
   const fresh = () => open(plugin, box, day, path, events);
@@ -65,6 +67,10 @@ export async function monthCase(tco, plugin, order, rewrites = false) {
     row.saved = disk();
     assert.deepEqual(row.saved, [row.comment], 'UNREACHED completed comment save');
   }
+  // Code that never reads again gets the recheck save here, still after the read it writes back.
+  async function saveBeforeWrite() {
+    if (['between', 'reopen', 'recheck'].includes(order) && !row.comment) await save();
+  }
   if (order === 'first') await save();
   const { link, rename, open: openFile } = fs;
   fs.link = async (tmp, target) => {
@@ -84,7 +90,7 @@ export async function monthCase(tco, plugin, order, rewrites = false) {
     assert.equal(target, await fs.realpath(box.path(path)));
     events.push('tco.rename.ready');
     row.payload = commentsIn(await fs.readFile(tmp, 'utf8'));
-    if (order === 'between' || order === 'reopen') await save();
+    await saveBeforeWrite();
     row.before = disk();
     await rename(tmp, target);
     assert.equal(box.json(path).metadata.lastUpdated, now.toISOString());
@@ -99,7 +105,7 @@ export async function monthCase(tco, plugin, order, rewrites = false) {
     const appendFile = handle.appendFile.bind(handle);
     handle.appendFile = async data => {
       events.push('tco.append.ready');
-      if (order === 'between' || order === 'reopen') await save();
+      await saveBeforeWrite();
       row.before = disk();
       const text = box.read(path);
       await appendFile(data);
@@ -115,10 +121,15 @@ export async function monthCase(tco, plugin, order, rewrites = false) {
   if (order === 'create') {
     assert.equal(box.json(path).metadata.lastUpdated, now.toISOString());
     assert.deepEqual(events, ['tco.read', 'tco.link', 'tco.created']);
+    row.write = 'create';
   } else {
     const race = create ? ['tco.link', 'EEXIST', 'tco.read'] : [];
-    const write = rewrites ? ['tco.rename.ready', 'tco.renamed'] : ['tco.read', 'tco.append.ready', 'tco.appended'];
-    assert.deepEqual(events.filter(e => e.startsWith('tco.') || e === 'EEXIST'), ['tco.read', ...race, ...write]);
+    const steps = events.filter(e => e.startsWith('tco.') || e === 'EEXIST');
+    const known = { append: ['tco.read', 'tco.append.ready', 'tco.appended'], rewrite: ['tco.rename.ready', 'tco.renamed'] };
+    row.write = Object.keys(known).find(way => isDeepStrictEqual(steps, ['tco.read', ...race, ...known[way]]));
+    // Any other order is not modeled. The write from before #83 is: in the current code it is a violation.
+    assert(row.write, 'UNREACHED known write order ' + steps.join(' '));
+    if (rewrites) assert.equal(row.write, 'rewrite');
   }
   const late = order === 'last' || order === 'create';
   if (order === 'reopen') view = fresh();
@@ -152,7 +163,8 @@ export function monthChecks(row) {
     ? [row.after, row.beforeNotify, row.afterNotify].every(list => isDeepStrictEqual(list, [])) &&
       row.beforeNotifyLive === null && row.afterNotifyLive === null
     : present(row.before);
-  const detailsOk = timingOk && row.touch === true && row.month === month && row.day === day &&
+  const write = row.order === 'create' ? 'create' : row.rewrites ? 'rewrite' : 'append';
+  const detailsOk = timingOk && row.write === write && row.touch === true && row.month === month && row.day === day &&
     row.comment.text === '別日の記録' && present(row.saved);
   return { modelOk, detailsOk, ok: modelOk && detailsOk };
 }

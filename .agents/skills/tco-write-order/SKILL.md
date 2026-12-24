@@ -17,7 +17,7 @@ bash scripts/tco-write-order/run.sh "$HOME/orca/taskchute-for-obsidian" preview 
 
 - `preview` は実処理と TLA-ts。実処理だけなら第1引数まで指定する。出力先は既存フォルダーに限る。
 - Actions の **TCO write order** は `compare` で TLC とも照合する。走るのは、対象パス（`src/**`、`tests/fixtures/vault/**`、`package.json`・`package-lock.json`、この検査の資産と workflow）を変えた PR と main への push、手動の起動。失敗時も artifact `tco-write-order` を開く。
-- `order.*/replay.jsonl` の各行は HEAD、経路名、待ち位置、実際の保存値と再読値。01 の経路名に TaskChute の SHA を含む。`replay.err` と `models.log` で違反と未到達を区別する。`run.sh` の終了値は、違反なしが0、今のコードの製品違反だけなら1、それ以外（取得・導入の失敗、例外、不一致、未到達、結果の欠損）は2で、最後に `INCOMPLETE exit 2` と出す。違反と未到達が両方あれば2。workflow の `npm ci` は別の step なので、その失敗は step の名前で見分ける。
+- `order.*/replay.jsonl` の各行は HEAD、経路名、待ち位置、実際の保存値と再読値。01 の経路名に TaskChute の SHA を含む。`replay.err` と `models.log` で違反と未到達を区別する。`run.sh` の終了値は、違反なしが0、今のコードの製品違反だけなら1、それ以外（取得・導入の失敗、例外、不一致、未到達、結果の欠損）は2で、最後に `INCOMPLETE exit 2` と出す。違反と未到達が両方あれば2なので、2の時も `VIOLATION` の有無を見る。今のコードがコメントなどの記録を失うか二重にすると、replay の報告済みの経路に限り、モデルの Keep との食い違いも違反として数える。保存値を書き換えた記録、未到達、欠損、対照の食い違いは2のまま。workflow の `npm ci` は別の step なので、その失敗は step の名前で見分ける。
 - モデルごとに normal → fault → restore → unfixed → current を読む（unfixed は 01・05 だけ）。fault と unfixed だけが意図的な違反。実コードは一時コピーの1か所だけを変え、元のバンドルで同じ操作を再実行する。
 - current は今の実装。全経路で違反0件でなければ失敗する。
 - unfixed は直しを外した対照。01 は #83、05 は #84 の直しだけを外し、直す前と同じ全経路を、検査のたびに走らせる。直しの対象の経路（01 の between・reopen、05 の after・edit）で違反が出ること、ほかの経路では出ないこと、モデルの反例が固定した最短の操作順と一致することを求める。fault と unfixed の検出は `modelOk` が false かどうかだけで数え、別の理由の不一致（`detailsOk` だけが false）や違反なしは検査の故障として失敗する。
@@ -28,7 +28,7 @@ bash scripts/tco-write-order/run.sh "$HOME/orca/taskchute-for-obsidian" preview 
 ## 同期点と対象
 
 ```text
-sync: d8bf6fb2eb27f0e34d3e6a3e7f59a2f5b4440a1d
+sync: 01984daea0df9dd0c4643f9a014444a14dd44153
 plugin: 0edb7751a54a7ed994716b9c9e2fc229692d8968
 candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 ```
@@ -44,7 +44,7 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 
 ### 01 別日のコメント
 
-- `src/services/DayStateService.ts:168–206` の touchMonth から `VaultService.ts:319–341`（新規月の作成）と `468–493`（既存月の通知）へ。既存月は、読んだ月を書き戻さず、開いたファイルを読み直して末尾に改行を1つ足す。読み直しの直前（recheck）と、確認が全部済んだ実際の appendFile の直前（between・reopen）で別日の保存を待つ。追記の前後の本文の差が改行1つだけかも見る。新規の競合は link の前で待つ。EEXIST 後の再読も数える。読取拒否だけは TCO 単独の対照。
+- `src/services/DayStateService.ts:168–206` の touchMonth から `VaultService.ts:319–341`（新規月の作成）と `468–493`（既存月の通知）へ。既存月は、読んだ月を書き戻さず、開いたファイルを読み直して末尾に改行を1つ足す。読み直しの直前（recheck）と、確認が全部済んだ実際の appendFile の直前（between・reopen）で別日の保存を待つ。追記の前後の本文の差が改行1つだけかも見る。書き込みの順は `write` に残す。今のコードが #83 の前の順（読んだ月で置換）に戻れば違反、モデルに無い順なら未到達とする。新規の競合は link の前で待つ。EEXIST 後の再読も数える。読取拒否だけは TCO 単独の対照。
 - `payload` は書き込みの前に tco が最後に読んだ月の内容（unfixed と fault では書き戻す内容）。between は `payload` が0件で、保存後の `after` が1件になる。
 - TaskChute の `src/services/DayStateStoreService.ts:187,341` の addCommentTo から persist 完了まで待つ。両版の DayStatePersistenceService.saveDay と mergeExternalChange を使う。別バンドルの TCO と共有するのは見本 Vault のファイルだけ。
 - `beforeNotify` と `afterNotify` は通知前と処理完了直後のファイル、`saved` は追記完了時のファイル。last と create はこの順で 0 → 0 → 1 件。ビューを先に読むとキャッシュが変わるため、この2経路の `beforeNotifyLive` と `afterNotifyLive` は未取得を示す null。追記後の `live` と再作成後の `reopened` はどちらも読む。

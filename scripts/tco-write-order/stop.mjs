@@ -15,7 +15,9 @@ const at = time => new Date(day + 'T' + time + ':00+09:00');
 const routes = ['normal', 'before', 'blocked', 'after', 'edit'];
 export const stopOrders = { current: [...routes, 'unconfirmed'], unfixed: routes, lost: ['after', 'edit'] };
 // Without the timer the copy leaves no receipt, as before #84.
-export const stopUnfixed = ['TaskExecutionService', 'timer,\n        taskPath: note.taskPath', 'taskPath: note.taskPath'];
+export const stopUnfixed = ['TaskExecutionService',
+  ['syncExecutionComment({\n        timer,\n        taskPath:', 'syncExecutionComment({\n        taskPath:'],
+  'syncExecutionComment({\n        taskPath:'];
 export const stopFault = ['TaskExecutionService', 'if (review.executionComment &&', 'if (false && review.executionComment &&'];
 
 // Only interpret the messages emitted by the pinned execution paths.
@@ -109,16 +111,18 @@ tags: [task]
   const partial = await state();
   const row = { order, events, conflicts, start, initial, first, partial };
   assert.equal(events[0], 'upsert:' + start.instanceId);
+  // Without a receipt there is nothing to confirm, and the stop runs on to the timer conflict.
+  const unconfirmed = order === 'unconfirmed' && events.includes('before-confirm');
   if (retry) {
     assert.equal(first.exit, 1);
     assert.equal(first.success, false);
-    assert.equal(first.code, order === 'before' || order === 'unconfirmed' ? 'io_error' : 'conflict');
+    assert.equal(first.code, order === 'before' || unconfirmed ? 'io_error' : 'conflict');
     if (blocked) {
       assert.equal(events.filter(e => e === 'before-copy').length, 10);
       assert.deepEqual(conflicts, Array(10).fill('conflict'));
       assert(events.lastIndexOf('before-copy') < events.indexOf('timer.comparing'));
     } else if (before) assert(events.includes('before-copy'));
-    else if (order === 'unconfirmed') {
+    else if (unconfirmed) {
       assert(events.indexOf('saved:' + project) > 0);
       assert.equal(events.at(-1), 'before-confirm');
     } else {
@@ -135,7 +139,9 @@ tags: [task]
   }
   const final = await state();
   row.final = final;
-  return { ...row, ...stopChecks(row) };
+  const checks = stopChecks(row);
+  assert(order !== 'unconfirmed' || unconfirmed || !checks.modelOk, 'UNREACHED receipt confirmation');
+  return { ...row, ...checks };
 }
 
 export function stopChecks(row) {

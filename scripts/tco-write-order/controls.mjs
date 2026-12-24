@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { Violation } from './match.mjs';
 import { revisions } from './plugin.mjs';
 import { monthOrders } from './month.mjs';
 import { stopChecks, stopOrders } from './stop.mjs';
 
 export function checkControls(id, label, rows, compare) {
   const failures = [];
-  function reject(name, field, mutate) {
+  function reject(name, field, mutate, violation = false) {
     const copy = structuredClone(rows);
     const row = copy.find(item => item.name === name);
     assert(row, name);
@@ -16,16 +17,19 @@ export function checkControls(id, label, rows, compare) {
       failures.push(label);
     } catch (error) {
       if (!(error instanceof assert.AssertionError) || !error.message.includes(name)) throw error;
+      // Only a real loss is a violation. Changed evidence never is.
+      assert.equal(error instanceof Violation, violation, label);
       console.log('REJECTED', label);
     }
   }
   const flip = row => { row.ok = !row.ok; };
-  // What the code without the fix really saved, filed as the current code's: a lost fix must not pass.
+  // What the code without the fix really saved, filed as the current code's: a lost fix must be a violation.
   function rejectUnfixed(name) {
     const old = name.replace(/[^/]+$/, 'unfixed/$&');
     const row = rows.find(item => item.name === old);
     assert(row, old);
-    reject(name, 'without the fix', current => Object.assign(current, structuredClone(row), { name }));
+    reject(name, 'without the fix', current => Object.assign(current, structuredClone(row), { name }), true);
+    reject(name, 'unreported loss', current => Object.assign(current, structuredClone(row), { name, ok: true }));
   }
   function rejectReport(order, label, change) {
     reject('05/' + order, label, row => {

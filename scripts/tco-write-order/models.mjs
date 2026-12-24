@@ -4,7 +4,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { git } from './sandbox.mjs';
-import { match, specs } from './match.mjs';
+import { match, specs, Violation } from './match.mjs';
 import { checkControls } from './controls.mjs';
 
 const out = resolve(process.argv[2]);
@@ -111,8 +111,16 @@ for (const [name, spec] of Object.entries(specs)) {
         exit = Math.max(exit, 1);
       }
       const verify = evidence => match(spec, label, graph, evidence, verdict);
-      const routes = verify(rows);
-      writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
+      const save = routes => writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
+      try { save(verify(rows)); }
+      catch (error) {
+        if (!(error instanceof Violation)) throw error;
+        save(error.routes);
+        // The controls start from evidence that matches, so they cannot run on this label.
+        console.error('VIOLATION', name, label, error.message);
+        exit = Math.max(exit, 1);
+        continue;
+      }
       if (['unfixed', 'current'].includes(label)) checkControls(spec.id, label, rows, verify);
       console.log('MATCH', name, label);
     } catch (error) {

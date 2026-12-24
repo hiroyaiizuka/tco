@@ -29,11 +29,13 @@ export function bundle(dir, contents, alias = {}) {
 export function product(fault) {
   const dir = archive('.', 'HEAD');
   if (fault) {
+    // `before` lists the forms the site can have: as it is now, and as it was before the fix.
     const [file, before, after] = fault;
     const path = join(dir, 'src/services', file + '.ts');
     const source = readFileSync(path, 'utf8');
-    assert.equal(source.split(before).length, 2, 'fault site drift');
-    writeFileSync(path, source.replace(before, after));
+    const sites = [before].flat().flatMap(form => Array(source.split(form).length - 1).fill(form));
+    assert.equal(sites.length, 1, 'fault site drift');
+    writeFileSync(path, source.replace(sites[0], after));
   }
   return bundle(dir, `
     export { createServices } from './src/cli'
