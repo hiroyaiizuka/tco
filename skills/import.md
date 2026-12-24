@@ -152,7 +152,7 @@ tco list 2026-12-11 --json
 
 1. まず今日の日付の `tco add … --dry-run` を必ず打ちます。一覧は今日から消したタスクを出さないので、今日に同じ目印が無いとは一覧だけでは決まらないためです。あわせて、その日より後の見た日と今日の `tco log <日> --json` を読み、`executions` に、同じ `taskId`（`taskId` の無い記録は `taskPath` がその件の `filePath` と同じ）で `isCompleted` が `true` の記録があれば、動かさずに「<日> に終えた記録がある」と見せて聞きます（終えた後に一覧から消した件は `tco list` に出ませんが、完了の記録は `tco log` に残ります）。
 2. `alreadyExists: false`（`plannedWrites` に `create`）の時だけ、`tco move <taskId> --date <今日> --from <その日> --dry-run --json` を打ち、表で見せて OK をもらいます。`--from` は省きません。
-3. OK の後、本番の `tco move` の直前に、1 と同じ今日の `tco add … --dry-run` と、その日の `tco list <その日> --json` をもう一度打ちます。まだ `alreadyExists: false` で、その日の件がまだ `state` が `idle`・`isDuplicate` が `false` の時だけ、同じ `tco move` を `--dry-run` 無しで打ちます。`true` に変わっていれば（OK を待つ間にほかの誰かが今日に足した）、動かさずに「もうある」に替えて利用者に見せます。その日の件が始まった・終わった・消えた時も、動かさずに今の状態を見せます。今日の `tco list <今日> --json` と `tco log <今日> --json` も読み直し、同じ `taskId` か同じ目印の終えた件、または 1 と同じ見方で終えた記録が増えていれば（OK を待つ間に今日終えた）、動かさずに見せて聞きます。`tco move` は目印を見ないので、動かした後に今日に同じ目印が 2 つになるのを防ぐためです。本番で `tco add` は打ちません。
+3. OK の後、本番の `tco move` の直前に、1 と同じ今日の `tco add … --dry-run` と、その日の `tco list <その日> --json` をもう一度打ちます。まだ `alreadyExists: false` で、その日の件がまだ `state` が `idle`・`isDuplicate` が `false`・`isRoutine` が `false` の時だけ、同じ `tco move` を `--dry-run` 無しで打ちます。`true` に変わっていれば（OK を待つ間にほかの誰かが今日に足した）、動かさずに「もうある」に替えて利用者に見せます。その日の件が始まった・終わった・消えた・ルーチンになった時も、動かさずに今の状態を見せます。今日の `tco list <今日> --json` と `tco log <今日> --json` も読み直し、同じ `taskId` か同じ目印の終えた件、または 1 と同じ見方で終えた記録が増えていれば（OK を待つ間に今日終えた）、動かさずに見せて聞きます。`tco move` は目印を見ないので、動かした後に今日に同じ目印が 2 つになるのを防ぐためです。本番で `tco add` は打ちません。
 4. 時刻と見積もりを今日の作業案に合わせるなら、`tco edit <taskId> --time 10:00 --estimate 30 --dry-run --json` → OK → 本番。
 5. 1 で `alreadyExists: true` が返ったら、状態を「もうある」に替えます。今日の一覧を読み直しても目印が無いのに `alreadyExists: true` なら、利用者が今日の一覧から消した物と見られます（`duplicate-external-marker` が無い時。読み直して出てきたら、その間にほかの誰かが足した物なので「もうある」です）。戻すかを聞き、戻すなら `tco restore <taskId> --date <今日> --dry-run --json` を見せ、OK の後に `--dry-run` 無しで打ちます（`taskId` が `null` なら戻さず、8 節のとおり `filePath` を見せるだけにします）。`--dry-run` の `restored` が `deletedInstances`・`hiddenRoutines` とも 0 なら、戻せません（ルーチンを今日から動かした時など）。OK を求めずに「戻せない」と利用者に伝えます。
 
@@ -209,6 +209,7 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 ```
 
 - `alreadyExists: true` で返った値は、渡した名前や時刻ではなく、そのタスクの今の値です。
+- `tco edit` の前に、その件の `isRoutine`（`tco list`・`tco show` に出ます）を見ます。`true`（ルーチン）なら打たずに、その日だけでなく全部の日の名前・時刻・見積もりなどが変わると利用者に伝え、利用者がそれでよいとはっきり言った時だけ、`--dry-run` から進めます。OK の後、本番の直前にも `tco show <taskId> --json` で見直し、ルーチンに変わっていれば打たずに利用者に見せます。
 
 ## 8. 書かずに止まる時
 
@@ -237,8 +238,8 @@ tco add --date 2026-12-18 --source tracker --source-id '<変わらない ID>' --
 
 | 元の項目の変化 | 扱い |
 | -- | -- |
-| タイトルが変わった | `alreadyExists: true` の `name` と元のタイトルが違えば並べる。直すなら `tco edit <taskId> --title '<新しい名前>' --dry-run --json` を見せ、OK の後に本番。名前を直しても ID は変えない |
-| 状態が閉じた（完了・取りやめ） | 未実行のタスクがあれば「元が閉じた」と出し、消すか残すかを利用者が決める。消すなら `tco delete <taskId> --date <その件の日> --dry-run --json` を見せ、利用者の OK の後に `--dry-run` 無しで打つ。`taskId` の無い件は消さず（`title:` でも指さない）、`filePath` を見せる |
+| タイトルが変わった | `alreadyExists: true` の `name` と元のタイトルが違えば並べる。直すなら、7 節のとおり `isRoutine` を見てから `tco edit <taskId> --title '<新しい名前>' --dry-run --json` を見せ、OK の後に本番。名前を直しても ID は変えない |
+| 状態が閉じた（完了・取りやめ） | 未実行のタスクがあれば「元が閉じた」と出し、消すか残すかを利用者が決める。消してよい件と打ち方は、`tco skills get calendar` の 4 節の「消す条件」から下と同じ（先に読む）。合う件だけ `tco delete <taskId> --date <その件の日> --dry-run --json` を見せ、利用者の OK の後、本番の直前に `tco list <その件の日> --json` を読み直し、まだ合う時だけ `--dry-run` 無しで打つ。合わない件は消さずに見せる |
 | 担当が自分から外れた | 「担当が外れた」と出す |
 | 元の項目が消えた・読めない | 何もしない。読めなかった時は、消えたとも言わない |
 | tco 側で終えた | 元の項目を更新しない |
