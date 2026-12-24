@@ -21,6 +21,7 @@ export type AiRequestReason =
   'not_running' |
   'ambiguous' |
   'run_active' |
+  'run_replaced' |
   'start_failed' |
   'stop_failed' |
   'view_unavailable' |
@@ -262,6 +263,7 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
     case 'not_desktop':
     case 'ai_unavailable':
     case 'run_active':
+    case 'run_replaced':
     case 'start_failed':
     case 'stop_failed':
     case 'view_unavailable':
@@ -285,8 +287,22 @@ function messageForFailure(response: AiRequestResponse): string {
   }
 }
 
-export function mapPluginFailureToError(response: AiRequestResponse): TcoError {
+/** The details of a `run_replaced` error, whether tco or the plugin found the replacement. */
+export function runReplacedDetails(expectedRunId: string | undefined, response: AiRequestResponse): Record<string, unknown> {
+  return {
+    reason: 'run_replaced',
+    expectedRunId,
+    requestId: response.requestId,
+    runs: response.runs,
+    timers: response.timers ?? [],
+  };
+}
+
+export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);
+  if (response.reason === 'run_replaced') {
+    return new TcoError(code, messageForFailure(response), { details: runReplacedDetails(expectedRunId, response) });
+  }
   const details: Record<string, unknown> = {
     reason: response.reason ?? 'internal_error',
     requestId: response.requestId,
