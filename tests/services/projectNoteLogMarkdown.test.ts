@@ -345,10 +345,30 @@ describe('projectNoteLogMarkdown', () => {
       ]) {
         expect(again(body)).toEqual({ body, changed: false });
       }
+      const mixed = ['', '- [[2026-02-26]]', '  - ほかのタスク', '    - ✓ 別の感想', '    - 登壇発表', ...entry, ''].join('\n');
+      expect(again(mixed)).toEqual({ body: mixed, changed: false });
       const titled = day('2026-02-26', '旧コメント', '        - 10:00 途中');
       expect(setExecutionCommentEntry(titled, '2026-02-26', '旧コメント', '旧コメント', '旧コメント')).toEqual({ body: titled, changed: false, absent: true });
       const unmarked = day('2026-02-26', '登壇発表', '        - 旧コメント');
       expect(setExecutionCommentEntry(unmarked, '2026-02-26', '登壇発表', '旧コメント', '旧コメント')).toEqual({ body: unmarked, changed: false });
+    });
+
+    it.each([
+      ['a line below another comment', 'done', ['    - 登壇発表', '        - ✓ 別の感想', '            - done']],
+      ['a line below a comment of the run', 'done', ['    - 登壇発表', '        - 10:00 途中', '            - done']],
+      ['a line below another comment, two spaces a step', 'done', ['  - 登壇発表', '    - ✓ 別の感想', '      - done']],
+      ['the title of a task, above a paragraph without indent', 'Other', ['    - 登壇発表', '        - 10:00 途中', '    - Other', '', '字下げの無い段落']],
+      ['the title of a task, below such a paragraph', 'Other', ['    - 登壇発表', '', '字下げの無い段落', '    - Other']],
+    ])('does not take %s for the comment', (_what, comment, lines) => {
+      const again = (...more: string[]) => {
+        const body = ['', '- [[2026-02-26]]', ...lines, ...more, ''].join('\n');
+        const { body: after, ...result } = setExecutionCommentEntry(body, '2026-02-26', '登壇発表', comment, comment);
+        expect(after).toBe(body);
+        return result;
+      };
+
+      expect(again()).toEqual({ changed: false, absent: true });
+      expect(again('    - 後のタスク', `        - ✓ ${comment}`)).toEqual({ changed: false });
     });
 
     it('cleans up empty task and date block when execution comment was the only entry, and no-ops when already empty', () => {

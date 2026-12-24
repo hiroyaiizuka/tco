@@ -29,8 +29,16 @@ export class StopCommentReceipt {
     this.owner = `tco-stop-v1 ${key}`;
   }
 
+  /** A record that is no regular file, or has another name too, cannot be gone by either. */
+  private async look(): Promise<VaultFileSnapshot | null> {
+    return this.vault.readRetryFile(this.path).catch((err: unknown) => {
+      const { code, message } = classifyError(err);
+      throw code === 'conflict' ? new StopReceiptConflict(message) : err;
+    });
+  }
+
   private async read() {
-    const snapshot = await this.vault.readRetryFile(this.path);
+    const snapshot = await this.look();
     if (!snapshot) return { snapshot, copies: [] as string[] };
     const [owner, ...copies] = snapshot.content.split('\n');
     const pending = copies.at(-1)?.includes(' ') ? copies.pop() : undefined;
@@ -47,7 +55,7 @@ export class StopCommentReceipt {
     try {
       if (previous) return await this.vault.writeFileIfUnchanged(this.path, content, previous);
       if (await this.vault.createFile(this.path, content)) {
-        const made = await this.vault.readRetryFile(this.path).catch(async (err: unknown) => {
+        const made = await this.look().catch(async (err: unknown) => {
           // No replacement yet. Only undo this create, even if another writer took the path.
           await this.vault.removeMadeFile(this.path, content);
           throw err;
@@ -101,7 +109,7 @@ export class StopCommentReceipt {
   }
 
   private async remove(expected: VaultFileSnapshot): Promise<void> {
-    const current = await this.vault.readRetryFile(this.path);
+    const current = await this.look();
     if (!current) return;
     if (current.content !== expected.content || current.mtimeMs !== expected.mtimeMs) {
       throw new StopReceiptConflict(`The stop record at ${this.path} changed. It was kept.`);

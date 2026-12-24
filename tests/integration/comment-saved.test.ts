@@ -1,3 +1,5 @@
+import { link, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { NOTE_CHANGED, VaultService } from '../../src/services/VaultService';
 import { AI_TASK_STOP_WARNING } from '../../src/utils/aiTask';
 import { TcoError } from '../../src/utils/tcoError';
@@ -153,6 +155,12 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
     const changes: Array<[string, string, () => Promise<void | (() => void)>, number | undefined]> = [
       ['the note changed since', 'Cannot tell whether', async () => box.write(PROJECT, `${await box.readText(PROJECT)}\nby hand\n`), undefined],
       ['the stop record is another one', 'Unrecognized stop record', async () => box.write(await receipt(), 'something else'), 1],
+      ['the stop record has another name too', 'Expected a regular file at', async () => link(join(box.vault, await receipt()), join(box.vault, 'other-name')), 1],
+      ['a folder is where the stop record was', 'Expected a regular file at', async () => {
+        const path = await receipt();
+        await box.remove(path);
+        await mkdir(join(box.vault, path));
+      }, 1],
       ['the stop record keeps changing', 'changed. Check the project note', async () => {
         await box.write(PROJECT, '# Log\n');
         await box.remove(await receipt());
@@ -173,18 +181,22 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       undo?.();
 
       expect({ exitCode, body }).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringContaining(reason) } });
-      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again: look in the project note for the comment, and ask the user what to do\.$/u);
+      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again, .*See whether the project note has the comment; the tco stop section of docs\/commands\.md says how to end the run from there\.$/u);
       expect(body.error).not.toContain('"tco stop');
       expect(await timers()).toHaveLength(1);
       expect(await executions()).toEqual([expect.objectContaining(SAVED)]);
 
-      // The way out in docs/commands.md: the comment out of the note by hand, then these two, and it goes back by hand.
+      // The way out in docs/commands.md: the comment into the note by hand when it is not there, then these two.
       // A stop record that is not tco's own stays, and fails the stop once the timer is out.
-      const before = (await box.readText(PROJECT)).replace(/\n.*✓ what I did/u, '');
-      await box.write(PROJECT, before);
+      if (!(await box.readText(PROJECT)).includes('✓ what I did')) {
+        await box.write(PROJECT, `# Log\n\n- [[${DAY}]]\n    - Saved\n        - ✓ what I did\n`);
+      }
+      const before = await box.readText(PROJECT);
       expect((await stop({}, '09:30:00')).exitCode).toBe(cleared);
       expect(await timers()).toEqual([]);
-      expect((await review()).body).toMatchObject({ success: true, warnings: [{ code: NOT_IN_NOTE }] });
+      const reviewed = await review();
+      expect(reviewed.body).toMatchObject({ success: true });
+      expect(reviewed.body.warnings).toBeUndefined();
       expect(await executions()).toEqual([expect.objectContaining({ ...SAVED, stopTime: '09:30:00' })]);
       expect(await box.readText(PROJECT)).toBe(before);
     });
