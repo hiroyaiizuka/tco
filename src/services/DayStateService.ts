@@ -1,9 +1,10 @@
-import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } from '../types/index.js';
+import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance, TaskLogEntry } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
 import { formatDate } from '../utils/date.js';
 import { generateInstanceId } from '../utils/id.js';
+import { text } from '../utils/logKeys.js';
 import { isObject } from '../utils/object.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing } from '../utils/unreadable.js';
@@ -117,12 +118,12 @@ export class DayStateService {
 
   /**
    * The instanceIds of the duplicates registered on any day of any month, for `tco move` registers a running duplicate on
-   * the day moved to while its timer keeps its date. A month that cannot be read names none.
+   * the day moved to while its timer keeps its date. A month that cannot be read names none, and `onUnreadable` is told.
    */
-  async duplicateIdsOfAllMonths(): Promise<Set<string>> {
+  async duplicateIdsOfAllMonths(onUnreadable?: (error: unknown) => void): Promise<Set<string>> {
     const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch(() => null) ?? [];
     const monthKeys = entries.map(({ name }) => /^(.{7})-state\.json$/u.exec(name)?.[1] ?? '').filter(isValidMonthKey);
-    const months = await Promise.all(monthKeys.map(monthKey => this.loadMonth(monthKey).catch(() => undefined)));
+    const months = await Promise.all(monthKeys.map(monthKey => this.loadMonth(monthKey).catch((error: unknown) => onUnreadable?.(error))));
     return new Set(months.flatMap(month => Object.values(month?.days ?? {}))
       .flatMap(day => day.duplicatedInstances.map(entry => entry.instanceId)));
   }
@@ -267,13 +268,47 @@ export class DayStateService {
     return `${path}_${dateKey}_base`;
   }
 
+  /** Whether an entry names that row of a note. The plugin holds a note's path in NFC, whatever the disk does. */
+  private static namesPluginRow(entry: DeletedInstance, path: string, dateKey: string): boolean {
+    return text(entry.instanceId)?.normalize('NFC') === DayStateService.pluginRowId(path, dateKey).normalize('NFC');
+  }
+
+  /**
+   * Whether an entry is a mark of the tco delete that took the task's own row off that day: one deletion leaves a mark
+   * per row, `<taskId>::<date>` among them, all with its deletedAt (0: an older plugin's, with no time).
+   */
+  static markOfSameDeletion(day: DayState, taskId: string, dateKey: string): (entry: DeletedInstance) => boolean {
+    const ownInstanceId = generateInstanceId(taskId, dateKey);
+    const deletions = new Set(day.deletedInstances.filter(entry => entry.instanceId === ownInstanceId).map(DayStateService.deletedAtOf).filter(Boolean));
+    return entry => entry.taskId === taskId && entry.deletionType === 'temporary' && deletions.has(DayStateService.deletedAtOf(entry));
+  }
+
+  /**
+   * Bring back the row the plugin would give a new note at `path`, when a deletion of the task whose note was there
+   * before still names it: the plugin hides a row by that id alone. A run of that task logged with the same id keeps the
+   * mark, for the board would show the run again and still no row of the new note. Writes nothing without such a mark, nor
+   * while the state cannot be read.
+   */
+  async freeRowOfNewNote(path: string, dateKey: string, executions: () => Promise<TaskLogEntry[]>): Promise<void> {
+    const isInTheWay = (entry: DeletedInstance): boolean =>
+      entry.deletionType === 'temporary' && DayStateService.isInForce(entry) && DayStateService.namesPluginRow(entry, path, dateKey);
+    const day = await this.loadDay(dateKey).catch(() => undefined);
+    if (!day?.deletedInstances.some(isInTheWay)) return;
+    if ((await executions()).some(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey))) return;
+    await this.updateDay(dateKey, state => {
+      for (const entry of state.deletedInstances.filter(isInTheWay)) {
+        entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, Date.now());
+      }
+    });
+  }
+
   /**
    * Whether a deletion entry is about this instance: one naming the instance, or a
    * permanent deletion of the task or its note (plugin DayStateStoreService.isDeleted). A
    * temporary entry naming another instance (a duplicate, a run) is about that one only;
    * one naming no instance is about the whole task, as tco has always read it (the plugin
    * reads it as about nothing). Given the day, the task's own row (tco's `<taskId>::<date>`)
-   * also answers to the plugin's `<path>_<date>_base`.
+   * also answers to the plugin's `<path>_<date>_base`, unless the entry is of another task, whose note was there before.
    */
   static deletionMatches(
     entry: DeletedInstance,
@@ -282,9 +317,10 @@ export class DayStateService {
     taskId: string | undefined,
     dateKey?: string,
   ): boolean {
-    const pluginId = dateKey && instanceId === generateInstanceId(taskId || path, dateKey) ? DayStateService.pluginRowId(path, dateKey) : undefined;
     if (entry.instanceId) {
-      if (entry.instanceId === instanceId || entry.instanceId === pluginId) return true;
+      if (entry.instanceId === instanceId) return true;
+      const isOwnRow = !!dateKey && instanceId === generateInstanceId(taskId || path, dateKey) && (!entry.taskId || entry.taskId === taskId);
+      if (isOwnRow && DayStateService.namesPluginRow(entry, path, dateKey)) return true;
     } else if (entry.deletionType !== 'permanent') {
       return !!taskId && entry.taskId === taskId;
     }

@@ -197,30 +197,38 @@ describe('tco delete of a running row (LEV-736)', () => {
       return JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as Json;
     };
 
+    const addCopy = () => editDay(day => {
+      day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
+    });
+
     it.each([
       ['alone', []],
       ['beside a duplicate of the day', [timer(ONE_OFF, COPY, { date: NEXT })]],
     ])('refuses the timer of the day before, %s, with the day of the timer', async (_name, others) => {
-      if (others.length > 0) {
-        await editDay(day => {
-          day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
-        });
-      }
+      if (others.length > 0) await addCopy();
       await writeTimers(...others, timer(ONE_OFF, baseOf(ONE_OFF)));
       const before = await box.files();
 
       const body = await deleteRunning();
 
       expect(body).toMatchObject({ success: false, code: 'conflict' });
+      expect(body.error).toContain(`"tco stop ${ONE_OFF} --date ${DAY} --instance <instanceId>"`);
       expect(await box.files()).toEqual(before);
       await follow(body.error as string, 'stop');
       expect(await timersLeft()).toEqual(others.map(left => left.instanceId));
     });
 
+    it('deletes the task while only its duplicate runs, on the day, and leaves that timer', async () => {
+      await addCopy();
+      await writeTimers(timer(ONE_OFF, COPY, { date: NEXT }));
+
+      expect(await deleteRunning()).toMatchObject({ success: true, taskId: ONE_OFF, date: NEXT });
+
+      expect(await timersLeft()).toEqual([COPY]);
+    });
+
     it('goes by the timers of a day given with --date, and by the day alone for a taskId', async () => {
-      await editDay(day => {
-        day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
-      });
+      await addCopy();
       await writeTimers(timer(ONE_OFF, COPY, { date: NEXT }), timer(ONE_OFF, baseOf(ONE_OFF)));
 
       expect(await deleteRunning(NEXT)).toMatchObject({ success: true, date: NEXT });

@@ -259,6 +259,8 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       const taskId = await add();
 
       expect(await box.readText(STATE)).toBe(before);
+      // By the plugin's rule the deleted run stays off the board: a mark in force names its id.
+      expect(await markedIds()).toContain(BASE_THERE);
       expect(await rows(old)).toEqual([]);
       expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
     });

@@ -13,6 +13,9 @@ function createMockServices(): ServiceContainer {
     frontmatterService: {
       createFile: jest.fn(),
     },
+    dayStateService: {
+      freeRowOfNewNote: jest.fn(),
+    },
   } as unknown as ServiceContainer;
 }
 
