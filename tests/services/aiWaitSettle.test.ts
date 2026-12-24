@@ -55,7 +55,7 @@ const ownerOf = ({ claim }: AiRunLogEntry): LogOwner => {
   return claim.by === 'nobody' ? 'other' : 'untold';
 };
 const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: UnreadLog[] = []): RunLook =>
-  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook });
+  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook, quietLedgerSince: null });
 
 const waitingRun = {
   taskId: TASK, runId: A, title: 'Digest', done: false, queued: false, status: 'running', outcome: null, summary: null, artifacts: [],

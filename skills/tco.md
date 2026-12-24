@@ -347,8 +347,8 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 | `code` | AI の次の手 |
 | --- | --- |
 | `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
-| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末やチャットの回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す（開いているチャットやターミナルの続きは待てない。上の「続きの指示」） |
-| `terminal-still-open` | 報告で返った、端末かチャットの回。費用と時間は、タブやチャットを閉じた後に `tco ai logs` で見る |
+| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末やチャットの回は報告していた）回。起こした回を待つなら、その `runId` を `--run` に付けて打ち直す。端末やチャットの続きの指示の結果ではない（続きは待てず、`--run` でも同じ報告が返る。上の「続きの指示」） |
+| `terminal-still-open` | 報告で返った、端末かチャットの回。費用と時間は、タブやチャットを閉じた後に `tco ai logs` で見る。`message` に `is still open is not known` とあれば、Obsidian が閉じたのかもしれないので、開いているとは伝えない |
 | `log-unavailable` | 実行ログが残らなかった、またはまだ無い。費用は分からないと本人に伝える |
 | `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
 | `not-in-ledger` | 実行台帳に無い回をログだけで待った。置き換わりは分からない。`--run` が合っているか確かめる |

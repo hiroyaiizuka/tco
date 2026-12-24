@@ -7,7 +7,8 @@ import { monthFolders, monthLogFiles, type AiRunLogEntry, type AiRunLogService }
 import { aiReportFromBytes, aiReportPath, isReportRunId } from './aiRunReport.js';
 import { isAlive, type RunLedgerReading, type RunLedgerService } from './RunLedgerService.js';
 import {
-  blankRun, pickRun, settle, type LedgerLook, type OwnedLog, type ReportLook, type RunLook, type UnreadLog, type WaitRun, type WaitTarget,
+  blankRun, isReturnedOpen, pickRun, settle, settleAgain, type LedgerLook, type OwnedLog, type ReportLook, type RunLook, type UnreadLog,
+  type WaitRun, type WaitTarget,
 } from './aiWaitSettle.js';
 import type { RunNote } from './aiRunOwner.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -179,6 +180,10 @@ export class AiWaitService {
     // By target: two tasks may come to one run, from one log named after both.
     const runs = new Map<WaitTarget, WaitRun>();
     const settled = new Map<WaitTarget, WaitRun>();
+    // Of the runs settled by their report while their terminal or chat stays open: that report, as a run has one alone.
+    const openReports = new Map<WaitTarget, ReportLook>();
+    const quietSince = (ledger: LedgerLook): string | null =>
+      (ledger.kind === 'read' && isQuiet(ledger.updatedAt, new Date(request.begunAt.getTime() + (this.clock.now() - startedAt))) ? ledger.updatedAt : null);
     let noted = startedAt;
     // A run was taken from the ledger, so it was read already.
     let ledgerRead = request.runId === undefined;
@@ -191,27 +196,37 @@ export class AiWaitService {
       for (const target of waiting.keys()) {
         const look = looks?.get(target);
         if (look === undefined) continue;
-        const state = settle(target, look);
+        const state = settle(target, { ...look, quietLedgerSince: quietSince(look.ledger) });
         if (state.kind === 'other-task') {
           throw new TcoError('conflict', `${target.title} (${target.taskId}) has no run ${target.runId}: ${state.because}.`, {
             details: { reason: 'not_running' },
           });
         }
         runs.set(target, state.run);
-        if (state.kind === 'done') settled.set(target, state.run);
+        if (state.kind !== 'done') continue;
+        settled.set(target, state.run);
+        if (isReturnedOpen(state.run)) openReports.set(target, look.report);
       }
       const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blankRun(target));
       const replaced = shown.filter(run => !run.done && run.newRunId !== null);
       const ended = shown.filter(run => run.done);
-      if (request.any ? ended.length > 0 : ended.length === shown.length) return { kind: 'done', runs: shown };
+      if (request.any ? ended.length > 0 : ended.length === shown.length) {
+        // One settled so in an earlier look may have been closed since: it is looked at once more.
+        const earlier = new Map([...notes].filter(([target]) => openReports.has(target) && !waiting.has(target)));
+        const again = await this.lookAt(earlier, ledgerRead);
+        const latest = targets.map((target, i) => {
+          const [look, report] = [again?.get(target), openReports.get(target)];
+          return (look && report && settleAgain(target, { ...look, report, quietLedgerSince: quietSince(look.ledger) })) ?? shown[i];
+        });
+        return { kind: 'done', runs: latest };
+      }
       if (request.any ? replaced.length === shown.length : replaced.length > 0) return { kind: 'replaced', runs: shown };
 
       const now = this.clock.now();
       if (now >= deadline) {
-        const wallNow = new Date(request.begunAt.getTime() + (now - startedAt));
         // The plugin writes the ledger while a run it lists is at work: one quiet without such a run is no news.
         const listedOpen = shown.some(run => !run.done && !run.warnings?.some(({ code }) => code === 'not-in-ledger'));
-        const quietLedgerSince = listedOpen && lastLedger?.kind === 'read' && isQuiet(lastLedger.updatedAt, wallNow) ? lastLedger.updatedAt : null;
+        const quietLedgerSince = listedOpen && lastLedger !== null ? quietSince(lastLedger) : null;
         return { kind: 'timed-out', runs: shown, quietLedgerSince };
       }
       if (now - noted >= NOTE_EVERY_MS) {
@@ -271,7 +286,7 @@ export class AiWaitService {
    * another (LEV-538 2-2). A ledger read before that cannot be read now (the plugin swapping it in, a lock on Windows)
    * is looked at again a moment later, and taken as it is on the last try. Null when the runs kept changing.
    */
-  private async lookAt(waiting: ReadonlyMap<WaitTarget, RunTask>, ledgerRead: boolean): Promise<Map<WaitTarget, RunLook> | null> {
+  private async lookAt(waiting: ReadonlyMap<WaitTarget, RunTask>, ledgerRead: boolean): Promise<Map<WaitTarget, Omit<RunLook, 'quietLedgerSince'>> | null> {
     const targets = [...waiting.keys()];
     if (targets.length === 0) return new Map();
     const taskIds = new Set(targets.map(({ taskId }) => taskId));

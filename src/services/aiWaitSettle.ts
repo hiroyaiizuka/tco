@@ -84,6 +84,8 @@ export interface RunLook {
   /** What of the logs tco could not read on this look: one may be the log of this run. */
   unread: readonly UnreadLog[];
   report: ReportLook;
+  /** The ledger's updatedAt when the plugin had not written it for long (isAlive), else null. */
+  quietLedgerSince: string | null;
 }
 
 export type Settled =
@@ -99,6 +101,9 @@ const OPEN_AFTER_WORK = new Map([
   ['terminal', { stays: 'its terminal', closed: 'its tab' }],
   ['chat', { stays: 'its chat', closed: 'its chat' }],
 ]);
+
+/** What stays open once this run's work is done; undefined for a run that ends with its process. */
+const openAfterWork = (run: LedgerRun) => (run.endsWithProcess === true ? undefined : OPEN_AFTER_WORK.get(run.mode));
 
 const timeOf = (iso: string | null): number => (iso === null ? NaN : Date.parse(iso));
 
@@ -196,6 +201,20 @@ function ownLogOf(logs: readonly OwnedLog[]): { log: AiRunLogEntry | null; stray
   return { log: own.sort(newestFirst)[0] ?? null, stray, owned: logs.some(({ owner }) => owner === 'this') };
 }
 
+const hasWarning = (run: WaitRun, code: WaitWarningCode): boolean => run.warnings?.some(warning => warning.code === code) === true;
+
+/** Whether the run was returned by its report, its terminal or chat not known to be closed. */
+export const isReturnedOpen = (run: WaitRun): boolean => hasWarning(run, 'terminal-still-open');
+
+/**
+ * A run returned by its report as a later look has it: its terminal or chat may have been closed since. Null when that
+ * look tells no more, as while its log is being saved, or without the ledger, which alone tells that it is over.
+ */
+export function settleAgain(target: WaitTarget, look: RunLook): WaitRun | null {
+  const state = settle(target, look);
+  return state.kind === 'done' && !hasWarning(state.run, 'not-in-ledger') ? state.run : null;
+}
+
 /** Where the run waited for stands in `look`. */
 export function settle(target: WaitTarget, look: RunLook): Settled {
   const listing = look.ledger.kind === 'read' ? standingInLedger(look.ledger.runs, target.taskId, target.runId) : null;
@@ -271,18 +290,16 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
     return done(target, ledger, listed, lost ? null : log, report, warnings);
   }
 
-  const open = OPEN_AFTER_WORK.get(listed.mode);
-  if (open !== undefined && listed.endsWithProcess !== true && report !== null) {
+  const open = openAfterWork(listed);
+  if (open !== undefined && report !== null) {
+    // The ledger Obsidian leaves as it quits says running of a run at work no more.
     warnings.push({
       code: 'terminal-still-open',
-      message: `The run reported its work done while ${open.stays} stays open, so its end, time and cost are not known yet: see tco ai logs once ${open.closed} is closed.`,
+      message: look.quietLedgerSince === null
+        ? `The run reported its work done while ${open.stays} stays open, so its end, time and cost are not known yet: see tco ai logs once ${open.closed} is closed.`
+        : `The run reported its work done, but whether ${open.stays} is still open is not known: the run ledger was last written at ${look.quietLedgerSince}, ` +
+          'over 3 minutes before, and Obsidian may have quit. Its end, time and cost are not known yet: see tco ai logs later.',
     });
-    if (reportedBeforeWait(target, report)) {
-      warnings.push({
-        code: 'ended-before-wait',
-        message: `This run had reported its work done (at ${report.reportedAt}) before the wait began. To wait for a run you started, give --run <runId>.`,
-      });
-    }
     return done(target, ledger, listed, null, report, warnings);
   }
 
@@ -325,10 +342,19 @@ function done(target: WaitTarget, ledger: LedgerLook, listed: LedgerRun | null, 
       message: 'The run is interrupted, which is no proof its AI stopped (Obsidian quit or reloaded while it ran): do not start it again before you know it ended.',
     });
   }
+  const open = listed === null ? undefined : openAfterWork(listed);
   if (target.picked?.endedBefore === true) {
     warnings.push({
       code: 'ended-before-wait',
       message: `This run had ended${endedAt === null ? '' : ` (at ${endedAt})`} before the wait began. To wait for a run you started, give --run <runId>.`,
+    });
+  } else if (open !== undefined && report !== null && reportedBeforeWait(target, report)) {
+    // Also of one closed since: its report is no newer for that.
+    warnings.push({
+      code: 'ended-before-wait',
+      message: `This run had reported its work done (at ${report.reportedAt}) before the wait began: its report tells nothing of an instruction given to it after that. ` +
+        'tco ai wait cannot wait for such a follow-up, as the runId stays the same and --run returns this same report: ' +
+        `ask the person, or look at ${open.stays}. To wait for another run you started, give --run with the runId of that run.`,
     });
   }
   return { kind: 'done', run: runOf(target, reading, end, warnings) };
