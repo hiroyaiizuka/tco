@@ -23,7 +23,10 @@ tco ai start tc-task-abc12345 --dry-run --json
 
 - 送信前に Obsidian が起動中かを確認します（macOS: `pgrep -xi Obsidian`、Linux: `pgrep -xi obsidian`、Windows: `tasklist` CSV 判定）。閉じていれば Obsidian を起動せず `code: "conflict"`・`reason: "obsidian_not_running"` で exit 1 になります。
 - 送信前に Vault 内のタスクノートを検証し、不在なら `not_found`、人間タスク（`ai_task: true` でない）なら `ai_task` で URI を送らずに exit 1 になります。
-- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。また、既に実行中（`reason: "already_running"`）に加えてキュー投入（`reason: "queued"`）も exit 0 で正常受理します（`callerRunId` / `callerBotId` の付与と `queued` 受理は将来のリアクティブ起床 LEV-427・直列キュー対応を見据えた前方互換仕様で、現行プラグイン 3.1.3 は余分なクエリを無視し即時起動または `already_running` を返します）。
+- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。また、既に実行中（`reason: "already_running"`）に加えてキュー投入（`reason: "queued"`）も exit 0 で正常受理します（例外は、次の項目の `ai_not_running`。`callerRunId` / `callerBotId` の付与と `queued` 受理は将来のリアクティブ起床 LEV-427・直列キュー対応を見据えた前方互換仕様で、現行プラグイン 3.1.3 は余分なクエリを無視し即時起動または `already_running` を返します）。
+- `already_running` なのに `runs` が空の時は、TaskChute は「もう実行中」と答えましたが、動いている AI を返していません。AI が動いているとは限りません。
+  - AI が動いていないと TaskChute が言い切った時は、`code: "conflict"`・`reason: "ai_not_running"` で exit 1 です（`requestId`・`runs` と、返答にあれば `timers` が付きます）。待っても始まりません。Obsidian で、その会話に「続ける」が出ていれば押します。出ていなければ、■ で計測を終えてから始め直します。言い切るのは、対応した版の TaskChute だけです。
+  - 言い切っていない時は、今までどおり exit 0 で、`warnings` に 1 文が付きます。AI は始まる途中かもしれず、動いていないかもしれません。Obsidian で確かめます。
 - Pro ライセンス未有効（`unlicensed`）・TaskChute 設定で AI タスク機能がオフ（`ai_disabled`）・起動失敗（`start_failed`）などは `code: "conflict"`、15 秒以内に返答が届かない時は `code: "io_error"`（`reason: "timeout"`）で exit 1 になります。失敗時も返答ファイルは削除します（削除に一時的な `EPERM` / `EBUSY` が起きた場合は最大 3 回リトライし、それでも失敗した時だけ `warnings` で知らせます）。
 - `--dry-run` は OS プロセス確認も URI 発火もせず `plannedWrites` に `{ op: "uri", path: "obsidian://taskchute?..." }` を出します。`TCO_READONLY=1` は同じく URI を送らず `code: "readonly"` で exit 1 になります。
 

@@ -52,6 +52,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（`tco ai stop` の `reason: "run_replaced"`。exit 1） | 同じタスクの新しい回と入れ替わったか、どの計測を止めるか決められない。もう止めた回があるかもしれない | 打ち直さない。`tco today --json` の `runningTasks` で計測を見て（`tco list` には、前の日に始めた計測が出ない）、`error` と一緒に本人に伝える。`tco ai wait` の `run_replaced`（exit 2。何も止めていない）は別で、5 章の「AI の実行が終わるまで待つ」に従う |
+| `conflict`（`tco ai start` の `reason: "ai_not_running"`） | 計測は残っているが、AI は動いていない。待っても始まらない | 待たない。Obsidian でその会話に「続ける」が出ていれば、本人に押してもらう（tco は打ち直さない）。出ていなければ、本人に ■ で計測を終えてもらい、終えたと聞いてから `tco ai start` を打つ |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」、`could not be written` とあれば下の「`~/.tcorc` に書き込めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
@@ -365,6 +366,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 ```
 
 - `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`。待ち始める前に報告していた、端末やチャットの回にも付きます）。
+- `tco ai start` が `reason: "ai_not_running"`（`conflict`）で失敗したら、待たずに、2 章の `code` の表に従います。成功でも `runId` が `null` で `warnings` があれば、AI が動いているか分からないので、待たずに `warnings` を伝え、Obsidian で確かめてもらいます。
 - `--timeout <分>` は必ず書き、自分の道具の時間切れより短くします（0 より大きく 1440 まで。小数も可）。
 - exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
 - exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
