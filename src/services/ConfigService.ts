@@ -13,7 +13,7 @@ import { isObject } from '../utils/object.js';
 import { isUtf8 } from '../utils/utf8.js';
 import { PathService } from './PathService.js';
 import { SETTINGS_PATH, SettingsService } from './SettingsService.js';
-import { tempPathFor, VaultService } from './VaultService.js';
+import { VaultService } from './VaultService.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
@@ -57,7 +57,7 @@ const REREAD_DELAY_MS = 300;
 const MAX_READS = 3;
 
 /** The errors after which ~/.tcorc is written in place: it is not there yet, or tco may not put another file in its place. */
-const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY'];
+const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EROFS'];
 
 const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
 
@@ -259,12 +259,12 @@ export class ConfigService {
       await access(target, constants.W_OK);
       const existing = await stat(target);
       if (!existing.isFile() || existing.nlink > 1) return false;
-      const mode = existing.mode & 0o7777;
-      tmpPath = tempPathFor(target);
-      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx', mode });
-      await chown(tmpPath, existing.uid, existing.gid);
-      await chmod(tmpPath, mode);
-      await rename(tmpPath, target);
+      const made = tmpPath = join(dirname(target), `${CONFIG_FILENAME}.tmp-${randomUUID()}`);
+      await writeFile(made, content, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+      // Whatever error a file system without owners or modes gives here, the old file is whole and can be written in place.
+      await chown(made, existing.uid, existing.gid).then(() => chmod(made, existing.mode & 0o7777))
+        .catch(() => { throw permissionDenied(target); });
+      await rename(made, target);
       return true;
     } catch (err) {
       if (tmpPath) await unlink(tmpPath).catch(() => undefined);

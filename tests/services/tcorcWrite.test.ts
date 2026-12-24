@@ -1,7 +1,9 @@
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { text } from 'node:stream/consumers';
 import { ConfigService } from '../../src/services/ConfigService';
 import { WritePlan } from '../../src/utils/writePlan';
 import { ISSUED_ID } from '../brokenTcorc';
@@ -139,6 +141,67 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     const dryRun = await outcome(init(new WritePlan(true)));
     return { dryRun, real: await outcome(init()) };
   };
+
+  /** As where the home folder is on a read-only file system and ~/.tcorc alone, mounted by itself, is not. */
+  it('is written where it is when no file can be made beside it (EROFS), as --dry-run says', async () => {
+    put();
+    const { writeFile } = fsp;
+    jest.spyOn(fsp, 'writeFile').mockImplementation(async (path, ...rest) => {
+      if (path !== rc) throw errno('EROFS');
+      return writeFile(path, ...rest);
+    });
+
+    expect(await both()).toEqual({ dryRun: 'written', real: 'written' });
+
+    expect(read()).toEqual(NEW);
+    expect(fs.readdirSync(home)).toEqual(['.tcorc']);
+  });
+
+  /** As file systems without owners or modes answer. The old file is whole until then. */
+  describe.each(['chown', 'chmod'] as const)('when %s fails on the file beside it', call => {
+    it.each(['EINVAL', 'ENOTSUP', 'ENOSYS', 'EPERM'])('is written where it is (%s)', async code => {
+      put();
+      jest.spyOn(fsp, call).mockRejectedValue(errno(code));
+
+      await init();
+
+      expect(read()).toEqual(NEW);
+      expect(fs.readdirSync(home)).toEqual(['.tcorc']);
+    });
+  });
+
+  itWithPosixPermissions('lets nobody else read the file beside it before it has the owner and the mode of the old one', async () => {
+    put();
+    fs.chmodSync(rc, 0o644);
+    const modes: number[] = [];
+    const { chown } = fsp;
+    jest.spyOn(fsp, 'chown').mockImplementation(async (path, ...ids) => {
+      modes.push(fs.statSync(path).mode & 0o7777);
+      return chown(path, ...ids);
+    });
+
+    await init();
+
+    expect([modes, fs.statSync(rc).mode & 0o7777]).toEqual([[0o600], 0o644]);
+  });
+
+  /** The program at the other end gives tco the old text, then takes the new one. */
+  (process.platform === 'win32' ? it.skip : it)('is written where it is when it is no regular file (a named pipe)', async () => {
+    execFileSync('mkfifo', [rc]);
+    const other = spawn('/bin/sh', ['-c', 'printf %s "$OLD" > "$RC"; exec cat "$RC"'], {
+      env: { PATH: process.env.PATH, OLD: JSON.stringify(OLD), RC: rc }, stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    try {
+      const got = text(other.stdout);
+
+      await init();
+
+      expect(fs.lstatSync(rc).isFIFO()).toBe(true);
+      expect(JSON.parse(await got)).toEqual(NEW);
+    } finally {
+      other.kill('SIGKILL');
+    }
+  });
 
   itUnlessRoot('refuses a read-only file, as --dry-run says', async () => {
     put();
