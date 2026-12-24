@@ -492,13 +492,16 @@ describe('tco ai start / stop / close (integration)', () => {
 
       it.each([
         ['no timer', { timers: [] },
-          `No timer of the task (${AI_TASK_ID}) is running. To stop only the AI of run ai-run-A, leave out --timer. No stop request was sent.`],
+          `TaskChute reported no timer of the task (${AI_TASK_ID}). Leaving out --timer stops the AI of run ai-run-A, but ` +
+          'in a goal or project session it also ends every timer of the task. No stop request was sent.'],
         ['two timers', { timers: [timer, restarted] },
           `2 timers of the same task (${AI_TASK_ID}) are running, and tco cannot tell which one is of run ai-run-A. ` +
-          'To stop only its AI, leave out --timer. To stop the AI and its timer, press ■ on its row in Obsidian. No stop request was sent.'],
+          'Leaving out --timer stops its AI, but in a goal or project session it also ends every timer of the task. ' +
+          'In Obsidian, ■ stops only the timer of its row, not the AI, while another row of the task is running on the same day. No stop request was sent.'],
         ['another run and two timers', { runs: [a, b], timers: [timer, restarted] },
-          `Another run is at work on the same task (${AI_TASK_ID}). To stop only the AI of run ai-run-A, leave out --timer; ` +
-          'stop its timer in Obsidian after the other run ends. No stop request was sent.'],
+          `Another run is at work on the same task (${AI_TASK_ID}). Leaving out --timer stops the AI of run ai-run-A, but ` +
+          'in a goal or project session it also ends every timer of the task and can stop the other run. ' +
+          'Stop its timer in Obsidian after the other run ends. No stop request was sent.'],
       ] satisfies [string, Partial<AiRequestResponse>, string][])('says what to do next with %s', async (_label, change, error) => {
         const { ops, body, exitCode } = await stopA({ ...status, ...change });
         expect(ops).toEqual(['ai-status']);
@@ -862,8 +865,9 @@ describe('tco ai start / stop / close (integration)', () => {
         });
       });
 
+      const stopLeftTimer = 'Check in Obsidian that no newer run is at work on the task, then stop the timer with ■ if it is still running.';
       const leftTimerError = 'Run ai-run-shell ended its CLI at 2026-12-14T01:05:00.000Z, but a timer of its task (tc-task-goal-001) is still running, ' +
-        'so nothing was stopped. Check in Obsidian that no newer run is at work on the task, then stop the timer with ■.';
+        'so nothing was stopped. ' + stopLeftTimer;
       const sameMoment = { ...olderTimer, startedAt: '2026-12-14T01:05:00.000Z' };
       const otherTimer = { taskId: 'tc-task-other-001', path: 'TaskChute/Task/Other.md', name: 'Other', instanceId: 'other-inst-1', startedAt: '2026-12-14T01:06:00.000Z' };
       const otherShell = { ...shellRun, runId: 'ai-run-other-shell' };
@@ -903,7 +907,7 @@ describe('tco ai start / stop / close (integration)', () => {
           reason: 'run_replaced',
           expectedRunId: 'ai-run-shell',
           timers: [olderTimer],
-          error: 'Run ai-run-shell has a CLI end time tco cannot read (garbage), so tco cannot tell which timers of the same task (tc-task-goal-001) it left, and nothing was stopped. Stop the timer in Obsidian.',
+          error: 'Run ai-run-shell has a CLI end time tco cannot read (garbage), so tco cannot tell which timers of the same task (tc-task-goal-001) it left, and nothing was stopped. ' + stopLeftTimer,
         });
         expect(dispatched.map(d => d.params.op)).toEqual(['ai-status']);
       });
@@ -947,12 +951,12 @@ describe('tco ai start / stop / close (integration)', () => {
         [
           'a timer start time cannot be read',
           [{ ...olderTimer, startedAt: null }],
-          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.',
+          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. ' + stopLeftTimer,
         ],
         [
           'a timer start time is not a date',
           [{ ...olderTimer, startedAt: 'yesterday' }],
-          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.',
+          'a timer of the same task (tc-task-goal-001) has a start time tco cannot read, so nothing was stopped. ' + stopLeftTimer,
         ],
       ])('when %s, stops nothing and fails with run_replaced', async (_label, timers, why) => {
         const { run, dispatched } = await stopShellRun(timers, [shellRun, reopenedRun]);

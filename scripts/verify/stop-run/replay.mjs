@@ -244,7 +244,8 @@ const unknownRequest = { ...refuse('unknown_op'), ...notAsked, ...leftTimerNotAs
 // The rule of 3.1.x: it also completes the timer an ended AI left.
 const oldRules = { ...ruleOfA, ...notAsked, ...each(later(['ended']), [['iA'], [], [], [[], ['iA']], 'ok']) };
 
-// Not rules: records of what the released versions do wrong, copied from Actions run 51544547950. B or its timer ends, or tco answers wrongly.
+// Not rules: records of what the released versions do wrong, copied from Actions run 51544547950 (the Later cases
+// from run 51550058011). B or its timer ends, or tco answers wrongly.
 const defectsOfBoth = {
   blind: [['iB'], ['B'], [], A_STOPPED, 'ok'],
   replace: [['iB'], ['B'], [], [['B'], ['iB']], 'run_replaced'],

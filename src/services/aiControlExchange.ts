@@ -130,20 +130,23 @@ export function resolveRunTimer(
     if (left.length === 0) return { run, target: null };
     if (left.length < timers.length) throw reject('newer');
     if (otherRun) throw reject('otherRun');
-    // The plugin leaves the timer of an AI that ended by itself to the user, so asking it would only lose this reason.
+    // The plugin refuses this stop too, and asking it would only lose this reason. It leaves the timer of an AI task to
+    // the user, but ends that of a goal or project session itself, which may not be done yet.
     throw reject('timerLeft');
   }
 
   if (otherRun) {
-    throw conflict(`Another run is at work on the same task (${taskId}). To stop only the AI of run ${runId}, leave out --timer; ` +
-      'stop its timer in Obsidian after the other run ends.');
+    throw conflict(`Another run is at work on the same task (${taskId}). Leaving out --timer stops the AI of run ${runId}, but ` +
+      'in a goal or project session it also ends every timer of the task and can stop the other run. Stop its timer in Obsidian after the other run ends.');
   }
   if (timers.length === 0) {
-    throw conflict(`No timer of the task (${taskId}) is running. To stop only the AI of run ${runId}, leave out --timer.`);
+    throw conflict(`TaskChute reported no timer of the task (${taskId}). Leaving out --timer stops the AI of run ${runId}, but ` +
+      'in a goal or project session it also ends every timer of the task.');
   }
   if (timers.length > 1) {
     throw conflict(`${timers.length} timers of the same task (${taskId}) are running, and tco cannot tell which one is of run ${runId}. ` +
-      'To stop only its AI, leave out --timer. To stop the AI and its timer, press ■ on its row in Obsidian.');
+      'Leaving out --timer stops its AI, but in a goal or project session it also ends every timer of the task. ' +
+      'In Obsidian, ■ stops only the timer of its row, not the AI, while another row of the task is running on the same day.');
   }
   const { instanceId, startedAt } = timers[0];
   if (timers[0].taskId !== taskId || timers[0].path !== taskPath ||
@@ -155,12 +158,13 @@ export function resolveRunTimer(
 type CliEndedConflict = 'newer' | 'otherRun' | 'timerLeft' | 'unreadableEnd' | 'unreadableStart';
 
 function cliEndedMessage(kind: CliEndedConflict, taskId: string, cliEndedAt: string): string {
+  const stopLeftTimer = 'Check in Obsidian that no newer run is at work on the task, then stop the timer with ■ if it is still running.';
   return {
     newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${taskId}), so nothing was stopped. Stop the older timer in Obsidian after the newer run ends.`,
     otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${taskId}), so nothing was stopped. Stop the timer in Obsidian after the other run ends.`,
-    timerLeft: `ended its CLI at ${cliEndedAt}, but a timer of its task (${taskId}) is still running, so nothing was stopped. Check in Obsidian that no newer run is at work on the task, then stop the timer with ■.`,
-    unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${taskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`,
-    unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${taskId}) it left, and nothing was stopped. Stop the timer in Obsidian.`,
+    timerLeft: `ended its CLI at ${cliEndedAt}, but a timer of its task (${taskId}) is still running, so nothing was stopped. ${stopLeftTimer}`,
+    unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${taskId}) has a start time tco cannot read, so nothing was stopped. ${stopLeftTimer}`,
+    unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${taskId}) it left, and nothing was stopped. ${stopLeftTimer}`,
   }[kind];
 }
 
