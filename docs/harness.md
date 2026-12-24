@@ -225,7 +225,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
 7. 6 で push した版のコミットで、CI の 9 ジョブが緑になるのを待つ（1 と同じコマンドの `--commit` を、その版のコミットの `"$(git rev-parse HEAD)"` にして見る。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
-8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone で、開発用の `~/orca/tco` とは別）を本人が更新する。Evergreens の bot が `tco` を打たない時に打つ（入れ替えの一瞬、書きかけの `dist/tco.js` を読む事がある）。エージェントは次のスクリプトを `~/tco` の外のファイルに置き、オーナーには `zsh <ファイル>` の 1 行だけを渡す（長い 1 行は、貼り付けで崩れたり読めなかったりする）。変えるのは `SHA` と `check` の中だけ。
+8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone で、開発用の `~/orca/tco` とは別）を本人が更新する。Evergreens の bot が `tco` を打たない時に打つ（入れ替えの一瞬、書きかけの `dist/tco.js` を読む事がある）。流している間は `~/tco` を触らない。エージェントは次のスクリプトを `~/tco` の外のファイルに置き、オーナーには `zsh <ファイル>` の 1 行だけを渡す（長い 1 行は、貼り付けで崩れたり読めなかったりする）。変えるのは `SHA` と `check` の中だけ。
 
    ```zsh
    SHA=<SHA>
@@ -250,14 +250,9 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
      perl -MPOSIX -e 'setsid() or die "setsid: $!\n"; exec @ARGV or die "$ARGV[0]: $!\n"' git -C "$D" "$@"
    }
    at() { # ~/tco の HEAD が $1 で、git status（追っていないファイルは $2）が $3 と同じか
-     # $( ) の中には stop の trap が効かず、Ctrl-C で git が止まるので、ファイルに書いてから読む
+     # 中断を無視にしてから呼ぶ。$( ) の中には無視が効かないので、ファイルに書いてから読む
      git_alone rev-parse HEAD > "$T/head" && git_alone status --porcelain --untracked-files=$2 > "$T/status" &&
        [ "$(<"$T/head")" = "$1" ] && [ "$(<"$T/status")" = "$3" ]
-   }
-   back() { # 前の版だけに打つと、新しい版だけのファイルが残るので、新しい版に揃えてから戻す。元のままなら触らない
-     at "$OLD" all "$WAS" && return
-     git_alone checkout -q -f --detach "$SHA"; git_alone checkout -q -f --detach "$OLD"
-     at "$OLD" all "$WAS"
    }
    tco_path() { # PATH の tco の実体。nodenv の shim なら、shim が選ぶ物の実体
      local p=$(whence -p tco)
@@ -269,8 +264,13 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
      echo
      if [ -n "$SWAP" ]; then
        if cp "$T/old.js" "$D/dist/tco.js" && cp "$T/old.js.map" "$D/dist/tco.js.map" &&
-         chmod +x "$D/dist/tco.js" && back; then
-         echo "前の版に戻しました。"
+         chmod +x "$D/dist/tco.js"; then
+         if at "$OLD" all "$WAS"; then
+           echo "前の版に戻しました。"
+         else
+           echo "tco は前の版に戻しました。~/tco の git のファイルは、始めた時と違うか、読めません（手元の変更は消していません）。"
+           echo "この画面をそのまま見せてください。今の HEAD：$(<"$T/head")"
+         fi
        else
          echo "前の版に戻せませんでした。この画面をそのまま見せてください。"
          git_alone rev-parse HEAD > "$T/head"
@@ -290,26 +290,28 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    OLD=$(git rev-parse HEAD) || stop "~/tco の今のコミットを読めません"
    [ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short --untracked-files=no; stop "~/tco のファイルに手を入れた跡があります"; }
    WAS=$(git status --porcelain --untracked-files=all) || stop "~/tco の今の状態を読めません"
-   git fetch origin && git cat-file -e "$SHA" || stop "GitHub から新しい版を取れません"
+   git fetch origin || stop "GitHub から新しい版を取れません"
+   [ "$(git rev-parse "$SHA^{commit}")" = "$SHA" ] || stop "SHA が、GitHub にあるコミットの物ではありません（タグの ID は使えません）：$SHA"
    T=$(mktemp -d) && mkdir "$T/new" && git archive -o "$T/new.tar" "$SHA" && tar -xf "$T/new.tar" -C "$T/new" &&
      cp -R "$T/new/tests/fixtures/vault" "$T/v" || stop "一時フォルダに新しい版を置けません"
    (cd "$T/new" && npm ci && npm run build && chmod +x dist/tco.js) || stop "新しい版を組み立てられません"
    check "$T/new/dist/tco.js" || stop "組み立てた版が、確認に通りません"
    cp dist/tco.js "$T/old.js" && cp dist/tco.js.map "$T/old.js.map" || stop "今の版のコピーを取れません"
-   at "$OLD" all "$WAS" || stop "~/tco が始めた時と違うか、状態を読めません"
    SWAP=1
-   git_alone checkout -q --detach "$SHA" && at "$SHA" no "" && cp "$T/new/dist/tco.js" dist/tco.js && cp "$T/new/dist/tco.js.map" dist/tco.js.map &&
-     chmod +x dist/tco.js || stop "新しい版に入れ替えられません"
+   cp "$T/new/dist/tco.js" dist/tco.js && cp "$T/new/dist/tco.js.map" dist/tco.js.map && chmod +x dist/tco.js || stop "新しい版に入れ替えられません"
    check tco || stop "入れ替えた後の tco が、確認に通りません"
-   trap '' INT TERM HUP # ここからは、中断しても前の版に戻さない
+   trap '' INT TERM HUP # ここからは、中断されても最後まで進む
+   at "$OLD" all "$WAS" || stop "~/tco が始めた時と違うか、読めません"
+   git_alone checkout -q --detach "$SHA" && at "$SHA" no "" || stop "~/tco の git を新しい版にできません"
    echo; echo "できました：tco は ${SHA:0:8} になりました（前は $OLD）"
    echo "一時フォルダは残してあります：$T"
    ```
 
-   - 一時フォルダで build と確認を済ませてから、`~/tco` のコミットと `dist/` の 2 ファイルを入れ替え、PATH の `tco` で同じ確認をする。失敗しても Ctrl-C で止めても、前の版のまま、または前の版に戻って「止まりました」と出る（戻せなかった時だけ「前の版に戻せませんでした」と出る）。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
-   - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
+   - 一時フォルダで build と確認を済ませ、`dist/` の 2 ファイルを入れ替え、PATH の `tco` で同じ確認をしてから、最後に `~/tco` のコミットを替える。コミットを替える前に失敗するか Ctrl-C で止めると、前の版のまま、または `dist/` を写しから戻して「止まりました」と出る（戻せなかった時だけ「前の版に戻せませんでした」と出る）。コミットを替える間の Ctrl-C は効かず、最後まで進む。
+   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
+   - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない。注釈付きタグの ID も 40 桁だが、コミットではないので止まる）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
    - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`）にし、`check` から前の版に無い確認を外した物。
-   - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、入れ替えの途中、入れ替えた後の確認、Ctrl-C。`git checkout` の最中の Ctrl-C も）を流す。
+   - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、`dist/` の入れ替えの途中、入れ替えた後の確認、最後の `git checkout`）・それぞれの間の Ctrl-C・確認の間の `~/tco` の編集を流す。
    - `~/tco` には何も置かない。移す前の置き場 `~/Desktop/tco` は 2026-12-24 の時点でもう無い（作り直さない）。npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）への切り替えは確かめていない。
    - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
 
