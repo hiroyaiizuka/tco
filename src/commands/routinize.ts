@@ -96,8 +96,8 @@ function plannedDayWarnings(path: string, before: Record<string, unknown>, after
       message: `The task was planned for (or moved to) ${planned}, which is not a day of the new routine, so it no longer comes up there as a task to do.`,
     });
   }
-  // The target_date of a routine kept it off the days before; a task that becomes one starts on that day.
-  const earlier = before.isRoutine === true ? RoutineService.firstDueDay(newRule, today, planned) : undefined;
+  // The target_date of a moved routine kept it off the days before; a task that becomes one starts on that day.
+  const earlier = oldRule && planned !== oldRule.start ? RoutineService.firstDueDay(newRule, today, planned) : undefined;
   if (earlier && earlier < planned) {
     warnings.push({
       code: 'earlier-days-due',
@@ -114,7 +114,10 @@ function plannedDayWarnings(path: string, before: Record<string, unknown>, after
       code: 'no-due-day',
       path,
       message: `The routine has no day to come up on from its start date ${newRule.start} to its end date ${newRule.end}.` +
-        (next ? ` The next day of its rule is ${next}: to have it come up, run the same command again with --end ${next} or later.` : ''),
+        (next
+          ? ` The next day of its rule is ${next}: to have it come up, run the same command again with --end ${next} or later. ` +
+          'It stays off days it is hidden on, such as the day tco move took it from.'
+          : ''),
     });
   }
   return warnings;

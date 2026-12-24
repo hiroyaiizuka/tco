@@ -240,6 +240,7 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
   it.each([
     ['a task that becomes a routine before its planned day', '', '2027-03-01'],
     ['a routine that starts on its planned day', 'isRoutine: true\nroutine_type: daily\n', PLANNED],
+    ['a routine whose run was not moved, to start earlier', `isRoutine: true\nroutine_type: daily\nroutine_start: ${PLANNED}\n`, '2027-03-01'],
   ])('%s, as --start says: no warning', async (_name, lines, start) => {
     setLines(`target_date: ${PLANNED}\n${lines}`);
     const run = await routinize('--type', 'daily', '--start', start);
@@ -269,6 +270,20 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
       await routinize(...args.slice(0, -1), next);
       expect(await listedOn(1, 24)).toEqual([Number(next.slice(-2))]);
+    });
+
+    it('says a hidden day stays off, for tco move may have hidden the next day it gives', async () => {
+      await routinize(...WEDNESDAYS, '--start', '2027-03-04');
+      await cli(box, 'move', taskId, '--from', '2027-03-10', '--date', '2027-03-08');
+
+      const message = messageOf((await routinize(...WEDNESDAYS, '--end', '2027-03-09')).body, 'no-due-day');
+      expect(message).toContain('--end 2027-03-10 or later');
+      expect(message).toContain('stays off days it is hidden on, such as the day tco move took it from');
+
+      await routinize(...WEDNESDAYS, '--end', '2027-03-10');
+      expect(await listedOn(1, 24)).toEqual([]);
+      await routinize(...WEDNESDAYS, '--end', '2027-03-17');
+      expect(await listedOn(1, 24)).toEqual([17]);
     });
 
     it('gives a next day that is not over when the end date is', async () => {
