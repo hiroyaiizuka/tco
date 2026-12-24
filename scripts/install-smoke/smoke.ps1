@@ -60,6 +60,7 @@ if ($nodeHome -ne $homeDir) {
 $env:PATH = "$prefix;$env:PATH"
 # PowerShell reads what tco prints in the console's encoding; tco prints UTF-8.
 $consoleEncoding = [Console]::OutputEncoding
+$consoleInput = [Console]::InputEncoding
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 Write-Host "== PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)), console output encoding $($consoleEncoding.WebName)"
@@ -164,6 +165,81 @@ Check 'tco edit writes a CRLF note' {
 Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
 Check 'tco list --json through a pipe holds all 30 of the long list' { @((tco list --json | Json).tasks | Where-Object { $_.name.StartsWith('長い一覧 ') }).Count -eq 30 }
+
+# Windows PowerShell pipes to a command in ASCII until $OutputEncoding says otherwise, so Japanese
+# text reaches the note as '?' (LEV-636). README.md has one line to type first. Every option that
+# takes '-' reads stdin through src/utils/textInput.ts, so --body-file - stands for all of them.
+Write-Host '== Japanese text through a pipe'
+$body = '# 日本語の本文', '二行目'
+$pipeId = (tco add 'パイプ' --json | Json).taskId
+$pipeNote = Join-Path $tasks 'パイプ.md'
+$bodyFile = Join-Path $root 'body.md'
+# Ordinal: a culture-aware comparison does not see a U+FEFF left at the start of the body.
+function BodyArrived { (Utf8 $pipeNote).EndsWith("---`n$($body -join "`n")`n", [StringComparison]::Ordinal) }
+function ResetBody { tco edit $pipeId --body 'before' --json | Out-Null }
+
+# Reported, not checked, like the console in Shift_JIS above.
+$body | tco edit $pipeId --body-file - --json | Out-Null
+Write-Host "with `$OutputEncoding as it starts ($($OutputEncoding.WebName)), tco exits $LASTEXITCODE and the Japanese body is intact: $(BodyArrived)"
+
+$line = '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()'
+Check 'README.md gives the line typed next' { (Utf8 (Join-Path $PSScriptRoot '..\..\README.md')).Contains("`n$line`n") }
+$startEncoding = $OutputEncoding
+# Asked of Windows: [Console] answers with the encoding it was last given.
+Add-Type -Namespace Smoke -Name Console -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint GetConsoleCP();
+[DllImport("kernel32.dll")] public static extern uint GetConsoleOutputCP();
+'@
+# 932 is the console of Japanese Windows; in 65001 Windows PowerShell puts a BOM of its own in the pipe.
+foreach ($codePage in 932, 65001) {
+  $OutputEncoding = $startEncoding
+  [Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($codePage)
+  Check "the console is in $codePage" { [Smoke.Console]::GetConsoleCP() -eq $codePage -and [Smoke.Console]::GetConsoleOutputCP() -eq $codePage }
+  . ([scriptblock]::Create($line))
+  foreach ($command in 'tco', 'tco.cmd') {
+    ResetBody
+    $body | & $command edit $pipeId --body-file - --json | Out-Null
+    Check "after that line, $command writes the piped body as it is (console $codePage)" { BodyArrived }
+  }
+  Check "after that line, PowerShell reads the Japanese tco prints (console $codePage)" { (tco show $pipeId --json | Json).name -ceq 'パイプ' }
+}
+$OutputEncoding = $startEncoding
+[Console]::InputEncoding = $consoleInput
+
+$body | Out-File $bodyFile
+ResetBody
+tco edit $pipeId --body-file $bodyFile --json | Out-Null
+Write-Host "a file from Out-File without -Encoding: tco exits $LASTEXITCODE and the Japanese body is intact: $(BodyArrived)"
+Check 'a file from Out-File -Encoding UTF8 is written as it is by --body-file <path>' {
+  ResetBody
+  $body | Out-File -Encoding UTF8 $bodyFile
+  tco edit $pipeId --body-file $bodyFile --json | Out-Null
+  BodyArrived
+}
+Check 'a file from Set-Content -Encoding UTF8 is written as it is by --body-file <path>' {
+  ResetBody
+  $body | Set-Content -Encoding UTF8 $bodyFile
+  tco edit $pipeId --body-file $bodyFile --json | Out-Null
+  BodyArrived
+}
+$env:SMOKE_BODY = $bodyFile
+$env:SMOKE_TASK = $pipeId
+Check 'the Command Prompt hands over that file by its path' {
+  ResetBody
+  InCmd 'tco edit "%SMOKE_TASK%" --body-file "%SMOKE_BODY%" --json' | Out-Null
+  BodyArrived
+}
+Check 'the Command Prompt pipes that file as it is' {
+  ResetBody
+  InCmd 'type "%SMOKE_BODY%" | tco edit "%SMOKE_TASK%" --body-file - --json' | Out-Null
+  BodyArrived
+}
+
+# skills/import.md: in PowerShell, single quotes, with '' for a quote inside.
+Check 'a quoted --source-id keeps its quote, # and space' {
+  $dry = tco add 'ISS-12 設計' --source tracker --source-id 'it''s ISS-12#設計の 下書き' --dry-run --json | Json
+  $dry.externalId -ceq 'it''s ISS-12#設計の 下書き'
+}
 
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {

@@ -128,10 +128,11 @@ tco project edit "LP を作る" --status in-progress --goal "集客する" --dry
 tco project edit "LP を作る" --status in-progress --goal "集客する" --json
 tco project edit "LP を作る" --no-goal --json
 tco project edit "LP を作る" --instructions "日本語で答える。" --json
-cat instructions.md | tco project edit "LP を作る" --instructions-file - --json
+tco project edit "LP を作る" --instructions-file instructions.md --json
 tco project edit "LP を作る" --instructions '' --json
 ```
 
+- `--instructions-file` には UTF-8 のファイルのパスを渡します。Windows PowerShell ではパイプで渡しません（日本語が化けたまま、成功として書かれます。ファイルは `Out-File -Encoding UTF8` か `Set-Content -Encoding UTF8` で作ります）。
 - `<プロジェクト>` は `tco project show` と同じくパス・ノート名・表示名で指定します。2 件以上合えば exit 1 で `candidates` が出ます。
 - ノートの frontmatter は変わるキーの行だけを書き換え、ほかのキーや本文は触りません。
 - `--instructions` / `--instructions-file` は、プロジェクトの AI の部屋の `AGENTS.md` の本文だけを書き換えます（frontmatter は残します）。まだ部屋が無いプロジェクトでは、空でない指示を書いた時に部屋を用意し（同じ名前のフォルダがどのプロジェクトの物でもなく、`AGENTS.md` が空ならそこを使う）、古い形の指示ノート（`taskchute_kind: project-instructions`）があるプロジェクトでは新しい部屋へ移して旧ノートを `.trash/` へ移します。指示を消す時は明示的に `--instructions ''` を渡します（空の `--instructions-file` は誤消去防止のため exit 1）。
