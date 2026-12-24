@@ -55,7 +55,8 @@ export class TaskRestoreService {
     // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.
     if (deleted.length === 0) return { taskId, date: dateKey, restored };
     // As the plugin does, only the paths the deletions name (a hide is never matched through the note alone).
-    const paths = new Set(deleted.map(entry => entry.path).filter((path): path is string => !!path));
+    // Not the path of another task's mark, unless it is this note's: that task's hide would go with it.
+    const paths = new Set(deleted.filter(({ path, taskId: marked }) => path === task.filePath || !marked || marked === taskId).map(entry => entry.path).filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
     // The marks of one tco delete count as one deletion.

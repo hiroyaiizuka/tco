@@ -1,4 +1,4 @@
-import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } from '../types/index.js';
+import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance, TaskLogEntry } from '../types/index.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -301,8 +301,12 @@ export class DayStateService {
    * While the log cannot be read, only a mark that names no task is, for a note that is there already.
    */
   async marksToLift(path: string, dateKey: string, log: RunLog, taskId?: string): Promise<(entry: DeletedInstance) => boolean | undefined> {
-    const runs = (await log.loadExecutionsForDate(dateKey, { strict: true }).catch(() => undefined))
-      ?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
+    return DayStateService.marksToLiftWith(await log.loadExecutionsForDate(dateKey, { strict: true }).catch(() => undefined), path, dateKey, taskId);
+  }
+
+  /** marksToLift with the day's log read already (undefined: it cannot be). */
+  static marksToLiftWith(executions: TaskLogEntry[] | undefined, path: string, dateKey: string, taskId?: string): (entry: DeletedInstance) => boolean | undefined {
+    const runs = executions?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
     return entry => {
       if (!DayStateService.hidesPluginRow(entry, path, dateKey) || (taskId && entry.taskId === taskId)) return undefined;
       return runs ? !runs.some(run => !taskId || (run.taskId || entry.taskId || taskId) !== taskId) : !!taskId && !entry.taskId;

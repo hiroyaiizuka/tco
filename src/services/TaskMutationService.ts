@@ -6,7 +6,7 @@ import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService, type RunLog } from './DayStateService.js';
 import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf } from './notesOfRecords.js';
-import { noteShownByPlugin, refuseUndecidedRun, tasksOfRuns } from './runsOfTasks.js';
+import { loggedPath, noteShownByPlugin, refuseUndecidedRun, tasksOfRuns, type TaskRun } from './runsOfTasks.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
@@ -278,7 +278,12 @@ export class TaskMutationService {
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
     const allRuns = tasksOfRuns(executions, tasks);
-    const runs = allRuns.filter(({ entry, task }) => task.taskId === taskId && !duplicates.has(text(entry.instanceId) ?? ''));
+    const notes = tasks.filter(note => note.taskId === taskId);
+    // The plugin holds a path in NFC, whatever the disk does.
+    const isAt = (path: string, { entry }: TaskRun): boolean => loggedPath(entry)?.normalize('NFC') === path.normalize('NFC');
+    // A run of no known task is the note's when it was at its place (an older plugin's, with no taskId).
+    const isOwn = (run: TaskRun): boolean => (run.task.taskId ?? text(run.entry.taskId) ?? (notes.some(note => isAt(note.filePath, run)) ? taskId : undefined)) === taskId;
+    const runs = allRuns.filter(run => isOwn(run) && !duplicates.has(text(run.entry.instanceId) ?? ''));
     for (const { entry, mayBeOf } of runs) {
       const runId = text(entry.instanceId);
       if (unreadable.length > 0 && runId && runId !== generateInstanceId(taskId, dateKey) && !runId.endsWith(DayStateService.pluginRowId('', dateKey))) {
@@ -292,12 +297,11 @@ export class TaskMutationService {
     }
     return [...new Set([
       generateInstanceId(taskId, dateKey),
-      // The plugin holds a path in NFC, whatever the disk does.
-      ...tasks.filter(note => note.taskId === taskId).flatMap(({ filePath: path }) => {
+      ...notes.flatMap(({ filePath: path }) => {
         const ids = [path, path.normalize('NFC')].map(place => DayStateService.pluginRowId(place, dateKey));
-        const others = allRuns.filter(({ entry, task }) => task.taskId !== taskId && ids.includes(text(entry.instanceId) ?? ''));
+        const others = allRuns.filter(run => !isOwn(run) && ids.includes(text(run.entry.instanceId) ?? ''));
         // A run another task left at the place has the id too, and a mark would take it off. Shown at the place, it stands for the note's row there.
-        if (!isRoutine && others.some(({ entry }) => noteShownByPlugin(entry, tasks)?.filePath !== path)) {
+        if (!isRoutine && others.some(run => !isAt(path, run))) {
           throw new TcoError('conflict', `Another task ran on ${dateKey} where the note of ${taskId} is now (${path}), and its row has the same instanceId as this one's, so tco cannot take off this one alone and deleted nothing. "tco delete ${taskId} --date ${dateKey} --permanent" does: it moves the note to the trash, off every day.`);
         }
         return others.length > 0 ? [] : ids;
