@@ -4,7 +4,7 @@ import { remindCommand } from '../../src/commands/remind';
 import { ExecutionSandbox, at, type CommandRun } from './execution-sandbox';
 import { hiddenInTaskFolder } from './externalHarness';
 import {
-  RUNNING, after, clearedTask, dayBefore, failing, fileAt, otherTimer, taskOfKind, timers, withLine, type PastTask,
+  RUNNING, after, clearedTask, dayBefore, failing, fileAt, goneForAMoment, otherTimer, taskOfKind, timers, withLine, type PastTask,
 } from './pastDayStart';
 
 /** Another writer reaches the note, or running-task.json, between tco's own steps; each test fixes where it gets in. */
@@ -326,6 +326,17 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
       expect(timers(box)).toEqual([otherTimer(task.today), expect.objectContaining({ taskId: task.taskId })]);
+    });
+
+    it('takes its timer back when the file is gone for a moment right after tco wrote it (LEV-533)', async () => {
+      const task = await datedTask();
+      failing('writeFile', task.notePath);
+      after('rename', RUNNING, goneForAMoment(box));
+
+      const run = await startPast(task);
+
+      expect(run).toEqual({ exitCode: 1, body: { success: false, error: 'EIO: i/o error, writeFile', code: 'io_error' } });
+      expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
 
     it('says its timer may be running when the timers change each time tco is about to take it back', async () => {

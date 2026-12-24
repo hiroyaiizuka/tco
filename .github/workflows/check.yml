@@ -29,6 +29,8 @@ jobs:
       - run: npm ci
       - run: scripts/verify/check.sh save
       - if: ${{ !cancelled() }}
+        run: scripts/verify/check.sh map
+      - if: ${{ !cancelled() }}
         run: |
           python3 -m venv "$RUNNER_TEMP/solver"
           source "$RUNNER_TEMP/solver/bin/activate"
