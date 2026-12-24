@@ -111,7 +111,7 @@ function run(name, text) {
     const path = changed.find(key => matches(key, place(fill(target))));
     assert.ok(path, `Not written: ${target}\n${told}`);
     assert.equal(after.has(path), kind === 'file', told);
-    if (kind === 'file') {
+    if (kind === 'file' && !path.endsWith('/')) {
       const saved = readFileSync(join(box.root, path), 'utf8');
       assert.ok(saved.includes(fill(rest)), `${told}\n${saved}`);
     }
