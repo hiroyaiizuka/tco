@@ -30,13 +30,16 @@ export async function showCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
-      dateKey,
+    const requestedDate = options.date ? resolveDate(options.date) : formatDate(now);
+    const { taskId: resolvedTaskId, runningDate } = await resolveTaskSelector(services, taskId, {
+      dateKey: requestedDate,
       explicitDate: options.date !== undefined,
       scope: 'task',
       now,
     });
+    // Every timer `running` found is of this task: the day asked for when it has one of them, else the day of the timer.
+    const runsThatDay = runningDate === undefined || (await services.runningTaskService.listForDate(requestedDate)).length > 0;
+    const dateKey = runsThatDay ? requestedDate : runningDate;
     const day = await services.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
     const found = taskWithRows(day, resolvedTaskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
