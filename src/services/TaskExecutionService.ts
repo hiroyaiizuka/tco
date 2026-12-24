@@ -450,7 +450,7 @@ export class TaskExecutionService {
 
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
-    const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
+    const { instances, executions, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const isRunning = rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true);
     const waiting = waitingDuplicate(rows);
@@ -458,8 +458,10 @@ export class TaskExecutionService {
     if (rows.length > 0 && !isRunning) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now), { waiting }));
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
-    if (idle) return idle;
-    if (rows.some(inst => inst.state === 'done')) {
+    // A note renamed since its run has an idle row beside the done one; a timer under the run's instanceId would replace the run in the log.
+    const timerId = generateInstanceId(taskId, formatDate(now));
+    if (idle && !executions.some(entry => entry.instanceId === timerId)) return idle;
+    if (idle || rows.some(inst => inst.state === 'done')) {
       throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now), { waiting })}`);
     }
     if (isRunning) {

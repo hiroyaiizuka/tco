@@ -16,7 +16,10 @@ const NOW = at(DAY, '20:00');
 const DEVICE = 'tc-dev-tco-test';
 const T = (path: string): string => `TaskChute/Task/${path}`;
 
-/** Keep the b8a5d06 answers and edits. Only its exact month notifications changed. */
+/** Tasks b8a5d06 started under the instanceId of a run logged that day, which the stop then replaced (LEV-702). */
+const STARTED_OVER_A_RUN = ['renamed', 'moved-titled', 'moved-between', 'id-only-titled', 'name-only-mixed'];
+
+/** Keep the b8a5d06 answers and edits. Only its exact month notifications and STARTED_OVER_A_RUN changed. */
 function expectedResults(): Record<string, unknown> {
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf-8')) as Record<string, { written?: [string, unknown][] }>;
   const counts = { review: 0, reset: 0, start: 0 };
@@ -33,6 +36,11 @@ function expectedResults(): Record<string, unknown> {
   }
   expect(counts).toEqual({ review: 18, reset: 16, start: 7 });
   expect(Object.keys(golden)).toHaveLength(236);
+  for (const key of STARTED_OVER_A_RUN) {
+    const id = `tc-task-${key}`;
+    expect(golden[`start ${key}`]).toMatchObject({ exit: 0, body: { instanceId: `${id}::${DAY}` } });
+    golden[`start ${key}`] = JSON.parse(JSON.stringify(golden['start kept']).replaceAll('tc-task-kept', id)) as { written: [] };
+  }
   return golden;
 }
 

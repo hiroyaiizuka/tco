@@ -14,4 +14,4 @@ Actions の `scripts/verify/check.sh save`。`running-task.json` は1件から�
 
 ## Gotchas
 
-開始は東京の今日。日付をまたいだ場合は実行時刻を確認する。2度目の終了は exit 1、変更なし。
+開始は東京の今日。日付をまたいだ場合は実行時刻を確認する。2度目の終了は exit 1、変更なし。終えた後にノートの名前を変えても、同じ日の `start <ID>` は `already done` の exit 1 で、前の記録が残る。
