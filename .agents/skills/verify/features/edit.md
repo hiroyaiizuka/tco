@@ -1,0 +1,52 @@
+# 追加・編集・移動・複製・削除・戻す
+
+## Sub-features
+
+思いついた用事を日付・時刻・見積つきで足す。名前や見積を直す。同じ日にもう1回やる。その日から外し、戻す。別の日へ送る。ノートをごみ箱へ移す。
+
+## How to get to it (user POV)
+
+`add <名前> --date <日> --time <HH:mm> --estimate <分>` で足す。返る taskId を使い、`edit <taskId>`・`duplicate <taskId>`・`delete <taskId>`・`restore <taskId>`・`move <taskId> --from <日> --date <日>`。`--date` を省くと今日。
+
+## Driving it with scripts/verify/check.sh
+
+`scripts/verify/check.sh map edit`
+
+```tco
+tco add 資料 --date 2027-03-10 --time 10:00 --estimate 30
+  json taskId {id}
+  file TaskChute/Task/資料.md scheduled_time: '10:00'
+tco edit {id} --title 見直し --estimate 45
+  json after.title 見直し
+  file TaskChute/Task/資料.md estimatedMinutes: 45
+tco duplicate {id} --date 2027-03-10
+  json sourceInstanceId {id}::2027-03-10
+  json instanceId {copy}
+  file TaskChute/Log/2027-03-state.json "instanceId": "{copy}"
+tco list 2027-03-10
+  json tasks.1.instanceId {copy}
+tco delete {id} --date 2027-03-10
+  json deletionType temporary
+  file TaskChute/Log/2027-03-state.json "deletionType": "temporary"
+tco list 2027-03-10
+  json tasks.0.instanceId {copy}
+tco restore {id} --date 2027-03-10
+  json restored.deletedInstances 1
+  file TaskChute/Log/2027-03-state.json "restoredAt":
+tco move {id} --from 2027-03-10 --date 2027-03-11
+  json movedDate.to 2027-03-11
+  file TaskChute/Task/資料.md target_date: '2027-03-11'
+  file TaskChute/Log/2027-03-state.json 2027-03-11
+tco edit {id} --estimate 0
+  exit 1
+  json code invalid_argument
+tco delete {id} --permanent --date 2027-03-11
+  json deletionType permanent
+  gone TaskChute/Task/資料.md
+  file .trash/資料.md 見直し
+  file TaskChute/Log/2027-03-state.json {id}
+```
+
+## Gotchas
+
+`delete` は既定でその日から外すだけで、ノートは残る。`--permanent` の時だけノートが Vault の `.trash/` へ移り、`restore` では戻らない。名前を直しても（`--title`）ファイル名は変わらない。`restore` は消した印を残したまま、戻した時刻を足す。複製はノートを増やさず、その日の状態のファイルに1件足す。
