@@ -70,6 +70,8 @@ export interface AiRequestResponse {
   runs: AiRequestRunInfo[];
   timers?: AiRequestTimerInfo[];
   candidates?: AiRequestTaskInfo[];
+  /** On an `already_running` answer: false when the plugin is sure no AI of the task runs. Left out otherwise, also by versions that never say (LEV-705). */
+  aiRunning?: unknown;
 }
 
 export interface AiControlOptions {
@@ -297,6 +299,23 @@ export function runReplacedDetails(expectedRunId: string | undefined, response: 
     timers: response.timers ?? [],
   };
 }
+
+/** `already_running` with no run: the AI may still be starting, and only `aiRunning: false` says that it is not (LEV-705). */
+export function aiNotRunningError(response: AiRequestResponse, task: { title: string; filePath: string }): TcoError {
+  // The plugin names a note by its file, so its name is used only for another note (two can share a taskId). Its paths are NFC whatever the disk holds.
+  const answered = response.task;
+  const title = answered && answered.path.normalize('NFC') !== task.filePath.normalize('NFC') ? answered.name : task.title;
+  return new TcoError('conflict', `The timer of ${title} is on, but its AI is not running. In Obsidian, press Continue in its conversation if it is shown; if not, press ■ to stop the timer and then start it again.`, {
+    details: {
+      reason: 'ai_not_running',
+      requestId: response.requestId,
+      runs: response.runs,
+      ...(response.timers ? { timers: response.timers } : {}),
+    },
+  });
+}
+
+export const NO_RUN_RETURNED_WARNING = 'TaskChute answered that the task is already running, but returned no running AI. The AI may still be starting; check in Obsidian.';
 
 export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);

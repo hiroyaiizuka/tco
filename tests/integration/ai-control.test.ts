@@ -258,6 +258,137 @@ describe('tco ai start / stop / close (integration)', () => {
       });
     });
 
+    describe('when TaskChute answers already_running without a run (LEV-705)', () => {
+      const task = { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' };
+      const timer = { taskId: AI_TASK_ID, path: task.path, name: task.name, instanceId: 'inst-1', startedAt: '2026-12-14T00:10:00.000Z' };
+      const NO_RUN_WARNING = 'TaskChute answered that the task is already running, but returned no running AI. The AI may still be starting; check in Obsidian.';
+
+      /** `extra` may hold what the answer's type does not allow, as a file written by the plugin can. */
+      async function startAnswered(extra: Record<string, unknown>, json = true, taskId = AI_TASK_ID) {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          await writeAtomicAnswer(logFolder, params.requestId, { op: 'start-ai', ok: true, reason: 'already_running', task, runs: [], ...extra });
+        });
+        const log = jest.mocked(console.log);
+        let text = '';
+        const run = await runCommand(async () => {
+          await aiStartCommand(services, taskId, { json }, NOW);
+          if (json) return;
+          text = String(log.mock.calls.at(-1)?.[0] ?? '');
+          log.mockClear();
+        });
+        return { ...run, text, dispatched: dispatcher.dispatched.map(({ params }) => params.op) };
+      }
+
+      it('fails with conflict / ai_not_running when TaskChute says aiRunning: false', async () => {
+        const { exitCode, body, dispatched } = await startAnswered({ aiRunning: false, timers: [timer] });
+
+        expect(exitCode).toBe(1);
+        expect(body).toEqual({
+          success: false,
+          error: expect.stringMatching(/AI Digest is on, but its AI is not running\..*Continue.*■/) as string,
+          code: 'conflict',
+          reason: 'ai_not_running',
+          requestId: 'tco-req-test-1',
+          runs: [],
+          timers: [timer],
+        });
+        expect(dispatched).toEqual(['start-ai']);
+      });
+
+      it('leaves timers out of the failure when the answer has none', async () => {
+        const { exitCode, body } = await startAnswered({ aiRunning: false });
+        expect(exitCode).toBe(1);
+        expect(body.reason).toBe('ai_not_running');
+        expect(body).not.toHaveProperty('timers');
+      });
+
+      it.each([
+        ['as TaskChute answers it', 'Morning Digest'],
+        ['in another Unicode form on the disk', 'ガイド'.normalize('NFD')],
+      ])('names the task by its title when the file name differs, with the name %s', async (_name, fileName) => {
+        const taskId = 'tc-task-ai-titled';
+        await sandbox.write(`TaskChute/Task/${fileName}.md`, `---\ntaskId: "${taskId}"\ntitle: "朝のまとめ"\nai_task: true\n---\n`);
+        // The plugin answers with the note's file name, never its title.
+        const name = fileName.normalize('NFC');
+
+        const { exitCode, body } = await startAnswered(
+          { aiRunning: false, task: { taskId, path: `TaskChute/Task/${name}.md`, name } }, true, taskId,
+        );
+        expect(exitCode).toBe(1);
+        expect(body.error).toMatch(/^The timer of 朝のまとめ is on,/);
+      });
+
+      it('names the note TaskChute answered for when two notes share the taskId', async () => {
+        const { exitCode, body } = await startAnswered({
+          aiRunning: false,
+          task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/Z Copy.md', name: 'Z Copy' },
+        });
+        expect(exitCode).toBe(1);
+        expect(body.error).toMatch(/^The timer of Z Copy is on,/);
+      });
+
+      it('prints the failure on stderr without --json', async () => {
+        const stderr = jest.mocked(console.error);
+        stderr.mockClear();
+        const { exitCode } = await startAnswered({ aiRunning: false }, false);
+        expect(exitCode).toBe(1);
+        expect(stderr.mock.calls.at(-1)?.[0]).toMatch(/^Error: The timer of AI Digest is on, but its AI is not running\./);
+      });
+
+      it('prints the warning without --json', async () => {
+        const { exitCode, text } = await startAnswered({}, false);
+        expect(exitCode).toBeUndefined();
+        expect(text.split('\n')).toContain(`Warning: ${NO_RUN_WARNING}`);
+      });
+
+      it.each([
+        ['no aiRunning', {}],
+        ['aiRunning: true', { aiRunning: true }],
+        ['aiRunning: null', { aiRunning: null }],
+        ['aiRunning: "false"', { aiRunning: 'false' }],
+        ['aiRunning: 0', { aiRunning: 0 }],
+      ])('succeeds with a warning, and does not say the AI is not running, on %s', async (_name, extra) => {
+        const { exitCode, body, dispatched } = await startAnswered(extra);
+
+        expect(exitCode).toBeUndefined();
+        expect(body).toEqual({
+          success: true,
+          action: 'ai-start',
+          requestId: 'tco-req-test-1',
+          taskId: AI_TASK_ID,
+          title: 'AI Digest',
+          filePath: task.path,
+          runId: null,
+          status: null,
+          alreadyRunning: true,
+          queued: false,
+          reason: 'already_running',
+          runs: [],
+          handledAt: '2026-12-14T01:00:01.000Z',
+          warnings: [NO_RUN_WARNING],
+        });
+        expect(dispatched).toEqual(['start-ai']);
+      });
+
+      it('trusts the run it got over aiRunning: false', async () => {
+        const { exitCode, body } = await startAnswered({ aiRunning: false, runs: [sampleRun()] });
+        expect(exitCode).toBeUndefined();
+        expect(body).toMatchObject({ success: true, alreadyRunning: true, runId: 'ai-run-001' });
+        expect(body).not.toHaveProperty('warnings');
+        expect(body).not.toHaveProperty('aiRunning');
+      });
+
+      it.each([
+        ['a start', { reason: undefined }],
+        ['queued', { reason: 'queued' }],
+      ])('adds nothing to %s without a run', async (_name, extra) => {
+        const { exitCode, body } = await startAnswered({ aiRunning: false, ...extra });
+        expect(exitCode).toBeUndefined();
+        expect(body.success).toBe(true);
+        expect(body).not.toHaveProperty('warnings');
+      });
+    });
+
     it('attaches callerRunId and callerBotId from TCO_RUN_ID / TCO_BOT_ID env vars', async () => {
       process.env.TCO_RUN_ID = '  run-parent-42 ';
       process.env.TCO_BOT_ID = 'evergreens-maintainer';
