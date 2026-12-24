@@ -17,7 +17,7 @@ tco doctor --json
 - `vault.path` が使う Vault、`vault.source` がその出どころです。`--vault`（その場の指定）・`TCO_VAULT_PATH`（環境変数）・`~/.tcorc`（`tco init` で保存した物）の順に優先します。
 - 本人が使うつもりの Vault か、`vault.path` を本人に見せて確かめます。違う Vault なら、その先は打ちません。
 - `success: false` で `error` が `Vault path not configured` で始まるなら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
-- `success: false` で `error` が `~/.tcorc` のパスで始まる時（`is not valid JSON`・`must contain a JSON object`・`cannot be read`）と、`Invalid deviceId in <~/.tcorc のパス>` で始まる時（`tco stop` などが出します）は、`~/.tcorc` が壊れているか、読めません。`tco init` を打たず、消しもせず、すぐ本人に伝えます。直し方は 2 章の「実行ログを読めない時」の `~/.tcorc` の項目と同じです。`could not be written` とある時だけは壊れていないので、2 章の「`~/.tcorc` に書き込めない時」に従います。
+- `success: false` で `error` が `~/.tcorc` のパスで始まる時（`is not valid JSON`・`must contain a JSON object`・`cannot be read`）と、`Invalid deviceId in <~/.tcorc のパス>` で始まる時（`tco stop` などが出します）は、`~/.tcorc` が壊れているか、読めません。`tco init` を打たず、消しもせず、すぐ本人に伝えます。直し方は 2 章の「実行ログを読めない時」の `~/.tcorc` の項目と同じです。`could not be written` とある時は、2 章の「`~/.tcorc` に書き込めない時」に従います。
 - `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。`~/.claude/skills/tco/SKILL.md` 等がある時は手引きの版（`skill-version`）も検査します（別のファイルを見る時は `tco doctor --skill-file <path> --json`）。`skill-version` が `ok: false` なら `tco skills get tco` で最新の手引きを取り直します。
 
 ## 2. 出力の読み方
@@ -47,7 +47,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `ambiguous` | 複数件に一致した（`candidates` 配列が付く） | `title:` で指した時は、下の「`title:` に当たるタスクが 2 つ以上ある時」に従う。ほかは、`candidates` を見て 1 件に絞るか（`running` でタスクを変える時は、下の「`running` が計測中のノートに当たらない時」も見る）、候補を本人に見せてどれか聞く（`taskId`・パス・`--instance` で再指定）。`error` が `The run of` で始まる時は、候補の `taskId` で打ち直さず、下の「終えた実行が、どのタスクの物か決められない時」に従う |
 | `readonly` | `TCO_READONLY=1` で書き込みが拒否された（`plannedWrites` 付き） | 書き込みを諦め、読み取りだけで進めるか本人に確認する |
 | `invalid_argument` | 引数・オプションの形式や組合せが不正 | `tco <コマンド> --help` を見て引数やオプションを直して再実行する |
-| `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>` か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
+| `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>`（先に `isRoutine` を見る。4 章）か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
@@ -88,7 +88,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `tco stop` は、どう指した時も（`running`・`title:` でも）、エラーの直後と打ち直す前に `tco today --json` の `runningTasks` を見て、止める計測の `instanceId` と `startTime` が同じ時だけ打ち直し、終わりの時刻が打ち直した時まで後ろにずれることを本人に伝えます。
 - `tco review`・`tco reset` は、先に、上の「実行ログを読めない時」の「打ち直す前に `tco log <対象の日付> --json` で対象の実行を見ます」の項目を、同じに確かめます。
-- この 3 つは、相手が変わった・比べられない時と、待つ間に日付が変わった時は、打ち直さずに本人に聞きます。日付が変わっても打ち直せるのは、`--date` を `2026-12-17` の形で渡していた時だけです（付けない時と、`today`・`yesterday`・`tomorrow` は、指す日が変わります）。
+- この 3 つは、相手が変わった・比べられない時と、`--date` を付けずに打つか、`today`・`yesterday`・`tomorrow` で渡していて、待つ間に日付が変わった時は、指す日が変わるので、打ち直さずに本人に聞きます。
 
 ### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
 
@@ -253,7 +253,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - `error` に `running-task.json` とある時は、打ち直す前に、下の「エラーに `running-task.json` とある時」を見ます。
 - 実行中でないタスクへの `tco comment` は exit 1 です。その日全体へのメモは `tco comment --day "今日は会議が多い" --json`。
 - タスクにプロジェクトがつながっていれば、`tco comment`・`tco stop --comment`・`tco review --comment` のコメントは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節にも書き写されます（リンク先が見つからないときは `warnings` が出ます）。
-- 過去の日に残ったタスクは `tco start <taskId> --date <元の日> --json` で、今日へ移して始めます。途中で強制終了されると、タイマーだけが残り、タスクは元の日のままのことがあります。もう一度打つと `alreadyRunning: true` が返り、二重には計測しません。この時 `tco list <元の日> --json` にまだ同じタスクがあれば、計測を続けるなら `tco move <taskId> --from <元の日> --date <開始した日> --json`（頼まれた開始の残りを終えるだけなので、聞かずに打てます。`--from` は省かない。省くと打った日からの移動になり、開始した日のうちなら、成功と返して何も動かしません）、始める前に戻すなら `tco reset <taskId> --date <開始した日> --json` を打ちます（`tco reset` は、本人がはっきり言った時だけ。4 章。`<開始した日>` は `alreadyRunning` の答えの `date`。ふつうは今日）。同じ機械の中の tco は、ふだんはタイマーを順番に書くので、並べて打てます。順番にならない時もあります（ロックを取れなかった時、書いている tco が遅く、待っている tco が 2 秒でロックを外した時、ほかの機械や Obsidian も同時に書いた時）。タイマーを始めたり止めたりするコマンドを並べて打った時や、`alreadyRunning: true` と返った時に同じタスクを過去の日から始める別の tco がまだ動いていた時（その開始がノートを書けずに失敗すると、タイマーは取り消されます）は、全部終わってから `tco list --json` で確かめます。始めたタスクが `running` でも `done` でもなければ始め直します（タスクが過去の日のままなら `--date <その日>` を付けます）。
+- 過去の日に残ったタスクは `tco start <taskId> --date <元の日> --json` で、今日へ移して始めます。途中で強制終了されると、タイマーだけが残り、タスクは元の日のままのことがあります。もう一度打つと `alreadyRunning: true` が返り、二重には計測しません。この時 `tco list <元の日> --json` にまだ同じタスクがあれば、開始が途中で切れた跡か、わざと元の日に置いた物（ルーチンのその日の分など）かは見分けられません。計測中の日と、元の日にも残っている事を本人に見せて、続けるか、戻すか、そのままにするかを聞き、`tco move` も `tco reset` も、本人がはっきり言った時だけ打ちます（4 章。計測は動いたままなので、聞く間に記録は失われません）。計測を続けて元の日から外すなら `tco move <taskId> --from <元の日> --date <開始した日> --json`（`--from` は省かない。省くと打った日からの移動になり、開始した日のうちなら、成功と返して何も動かしません）、始める前に戻すなら `tco reset <taskId> --date <開始した日> --json` です（`<開始した日>` は `alreadyRunning` の答えの `date`。ふつうは今日）。同じ機械の中の tco は、ふだんはタイマーを順番に書くので、並べて打てます。順番にならない時もあります（ロックを取れなかった時、書いている tco が遅く、待っている tco が 2 秒でロックを外した時、ほかの機械や Obsidian も同時に書いた時）。タイマーを始めたり止めたりするコマンドを並べて打った時や、`alreadyRunning: true` と返った時に同じタスクを過去の日から始める別の tco がまだ動いていた時（その開始がノートを書けずに失敗すると、タイマーは取り消されます）は、全部終わってから `tco list --json` で確かめます。始めたタスクが `running` でも `done` でもなければ始め直します（タスクが過去の日のままなら `--date <その日>` を付けます）。
 - AI タスク（`tco list --json` の `isAiTask: true`）への `tco start` は、何も書かずに exit 1（`code: "ai_task"`、`reason: "ai-task"`、`isAiTask: true`）です。今すぐ AI を走らせるには起動中の Obsidian へ送る `tco ai start <taskId> --json`（停止は `tco ai stop <taskId> --json` / `--timer`、終了タブの掃除は `tco ai close --json`）、時刻予約なら `tco ai schedule <taskId> --at 14:30 --json` を使います（ルーチンでは全部の日の時刻が変わるので、先に 4 章のとおり `isRoutine` を見ます）。時間だけ計るなら `tco start <taskId> --timer-only --json`（AI は動きません）。
 - 見回りでは `tco ai close --json` で終了済みのタブだけを閉じます。時間切れでも `tco ai stop` は打ちません。3.1.10 では壁打ちも `taskId` と計測を持ち、`--run` と `--timer` を併用しても同じタスクの新しい回を止めることがあります。
 - 終了済みなら閉じてよい回の `runId` が確かな時だけ `tco ai close --run <runId> --json` で確かめます。`conflict`・`run_active` で `runs[0].runId` が一致し、`runs[0].cliEndedAt` が有効な日時なら、その回の CLI は終了しています。旧版で項目が無い時、`null`、不正な日時、別の回などは終了不明です。日時があっても本人が端末を使っていることがあります。残ったシェルと計測は本人に任せます。
