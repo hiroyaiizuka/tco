@@ -205,6 +205,7 @@ ResetBody
 tco edit $pipeId --body-file $bodyFile --json | Out-Null
 Write-Host "a file from Out-File without -Encoding: tco exits $LASTEXITCODE and the Japanese body is intact: $(BodyArrived)"
 Check 'a file from Out-File -Encoding UTF8 is written as it is by --body-file <path>' {
+  ResetBody
   $body | Out-File -Encoding UTF8 $bodyFile
   tco edit $pipeId --body-file $bodyFile --json | Out-Null
   BodyArrived
