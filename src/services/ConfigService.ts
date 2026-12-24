@@ -1,7 +1,7 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import { access, chmod, chown, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { constants as osConstants, homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { TcoConfig } from '../types/index.js';
@@ -55,6 +55,12 @@ const VAULT_ITEM_RE = /"vaultPath"\s*:\s*"(?:[^"\r\n]*"|[^"\r\n{[]*(?=[\r\n]|$))
 /** How long another tco may take to fill the ~/.tcorc it writes over, which reads as empty until then. */
 const REREAD_DELAY_MS = 300;
 const MAX_READS = 3;
+
+/** The errors after which ~/.tcorc is written in place: it is not there yet, or tco may not put another file in its place. */
+const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EROFS'];
+
+/** What chown and chmod answer on a file system without owners or modes. Only from them: a write that fails so may fail in place too. */
+const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
 
 const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
 
@@ -240,7 +246,37 @@ export class ConfigService {
       return;
     }
     await mkdir(dirname(this.configPath), { recursive: true });
-    await writeFile(this.configPath, content, 'utf-8');
+    // In place is how it was always written, so tco may write just where it could, and canWriteInPlace above says where.
+    if (!(await this.replaceWith(content))) await writeFile(this.configPath, content, 'utf-8');
+  }
+
+  /**
+   * Writes a temp file beside ~/.tcorc (beside its target when it is a link), then renames it over it, so that a tco killed
+   * midway or a full disk leaves the old one whole. False when that cannot be done or would change what the file is: its
+   * owner, or its other names (hard links). Any other error is thrown: writing in place would empty the file first.
+   */
+  private async replaceWith(content: string): Promise<boolean> {
+    let tmpPath: string | undefined;
+    try {
+      const target = realpathSync(this.configPath);
+      await access(target, constants.W_OK);
+      const existing = await stat(target);
+      if (!existing.isFile() || existing.nlink > 1) return false;
+      const made = tmpPath = join(dirname(target), `${CONFIG_FILENAME}.tmp-${randomUUID()}`);
+      await writeFile(made, content, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
+      await chown(made, existing.uid, existing.gid).then(() => chmod(made, existing.mode & 0o7777)).catch((err: NodeJS.ErrnoException) => {
+        // On macOS EOPNOTSUPP is a number apart from ENOTSUP's, and Node has no name for it.
+        const unsupported = NO_OWNER_OR_MODE.includes(err.code ?? '') || err.errno === -osConstants.errno.EOPNOTSUPP;
+        throw unsupported ? permissionDenied(target) : err;
+      });
+      await rename(made, target);
+      return true;
+    } catch (err) {
+      if (tmpPath) await unlink(tmpPath).catch(() => undefined);
+      if (WRITE_IN_PLACE.includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+      throw new TcoError('io_error', `${this.configPath} could not be written (${(err as Error).message}). It is unchanged and may hold ` +
+        'the deviceId of tco\'s inbox, so do not remove it. Next: fix the cause (a full disk, for example), then run the command again.', { cause: err });
+    }
   }
 
   /**
