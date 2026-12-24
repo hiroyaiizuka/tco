@@ -323,14 +323,10 @@ export class TaskMutationService {
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
     await this.refuseRunning(task, dateKey, permanent, services);
+    // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
+    await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);
-    let trashedPath: string | undefined;
-
-    // Permanent deletion: validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
-    if (permanent) {
-      await this.dayStateService.loadDay(dateKey);
-      trashedPath = await this.vault.moveToTrash(filePath, read);
-    }
+    const trashedPath = permanent ? await this.vault.moveToTrash(filePath, read) : undefined;
 
     try {
       await this.dayStateService.updateDay(dateKey, state => {

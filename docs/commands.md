@@ -942,7 +942,7 @@ tco delete tc-task-abc12345 --date 2026-02-28
   - 一時削除で見るのは、その日の、複製でない計測だけです。複製だけが計測中の時は、元の行を消し、複製の計測は続きます。
   - `--permanent` はノートを動かすので、別の日の計測と複製の計測も見ます。
   - 計測の記録（`running-task.json`）が空か、途中で切れている時は、`io_error` で止まり、ノートも動かしません。
-- 1 回限りのタスクで、消しても TaskChute の画面に残ってしまう実行がその日にある時は、一時削除をせずに exit 1 です。`instanceId` の無い古い記録（`conflict`）と、どのタスクの物か決められない記録（`ambiguous`）です。TaskChute の画面で消します。
+- 1 回限りのタスクで、消しても TaskChute の画面に残ってしまう実行がその日にある時は、一時削除をせずに exit 1 です。`instanceId` の無い古い記録（`conflict`）と、どのタスクの物か決められない記録（`ambiguous`）です。TaskChute の画面で消します。実行の記録が読めない時も、残る実行があるか分からないので、`io_error` で止まります。
 
 ---
 
@@ -1050,7 +1050,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - 1 台の機械の中の `tco start`・`tco stop`・`tco reset` は、ふだんは、`TaskChute/Log` の隠しファイル `.tco-timers.lock` で、タイマーのファイルを 1 つずつ順番に書きます。ふつうは数ミリ秒で消えます（同期している Vault では、この隠しファイルが一瞬できます）。止まった tco が残した物や、同期で別の機械から届いた物は、tco が見分けて消します（最初の 1 回だけ 2 秒ほど待つことがあります）。消せない時も、コマンドは止まりません。
 - 順番にならない時もあります。このロックを取れなかった時、書いている tco が遅く、待っている tco が 2 秒でロックを外した時、2 台の機械で同時に打った時、Obsidian・同期ソフトが同じ瞬間にタイマーのファイルを書いた時です。この時は、成功と返っても、始めたタイマーが残らないことや、止めたタイマーが戻ることがあります。`alreadyRunning: true` の答えでも、そのタイマーを足した過去の日からの開始が、この後でノートを書けずに失敗すると、タイマーは取り消されて残りません。`tco list <今日>` で確かめ、`running` でも `done` でもなければ始め直します（ノートが過去の日のままなら、`--date <その日>` を付けます）。
 - `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて足せなかった時は、何も書かずに `conflict` です。そのまま打ち直せます。
-- `running-task.json` が空か、途中で切れている時（`error` に `running-task.json is empty` か `Failed to parse …running-task.json`）は、0.3 秒待って 1 回だけ読み直し、それでも読めなければ、`io_error` で exit 1 です。計測が動いているかをもとに書くか、出すコマンドは、どれも同じに止まります（`start`・`stop`・`reset`・`review`・実行中の `comment`・`duplicate`・`ai schedule`・`edit --ai`・`list`・`today`・`show` と、`running` か `title:` で指した時）。`must contain a JSON array` が出た時も止まります。ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います）。
+- `running-task.json` が空か、途中で切れている時（`error` に `running-task.json is empty` か `Failed to parse …running-task.json`）は、0.3 秒待って 1 回だけ読み直し、それでも読めなければ、`io_error` で exit 1 です。計測が動いているかをもとに書くか、出すコマンドは、どれも同じに止まります（`start`・`stop`・`reset`・`delete`・`review`・実行中の `comment`・`duplicate`・`ai schedule`・`edit --ai`・`list`・`today`・`show` と、`running` か `title:` で指した時）。`must contain a JSON array` が出た時も止まります。ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います）。
   - コマンドの途中でファイルが無くなった時（同期が消して作り直す間など）も、0.3 秒待って 1 回だけ読み直します。戻っていればそれを使い、まだ無ければ、実行中のタイマーは無いものとします。
   - 空のまま残っている時は、Obsidian で TaskChute のタスクを 1 つ開始すると、プラグインがファイルを書き直します。
   - 途中で切れたまま残っている時は、先にファイルの中身を見て、動いていた計測を書き留めます。Obsidian で TaskChute のタスクを 1 つ開始するとファイルは書き直されますが、切れたファイルに見えているほかの日のタイマーは無くなります。
