@@ -4,6 +4,8 @@
 
 AI タスクを今すぐ始める。動いている AI を止める。終わった AI のタブを閉じる。どれも、起動中の Obsidian（TaskChute）に `obsidian://taskchute` の依頼を渡し、返事を読む。
 
+`ai start` は、計測だけが残って AI が動いていないと TaskChute が言い切った時だけ、`ai_not_running` で断る。TaskChute が動いている AI を返さず、言い切りもしない時は、成功に注意を付ける。どちらも `tests/integration/ai-control.test.ts` が作り物の返事で見ていて、本物の TaskChute では未確認。
+
 ## How to get to it (user POV)
 
 `add <名前> --ai --prompt <指示>` で AI タスクを作り、返る taskId を使って `ai start <taskId>`、止めるなら `ai stop <taskId>`。終わったタブは `ai close` でまとめて閉じ、`ai close <taskId>` か `ai close --run <runId>` でそのタスクか実行の分だけ閉じる。渡す依頼を先に見るなら `--dry-run --json` の `plannedWrites`。

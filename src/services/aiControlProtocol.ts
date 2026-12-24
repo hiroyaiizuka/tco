@@ -70,6 +70,8 @@ export interface AiRequestResponse {
   runs: AiRequestRunInfo[];
   timers?: AiRequestTimerInfo[];
   candidates?: AiRequestTaskInfo[];
+  /** On an `already_running` answer: false when the plugin is sure no AI of the task runs. Left out otherwise, also by versions that never say (LEV-705). */
+  aiRunning?: unknown;
 }
 
 export interface AiControlOptions {
@@ -297,6 +299,20 @@ export function runReplacedDetails(expectedRunId: string | undefined, response: 
     timers: response.timers ?? [],
   };
 }
+
+/** `already_running` with no run: the task is timed, and only `aiRunning: false` says that no AI is on its way (LEV-705). */
+export function aiNotRunningError(response: AiRequestResponse, title: string): TcoError {
+  return new TcoError('conflict', `The timer of ${title} is on, but its AI is not running. In Obsidian, press Continue in its conversation, or press ■ to stop the timer and then start it again.`, {
+    details: {
+      reason: 'ai_not_running',
+      requestId: response.requestId,
+      runs: response.runs,
+      ...(response.timers ? { timers: response.timers } : {}),
+    },
+  });
+}
+
+export const NO_RUN_RETURNED_WARNING = 'TaskChute answered that the task is already being timed, but returned no running AI. The AI may still be starting; check in Obsidian.';
 
 export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);

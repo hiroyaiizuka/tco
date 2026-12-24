@@ -351,6 +351,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 ```
 
 - `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`。待ち始める前に報告していた、端末やチャットの回にも付きます）。
+- `tco ai start` が `reason: "ai_not_running"`（`conflict`）で失敗したら、計測は残っていますが AI は動いていません。待たず、打ち直さず、本人に、Obsidian でその会話の「続ける」か ■ を押してもらいます。成功でも `runId` が `null` で `warnings` があれば、AI が動いているか分からないので、待たずに `warnings` を伝え、Obsidian で確かめてもらいます。
 - `--timeout <分>` は必ず書き、自分の道具の時間切れより短くします（0 より大きく 1440 まで。小数も可）。
 - exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
 - exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
