@@ -1,4 +1,5 @@
 import type { RoutineRule, RoutineWeek, RoutineMonthday } from '../types/index.js';
+import { formatDate } from '../utils/date.js';
 
 /**
  * RoutineService - Ported from TaskChute Plus plugin.
@@ -108,6 +109,18 @@ export class RoutineService {
       case 'monthly_date': return this.isMonthlyDateDue(date, rule);
       default: return false;
     }
+  }
+
+  /** The first day of the rule from `from` to `to`: undefined when there is none, null when a year on had none and `to` is later. */
+  static firstDueDay(rule: RoutineRule | null, from: string, to?: string): string | null | undefined {
+    const date = this.parseDate(from);
+    for (let looked = 0; date && looked <= 366; looked += 1) {
+      const day = formatDate(date);
+      if (to && day > to) return undefined;
+      if (this.isDue(day, rule)) return day;
+      date.setDate(date.getDate() + 1);
+    }
+    return null;
   }
 
   // --- What a rule runs on: the non-empty set, else the single value ---

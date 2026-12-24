@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
 import type { RoutineType } from '../types/index.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
+import { RoutineService } from '../services/RoutineService.js';
 import { formatOutput } from '../utils/output.js';
-import { parseDate, formatDate } from '../utils/date.js';
+import { parseDate, formatDate, frontmatterDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 
@@ -43,6 +44,83 @@ function parseMonthdays(value: string): Array<number | 'last'> {
     const trimmed = s.trim();
     return trimmed === 'last' ? 'last' : parseStrictInteger(trimmed);
   });
+}
+
+interface RoutinizeWarning {
+  code: 'planned-day-not-due' | 'earlier-days-due' | 'no-due-day';
+  path: string;
+  message: string;
+}
+
+/**
+ * The updates to routine_start, routine_end and target_date. target_date always goes, as when the plugin saves a
+ * routine: left in, it lists the routine on that day whatever its rule says. A task that becomes a routine starts on
+ * that day instead, which is the start date the plugin's board settings fill in.
+ */
+function dateUpdates(frontmatter: Record<string, unknown>, options: RoutinizeOptions): Record<string, unknown> {
+  const updates: Record<string, unknown> = { target_date: undefined };
+  if (options.start) updates.routine_start = options.start;
+  if (options.end) updates.routine_end = options.end;
+  // In a routine, target_date is where one run was moved: starting there would drop the runs before it.
+  if (frontmatter.isRoutine === true) return updates;
+
+  // Taking a task out of its routine leaves the old start and an end on that day in the note.
+  if (!options.end) updates.routine_end = undefined;
+  const planned = frontmatterDate(frontmatter.target_date);
+  const oldStart = frontmatterDate(frontmatter.routine_start);
+  if (options.start || !planned || (oldStart && oldStart >= planned)) return updates;
+  if (options.end && options.end < planned) {
+    throw new TcoError(
+      'invalid_argument',
+      `The task is planned for ${planned}, after the end date ${options.end}, so the routine would never come up. Nothing was written. ` +
+      `Run it again with --end ${planned} or later, or add --start ${options.end} or earlier.`,
+    );
+  }
+  updates.routine_start = planned;
+  return updates;
+}
+
+/** How the days the task comes up on change with target_date gone from the note `before`, and the new rule in `after`. */
+function plannedDayWarnings(path: string, before: Record<string, unknown>, after: Record<string, unknown>, today: string): RoutinizeWarning[] {
+  const planned = frontmatterDate(before.target_date);
+  if (!planned) return [];
+  const warnings: RoutinizeWarning[] = [];
+  const oldRule = RoutineService.parseFrontmatter(before);
+  const newRule = RoutineService.parseFrontmatter(after);
+  // A target_date equal to routine_start is no move: the rule alone decided that day.
+  const wasListed = !oldRule?.enabled || planned !== oldRule.start || RoutineService.isDue(planned, oldRule);
+  if (planned >= today && wasListed && !RoutineService.isDue(planned, newRule)) {
+    warnings.push({
+      code: 'planned-day-not-due',
+      path,
+      message: `The task was planned for (or moved to) ${planned}, which is not a day of the new routine, so it no longer comes up there as a task to do.`,
+    });
+  }
+  // The target_date of a moved routine kept it off the days before; a task that becomes one starts on that day.
+  const earlier = oldRule && planned !== oldRule.start ? RoutineService.firstDueDay(newRule, today, planned) : undefined;
+  if (earlier && earlier < planned) {
+    warnings.push({
+      code: 'earlier-days-due',
+      path,
+      message: `The day this routine was moved to (or planned for), ${planned}, is gone from the note, so only its rule decides again: ` +
+        `it also comes up on the days of the rule before ${planned}, except days it is hidden on, such as the day tco move took it from. ` +
+        'Run tco list <YYYY-MM-DD> to see whether it comes up on a day.',
+    });
+  }
+  // Without a start date, the rule always has a day before its end.
+  if (newRule?.start && newRule.end && RoutineService.firstDueDay(newRule, newRule.start, newRule.end) === undefined) {
+    const next = RoutineService.firstDueDay({ ...newRule, end: undefined }, newRule.start > today ? newRule.start : today);
+    warnings.push({
+      code: 'no-due-day',
+      path,
+      message: `The routine has no day to come up on from its start date ${newRule.start} to its end date ${newRule.end}.` +
+        (next
+          ? ` The next day of its rule is ${next}: to have it come up, run the same command again with --end ${next} or later. ` +
+          'It stays off days it is hidden on, such as the day tco move took it from.'
+          : ''),
+    });
+  }
+  return warnings;
 }
 
 export async function routinizeCommand(
@@ -198,12 +276,8 @@ export async function routinizeCommand(
         break;
     }
 
-    // Set start/end dates if provided
-    if (options.start) {
-      updates.routine_start = options.start;
-      updates.target_date = undefined;
-    }
-    if (options.end) updates.routine_end = options.end;
+    Object.assign(updates, dateUpdates(task.frontmatter, options));
+    const warnings = plannedDayWarnings(task.filePath, task.frontmatter, { ...task.frontmatter, ...updates }, formatDate(now));
 
     await services.frontmatterService.updateFrontmatter(task.filePath, updates, task.read);
 
@@ -215,10 +289,12 @@ export async function routinizeCommand(
         routineType,
         interval: options.interval,
         filePath: task.filePath,
+        ...(warnings.length > 0 ? { warnings } : {}),
       }, true));
     } else {
       console.log(`Routinized task ${resolvedTaskId} as ${routineType} (interval: ${options.interval})`);
       console.log(`  File: ${task.filePath}`);
+      for (const warning of warnings) console.log(`Warning: ${warning.message}`);
     }
   } catch (err) {
     failCommand(err, { json: options.json });

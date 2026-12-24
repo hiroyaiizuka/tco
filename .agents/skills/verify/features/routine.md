@@ -53,8 +53,24 @@ tco show {id} --date 2027-03-24
   json routine.start 2027-03-10
 tco list 2027-04-30
   json tasks.0.taskId {id}
+tco add 会議の資料 --date 2027-03-16 --time 07:00
+  save taskId {planned}
+  file TaskChute/Task/会議の資料.md target_date: '2027-03-16'
+tco routinize {planned} --type weekly --weekday 3
+  file TaskChute/Task/会議の資料.md routine_start: '2027-03-16'
+tco show {planned}
+  json targetDate null
+  json routine.start 2027-03-16
+tco list 2027-03-10
+  json count 1
+  json tasks.0.taskId tc-task-routine-001
+tco list 2027-03-16
+  json count 1
+  json tasks.0.taskId tc-task-routine-001
+tco list 2027-03-17
+  json tasks.0.taskId {planned}
 ```
 
 ## Gotchas
 
-`--remind` は分、`remind --time` は時刻。開始時刻を直しても（`edit <taskId> --time <HH:mm>`）、知らせる時刻は動かない。`routinize` は決まりを丸ごと置き換えるが、`--start` と `--end` は省くと前の値が残る。予定日のあるタスクは `--start` を付けて打つ。省くと予定日が残り、決まりに合わないその日にも出る（不具合、LEV-701）。ルーチンの `delete` はその日の状態のファイルに印を付けるだけで、ノートと次の週は変わらない。
+`--remind` は分、`remind --time` は時刻。開始時刻を直しても（`edit <taskId> --time <HH:mm>`）、知らせる時刻は動かない。`routinize` は決まりを丸ごと置き換えるが、もうルーチンのノートでは、`--start` と `--end` を省くと前の値が残る。まだルーチンでないタスクで `--start` を省くと予定日が開始日になり、予定日が決まりに合わなければその日には出ない。予定日（`target_date`）は、どちらでも消える。ルーチンの `delete` はその日の状態のファイルに印を付けるだけで、ノートと次の週は変わらない。
