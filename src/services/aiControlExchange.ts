@@ -6,6 +6,7 @@ import {
   AI_REQUESTS_FOLDER,
   mapPluginFailureToError,
   parseAiRequestResponse,
+  runReplacedDetails,
   type AiRequestResponse,
   type AiRequestRunInfo,
   type AiRequestTimerInfo,
@@ -183,15 +184,7 @@ export function buildRunReplacedError(
     ? `Run ${expectedRunId} ended and a newer run (${stopResponse.runs[0].runId}) replaced it on task ${resolvedTaskId} before stop-timer completed.`
     : `Run ${expectedRunId} ended and a newer timer instance (${unexpectedTimer!.instanceId}) replaced it on task ${resolvedTaskId} before stop-timer completed.`;
 
-  return new TcoError('conflict', message, {
-    details: {
-      reason: 'run_replaced',
-      expectedRunId,
-      requestId: stopResponse.requestId,
-      runs: stopResponse.runs,
-      timers: stopResponse.timers ?? [],
-    },
-  });
+  return new TcoError('conflict', message, { details: runReplacedDetails(expectedRunId, stopResponse) });
 }
 
 async function consumeResponseFile(
@@ -300,7 +293,7 @@ export async function exchangeAiRequest(
     config,
   );
   if (!response.ok) {
-    throw attachWarningsToError(mapPluginFailureToError(response), warnings);
+    throw attachWarningsToError(mapPluginFailureToError(response, params.runId), warnings);
   }
   return { response, warnings };
 }

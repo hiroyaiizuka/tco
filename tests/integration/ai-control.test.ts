@@ -502,6 +502,54 @@ describe('tco ai start / stop / close (integration)', () => {
       });
     });
 
+    describe('--run <runId> --timer when the plugin refuses stop-timer', () => {
+      const task = { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' };
+      const timer = { ...task, instanceId: 'inst-2', startedAt: '2026-12-14T01:02:00.000Z' };
+      const laterRun = sampleRun({ runId: 'ai-run-B' });
+
+      async function stopRefusedWith(reason: string, message: string, rest: Partial<AiRequestResponse>) {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          await writeAtomicAnswer(logFolder, params.requestId, params.op === 'ai-status'
+            ? { op: 'ai-status', runs: [sampleRun({ runId: 'ai-run-A' })] }
+            : { op: params.op, ok: false, reason: reason as AiRequestResponse['reason'], message, task, ...rest });
+        });
+        const run = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: 'ai-run-A', timer: true }, NOW));
+        return { ...run, ops: dispatcher.dispatched.map(d => d.params.op) };
+      }
+
+      it.each([
+        ['no timers field and empty runs, as TaskChute answers', { runs: [] }, { runs: [], timers: [] }],
+        ['the run and timer at work', { runs: [laterRun], timers: [timer] }, { runs: [laterRun], timers: [timer] }],
+      ])('reports run_replaced as a conflict with the fields of its own check: %s', async (_label, answer, shown) => {
+        const message = 'That run or its timer is no longer the one at work.';
+
+        const { exitCode, body, ops } = await stopRefusedWith('run_replaced', message, answer);
+
+        expect(exitCode).toBe(1);
+        expect(body).toEqual({
+          success: false,
+          error: message,
+          code: 'conflict',
+          reason: 'run_replaced',
+          expectedRunId: 'ai-run-A',
+          requestId: 'tco-req-test-2',
+          ...shown,
+        });
+        expect(ops).toEqual(['ai-status', 'stop-timer']);
+      });
+
+      it.each([
+        ['stop_failed', 'conflict'],
+        ['a_reason_tco_does_not_know', 'internal_error'],
+      ])('keeps the code and fields of %s', async (reason, code) => {
+        const { exitCode, body, ops } = await stopRefusedWith(reason, 'Refused.', { runs: [laterRun], timers: [timer] });
+
+        expect(exitCode).toBe(1);
+        expect(body).toEqual({ success: false, error: 'Refused.', code, reason, requestId: 'tco-req-test-2', runs: [laterRun] });
+        expect(ops).toEqual(['ai-status', 'stop-timer']);
+      });
+    });
+
     it('--run <runId> --timer: returns stopResponse.runs verbatim (never synthesizes stale running matched entry)', async () => {
       const { services } = await createHarness(async ({ params }, logFolder) => {
         if (params.op === 'ai-status') {
