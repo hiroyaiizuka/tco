@@ -236,6 +236,7 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
     it.each([
       ['of a time and a random part', OBSIDIAN_ID],
       ['that ends in _base with no day', 'TaskChute/Task/daily-task.md_base'],
+      ['of the task with no day', `${T}::someday`],
     ])('is refused for a run with an instanceId %s, which may be a duplicate\'s, while a month cannot be read', async (_label, id) => {
       await box.write(JANUARY, BROKEN);
       await startInObsidian(id);
@@ -243,6 +244,36 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
       expect(await reset(YESTERDAY)).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
 
       expect(await timerIds()).toEqual([id]);
+    });
+
+    const PATH = 'TaskChute/Task/daily-task.md';
+    describe.each([
+      { whose: 'the task\'s, by tco', idOf: (day: string) => `${T}::${day}`, kind: 'own' },
+      { whose: 'the task\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_base`, kind: 'own' },
+      { whose: 'a duplicate\'s, by tco', idOf: (day: string) => `${T}_${day}_dup-mm2n0bk0-4c15d13b`, kind: 'duplicate' },
+      { whose: 'a duplicate\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_1772064000000_abc123def`, kind: 'duplicate' },
+      { whose: 'a reused note\'s duplicate\'s, by Obsidian', idOf: () => '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b', kind: 'duplicate' },
+      { whose: 'the same, where there is no randomUUID', idOf: (day: string) => `reuse-daily-task-${day}-abc12345`, kind: 'duplicate' },
+      { whose: 'another task\'s that is not on the list, by tco', idOf: (day: string) => `tc-task-gone-001::${day}`, kind: 'unknown' },
+    ] as const)('a timer with an id like $whose', ({ idOf, kind }) => {
+      it.each([
+        ['that day', YESTERDAY, true],
+        ['the day before', '2026-02-25', true],
+        ['that day', YESTERDAY, false],
+        ['the day before', '2026-02-25', false],
+      ])('of %s (%s), with every month readable: %s', async (_label, day, isReadable) => {
+        const id = idOf(day);
+        const duplicatedInstances = kind === 'duplicate' ? [{ instanceId: id, originalPath: PATH, originalTaskId: T, slotKey: 'none' }] : [];
+        await box.writeJson(MARCH, { ...EMPTY_MONTH, days: { [FIRST_OF_MARCH]: { duplicatedInstances } } });
+        if (!isReadable) await box.write(MARCH, BROKEN);
+        await startInObsidian(id);
+
+        const { body } = await reset(YESTERDAY);
+
+        const refused = isReadable ? { own: undefined, duplicate: 'ambiguous', unknown: undefined } : { own: undefined, duplicate: 'io_error', unknown: 'io_error' };
+        expect([body.success, body.code]).toEqual([refused[kind] === undefined, refused[kind]]);
+        expect(await timerIds()).toEqual(refused[kind] === undefined ? [] : [id]);
+      });
     });
   });
 

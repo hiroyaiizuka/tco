@@ -136,13 +136,13 @@ export class TaskResetService {
   }
 
   /**
-   * The task's own rows. An id ending in `_base` is the task's own in Obsidian, of whatever day it had open. Another may be a
-   * duplicate's, which an older tco move registered on any day, so every month is read; one tco cannot read may have it.
+   * The task's own rows, by their ids from tco (`<taskId>::<date>`) and Obsidian (`…_<date>_base`), whatever the date: a run moved
+   * since keeps its id. Another may be a duplicate's, registered on any day by an older tco move; an unreadable month may have it.
    */
   private async withoutDuplicates(rows: TaskInstance[], taskId: string, dateKey: string): Promise<TaskInstance[]> {
     const own = rows.filter(row => row.isDuplicate !== true);
-    const unknown = own.filter(({ state, instanceId: id }) =>
-      state !== 'idle' && id !== generateInstanceId(taskId, dateKey) && text(id) !== undefined && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
+    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined &&
+      id !== generateInstanceId(taskId, /\d{4}-\d{2}-\d{2}$/u.exec(id)?.[0] ?? dateKey) && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
     if (unknown.length === 0) return own;
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
