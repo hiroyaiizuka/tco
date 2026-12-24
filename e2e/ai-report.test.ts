@@ -247,7 +247,7 @@ describe('tco ai report（ビルド済み CLI）', () => {
 
   /**
    * The run ledger of the sandbox's vault, where TaskChute writes it once it ships the ledger (PR 403 of taskchute-for-obsidian at
-   * f5be493c): under HOME, named by the SHA-256 of the vault's real path in NFC, one line of JSON.
+   * 30e4959d): under HOME, named by the SHA-256 of the vault's real path in NFC, one line of JSON.
    */
   function writeLedger(runs: Array<Record<string, unknown>>): string {
     const mark = createHash('sha256').update(realpathSync.native(sandbox.vault).normalize('NFC'), 'utf8').digest('hex').slice(0, 24);
