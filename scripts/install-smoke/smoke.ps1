@@ -241,6 +241,28 @@ Check 'a quoted --source-id keeps its quote, # and space' {
   $dry.externalId -ceq 'it''s ISS-12#設計の 下書き'
 }
 
+# skills/tco.md, skills/import.md and docs/commands.md: text that starts with '-' goes after '--', in quotes
+# for tco (PowerShell drops a bare -- on its way to tco.ps1) and bare for tco.cmd. Each check reads the text back.
+Write-Host '== text that starts with -'
+function Same([string]$got, [string]$want) { [string]::Equals($got, $want, [StringComparison]::Ordinal) }
+$dashName = '-1日 締切の確認'
+Check 'tco add takes a name that starts with - after ''--''' {
+  Same (tco add --source tracker --source-id 'ISS-13' --dry-run --json '--' '-1日 締切の確認' | Json).name $dashName
+}
+Check 'tco.cmd add takes it after a bare --' {
+  Same (tco.cmd add --source tracker --source-id 'ISS-13' --dry-run --json -- '-1日 締切の確認' | Json).name $dashName
+}
+Check 'tco comment takes a text that starts with - after ''--''' {
+  tco start $pipeId --json | Out-Null
+  $said = tco comment --json '--' $pipeId '- 半分まで' | Json
+  $said.success -and (Same $said.taskId $pipeId) -and (Same $said.comment.text '- 半分まで')
+}
+# The vault has no such project: the answer has to name it as it was typed.
+Check 'tco project show takes a project that starts with - after ''--''' {
+  $none = tco project show --json '--' '-1日 プロジェクト' | Json
+  $none.code -ceq 'not_found' -and $none.error.StartsWith('Project not found: "-1日 プロジェクト"', [StringComparison]::Ordinal)
+}
+
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {
   Write-Host "$($script:failures) check(s) failed"
