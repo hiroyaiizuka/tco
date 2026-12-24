@@ -60,6 +60,7 @@ if ($nodeHome -ne $homeDir) {
 $env:PATH = "$prefix;$env:PATH"
 # PowerShell reads what tco prints in the console's encoding; tco prints UTF-8.
 $consoleEncoding = [Console]::OutputEncoding
+$consoleInput = [Console]::InputEncoding
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 Write-Host "== PowerShell $($PSVersionTable.PSVersion) ($($PSVersionTable.PSEdition)), console output encoding $($consoleEncoding.WebName)"
@@ -164,6 +165,110 @@ Check 'tco edit writes a CRLF note' {
 Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
 Check 'tco list --json through a pipe holds all 30 of the long list' { @((tco list --json | Json).tasks | Where-Object { $_.name.StartsWith('長い一覧 ') }).Count -eq 30 }
+
+# LEV-636, measuring only: what reaches tco's stdin, and then the note, when Japanese text is piped to it.
+Write-Host '== Japanese text through a pipe (reported, not checked)'
+function Show([string]$text) {
+  -join ($text.ToCharArray() | ForEach-Object {
+    $code = [int]$_
+    if ($code -eq 13) { '\r' } elseif ($code -eq 10) { '\n' } elseif ($code -lt 32 -or $code -gt 126) { '\u{0:x4}' -f $code } else { $_ }
+  })
+}
+function Describe($encoding) { "$($encoding.WebName) (preamble $($encoding.GetPreamble().Length))" }
+Write-Host "this process: `$OutputEncoding $(Describe $OutputEncoding), [Console]::InputEncoding $(Describe $consoleInput), [Console]::OutputEncoding $(Describe $consoleEncoding), [Text.Encoding]::Default $(Describe ([Text.Encoding]::Default))"
+$shellExe = (Get-Process -Id $PID).Path
+& $shellExe -NoProfile -Command '''a new window: $OutputEncoding '' + $OutputEncoding.WebName + '', in '' + [Console]::InputEncoding.WebName + '', out '' + [Console]::OutputEncoding.WebName'
+$stdinHex = Join-Path $root 'stdin-hex.js'
+[IO.File]::WriteAllText($stdinHex, "const c = []; process.stdin.on('data', d => c.push(d)).on('end', () => console.log(Buffer.concat(c).toString('hex')));")
+$pipeName = 'pipe target'
+$pipeId = (tco add $pipeName --json | Json).taskId
+$pipeNote = Join-Path $tasks "$pipeName.md"
+function NoteBody { ((Utf8 $pipeNote) -split '(?m)^---\r?\n', 3)[2] }
+function Report([string]$label, [scriptblock]$edit) {
+  tco edit $pipeId --body 'before' --json | Out-Null
+  $global:LASTEXITCODE = $null
+  $said = (& $edit 2>&1 | Out-String) -replace '\s+', ' '
+  $exit = $LASTEXITCODE
+  $why = if ($exit -ne 0) { " said $(Show $said)" } else { '' }
+  Write-Host "  $label -> exit $exit, body [$(Show (NoteBody))]$why"
+}
+$one = '日本語の本文'
+$two = '一行目', '二行目'
+$withLf = "一行目`n二行目"
+Write-Host "  expected: [$(Show $one)], [$(Show ($two -join '|'))]"
+$utf8 = [Text.Encoding]::UTF8
+$noBom = New-Object Text.UTF8Encoding $false
+# PowerShell 7 knows code page 932 on its own too; the console check above has already used it.
+$shiftJis = [Text.Encoding]::GetEncoding(932)
+$defaultOut = $OutputEncoding
+$settings = @(
+  @{ name = 'nothing typed'; out = $defaultOut; conIn = $consoleInput; conOut = $consoleEncoding },
+  @{ name = 'nothing typed, console 932'; out = $defaultOut; conIn = $shiftJis; conOut = $shiftJis },
+  @{ name = 'only [Console]::OutputEncoding = UTF8'; out = $defaultOut; conIn = $consoleInput; conOut = $utf8 },
+  @{ name = 'only $OutputEncoding = UTF8'; out = $utf8; conIn = $consoleInput; conOut = $consoleEncoding },
+  @{ name = 'only $OutputEncoding = UTF8, console 932'; out = $utf8; conIn = $shiftJis; conOut = $shiftJis },
+  @{ name = '$OutputEncoding = [Console]::OutputEncoding = UTF8, console input 932'; out = $utf8; conIn = $shiftJis; conOut = $utf8 },
+  @{ name = '$OutputEncoding = UTF8, console 65001 both'; out = $utf8; conIn = $utf8; conOut = $utf8 },
+  @{ name = '$OutputEncoding = UTF8 without BOM, console 65001 both'; out = $noBom; conIn = $utf8; conOut = $utf8 }
+)
+foreach ($setting in $settings) {
+  try {
+    [Console]::InputEncoding = $setting.conIn
+    [Console]::OutputEncoding = $setting.conOut
+    $OutputEncoding = $setting.out
+    Write-Host "-- $($setting.name): `$OutputEncoding $(Describe $OutputEncoding), in $(Describe ([Console]::InputEncoding)), out $(Describe ([Console]::OutputEncoding))"
+    Write-Host "  bytes, one string: $($one | node $stdinHex)"
+    Write-Host "  bytes, two lines: $($two | node $stdinHex)"
+    Report 'one string | tco' { $one | tco edit $pipeId --body-file - --json }
+    Report 'one string | tco.cmd' { $one | tco.cmd edit $pipeId --body-file - --json }
+    Report 'two lines | tco' { $two | tco edit $pipeId --body-file - --json }
+    Report 'one string with LF inside | tco' { $withLf | tco edit $pipeId --body-file - --json }
+  } catch { Write-Host "  could not run: $_" }
+}
+$OutputEncoding = $defaultOut
+[Console]::InputEncoding = $consoleInput
+[Console]::OutputEncoding = $utf8
+
+Write-Host '-- a file, then --body-file <path>, nothing typed'
+$file = Join-Path $root 'body.md'
+$writers = [ordered]@{
+  'Out-File' = { $two | Out-File $file }
+  '>' = { $two > $file }
+  'Set-Content' = { $two | Set-Content $file }
+  'Out-File -Encoding UTF8' = { $two | Out-File -Encoding UTF8 $file }
+  'Set-Content -Encoding UTF8' = { $two | Set-Content -Encoding UTF8 $file }
+  'Shift_JIS bytes, as Set-Content would write them on a Japanese Windows' = { [IO.File]::WriteAllText($file, ($two -join "`r`n"), $shiftJis) }
+  'UTF-8 without a BOM, as an editor saves it' = { [IO.File]::WriteAllText($file, ($two -join "`r`n"), $noBom) }
+}
+foreach ($writer in $writers.Keys) {
+  & $writers[$writer]
+  Report $writer { tco edit $pipeId --body-file $file --json }
+}
+Write-Host '-- that last file through Get-Content and a pipe'
+$OutputEncoding = $utf8
+Report 'Get-Content | tco, $OutputEncoding = UTF8' { Get-Content $file | tco edit $pipeId --body-file - --json }
+Report 'Get-Content -Encoding UTF8 | tco, $OutputEncoding = UTF8' { Get-Content -Encoding UTF8 $file | tco edit $pipeId --body-file - --json }
+$OutputEncoding = $defaultOut
+Report 'Get-Content -Encoding UTF8 | tco, nothing typed' { Get-Content -Encoding UTF8 $file | tco edit $pipeId --body-file - --json }
+
+Write-Host '-- the vault path tco init asks for, through a pipe'
+$said = ($vault | tco init --json 2>&1 | Out-String) -replace '\s+', ' '
+Write-Host "  nothing typed -> exit $LASTEXITCODE, said $(Show $said)"
+Write-Host "  ~/.tcorc: $(Show (Utf8 (Join-Path $homeDir '.tcorc')))"
+tco init $vault --json | Out-Null
+
+Write-Host '-- the quoting skills/import.md describes for PowerShell'
+$today = (Get-Date).ToString('yyyy-MM-dd')
+foreach ($command in 'tco', 'tco.cmd') {
+  $dry = & $command add 'ISS-12 設計''の下書き' --date $today --source tracker --source-id 'it''s ISS-12#設計の 下書き' --dry-run --json | Json
+  Write-Host "  $command, quote and # -> id intact $($dry.externalId -ceq 'it''s ISS-12#設計の 下書き'), name intact $($dry.name -ceq 'ISS-12 設計''の下書き')"
+}
+$said = (tco add --date $today --source tracker --source-id 'dash' --dry-run --json -- '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
+Write-Host "  tco -- -> exit $LASTEXITCODE, said $(Show $said)"
+$said = (tco.cmd add --date $today --source tracker --source-id 'dash' --dry-run --json -- '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
+Write-Host "  tco.cmd -- -> exit $LASTEXITCODE, said $(Show $said)"
+$said = (tco add --date $today --source tracker --source-id 'dash' --dry-run --json '--' '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
+Write-Host "  tco '--' -> exit $LASTEXITCODE, said $(Show $said)"
 
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {
