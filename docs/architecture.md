@@ -92,6 +92,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-25 名前を変えたノートの複製は、`originalPath` に何も無ければ、`taskId` が同じノートを当てる（LEV-714。`restoreDuplicatedInstances`）。前は空の設定で行を作ったので、AI タスクの複製が `tco start --instance` で断られず、タイマーだけ始まった。同じ `taskId` のノートが 2 枚あれば、どちらか決められないので当てない（この時は、前と同じく AI タスクと分からない）。
 - 2026-12-24 `tco delete` の一時削除は、消す行を全部、行の ID で名指す（LEV-711）。前は `<taskId>::<日付>` の印を 1 件だけ書いていた。プラグインは一時削除の印を `instanceId` の一致だけで照らす（`DayStateStoreService.isDeleted`）ので、画面では 1 回限りのタスクの行がいつも残り、▶ で始めた行は `tco list` にも残った。
   - 印を書く ID（`TaskMutationService.ownRowIds`）：tco の `<taskId>::<日付>`、プラグインの未着手の行の `<パス>_<日付>_base`（▶ で始めた実行も同じ ID）、その日の実行の `instanceId`。複製の ID は、全部の月の `duplicatedInstances` を見て除く（`tco move` が複製を別の日へ移すため）。
   - `instanceId` の無い実行は、プラグインが読むたびに別の ID を付けるので、印では消せない。どのタスクの物か決められない実行も、名指すと別のタスクの行を消しうる。1 回限りのタスクでは、どちらも何も書かずに断る。ルーチンは、path の `hiddenRoutines` で消えるので断らない。ただし、ノートの名前を変えたルーチンの、前の名前の記録は、path では消えないので断る。

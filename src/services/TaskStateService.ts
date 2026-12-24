@@ -251,7 +251,9 @@ export function restoreDuplicatedInstances(
     }
 
     const isTaken = isAnothersPlace(originalPath, entry.originalTaskId, tasks);
-    const file = tasks.find(task => (isTaken ? task.taskId === entry.originalTaskId : task.filePath === originalPath));
+    const ofTask = tasks.filter(task => !!entry.originalTaskId && task.taskId === entry.originalTaskId);
+    // With no note at its place, it is of the one with its taskId, renamed since. Of two, either may be the one.
+    const file = isTaken ? ofTask[0] : tasks.find(task => task.filePath === originalPath) ?? (ofTask.length === 1 ? ofTask[0] : undefined);
     const base: TaskData = file
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };
