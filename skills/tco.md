@@ -211,7 +211,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco move <taskId> --date <日付>` | 別の日・別の時間帯（`--slot`）へ動かす |
 | `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし（`--action-url` / `--action-ai` は `task_actions` を丸ごと置換）、`--no-time` `--no-estimate` `--no-project` `--no-goal` `--no-parent` `--no-action` は消し、`--no-ai` は AI の設定を外す。ルーチンでは全部の日が変わる（下） |
 | `tco routinize <taskId>` | ルーチンの設定を書き換える |
-| `tco remind <taskId> --clear` | リマインダーを外す |
+| `tco remind <taskId> --clear` | リマインダーを外す。ルーチンでは全部の日が変わる（下） |
 | `tco ai start <taskId>` | 起動中の Obsidian で AI タスクを今すぐ始める（外部 AI CLI が動き、課金・副作用が起きうる） |
 | `tco ai stop <taskId>` | 実行中の AI タスクを止める（`--run <runId>` で実行指定、`--timer` でタイマーも停止） |
 | `tco ai close` | 終了した AI タスクのタブを閉じる（`--run <runId>` / `--scope` で範囲指定） |
@@ -224,7 +224,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 
 打つ前に、同じコマンドに `--dry-run --json` を付けて打ち、`plannedWrites` を本人に見せます。OK をもらってから、`--dry-run` を外して打ちます。
 
-`tco edit` は、何を直す時も、先にそのタスクの `isRoutine`（`tco list`・`tco show` に出ます）を見ます。`true`（ルーチン）なら打たずに、その日だけでなく全部の日の名前・時刻・見積もりなどが変わると本人に伝え、本人がそれでよいとはっきり言った時だけ、`--dry-run` から進めます（`--dry-run` の答えには、全部の日が変わるとは出ません）。OK の後、本番の直前にも `tco show <taskId> --json` で見直し、ルーチンに変わっていれば打たずに本人に見せます。
+`tco edit` と `tco remind`（`--time` も）は、何を直す時も、先にそのタスクの `isRoutine`（`tco list`・`tco show` に出ます）を見ます。`true`（ルーチン）なら打たずに、その日だけでなく全部の日の名前・時刻・見積もり・リマインダーなどが変わると本人に伝え、本人がそれでよいとはっきり言った時だけ、`--dry-run` から進めます（`--dry-run` の答えには、全部の日が変わるとは出ません）。OK の後、本番の直前にも `tco show <taskId> --json` で見直し、ルーチンに変わっていれば打たずに本人に見せます。
 
 ```sh
 tco delete tc-task-xxx --dry-run --json
@@ -406,7 +406,7 @@ tco comment --json -- <taskId> '- 半分まで'
 | `tco delete <taskId>` | その日から外す（`--permanent` でノートごと） | ○ |
 | `tco restore <taskId>` | その日の一時削除を戻す（`--date`） | ○ |
 | `tco routinize <taskId>` | ルーチンにする（`--type` `--interval` `--weekday` など） | ○ |
-| `tco remind <taskId>` | リマインダーを付ける・外す（`--time` / `--clear`） | ○ |
+| `tco remind <taskId>` | リマインダーを付ける・外す。ルーチンでは全部の日が変わる（4 章）（`--time` / `--clear`） | ○ |
 | `tco duplicate <taskId>` | その日にもう 1 回やる件を足す（`--date` `--time` `--slot`） | ○ |
 | `tco start <taskId>` | 始める（`--date` `--instance` `--timer-only`） | ○ |
 | `tco stop <taskId>` | 止める（`--comment` `--focus` `--energy`） | ○ |
