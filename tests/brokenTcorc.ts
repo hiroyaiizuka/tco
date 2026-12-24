@@ -9,22 +9,25 @@ type TcorcCase = [name: string, content: string | Buffer];
 
 /** ~/.tcorc files that are not a JSON object, by what `tco init` does with them (LEV-646). */
 
-/** One deviceId as tco writes it, once, as an item: carried over. */
+/** One deviceId as tco writes it, once, and nothing beside it but a vaultPath and braces, commas and blanks: carried over. */
 export const KEPT: TcorcCase[] = [
   ['a comma missing', `{"vaultPath": "/v" ${ITEM}}`],
   ['a comma too many', `{"vaultPath": "/v", ${ITEM},}`],
   ['cut short after the id', `{"vaultPath": "/v", ${ITEM}`],
   ['no brace at its head', `"vaultPath": "/v", ${ITEM}}`],
-  ['a quote missing in vaultPath', `{"vaultPath": "/v, ${ITEM}}`],
+  ['the two items the other way round', `{${ITEM} "vaultPath": "/v"}`],
+  ['cut short in the vaultPath after the id', `{${ITEM}, "vaultPath": "/v`],
+  ['a quote missing in vaultPath, on a line of its own', `{\n  "vaultPath": "/v,\n  ${ITEM}\n}`],
+  ['the same with Windows newlines', `{\r\n  "vaultPath": "/v,\r\n  ${ITEM}\r\n}\r\n`],
+  ['a vaultPath that itself has the words', `{"vaultPath": "/tc-dev-tco-notes/deviceId" ${ITEM}}`],
+  ['no vaultPath', `{${ITEM}`],
   ['a Windows path with bare backslashes', `{"vaultPath": "C:\\Users\\me\\", ${ITEM}}`],
   ['a brace in vaultPath', `{"vaultPath": "/a{b{c" ${ITEM}}`],
   ['a BOM and a comma missing', `\uFEFF{"vaultPath": "/v" ${ITEM}}`],
-  ['NULs after the id', `{"vaultPath": "/v", ${ITEM}\0\0\0\0`],
   ['a path that is not UTF-8', Buffer.concat([Buffer.from('{"vaultPath": "/'), Buffer.from([0x83, 0x65]), Buffer.from(`" ${ITEM}}`)])],
-  ['an array around the object', `[{"vaultPath": "/v", ${ITEM}}]`],
 ];
 
-/** A deviceId is named, but not as one whole item of tco's: nothing is written. */
+/** A deviceId is named, but not as one whole item of tco's, or beside text tco does not write: nothing is written. */
 export const UNCLEAR: TcorcCase[] = [
   ['the id cut short', `{"vaultPath": "/v", "deviceId": "${ISSUED_ID.slice(0, -6)}`],
   ['the id cut short and closed', `{"vaultPath": "/v" "deviceId": "${ISSUED_ID.slice(0, -6)}"}`],
@@ -39,6 +42,18 @@ export const UNCLEAR: TcorcCase[] = [
   ['the same id twice', `{${ITEM} "vaultPath": "/v" ${ITEM}}`],
   ['two ids', `{${ITEM} "vaultPath": "/v" "deviceId": "${OTHER_ID}"}`],
   ['an id in another object', `{"backup": {${ITEM}}, "vaultPath": "/v"`],
+  ['an id in another object, with no brace at the head', `"vaultPath": "/v", "backup": {${ITEM}}}`],
+  ['an id in another object, after the outer one is closed', `{"vaultPath": "/v"}, "backup": {${ITEM}}}`],
+  ['an id in a second object with no name', `{"vaultPath": "/v"} {${ITEM}}`],
+  ['an id in an array', `{"vaultPath": "/v", "old": [${ITEM}]`],
+  ['an array around the object', `[{"vaultPath": "/v", ${ITEM}}]`],
+  ['an id in a line comment', `{\n  "vaultPath": "/v"\n  // ${ITEM}\n}`],
+  ['an id in a block comment', `{\n  "vaultPath": "/v"\n  /* ${ITEM} */\n}`],
+  ['an id on one side of a git conflict', `{\n<<<<<<< HEAD\n  "vaultPath": "/v"\n=======\n  "vaultPath": "/w",\n  ${ITEM}\n>>>>>>> other\n}`],
+  ['an item tco does not write', `{"vaultPath": "/v", "other": 1 ${ITEM}}`],
+  ['two vaultPaths', `{"vaultPath": "/v" "vaultPath": "/w" ${ITEM}}`],
+  ['a quote missing in vaultPath, on the line of the id', `{"vaultPath": "/v, ${ITEM}}`],
+  ['NULs after the id', `{"vaultPath": "/v", ${ITEM}\0\0\0\0`],
   ['a JSON string that holds the item', JSON.stringify(`{${ITEM}}`)],
   ['an array of the key and the id', JSON.stringify(['deviceId', ISSUED_ID])],
 ];

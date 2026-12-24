@@ -1,8 +1,9 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { writeFile } from 'node:fs/promises';
+import { chmod, writeFile } from 'node:fs/promises';
 import { ConfigService } from '../../src/services/ConfigService';
 import { VaultService } from '../../src/services/VaultService';
+import { itWithPosixPermissions } from '../permissions';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 
 const DAILY = 'tc-task-daily-001';
@@ -148,25 +149,30 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
 
   describe('when the last line that is not blank is broken, whatever ends it (LEV-646)', () => {
     it.each([
-      ['cut short, with a newline', (): string => `${cutLine}\n`],
-      ['cut short, with a newline and blank lines', (): string => `${cutLine}\r\n\n  \n`],
-      ['not JSON', (): string => '<<<<<<< conflict\n'],
-      ['NULs', (): string => '\0'.repeat(40)],
-      ['NULs, with a newline', (): string => `${'\0'.repeat(40)}\n`],
-    ])('stops tco list, and reads again once that one line is deleted, as docs/commands.md says: %s', async (_name, broken) => {
-      await box.write(INBOX, whole + broken());
+      ['cut short, with a newline', (): string => `${whole}${cutLine}\n`],
+      ['cut short, with a newline and blank lines', (): string => `${whole}${cutLine}\r\n\n  \n`],
+      ['cut short after its inner brace', (): string => `${whole}${whole.trimEnd().slice(0, -1)}\n`],
+      ['not JSON', (): string => `${whole}<<<<<<< conflict\n`],
+      ['NULs', (): string => whole + '\0'.repeat(40)],
+      ['NULs, with a newline', (): string => `${whole}${'\0'.repeat(40)}\n`],
+      ['whole, with NULs after it', (): string => whole.trimEnd() + '\0'.repeat(40)],
+      ['whole, with NULs and a newline after it', (): string => `${whole.trimEnd()}${'\0'.repeat(40)}\n`],
+    ])('stops tco list, and reads the run again once fixed as docs/commands.md says: %s', async (_name, broken) => {
+      await box.write(INBOX, broken());
 
       expect(await list(DAY)).toEqual(failed(expect.stringContaining(`${INBOX} (the last line is cut short or broken: `) as unknown as string));
 
       const lines = (await box.readText(INBOX)).split(/\r?\n/).filter(line => line.trim() !== '');
-      await box.write(INBOX, `${lines.slice(0, -1).join('\n')}\n`);
+      // What follows a last line that ends in `}}` goes; any other last line goes as a whole.
+      const readable = lines.pop()?.match(/^(\{.*\}\})\0+$/)?.[1];
+      await box.write(INBOX, `${[...lines, ...(readable ? [readable] : [])].join('\n')}\n`);
       expect(rows((await list(DAY)).body.tasks)).toContainEqual([DAILY, 'done']);
     });
   });
 
   describe('when ~/.tcorc does not say which inbox is tco\'s', () => {
     const tcorc = (): string => join(box.home, '.tcorc');
-    const keepIt = 'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
+    const keepIt = 'It may hold the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
       'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
 
     it('stops tco list, today and start instead of showing the run as not done, and writes nothing', async () => {
@@ -186,6 +192,17 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       expect(await list(DAY)).toEqual(failed(
         `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64). ${keepIt})`,
       ));
+    });
+
+    itWithPosixPermissions('stops tco list and today when tco may not enter the home folder, instead of passing over the inbox', async () => {
+      await chmod(box.home, 0o000);
+      try {
+        const error = expect.stringMatching(/^Execution log inbox cannot be read: .*\.tcorc cannot be read \(EACCES/) as unknown as string;
+        expect(await list(DAY)).toEqual(failed(error));
+        expect(await box.today(NOW)).toEqual(failed(error));
+      } finally {
+        await chmod(box.home, 0o700);
+      }
     });
 
     it('reads ~/.tcorc again when it was caught while tco wrote it over', async () => {

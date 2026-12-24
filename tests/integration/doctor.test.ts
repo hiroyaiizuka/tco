@@ -9,7 +9,7 @@ import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version;
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
-const KEEP_TCORC = 'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
+const KEEP_TCORC = 'It may hold the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
   'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
 
 interface Check {

@@ -74,6 +74,24 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
     expect(stateOfTask()).toBe('done');
   });
 
+  it('does not take the deviceId of another computer from a comment, a git conflict or another item', () => {
+    const other = '"deviceId": "tc-dev-tco-99999999-8888-4777-a666-555555555555"';
+    const vaultItem = `"vaultPath": ${JSON.stringify(box.vault)}`;
+    for (const text of [
+      `{\n  // ${other}\n  ${vaultItem}\n}`,
+      `{\n<<<<<<< HEAD\n  ${vaultItem}\n=======\n  ${vaultItem},\n  ${other}\n>>>>>>> other\n}`,
+      `{${vaultItem}}, "backup": {${other}}}`,
+      `${vaultItem}, "backup": {${other}}}`,
+    ]) {
+      writeFileSync(rc(), text);
+
+      expect(json('init', box.vault)).toMatchObject({
+        status: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId}.`) },
+      });
+      expect(readFileSync(rc(), 'utf8')).toBe(text);
+    }
+  });
+
   it('writes an empty ~/.tcorc anew, and names the inbox on stderr so that it can be put back', () => {
     writeFileSync(rc(), '');
 
