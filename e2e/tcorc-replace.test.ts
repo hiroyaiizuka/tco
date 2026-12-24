@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { writeFile } = fsp;
 fsp.writeFile = async (file, data, options) => {
-  if (path.dirname(String(file)) !== path.resolve(process.env.HOME)) return writeFile(file, data, options);
+  if (fs.realpathSync(path.dirname(String(file))) !== fs.realpathSync(process.env.HOME)) return writeFile(file, data, options);
   fs.writeFileSync(file, String(data).slice(0, String(data).length / 2), { flag: (options && options.flag) || 'w' });
   process.kill(process.pid, 'SIGKILL');
   await new Promise(() => {});

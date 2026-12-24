@@ -1,5 +1,5 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { existsSync, statSync } from 'node:fs';
+import { access, chmod, chown, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
+import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
@@ -13,7 +13,7 @@ import { isObject } from '../utils/object.js';
 import { isUtf8 } from '../utils/utf8.js';
 import { PathService } from './PathService.js';
 import { SETTINGS_PATH, SettingsService } from './SettingsService.js';
-import { VaultService } from './VaultService.js';
+import { tempPathFor, VaultService } from './VaultService.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
@@ -55,6 +55,9 @@ const VAULT_ITEM_RE = /"vaultPath"\s*:\s*"(?:[^"\r\n]*"|[^"\r\n{[]*(?=[\r\n]|$))
 /** How long another tco may take to fill the ~/.tcorc it writes over, which reads as empty until then. */
 const REREAD_DELAY_MS = 300;
 const MAX_READS = 3;
+
+/** The errors after which ~/.tcorc is written in place: it is not there yet, or tco may not put another file in its place. */
+const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY'];
 
 const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
 
@@ -240,7 +243,34 @@ export class ConfigService {
       return;
     }
     await mkdir(dirname(this.configPath), { recursive: true });
-    await writeFile(this.configPath, content, 'utf-8');
+    // In place is how it was always written, so tco may write just where it could, and canWriteInPlace above says where.
+    if (!(await this.replaceWith(content))) await writeFile(this.configPath, content, 'utf-8');
+  }
+
+  /**
+   * Writes a temp file beside ~/.tcorc (beside its target when it is a link), then renames it over it, so that a tco killed
+   * midway or a full disk leaves the old one whole. False when that cannot be done or would change what the file is: its
+   * owner, or its other names (hard links). Any other error is thrown: writing in place would empty the file first.
+   */
+  private async replaceWith(content: string): Promise<boolean> {
+    let tmpPath: string | undefined;
+    try {
+      const target = realpathSync(this.configPath);
+      await access(target, constants.W_OK);
+      const existing = await stat(target);
+      if (!existing.isFile() || existing.nlink > 1) return false;
+      const mode = existing.mode & 0o7777;
+      tmpPath = tempPathFor(target);
+      await writeFile(tmpPath, content, { encoding: 'utf-8', flag: 'wx', mode });
+      await chown(tmpPath, existing.uid, existing.gid);
+      await chmod(tmpPath, mode);
+      await rename(tmpPath, target);
+      return true;
+    } catch (err) {
+      if (tmpPath) await unlink(tmpPath).catch(() => undefined);
+      if (WRITE_IN_PLACE.includes((err as NodeJS.ErrnoException).code ?? '')) return false;
+      throw err;
+    }
   }
 
   /**
