@@ -52,7 +52,7 @@ export function changedOnDisk(vaultRelativePath: string, expected: VaultFileSnap
 }
 
 /** A hidden sibling of `absPath` for writing it whole before it takes the target's place. */
-export function tempPathFor(absPath: string): string {
+function tempPathFor(absPath: string): string {
   return join(dirname(absPath), `.${basename(absPath)}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`);
 }
 
