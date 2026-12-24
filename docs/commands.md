@@ -1391,4 +1391,4 @@ YourVault/
 │       └── ...
 ```
 
-`deviceId` は初めての `tco stop` のときに `tc-dev-tco-<uuid>` を作って `~/.tcorc` に保存します。
+`deviceId` は、初めて inbox に書くとき（`tco stop` か、終えた実行の `tco review`・`tco reset`）に `tc-dev-tco-<uuid>` を作って `~/.tcorc` に保存します。`tco start` と `tco comment`、計測中の `tco reset` では作りません。

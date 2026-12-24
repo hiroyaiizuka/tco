@@ -99,7 +99,7 @@ describe('tco doctor', () => {
         {
           id: 'device-id',
           ok: true,
-          message: `No deviceId in ${join(sandbox.home, '.tcorc')} yet; the first start/stop/comment/reset creates one`,
+          message: `No deviceId in ${join(sandbox.home, '.tcorc')} yet; the first stop, or review or reset of a finished run, creates one`,
         },
         { id: 'readonly', ok: true, message: 'TCO_READONLY is not set: write commands write' },
         {
