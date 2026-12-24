@@ -133,7 +133,8 @@ export class CommentService {
     const recordedAt = recordedAfter(typeof target.recordedAt === 'string' ? target.recordedAt : undefined, now);
     const deviceId = await this.configService.getOrCreateDeviceId();
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
-    await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
+    await this.dayStateService.touchMonth(dateKey.slice(0, 7), now).catch((err: unknown) => this.projectNoteSyncService.failAfterSaving(err,
+      `The review is saved in the execution log: do not run the command again. With --comment, the task's project note, if any, is as it was: change it by hand; "tco log ${dateKey} --json" shows the review.`));
 
     let warnings: ProjectNoteSyncWarning[] = [];
     if (review.executionComment !== undefined) {

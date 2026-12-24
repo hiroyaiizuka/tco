@@ -24,6 +24,8 @@ export interface SplitLogSectionResult {
 export interface LogMutationResult {
   body: string;
   changed: boolean;
+  /** Left as it was though it does not have the comment, which is the one from before. */
+  absent?: true;
 }
 
 export interface LogBodyOptions {
@@ -629,11 +631,23 @@ export function setExecutionCommentEntry(
     return { body: logBody, changed: false };
   }
 
+  const parsed = parseLogBody(logBody);
   if (previousCandidates.some(previousLines => entriesMatch(previousLines, nextLines))) {
-    return { body: logBody, changed: false };
+    // Right under any task of the day, for the task may have had another title when the comment was copied; whatever
+    // the indents; and with lines of the user's own below it. tco adds its tasks with its own indents to any day.
+    const there = parsed.blocks.some(({ date, text }) => {
+      const lines = text.split('\n').filter(line => line.trim().length > 0).map(normalizeSubLine);
+      const indents = lines.map(line => line.search(/\S/));
+      const parent = (at: number): number => indents.slice(0, at).reduce((last, indent, index) => indent < indents[at] ? index : last, -1);
+      const isUnderTask = (at: number, task = parent(at)): boolean => indents[task] > 0 &&
+        (indents[parent(task)] === 0 || (isTaskLine(lines[task]) && isCommentLine(lines[at])));
+      return date === dateString && previousCandidates.some(entry => lines.some((_line, start) =>
+        entry.every((line, index) => lines[start + index]?.trim() === line.trim() && (index === 0 || indents[start + index] > indents[start])) &&
+        isUnderTask(start)));
+    });
+    return { body: logBody, changed: false, ...(there ? {} : { absent: true }) };
   }
 
-  const parsed = parseLogBody(logBody);
   const block = parsed.blocks.find(candidate => candidate.date === dateString);
   if (block) {
     for (const previousLines of previousCandidates) {

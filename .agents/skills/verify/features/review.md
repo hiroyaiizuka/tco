@@ -57,4 +57,4 @@ tco list 2026-03-10
 
 ## Gotchas
 
-`review` は終えた実行にだけ残せる。計測中は `not_found`（計測中のメモは `comment <taskId> <文>`）。`--instance` を省くと、その日に最後に終えた実行に付く。前の回に付ける時は要る。日付をまたいだ実行は始めた日の記録なので、`--date` は始めた日にする。渡さなかった項目は前の値のまま。日全体へのコメントは `log` に出ず、`list <日>` の `dayComments` で読む。集中度と元気度は、`log` では `--json` の時だけ出る。
+`review` は終えた実行にだけ残せる。計測中は `not_found`（計測中のメモは `comment <taskId> <文>`）。`--instance` を省くと、その日に最後に終えた実行に付く。前の回に付ける時は要る。日付をまたいだ実行は始めた日の記録なので、`--date` は始めた日にする。渡さなかった項目は前の値のまま。日全体へのコメントは `log` に出ず、`list <日>` の `dayComments` で読む。集中度と元気度は、`log` では `--json` の時だけ出る。プロジェクトのノートに書き写せなかった時は exit 1 で、感想は保存済みと文に出る。同じ感想で打ち直すと exit 0 だが、ノートは直らず、`warnings` に `comment-not-in-project-note` が出る（`e2e/project-note-log-denied.test.ts` で見る）。

@@ -54,9 +54,9 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 
 ### 05 停止の再試行
 
-- `src/services/TaskExecutionService.ts:260–309` の upsert → `ProjectNoteSyncService.ts:130–172` の転記 → `RunningTaskService.ts:113–165` の削除 → 印の片付け。転記は `stopCommentReceipt.ts:56–94` が、置換の直前に印を用意し（pending）、置換の後で確定する（done）。再試行は印があれば転記しない。比較直前に内容の末尾に空白を足し、実際の比較を10回競合させる。転記前の I/O 失敗と、転記後の印の確定失敗（unconfirmed）だけは例外を注入する。
+- `src/services/TaskExecutionService.ts:260–320` の upsert → `ProjectNoteSyncService.ts:162–190` の転記 → `RunningTaskService.ts:113–165` の削除 → 印の片付け。転記は `stopCommentReceipt.ts:63–101` が、置換の直前に印を用意し（pending）、置換の後で確定する（done）。再試行は印があれば転記しない。比較直前に内容の末尾に空白を足し、実際の比較を10回競合させる。転記前の I/O 失敗と、転記後の印の確定失敗（unconfirmed）だけは例外を注入する。
 - `receipt` は Vault に残った印のファイルを読んだ値。初回の失敗直後は before・blocked が none、unconfirmed が pending、after・edit が done で、再試行後は全経路で none。
-- 初回の `first.error` を対象版の文面と照合し、報告内容を `report`、実際の保存を `partial` に残す。before の「cannot copy」は保存範囲を報告していない。unconfirmed の「cannot confirm」も同じ。blocked はログ保存済み・計測未削除・転記なし、after と edit はログ保存済み・計測未削除を報告する。`unreported` は未報告を表す。文面変更時は推測せず、表示と保存の対応を再確認する。
+- 初回の `first.error` を対象版の文面と照合し、報告内容を `report`、実際の保存を `partial` に残す。before の「cannot copy」と unconfirmed の「cannot confirm」は、その後ろに、ログ保存済み・計測未削除と、打ち直すコマンドを報告する（LEV-560）。ノートに書けたかは、どちらも報告していない。blocked はログ保存済み・計測未削除・転記なし、after と edit はログ保存済み・計測未削除を報告する。`unreported` は未報告を表す。文面変更時は推測せず、表示と保存の対応を再確認する。
 - unfixed の反例は転記成功 → タイマー競合 → 他の計測開始 → 再試行（#84 で直した不具合）。印を残さないため、inbox の2行が同じ instanceId に集約されても、ノートに同じ文が2件残る。ExecutionLogService.loadExecutionsForDate で読み直す。fault は転記を飛ばす。
 - 範囲外：AI 停止、別端末での集約、確定失敗の後の手編集（競合で止まる）、強制終了、別の計測の同文、印の消失。印の区別は `tests/integration/stop-project-retry.test.ts` が持つ。印を pending で用意した後、ノートを置き換える前にノートが変わり、印を片付けて転記をやり直す経路も、モデルと再生に無い。
 
