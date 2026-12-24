@@ -6,6 +6,7 @@ import {
   AI_REQUESTS_FOLDER,
   mapPluginFailureToError,
   parseAiRequestResponse,
+  runReplacedDetails,
   type AiRequestResponse,
   type AiRequestRunInfo,
   type RunTimerTarget,
@@ -75,12 +76,7 @@ function cliHasEnded(run: AiRequestRunInfo): boolean {
 }
 
 function replaced(response: AiRequestResponse, expectedRunId: string, message: string): TcoError {
-  return new TcoError('conflict', message, {
-    details: {
-      reason: 'run_replaced', expectedRunId, requestId: response.requestId,
-      runs: response.runs, timers: response.timers ?? [],
-    },
-  });
+  return new TcoError('conflict', message, { details: runReplacedDetails(expectedRunId, response) });
 }
 
 export function resolveRunTimer(
@@ -144,8 +140,8 @@ type CliEndedConflict = 'newer' | 'otherRun' | 'unreadableEnd' | 'unreadableStar
 
 function cliEndedMessage(kind: CliEndedConflict, taskId: string, cliEndedAt: string): string {
   return {
-    newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${taskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
-    otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${taskId}), so nothing was stopped. Try again after the other run ends.`,
+    newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${taskId}), so nothing was stopped. Stop the older timer in Obsidian.`,
+    otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${taskId}), so nothing was stopped. Stop the timer in Obsidian after the other run ends.`,
     unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${taskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`,
     unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${taskId}) it left, and nothing was stopped. Stop the timer in Obsidian.`,
   }[kind];
@@ -223,7 +219,7 @@ async function waitForResponse(
     }
     if (Date.now() >= deadline) {
       const advice = expectedOp === 'stop-run-timer'
-        ? 'Check the run and timer in Obsidian before trying again. This operation requires TaskChute with stop-run-timer support.'
+        ? 'The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.'
         : `Check that the vault "${vaultName}" is open in Obsidian and TaskChute Plus 3.1.2+ is enabled.`;
       throw new TcoError(
         'io_error',

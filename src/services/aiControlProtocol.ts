@@ -269,8 +269,8 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
     case 'ai_disabled':
     case 'not_desktop':
     case 'ai_unavailable':
-    case 'run_replaced':
     case 'run_active':
+    case 'run_replaced':
     case 'start_failed':
     case 'stop_failed':
     case 'view_unavailable':
@@ -283,7 +283,8 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
 
 function messageForFailure(response: AiRequestResponse): string {
   if (response.op === 'stop-run-timer' && response.reason === 'unknown_op') {
-    return 'Update TaskChute to a version that supports stop-run-timer to stop a specific run and its timer.';
+    return 'Nothing was stopped: stopping one run together with its timer needs TaskChute 3.2.0 or later. ' +
+      'Update TaskChute, or press ■ on the task in Obsidian. Do not retry with the taskId, which can stop a newer run.';
   }
   switch (response.reason) {
     case 'unlicensed':
@@ -297,12 +298,25 @@ function messageForFailure(response: AiRequestResponse): string {
   }
 }
 
+/** The details of a `run_replaced` error, whether tco or the plugin found the replacement. */
+export function runReplacedDetails(expectedRunId: string | undefined, response: AiRequestResponse): Record<string, unknown> {
+  return {
+    reason: 'run_replaced',
+    expectedRunId,
+    requestId: response.requestId,
+    runs: response.runs,
+    timers: response.timers ?? [],
+  };
+}
+
 export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);
+  if (response.reason === 'run_replaced') {
+    return new TcoError(code, messageForFailure(response), { details: runReplacedDetails(expectedRunId, response) });
+  }
   const details: Record<string, unknown> = {
     reason: response.reason ?? 'internal_error',
     requestId: response.requestId,
-    ...(response.reason === 'run_replaced' ? { expectedRunId, timers: response.timers ?? [] } : {}),
     ...(response.candidates ? { candidates: response.candidates } : {}),
     ...(response.runs.length > 0 ? { runs: response.runs } : {}),
   };

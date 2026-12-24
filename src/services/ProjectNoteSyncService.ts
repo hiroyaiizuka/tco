@@ -1,5 +1,6 @@
 import type { FrontmatterService } from './FrontmatterService.js';
 import { TRIES } from './RunningTaskService.js';
+import { StopCommentReceipt, type StoppedTimer } from './stopCommentReceipt.js';
 import { isNoteChanged, NOTE_CHANGED, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import { isProjectInstructionsFrontmatter, resolveTaskProjectPath } from './goalConfig.js';
 import {
@@ -43,6 +44,7 @@ export interface RunningCommentSyncParams {
 }
 
 export interface ExecutionCommentSyncParams {
+  timer?: StoppedTimer;
   taskPath: string;
   frontmatter: Record<string, unknown> | null | undefined;
   dateKey: string;
@@ -136,11 +138,16 @@ export class ProjectNoteSyncService {
     ));
   }
 
+  async clearStopReceipt(timer: StoppedTimer): Promise<void> {
+    await new StopCommentReceipt(this.vault, timer).clear();
+  }
+
   /** Find the note, read it and write what `change` makes of it: all of it again when the note changed in between. */
   private async sync(
-    { taskPath, frontmatter, saved }: RunningCommentSyncParams | ExecutionCommentSyncParams,
+    params: RunningCommentSyncParams | ExecutionCommentSyncParams,
     change: (content: string) => string | null,
   ): Promise<ProjectNoteSyncResult> {
+    const { taskPath, frontmatter, saved } = params;
     for (let left = TRIES; ; left -= 1) {
       const { note, warnings } = await this.resolveProjectNote(taskPath, frontmatter);
       if (!note) return { changed: false, projectPath: null, warnings };
@@ -148,6 +155,11 @@ export class ProjectNoteSyncService {
       const next = change(read.content);
       if (next === null) return { changed: false, projectPath: path, warnings: [] };
       try {
+        if ('timer' in params && params.timer) {
+          const receipt = new StopCommentReceipt(this.vault, params.timer);
+          const changed = await receipt.copy(path, params.nextText, read, next);
+          return { changed, projectPath: path, warnings: [] };
+        }
         if (this.vault.planned) await this.vault.writeFile(path, next);
         else await this.vault.writeFileIfUnchanged(path, next, read);
         return { changed: true, projectPath: path, warnings: [] };

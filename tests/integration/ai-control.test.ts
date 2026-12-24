@@ -529,17 +529,52 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(ops).toEqual(['ai-status', 'stop-run-timer']);
         expect(exitCode).toBe(1);
         expect(body).toMatchObject({
-          success: false, code: 'invalid_argument', reason: 'unknown_op', error: expect.stringMatching(/update.*TaskChute/i),
+          success: false, code: 'invalid_argument', reason: 'unknown_op',
+          error: expect.stringMatching(/^Nothing was stopped: .*TaskChute 3\.2\.0 or later.*Obsidian.*Do not retry with the taskId/),
         });
       });
 
-      it('keeps the plugin conflict and does not retry after replacement', async () => {
+      it('names the timer it saw on a stopping run, and keeps the refusal when that timer is a later one', async () => {
+        const { requests, body, exitCode } = await stopA({ runs: [{ ...a, status: 'stopping' }], timers: [restarted] }, {
+          ok: false, reason: 'run_replaced', message: 'That run or its timer is no longer the one at work.', task, runs: [],
+        });
+        expect(requests).toHaveLength(2);
+        expect(requests[1]).toMatchObject({ op: 'stop-run-timer', runId: a.runId, instanceId: 'inst-1', timerStartedAt: restarted.startedAt });
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', runs: [], timers: [] });
+      });
+
+      it('leaves the timer of a chat that was already stopped without it', async () => {
+        const { ops, body, exitCode } = await stopA({ runs: [b], timers: [timer] });
+        expect(ops).toEqual(['ai-status']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'not_found', reason: 'run_not_found' });
+      });
+
+      it.each([
+        ['no timers field and empty runs, as TaskChute answers', { runs: [] }, { runs: [], timers: [] }],
+        ['the run and timer at work', { runs: [b], timers: [restarted] }, { runs: [b], timers: [restarted] }],
+      ])('reports the refusal run_replaced as a conflict with the fields of its own check: %s', async (_label, answer, shown) => {
+        const message = 'That run or its timer is no longer the one at work.';
+        const { ops, body, exitCode } = await stopA(status, { ok: false, reason: 'run_replaced', message, task, ...answer });
+        expect(ops).toEqual(['ai-status', 'stop-run-timer']);
+        expect(exitCode).toBe(1);
+        expect(body).toEqual({
+          success: false, error: message, code: 'conflict', reason: 'run_replaced',
+          expectedRunId: a.runId, requestId: 'tco-req-test-2', ...shown,
+        });
+      });
+
+      it.each([
+        ['stop_failed', 'conflict'],
+        ['a_reason_tco_does_not_know', 'internal_error'],
+      ])('keeps the code and fields of %s', async (reason, code) => {
         const { ops, body, exitCode } = await stopA(status, {
-          ok: false, reason: 'run_replaced', message: 'Target changed.', runs: [b], timers: [restarted],
+          ok: false, reason: reason as AiRequestResponse['reason'], message: 'Refused.', task, runs: [b], timers: [restarted],
         });
         expect(ops).toEqual(['ai-status', 'stop-run-timer']);
         expect(exitCode).toBe(1);
-        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced', error: 'Target changed.', runs: [b], timers: [restarted] });
+        expect(body).toEqual({ success: false, error: 'Refused.', code, reason, requestId: 'tco-req-test-2', runs: [b] });
       });
 
       it.each([null, { ...stopped, op: 'stop-timer' }, { ...stopped, requestId: 'other' }])('does not retry a missing or unrelated reply %#', async answer => {
@@ -858,7 +893,7 @@ describe('tco ai start / stop / close (integration)', () => {
         [
           'a reopened session timer runs beside the one left from before its CLI ended',
           [olderTimer, newerTimer],
-          'a newer run is timing the same task (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.',
+          'a newer run is timing the same task (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian.',
         ],
         [
           'a timer start time cannot be read',

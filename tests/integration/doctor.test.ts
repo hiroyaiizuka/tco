@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { findSkill } from '../../src/services/skills';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { KEEP_TCORC, VAULT_MEANWHILE } from '../brokenTcorc';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version;
@@ -166,7 +167,7 @@ describe('tco doctor', () => {
     expect(body.device).toEqual({ deviceId: DEVICE, inbox: null });
     expect((body.checks as Check[]).find(c => c.id === 'inbox')).toEqual({
       id: 'inbox', ok: false,
-      message: `Execution log inbox cannot be read: ${LOG}/inbox/${DEVICE}/2026-02.jsonl (the last line is cut short: ${reason})`,
+      message: `Execution log inbox cannot be read: ${LOG}/inbox/${DEVICE}/2026-02.jsonl (the last line is cut short or broken: ${reason})`,
     });
   });
 
@@ -342,8 +343,7 @@ describe('tco doctor', () => {
     const { exitCode, body } = await doctor(null);
 
     expect(exitCode).toBe(1);
-    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. Fix or remove it, then retry. ` +
-      'It may hold your deviceId: fix it rather than running tco init, or pass --vault.');
+    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. ${KEEP_TCORC} ${VAULT_MEANWHILE}`);
   });
 
   it('says a task folder not made yet is fine: tco add makes it (plural when absent)', async () => {
@@ -402,8 +402,7 @@ describe('tco doctor', () => {
     expect((body.checks as Check[]).find(c => c.id === 'device-id')).toEqual({
       id: 'device-id',
       ok: false,
-      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ` +
-        'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.',
+      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ${KEEP_TCORC}`,
     });
     expect((body.device as Record<string, unknown>).deviceId).toBeNull();
   });

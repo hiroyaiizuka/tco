@@ -52,7 +52,7 @@ export interface LedgerRun {
   runId: string;
   /** Null for a run of a note without a taskId. */
   taskId: string | null;
-  /** `headless` or `terminal`. */
+  /** `headless`, `terminal` or `chat`. */
   mode: string;
   /** `starting`, `running`, `stopping` while at work; `succeeded`, `failed`, `stopped`, `interrupted` once ended. */
   status: string;

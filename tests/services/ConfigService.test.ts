@@ -1,7 +1,9 @@
 import { ConfigService } from '../../src/services/ConfigService';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { ISSUED_ID, KEPT, NOTHING_LEFT, UNCLEAR, UNSEEN } from '../brokenTcorc';
+import { itWithPosixPermissions } from '../permissions';
 
 describe('ConfigService', () => {
   describe('resolveVaultPath', () => {
@@ -212,6 +214,58 @@ describe('ConfigService', () => {
       await expect(new ConfigService().getOrCreateDeviceId()).rejects.toThrow('not valid JSON');
       const { readFile } = await import('node:fs/promises');
       expect(await readFile(join(home, '.tcorc'), 'utf-8')).toBe('{ broken');
+    });
+
+    describe('saveConfig over a ~/.tcorc that is not a JSON object (LEV-646)', () => {
+      const rc = (): string => join(home, '.tcorc');
+
+      it.each(KEPT)('carries the deviceId over: %s', async (_name, content) => {
+        await writeFile(rc(), content);
+
+        expect(await new ConfigService().saveConfig({ vaultPath: '/new' })).toBeNull();
+
+        expect(await readRc()).toEqual({ vaultPath: '/new', deviceId: ISSUED_ID });
+      });
+
+      it.each([...UNCLEAR, ...UNSEEN])('stops and leaves every byte: %s', async (_name, content) => {
+        await writeFile(rc(), content);
+
+        await expect(new ConfigService().saveConfig({ vaultPath: '/new' })).rejects.toMatchObject({
+          code: 'io_error', message: expect.stringMatching(/nothing was written\. .* Next: .* as \{"vaultPath": .*, then retry\. Keep the file's deviceId only if /),
+        });
+
+        expect(await readFile(rc())).toEqual(Buffer.from(content));
+      });
+
+      it.each(NOTHING_LEFT)('writes it anew: %s', async (_name, content) => {
+        await writeFile(rc(), content);
+
+        await new ConfigService().saveConfig({ vaultPath: '/new' });
+
+        expect(await readRc()).toEqual({ vaultPath: '/new' });
+      });
+
+      itWithPosixPermissions('stops at a file it may not read, though it may write it', async () => {
+        await writeFile(rc(), JSON.stringify({ vaultPath: '/v', deviceId: ISSUED_ID }));
+        await chmod(rc(), 0o200);
+
+        await expect(new ConfigService().saveConfig({ vaultPath: '/new' })).rejects.toMatchObject({
+          code: 'io_error', message: expect.stringContaining('It may hold the deviceId of tco\'s inbox, so do not remove it.'),
+        });
+
+        await chmod(rc(), 0o600);
+        expect(await readRc()).toEqual({ vaultPath: '/v', deviceId: ISSUED_ID });
+      });
+    });
+
+    it('reads a JSON object after a BOM, and saveConfig keeps all its keys', async () => {
+      await writeFile(join(home, '.tcorc'), `\uFEFF${JSON.stringify({ vaultPath: '/v', deviceId: 'my-mac', other: 1 })}`);
+
+      expect(await new ConfigService().loadConfig()).toEqual({ vaultPath: '/v' });
+      expect(await new ConfigService().loadDeviceId()).toBe('my-mac');
+      await new ConfigService().saveConfig({ vaultPath: '/new' });
+
+      expect(await readRc()).toEqual({ vaultPath: '/new', deviceId: 'my-mac', other: 1 });
     });
   });
 });

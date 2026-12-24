@@ -17,6 +17,7 @@ tco doctor --json
 - `vault.path` が使う Vault、`vault.source` がその出どころです。`--vault`（その場の指定）・`TCO_VAULT_PATH`（環境変数）・`~/.tcorc`（`tco init` で保存した物）の順に優先します。
 - 本人が使うつもりの Vault か、`vault.path` を本人に見せて確かめます。違う Vault なら、その先は打ちません。
 - `success: false` で `error` が `Vault path not configured` で始まるなら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
+- `success: false` で `error` が `~/.tcorc` のパスで始まる時（`is not valid JSON`・`must contain a JSON object`・`cannot be read`）と、`Invalid deviceId in <~/.tcorc のパス>` で始まる時（`tco stop` などが出します）は、`~/.tcorc` が壊れているか、読めません。`tco init` を打たず、消しもせず、すぐ本人に伝えます。直し方は 2 章の「実行ログを読めない時」の `~/.tcorc` の項目と同じです。
 - `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。`~/.claude/skills/tco/SKILL.md` 等がある時は手引きの版（`skill-version`）も検査します（別のファイルを見る時は `tco doctor --skill-file <path> --json`）。`skill-version` が `ok: false` なら `tco skills get tco` で最新の手引きを取り直します。
 
 ## 2. 出力の読み方
@@ -49,6 +50,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
+| `conflict`（`tco ai stop` の `reason: "run_replaced"`。exit 1） | 同じタスクの新しい回と入れ替わったか、どの計測を止めるか決められない。もう止めた回があるかもしれない | 打ち直さない。`tco today --json` の `runningTasks` で計測を見て（`tco list` には、前の日に始めた計測が出ない）、`error` と一緒に本人に伝える。`tco ai wait` の `run_replaced`（exit 2。何も止めていない）は別で、5 章の「AI の実行が終わるまで待つ」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
@@ -76,8 +78,8 @@ tco move tc-task-xxx --date tomorrow --json
   - `tco reset` の対象の計測が、最初に打った時と違う（消えた・始まった・`startTime` が変わった）。`tco log` には動いている計測が出ないので、エラーが出たらすぐに `tco today --json` を打って `runningTasks` の `instanceId` と `startTime` を控え（今日の月の実行ログが読めない時と、前日のやり残しの候補がある日に前日の月の実行ログが読めない時と、フォルダの権限が無い時は、`tco today` も `io_error` になります。その時は、次の「比べられない」と同じに扱います）、打ち直す前にもう一度見ます。
   - 最初に打った時の中身が分からず、比べられない。
 - 同じ `error` が出る間は、どこにも終えた実行が見えなくても、「終えていない」と決めません。
-- `error` に `the last line is cut short` とある時は、自分の inbox（`TaskChute/Log/inbox/<deviceId>/YYYY-MM.jsonl`）の最後の行が切れています（tco は 1 回だけ読み直してから止めます）。直前の `tco stop` が失敗していたなら、同じ `tco stop` を打ち直します（同じ実行が書き直され、何も失いません）。ほかの時は、少し待って打ち直し、まだ止まるなら、ファイルを自分では直さずに本人に伝えます。本人への伝え方：直すのは、そのファイルの末尾の切れた断片（最後の改行より後ろ）だけを消すこと。ファイルは消しません（ほかの行に、まだ Obsidian に入っていない実行があります）。Obsidian が畳む前に切れた行の実行は Obsidian にも入らないので、要るなら Obsidian で記録し直します。切れている間も `tco stop <taskId>` と `tco stop running` は動いているタイマーを止められます（`title:` で指すと、名前を決めるのに実行ログを厳しく読むので止まります。足すと切れた行は飛ばされ、その実行は終えていないと出ます）。ただし `tco stop` が足すのは止める実行の日の月の inbox だけなので、前の月の inbox が切れている時は、末尾の断片を消すまで止まり続けます。
-- `error` が `Execution log inbox cannot be read: <~/.tcorc のパス>` で始まる時は、`~/.tcorc` が壊れていて、自分の inbox がどれか分かりません。打ち直しても直らないので、すぐ本人に伝えます。直すのは `~/.tcorc` を JSON として直すこと（`error` が `Invalid deviceId` の時は、`deviceId` を前の値に戻すこと。新しい値にすると、前の inbox を tco が読めなくなります）。前の値は、Vault の `TaskChute/Log/inbox/` の下のフォルダ名（`tc-dev-tco-…`）で分かります（ほかの PC の tco のフォルダもあるので、この PC で書いた物を選びます）。`tco init` で上書きしません（`vaultPath` だけを書き直して `deviceId` を失い、まだ Obsidian に入っていない実行を tco が読めなくなります）。`~/.tcorc` を消しもしません。
+- `error` に `the last line is cut short or broken` とある時は、自分の inbox（`TaskChute/Log/inbox/<deviceId>/YYYY-MM.jsonl`）の、空でない最後の行が切れているか壊れています（改行で終わっていることもあります。tco は 1 回だけ読み直してから止めます）。直前の `tco stop` が失敗していたなら、同じ `tco stop` を打ち直します（同じ実行が書き直され、何も失いません）。ほかの時は、少し待って打ち直し、まだ止まるなら、ファイルを自分では直さずに本人に伝えます。本人への伝え方：そのファイルをエディタで開き、空でない最後の行（後ろに空の行があれば、その手前の行）だけを直します。切れていない行は `}` が 2 つ続く `}}` で終わります。行の中に `}}` があり、その後ろに見えない文字（NUL）だけが続く時は、行は残して、最後の `}}` より後ろだけを行の終わりまで消します（`}}` で終わって見える時も、まずこれを試します）。ほかの時と、それでも同じ `error` の時は、その 1 行だけを丸ごと消します（`}` 1 つで終わる行は切れているので、消してかまいません）。まだ同じ `error` なら、新しく最後になった行も同じに直します。ファイルと、ほかの行は消しません（ほかの行に、まだ Obsidian に入っていない実行があります）。Obsidian が畳む前に切れた行の実行は Obsidian にも入らないので、要るなら Obsidian で記録し直します。切れている間も `tco stop <taskId>` と `tco stop running` は動いているタイマーを止められます（`title:` で指すと、名前を決めるのに実行ログを厳しく読むので止まります。足すと切れた行は飛ばされ、その実行は終えていないと出ます）。ただし `tco stop` が足すのは止める実行の日の月の inbox だけなので、前の月の inbox が切れている時は、その行を消すまで止まり続けます。
+- `error` が `Execution log inbox cannot be read: <~/.tcorc のパス>` か `Invalid deviceId in <~/.tcorc のパス>` で始まる時は、`~/.tcorc` が壊れているか読めず、自分の inbox がどれか分かりません。打ち直しても直らないので、すぐ本人に伝えます。`error` に `~/.tcorc` の `cannot be read (` がある時（権限が無いなど）は、先にファイルとフォルダの権限を直してもらって打ち直し、中身は直しません。ほかの時は、`~/.tcorc` を JSON として直し、`deviceId` を前の値にします（新しい値にすると、前の inbox を tco が読めなくなります）。見えている `deviceId` を残すのは、この PC の物で、切れていない時だけです。Vault の `TaskChute/Log/inbox/`（新しい Vault は `Logs`。設定でログのフォルダを替えていれば、その下の `inbox/`）に、まったく同じ名前のフォルダがあれば、切れていません。同じ名前のフォルダが無いか、この PC の物でなければ、残さずに、そこにあるこの PC の tco のフォルダ名を使います（`tc-dev-tco-…` か、手で付けた名前。`tc-dev-<UUID>` は TaskChute プラグインの物なので使いません）。ほかの PC の物もあるので、どれがこの PC の物かは本人に確かめます。この PC の tco のフォルダがどの Vault にも無ければ、`deviceId` は書きません。`~/.tcorc` を消しません（`deviceId` を失い、まだ Obsidian に入っていない実行を tco が読めなくなります）。`tco init` で直そうともしません（`deviceId` が 1 つに決まる時は引き継ぎますが、決まらない時は何も書かずに止まり、空のファイルなどは `deviceId` 無しで書き直します）。
 
 ### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
 
@@ -277,7 +279,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - このファイルを読めなくて失敗した時（`error` に `Fix or remove the file` か `must contain a JSON array`）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
 - ほかの文（ファイルの権限など）なら、文に次の手があればそれに従い、無ければ `error` をそのまま本人に見せます。
 
-設定ファイル `~/.tcorc` の `is not valid JSON. Fix or remove it` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。`tco init` で上書きせず、消しもしません（`deviceId` を失います。上の「実行ログを読めない時」と同じ）。
+設定ファイル `~/.tcorc` の `is not valid JSON`・`must contain a JSON object`・`Invalid deviceId in` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。消さず、`tco init` で直そうともしません（`deviceId` を失うことがあります。上の「実行ログを読めない時」と同じ）。
 
 ### 人に質問する（`tco ask`）
 
@@ -332,20 +334,21 @@ tco ai start <taskId> --json
 tco ai wait <taskId> --run <runId> --timeout 5 --json
 ```
 
-- `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`。待ち始める前に報告していた端末の回にも付きます）。
+- `tco ai wait --run <runId>` の形で待ちます。`tco ai start` が返した `runId` を渡せば、前の回の結果と取り違えません。付けないと、待ち始めた時に動いている回を待ち、無ければ前に終わった回を返します（その時は注意 `ended-before-wait`。待ち始める前に報告していた、端末やチャットの回にも付きます）。
 - `--timeout <分>` は必ず書き、自分の道具の時間切れより短くします（0 より大きく 1440 まで。小数も可）。
 - exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
 - exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
 - 終わった回に `newRunId` があれば、その後に同じタスクの回（続きの指示ややり直し）が始まっています。続きを待つなら、その ID を `--run` に渡してもう 1 回待ちます。
+- **開いているチャットやターミナル（端末）の続きの指示は、このコマンドでは待てません。** 続きを送っても `runId` は同じままで、`newRunId` は出ません（`newRunId` が無くても、続きが無いとは言えません）。報告は 1 つの `runId` に 1 回だけなので、1 回報告した回は、その報告ですぐ返ります。`--run` を付けて打ち直しても同じ報告で返り、注意 `ended-before-wait` が消えるだけです。続きの様子は、本人に聞くか、その画面で見ます。AI と話すこと自体が仕事のターミナルの回（実行台帳の `endsWithProcess` が `true`）は別で、報告では返らず、AI の CLI が終わった時に返ります。
 - exit 1 の `conflict` は、`reason` が `not_running`（そのタスクに動いた記録が無い・`--run` が別のタスクの回）か `run_record_unavailable`（`--run` が無く、実行台帳が使えない）です。`--run` を付けて打ち直すか、本人に伝えます。
-- 端末で動く AI は、仕事の後もタブが残るので、実行台帳がある時（実行台帳を書く版の TaskChute）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末の AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブを閉じるまで返りません。台帳が無い時は、報告があってもタブを閉じるまで返りません。
+- 端末やチャットで動く AI は、仕事の後も開いたまま残るので、実行台帳がある時（実行台帳を書く版の TaskChute）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末やチャットの AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブやチャットを閉じるまで返りません。台帳が無い時は、報告があっても閉じるまで返りません。
 - `runs[].warnings` があれば、`code` で次の手を分けます。
 
 | `code` | AI の次の手 |
 | --- | --- |
 | `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
-| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末の回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す |
-| `terminal-still-open` | 報告で返った端末の回。費用と時間は、タブを閉じた後に `tco ai logs` で見る |
+| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末やチャットの回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す（開いているチャットやターミナルの続きは待てない。上の「続きの指示」） |
+| `terminal-still-open` | 報告で返った、端末かチャットの回。費用と時間は、タブやチャットを閉じた後に `tco ai logs` で見る |
 | `log-unavailable` | 実行ログが残らなかった、またはまだ無い。費用は分からないと本人に伝える |
 | `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
 | `not-in-ledger` | 実行台帳に無い回をログだけで待った。置き換わりは分からない。`--run` が合っているか確かめる |
