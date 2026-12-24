@@ -15,6 +15,8 @@ const NAME = '議事録を書く';
 const PLACE = `TaskChute/Task/${NAME}.md`;
 const ELSEWHERE = 'TaskChute/Task/議事録（旧）.md';
 const ROW = `${PLACE}_${DAY}_base`;
+/** A name in NFD on the disk. The plugin holds and writes it in NFC. */
+const NFD = 'TaskChute/Task/か\u3099.md';
 const A = 'tc-task-before-1';
 const B = 'tc-task-now-1';
 
@@ -271,7 +273,6 @@ describe('a deletion on the place of a note (LEV-711)', () => {
   });
 
   describe('deleting a note whose run is logged without a taskId, as an older plugin did', () => {
-    const NFD = 'TaskChute/Task/か\u3099.md';
     const PLACES: Array<[string, string]> = [['NFC', NFD.normalize('NFC')], ['NFD', NFD]];
     const KINDS: Array<[string, string[]]> = [['one-off task', []], ['routine', ROUTINE]];
     // The run has the title the note had then.
@@ -300,6 +301,37 @@ describe('a deletion on the place of a note (LEV-711)', () => {
       expect(await rowsNow()).toEqual(before);
       expect(await box.readText(SNAPSHOT)).toBe(log);
     });
+
+    it('goes by the place before the title, which is the name of another note', async () => {
+      const place = NFD.normalize('NFC');
+      await box.write(NFD, note(B));
+      await box.write(ELSEWHERE, note(A, NEXT));
+      await writeRuns(run(undefined, { taskTitle: '議事録（旧）', taskPath: place, instanceId: `${place}_${DAY}_base` }));
+      const doneRows = async () => (await bothLists()).filter(row => row.startsWith('done'));
+      const before = await doneRows();
+      expect(before).toHaveLength(2);
+
+      expect((await box.delete(B, DAY)).body.success).toBe(true);
+      expect(await doneRows()).toEqual([]);
+
+      expect((await box.restore(B, NOW, DAY)).body.success).toBe(true);
+      expect(await doneRows()).toEqual(before);
+    });
+  });
+
+  it('restoring a note whose name is NFD on the disk lifts the hide of its place, written in NFC', async () => {
+    const path = NFD.normalize('NFC');
+    await box.write(ELSEWHERE, note(A, NEXT));
+    await box.write(NFD, note(B));
+    await editDay(day => {
+      day.deletedInstances = [markOf(A, { path, instanceId: `${path}_${DAY}_base` })];
+      day.hiddenRoutines = [{ path, instanceId: null, hiddenAt: 5 }];
+    });
+    expect((await board()).filter(row => row.endsWith(B))).toEqual([]);
+
+    expect((await box.restore(B, NOW, DAY)).body.success).toBe(true);
+
+    expect((await board()).filter(row => row.endsWith(B))).toEqual([`idle ${B}`]);
   });
 
   it.each<[string, string, string[]]>([
