@@ -261,7 +261,7 @@ describe('tco ai start / stop / close (integration)', () => {
     describe('when TaskChute answers already_running without a run (LEV-705)', () => {
       const task = { taskId: AI_TASK_ID, path: 'TaskChute/Task/AI Digest.md', name: 'AI Digest' };
       const timer = { taskId: AI_TASK_ID, path: task.path, name: task.name, instanceId: 'inst-1', startedAt: '2026-12-14T00:10:00.000Z' };
-      const NO_RUN_WARNING = 'TaskChute answered that the task is already being timed, but returned no running AI. The AI may still be starting; check in Obsidian.';
+      const NO_RUN_WARNING = 'TaskChute answered that the task is already running, but returned no running AI. The AI may still be starting; check in Obsidian.';
 
       /** `extra` may hold what the answer's type does not allow, as a file written by the plugin can. */
       async function startAnswered(extra: Record<string, unknown>, json = true) {
@@ -300,6 +300,15 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(exitCode).toBe(1);
         expect(body.reason).toBe('ai_not_running');
         expect(body).not.toHaveProperty('timers');
+      });
+
+      it('names the note TaskChute answered for when two notes share the taskId', async () => {
+        const { exitCode, body } = await startAnswered({
+          aiRunning: false,
+          task: { taskId: AI_TASK_ID, path: 'TaskChute/Task/Z Copy.md', name: 'Z Copy' },
+        });
+        expect(exitCode).toBe(1);
+        expect(body.error).toMatch(/^The timer of Z Copy is on,/);
       });
 
       it('prints the failure on stderr without --json', async () => {

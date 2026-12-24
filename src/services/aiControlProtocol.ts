@@ -300,9 +300,9 @@ export function runReplacedDetails(expectedRunId: string | undefined, response: 
   };
 }
 
-/** `already_running` with no run: the task is timed, and only `aiRunning: false` says that no AI is on its way (LEV-705). */
+/** `already_running` with no run: the AI may still be starting, and only `aiRunning: false` says that it is not (LEV-705). */
 export function aiNotRunningError(response: AiRequestResponse, title: string): TcoError {
-  return new TcoError('conflict', `The timer of ${title} is on, but its AI is not running. In Obsidian, press Continue in its conversation, or press ■ to stop the timer and then start it again.`, {
+  return new TcoError('conflict', `The timer of ${title} is on, but its AI is not running. In Obsidian, press Continue in its conversation if it is shown; if not, press ■ to stop the timer and then start it again.`, {
     details: {
       reason: 'ai_not_running',
       requestId: response.requestId,
@@ -312,7 +312,7 @@ export function aiNotRunningError(response: AiRequestResponse, title: string): T
   });
 }
 
-export const NO_RUN_RETURNED_WARNING = 'TaskChute answered that the task is already being timed, but returned no running AI. The AI may still be starting; check in Obsidian.';
+export const NO_RUN_RETURNED_WARNING = 'TaskChute answered that the task is already running, but returned no running AI. The AI may still be starting; check in Obsidian.';
 
 export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);
