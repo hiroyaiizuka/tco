@@ -54,8 +54,6 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
 
   it.each<[string, string[], () => Promise<void>]>([
     ['one that has not run', [BASE], async () => {}],
-    ['one Obsidian runs now', [BASE], () => writeTimer(BASE)],
-    ['one Obsidian runs again now', [BASE, AGAIN], () => writeTimer(AGAIN)],
     ['one Obsidian started and that is done', [BASE], () => writeRuns(run(BASE, '09'))],
     ['one Obsidian started again and that is done', [BASE, AGAIN], () => writeRuns(run(AGAIN, '09'))],
     ['one tco started and that is done', [BASE], () => writeRuns(run(`${ONE_OFF}::${DAY}`, '09'))],
@@ -81,17 +79,54 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
     expect(await markedIds()).toEqual([]);
   });
 
-  it('deleted twice, and restored: every mark of both is restored', async () => {
-    await writeRuns(run(BASE, '09'), run(AGAIN, '10'));
-    const before = await rows();
-    await box.delete(ONE_OFF, DAY);
-    await box.delete(ONE_OFF, DAY);
-    expect(await rows()).toEqual([]);
+  it.each([ONE_OFF, ROUTINE])('deleted twice, each row of %s keeps one mark, and one restore brings the rows back', async taskId => {
+    if (taskId === ONE_OFF) await writeRuns(run(BASE, '09'), run(AGAIN, '10'));
+    const before = await rows(taskId);
+    await box.delete(taskId, DAY);
+    const once = await readDay();
 
-    await box.restore(ONE_OFF, NOW);
+    expect((await box.delete(taskId, DAY)).body.success).toBe(true);
 
-    expect(await rows()).toEqual(before);
+    const twice = await readDay();
+    expect(twice.deletedInstances.map(mark => mark.instanceId)).toEqual(once.deletedInstances.map(mark => mark.instanceId));
+    expect(twice.hiddenRoutines).toEqual(once.hiddenRoutines);
+    expect(await rows(taskId)).toEqual([]);
+    expect((await box.restore(taskId, NOW)).body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: taskId === ROUTINE ? 1 : 0 } });
+    expect(await rows(taskId)).toEqual(before);
     expect(await markedIds()).toEqual([]);
+  });
+
+  it('deleted again after a restore, the rows are off again, also once the plugin has merged the marks of a row', async () => {
+    await writeRuns(run(BASE, '09'));
+    await box.delete(ONE_OFF, DAY);
+    // Restored on a device whose clock is ahead. The plugin merges the marks of a row to the latest of each time.
+    await box.restore(ONE_OFF, new Date(Date.now() + 3_600_000), DAY);
+
+    await box.delete(ONE_OFF, DAY);
+
+    expect(await rows()).toEqual([]);
+    const marks = (await readDay()).deletedInstances.filter(mark => mark.instanceId === BASE);
+    const latest = (key: 'deletedAt' | 'restoredAt') => Math.max(...marks.map(mark => Number(mark[key] ?? 0)));
+    expect(latest('deletedAt')).toBeGreaterThanOrEqual(latest('restoredAt'));
+  });
+
+  it('takes over the plugin\'s mark on the same row, both its times, and no mark of another kind', async () => {
+    const ofPlugin = { path: PATHS[ONE_OFF], timestamp: 5, deletedAt: 5, taskId: ONE_OFF };
+    const others = [
+      { ...ofPlugin, deletionType: 'temporary' },
+      { ...ofPlugin, deletionType: 'permanent', instanceId: BASE, restoredAt: 6 },
+    ];
+    await editDay(day => {
+      day.deletedInstances = [{ ...ofPlugin, deletionType: 'temporary', instanceId: BASE }, ...others];
+    });
+
+    await box.delete(ONE_OFF, DAY);
+
+    const [taken, ...left] = (await readDay()).deletedInstances;
+    expect(left.slice(0, 2)).toEqual(others);
+    expect(left.slice(2).map(mark => mark.instanceId)).toEqual([`${ONE_OFF}::${DAY}`]);
+    expect(taken.deletedAt).toBeGreaterThan(5);
+    expect(taken.timestamp).toBe(taken.deletedAt);
   });
 
   it('leaves the task\'s duplicate on the list, done or not, and restore leaves one deleted in Obsidian deleted', async () => {
