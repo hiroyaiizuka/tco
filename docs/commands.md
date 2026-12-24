@@ -728,8 +728,8 @@ tco add "講座の台本を書く" --goal "講座で見せる" --json
 # 親タスクのサブタスクとして追加（tc-task-<id> / running / title:<表示名>）
 tco add "見出し案を作る" --parent "title:講座の台本を書く" --json
 
-# AI タスク（TaskChute Pro）として追加。プロンプトは stdin から
-cat prompt.md | tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file - --json
+# AI タスク（TaskChute Pro）として追加。プロンプトはファイルから
+tco add "受信箱の要約" --ai --host claude --args "--model sonnet" --time 07:30 --prompt-file prompt.md --json
 
 # 開始時アクション（⚡ task_actions）を付けて追加（複数可・指定順を保持）
 tco add "朝会" --action-url https://zoom.us/j/1 --open-in browser --action-ai "title:議事録AI" --json
@@ -791,7 +791,7 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
 
 **AI タスク（`--ai`）：** プラグインの「タスクを追加」の AI モードと同じ形のノート（frontmatter に `ai_task: true`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`recipe`、本文に `## Prompt` とマーカーで囲んだプロンプト）を作ります。tco はノートを書くだけで、AI は起動しません。動かすのは Obsidian の TaskChute（Pro 設定で AI タスクを有効化）の ▶ か、`--time` の時刻にプラグインが行う自動実行です。
 
-- `--host <claude|codex|cursor|antigravity>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
+- `--host <claude|codex|cursor|antigravity>`（既定 `claude`）、`--prompt <text>` か `--prompt-file <path|->`（`-` は stdin。Windows PowerShell 5.1 では使わず、パスで渡す。ファイルの最後の改行 1 つは含めない）、`--args <text>`（シェル風の 1 本の文字列。引用符でまとめた単位ごとにリストへ書く）、`--cwd <path>`（相対パスはプラグインが Vault からの相対として読む）、`--recipe <path>`（プラグインのレシピのフォルダ（既定 `TaskChute/Recipes/`）の中の既存のノートを、Vault からのパスで。`[[Vault からのパス]]`・`.md` 省略も可。大文字小文字も合わせる。無ければ exit 1）。
 - これらを `--ai` 無しで付けると exit 1。
 - `--json` の出力に `isAiTask: true` と `ai: { host, args, cwd, recipe, promptLength }` が足されます。
 
@@ -841,7 +841,6 @@ tco edit tc-task-abc12345 --no-action
 # 本文を丸ごと置き換える（frontmatter はそのまま）
 tco edit tc-task-abc12345 --body "# 手順"
 tco edit tc-task-abc12345 --body-file notes.md
-cat notes.md | tco edit tc-task-abc12345 --body-file -
 ```
 
 - 書き換えるのは指定したキーの行（その行の末尾のコメントも）だけで、ほかのキー・順序・書き方（引用符の有無など）と本文はそのまま残します。
@@ -851,6 +850,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - `--parent <taskId>` は `parent_task` 行だけを追加・更新します（`project`・`goal`・`goal_order` 等の他行は 1 バイトも書き換えません。既に同じ親に解けるなら書き換えず `changed: []`）。自分自身や自分の子孫（循環）の指定は `code: "conflict"` で拒否します。`--no-parent` は `parent_task` 行だけを削除します（リンク切れでも削除。最初から無ければ `changed: []`）。`--parent` と `--no-parent` の同時指定は exit 1。
 - `--action-url` / `--open-in` / `--action-ai` は既存の `task_actions` を指定したアクション列で置き換えます（冪等。既に同じ並びなら書き換えず `changed: []`）。`--no-action` は `task_actions` キーを削除します（`--action-url` / `--open-in` / `--action-ai` との同時指定は exit 1）。`--action-ai` に自分自身のタスクを指定すると `code: "conflict"` で拒否します。
 - `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
+- Windows PowerShell 5.1 では `-` を使わず、UTF-8 のファイルをパスで渡します（`--prompt-file`・`--instructions-file` も同じ）。パイプで渡した日本語は、化けたまま成功として書かれます。文をパイプで渡したい時は、[README の「Windows で PowerShell を使う人へ」](../README.md#windows-で-powershell-を使う人へ) の 1 行を先に打ちます。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
 - 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
 - 値が今と同じなら書かず、`changed` は空。実行中・終えた実行とルーチンの規則には触りません。
@@ -884,7 +884,7 @@ tco edit tc-task-abc12345 --ai --host codex --prompt "受信箱を要約して"
 
 # AI タスクの設定を直す（AI タスクでなければ exit 1）
 tco edit tc-task-abc12345 --args '--model "o 3"' --cwd repo
-cat prompt.md | tco edit tc-task-abc12345 --prompt-file -
+tco edit tc-task-abc12345 --prompt-file prompt.md
 tco edit tc-task-abc12345 --args '' --cwd ''   # 外す
 
 # 人間タスクに戻す（本文の Prompt 節・予定時刻・ルーチン・レシピは残る）
