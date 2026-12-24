@@ -204,7 +204,7 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
 
       await startInObsidian(T);
       const months = await otherMonthsRead(() => box.stop(T, at(YESTERDAY, '23:00:00')));
-      expect(months).toEqual([...new Set(months)]);
+      expect(months.sort()).toEqual([basename(JANUARY), basename(MARCH)]);
     });
   });
 });
