@@ -3,7 +3,7 @@ import type { DayState } from '../types/index.js';
 import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
-import { DayStateService } from './DayStateService.js';
+import { DayStateService, type RunLog } from './DayStateService.js';
 import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf } from './notesOfRecords.js';
 import { noteShownByPlugin, refuseUndecidedRun, tasksOfRuns } from './runsOfTasks.js';
@@ -81,6 +81,7 @@ export class TaskMutationService {
     fromDate: string,
     toDate: string,
     chosen?: FoundTask,
+    log?: RunLog,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
@@ -111,14 +112,16 @@ export class TaskMutationService {
 
     const timestamp = Date.now();
     const destinationInstanceId = generateInstanceId(taskId, toDate);
+    const isLifted = log && await this.dayStateService.marksToLift(filePath, toDate, log, taskId);
 
     try {
       // Restore deleted tombstones on destination so moved tasks become visible again.
       await updateDay(toDate, state => {
         const isOfSameDeletion = DayStateService.markOfSameDeletion(state, taskId, toDate);
         for (const entry of state.deletedInstances) {
-          // The deletions that keep the task's own row off that day, as tco list reads them (not a duplicate's), with their other rows.
-          if (!DayStateService.deletionMatches(entry, filePath, destinationInstanceId, taskId, toDate) && !isOfSameDeletion(entry)) continue;
+          // The deletions that keep the task's own row off that day, as tco list reads them (not a duplicate's), with their other rows,
+          // and one another task left on its place, which keeps the row off the board.
+          if (!(isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, filePath, destinationInstanceId, taskId, toDate) || isOfSameDeletion(entry)))) continue;
 
           const deletedAt = DayStateService.deletedAtOf(entry);
           const restoredAt = entry.restoredAt ?? 0;
@@ -274,11 +277,12 @@ export class TaskMutationService {
     const { tasks, executions } = await taskLoaderService.loadDay(dateKey, undefined, { strictLog: !isRoutine });
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
-    const runs = tasksOfRuns(executions, tasks).filter(({ entry, task }) => task.taskId === taskId && !duplicates.has(text(entry.instanceId) ?? ''));
+    const allRuns = tasksOfRuns(executions, tasks);
+    const runs = allRuns.filter(({ entry, task }) => task.taskId === taskId && !duplicates.has(text(entry.instanceId) ?? ''));
     for (const { entry, mayBeOf } of runs) {
       const runId = text(entry.instanceId);
       if (unreadable.length > 0 && runId && runId !== generateInstanceId(taskId, dateKey) && !runId.endsWith(DayStateService.pluginRowId('', dateKey))) {
-        throw new TcoError('io_error', `tco cannot tell whether the execution ${runId} of ${taskId} on ${dateKey} is a duplicate's, so it deleted nothing. ${classifyError(unreadable[0]).message}`);
+        throw new TcoError('io_error', `tco cannot tell whether the execution ${runId} of ${taskId} on ${dateKey} is a duplicate's, so it deleted nothing. ${classifyError(unreadable[0]).message} Repair that file, or wait for the sync to finish, then delete it again.`);
       }
       if (isRoutine && noteShownByPlugin(entry, tasks)?.filePath === filePath) continue;
       if (mayBeOf) refuseUndecidedRun([{ entry, instanceId: '', mayBeOf }], taskId, dateKey, `First look which task Obsidian shows it under. ${IN_OBSIDIAN}`);
@@ -289,8 +293,15 @@ export class TaskMutationService {
     return [...new Set([
       generateInstanceId(taskId, dateKey),
       // The plugin holds a path in NFC, whatever the disk does.
-      ...tasks.filter(note => note.taskId === taskId).flatMap(({ filePath: path }) => [path, path.normalize('NFC')])
-        .map(path => DayStateService.pluginRowId(path, dateKey)),
+      ...tasks.filter(note => note.taskId === taskId).flatMap(({ filePath: path }) => {
+        const ids = [path, path.normalize('NFC')].map(place => DayStateService.pluginRowId(place, dateKey));
+        const others = allRuns.filter(({ entry, task }) => task.taskId !== taskId && ids.includes(text(entry.instanceId) ?? ''));
+        // A run another task left at the place has the id too, and a mark would take it off. Shown at the place, it stands for the note's row there.
+        if (!isRoutine && others.some(({ entry }) => noteShownByPlugin(entry, tasks)?.filePath !== path)) {
+          throw new TcoError('conflict', `Another task ran on ${dateKey} where the note of ${taskId} is now (${path}), and its row has the same instanceId as this one's, so tco cannot take off this one alone and deleted nothing. "tco delete ${taskId} --date ${dateKey} --permanent" does: it moves the note to the trash, off every day.`);
+        }
+        return others.length > 0 ? [] : ids;
+      }),
       ...runs.flatMap(({ entry }) => text(entry.instanceId) ?? []),
     ])];
   }

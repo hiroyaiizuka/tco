@@ -1,4 +1,5 @@
-import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance, TaskLogEntry } from '../types/index.js';
+import type { DayState, MonthlyDayStateFile, HiddenRoutine, DeletedInstance } from '../types/index.js';
+import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { DANGEROUS_KEYS, isValidDayKey, isValidMonthKey, safeFromEntries } from '../utils/security.js';
@@ -11,6 +12,8 @@ import { isMissing } from '../utils/unreadable.js';
 import { isUtf8 } from '../utils/utf8.js';
 
 const DAY_STATE_VERSION = '1.0';
+
+export type RunLog = Pick<ExecutionLogService, 'loadExecutionsForDate'>;
 
 function createEmptyDayState(): DayState {
   return {
@@ -118,10 +121,10 @@ export class DayStateService {
 
   /**
    * The instanceIds of the duplicates registered on any day of any month, for `tco move` registers a running duplicate on
-   * the day moved to while its timer keeps its date. A month that cannot be read names none, and `onUnreadable` is told.
+   * the day moved to while its timer keeps its date. A month that cannot be read, or listed, names none, and `onUnreadable` is told.
    */
   async duplicateIdsOfAllMonths(onUnreadable?: (error: unknown) => void): Promise<Set<string>> {
-    const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch(() => null) ?? [];
+    const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch((error: unknown) => void onUnreadable?.(error)) ?? [];
     const monthKeys = entries.map(({ name }) => /^(.{7})-state\.json$/u.exec(name)?.[1] ?? '').filter(isValidMonthKey);
     const months = await Promise.all(monthKeys.map(monthKey => this.loadMonth(monthKey).catch((error: unknown) => onUnreadable?.(error))));
     return new Set(months.flatMap(month => Object.values(month?.days ?? {}))
@@ -284,19 +287,36 @@ export class DayStateService {
   }
 
   /**
-   * Bring back the row the plugin would give a new note at `path`, when a deletion of the task whose note was there
-   * before still names it: the plugin hides a row by that id alone. A run of that task logged with the same id keeps the
-   * mark, for the board would show the run again and still no row of the new note. Writes nothing without such a mark, nor
-   * while the state cannot be read.
+   * Whether an entry is a temporary deletion in force on the row the plugin gives the note at `path` that day. The id is
+   * made of the place, and the plugin hides a row by the id alone: whose note was there then makes no difference to it.
    */
-  async freeRowOfNewNote(path: string, dateKey: string, executions: () => Promise<TaskLogEntry[]>): Promise<void> {
-    const isInTheWay = (entry: DeletedInstance): boolean =>
-      entry.deletionType === 'temporary' && DayStateService.isInForce(entry) && DayStateService.namesPluginRow(entry, path, dateKey);
+  static hidesPluginRow(entry: DeletedInstance, path: string, dateKey: string): boolean {
+    return entry.deletionType === 'temporary' && DayStateService.isInForce(entry) && DayStateService.namesPluginRow(entry, path, dateKey);
+  }
+
+  /**
+   * Whether a mark on that row, not known to be of `taskId` itself (undefined: it is, or it is on another row), may be
+   * lifted for the note of `taskId` now at `path`, or for one about to be made there (no `taskId`). Not while a run of
+   * another task is logged with the id: the deleted run would be back, and the board still has no row for the note then.
+   * While the log cannot be read, only a mark that names no task is, for a note that is there already.
+   */
+  async marksToLift(path: string, dateKey: string, log: RunLog, taskId?: string): Promise<(entry: DeletedInstance) => boolean | undefined> {
+    const runs = (await log.loadExecutionsForDate(dateKey, { strict: true }).catch(() => undefined))
+      ?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
+    return entry => {
+      if (!DayStateService.hidesPluginRow(entry, path, dateKey) || (taskId && entry.taskId === taskId)) return undefined;
+      return runs ? !runs.some(run => !taskId || (run.taskId || entry.taskId || taskId) !== taskId) : !!taskId && !entry.taskId;
+    };
+  }
+
+  /** Lift the marks on the row of a note about to be made at `path` (marksToLift). Writes nothing without one, nor while the state cannot be read. */
+  async freeRowOfNewNote(path: string, dateKey: string, log: RunLog): Promise<void> {
     const day = await this.loadDay(dateKey).catch(() => undefined);
-    if (!day?.deletedInstances.some(isInTheWay)) return;
-    if ((await executions()).some(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey))) return;
+    if (!day?.deletedInstances.some(entry => DayStateService.hidesPluginRow(entry, path, dateKey))) return;
+    const isLifted = await this.marksToLift(path, dateKey, log);
+    if (!day.deletedInstances.some(isLifted)) return;
     await this.updateDay(dateKey, state => {
-      for (const entry of state.deletedInstances.filter(isInTheWay)) {
+      for (const entry of state.deletedInstances.filter(isLifted)) {
         entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, Date.now());
       }
     });

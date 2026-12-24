@@ -1,6 +1,6 @@
 import type { DeletedInstance } from '../types/index.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { DayStateService } from './DayStateService.js';
+import { DayStateService, type RunLog } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -29,15 +29,17 @@ export class TaskRestoreService {
     private readonly dayStateService: DayStateService,
   ) {}
 
-  async restore(taskId: string, dateKey: string, now: Date): Promise<RestoreResult> {
+  async restore(taskId: string, dateKey: string, now: Date, log: RunLog): Promise<RestoreResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const day = await this.dayStateService.loadDay(dateKey);
     // Every deletion that keeps the task off the board (as `tco list` decides), and one without a taskId on its note (plugin: isSameDeletedEntry).
     const ownInstanceId = generateInstanceId(taskId, dateKey);
     const isOfSameDeletion = DayStateService.markOfSameDeletion(day, taskId, dateKey);
-    const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
+    // A mark on the note's place too, whoever's it is: it keeps the note's row off the board all the same.
+    const isLifted = task && await this.dayStateService.marksToLift(task.filePath, dateKey, log, taskId);
+    const isOwn = (entry: DeletedInstance) => isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
       (!entry.taskId && !!task && entry.path === task.filePath) ||
-      isOfSameDeletion(entry);
+      isOfSameDeletion(entry));
     const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 

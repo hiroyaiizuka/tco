@@ -166,7 +166,7 @@ export async function addCommand(
         : undefined;
       const actionLines = taskActionsFrontmatterLines(actions);
 
-      await services.dayStateService.freeRowOfNewNote(filePath, dateKey, () => services.executionLogService.loadExecutionsForDate(dateKey));
+      await services.dayStateService.freeRowOfNewNote(filePath, dateKey, services.executionLogService);
       await services.frontmatterService.createFile(filePath, frontmatter, bodyContent, [
         ...ai?.lines ?? [],
         ...goalLines?.lines ?? [],

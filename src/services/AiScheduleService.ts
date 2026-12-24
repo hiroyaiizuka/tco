@@ -1,3 +1,4 @@
+import { DayStateService } from './DayStateService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import { noteChanged, type NoteRead, type VaultService } from './VaultService.js';
 import { isRunPlace, taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
@@ -68,8 +69,8 @@ export class AiScheduleService {
     if (routine && time === undefined) {
       throw new TcoError('invalid_argument', `${title} is a routine; pass --at HH:mm because the time becomes the routine's daily time, not just today's.`);
     }
-    // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed).
-    if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState)) {
+    // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed); a mark another task left on its place does so too.
+    if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState) || day.dayState.deletedInstances.some(entry => DayStateService.hidesPluginRow(entry, filePath, date))) {
       throw new TcoError('conflict', `${title} was deleted or hidden from today's list, so the plugin counts it as run today. ` +
         `\`tco restore ${taskId}\` brings back one deleted for the day (not a permanent deletion).`);
     }
