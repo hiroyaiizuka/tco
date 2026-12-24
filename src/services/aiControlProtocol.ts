@@ -301,7 +301,10 @@ export function runReplacedDetails(expectedRunId: string | undefined, response: 
 }
 
 /** `already_running` with no run: the AI may still be starting, and only `aiRunning: false` says that it is not (LEV-705). */
-export function aiNotRunningError(response: AiRequestResponse, title: string): TcoError {
+export function aiNotRunningError(response: AiRequestResponse, task: { title: string; filePath: string }): TcoError {
+  // The plugin names a note by its file, so its name is used only for another note (two can share a taskId). Its paths are NFC whatever the disk holds.
+  const answered = response.task;
+  const title = answered && answered.path.normalize('NFC') !== task.filePath.normalize('NFC') ? answered.name : task.title;
   return new TcoError('conflict', `The timer of ${title} is on, but its AI is not running. In Obsidian, press Continue in its conversation if it is shown; if not, press ■ to stop the timer and then start it again.`, {
     details: {
       reason: 'ai_not_running',

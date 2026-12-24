@@ -264,14 +264,14 @@ describe('tco ai start / stop / close (integration)', () => {
       const NO_RUN_WARNING = 'TaskChute answered that the task is already running, but returned no running AI. The AI may still be starting; check in Obsidian.';
 
       /** `extra` may hold what the answer's type does not allow, as a file written by the plugin can. */
-      async function startAnswered(extra: Record<string, unknown>, json = true) {
+      async function startAnswered(extra: Record<string, unknown>, json = true, taskId = AI_TASK_ID) {
         const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
           await writeAtomicAnswer(logFolder, params.requestId, { op: 'start-ai', ok: true, reason: 'already_running', task, runs: [], ...extra });
         });
         const log = jest.mocked(console.log);
         let text = '';
         const run = await runCommand(async () => {
-          await aiStartCommand(services, AI_TASK_ID, { json }, NOW);
+          await aiStartCommand(services, taskId, { json }, NOW);
           if (json) return;
           text = String(log.mock.calls.at(-1)?.[0] ?? '');
           log.mockClear();
@@ -300,6 +300,22 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(exitCode).toBe(1);
         expect(body.reason).toBe('ai_not_running');
         expect(body).not.toHaveProperty('timers');
+      });
+
+      it.each([
+        ['as TaskChute answers it', 'Morning Digest'],
+        ['in another Unicode form on the disk', 'ガイド'.normalize('NFD')],
+      ])('names the task by its title when the file name differs, with the name %s', async (_name, fileName) => {
+        const taskId = 'tc-task-ai-titled';
+        await sandbox.write(`TaskChute/Task/${fileName}.md`, `---\ntaskId: "${taskId}"\ntitle: "朝のまとめ"\nai_task: true\n---\n`);
+        // The plugin answers with the note's file name, never its title.
+        const name = fileName.normalize('NFC');
+
+        const { exitCode, body } = await startAnswered(
+          { aiRunning: false, task: { taskId, path: `TaskChute/Task/${name}.md`, name } }, true, taskId,
+        );
+        expect(exitCode).toBe(1);
+        expect(body.error).toMatch(/^The timer of 朝のまとめ is on,/);
       });
 
       it('names the note TaskChute answered for when two notes share the taskId', async () => {

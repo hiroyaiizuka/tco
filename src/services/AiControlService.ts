@@ -70,7 +70,7 @@ export class AiControlService {
     const firstRun = response.runs[0];
     const noRunReturned = reason === 'already_running' && firstRun === undefined;
     if (noRunReturned && response.aiRunning === false) {
-      throw attachWarningsToError(aiNotRunningError(response, response.task?.name ?? task.title), warnings);
+      throw attachWarningsToError(aiNotRunningError(response, task), warnings);
     }
     return withWarnings({
       requestId: response.requestId,
