@@ -3,9 +3,10 @@ export const ISSUED_ID = 'tc-dev-tco-11111111-2222-4333-8444-555555555555';
 export const OTHER_ID = 'tc-dev-tco-99999999-8888-4777-a666-555555555555';
 
 /** What every message that has a person fix ~/.tcorc says of the deviceId to give it, word for word. */
-export const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short: ' +
-  'a folder under inbox/ in the TaskChute log folder of a vault it wrote to has that very name. ' +
-  'If not, use this computer\'s folder name there (some may be other computers\'). If none, leave deviceId out.';
+export const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short ' +
+  '(if whole, a folder under inbox/ in the TaskChute log folder of a vault it wrote to has that very name). ' +
+  'Otherwise use this computer\'s tco folder name there: tc-dev-tco-... or one set by hand, not the plugin\'s tc-dev-... ' +
+  '(some may be other computers\'). If none, leave deviceId out.';
 export const KEEP_TCORC = `It may hold the deviceId of tco's inbox: fix it rather than removing it or running tco init. ${WHICH_DEVICE_ID}`;
 export const VAULT_MEANWHILE = 'Until then, --vault or TCO_VAULT_PATH works only for commands that do not use the run log, such as tco add.';
 

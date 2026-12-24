@@ -20,8 +20,9 @@ const CONFIG_FILENAME = '.tcorc';
 export const VAULT_NOT_CONFIGURED = 'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.';
 
 /** Which deviceId a ~/.tcorc fixed by hand gets. No other message says so: one cut short is still valid, and tco would silently start a new inbox. */
-const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short: a folder under inbox/ in the TaskChute log folder ' +
-  'of a vault it wrote to has that very name. If not, use this computer\'s folder name there (some may be other computers\'). ' +
+const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short (if whole, a folder under inbox/ in the TaskChute ' +
+  'log folder of a vault it wrote to has that very name). Otherwise use this computer\'s tco folder name there: ' +
+  'tc-dev-tco-... or one set by hand, not the plugin\'s tc-dev-... (some may be other computers\'). ' +
   'If none, leave deviceId out.';
 
 /** Ends every error about a ~/.tcorc tco cannot use: without its deviceId, tco no longer reads the inbox it wrote. */

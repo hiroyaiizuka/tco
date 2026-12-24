@@ -1,9 +1,12 @@
-import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { KEEP_TCORC, OTHER_ID, VAULT_MEANWHILE, WHICH_DEVICE_ID } from '../tests/brokenTcorc';
 import { runTcoAsWritten, Sandbox, type RunResult } from './tco';
 
 type Json = Record<string, unknown>;
+
+/** The inbox folder of the plugin on this computer: beside tco's, and before it by name. */
+const PLUGIN_ID = 'tc-dev-00000000-1111-4222-8333-444444444444';
 
 /** Each test runs up to 10 tcos one after another. */
 jest.setTimeout(60_000);
@@ -35,12 +38,14 @@ describe('a broken ~/.tcorc (CLI E2E, LEV-646)', () => {
   const shownId = (): string | undefined => readFileSync(rc(), 'utf8').match(/"deviceId": "([\w-]+)/)?.[1];
   /**
    * Fixes ~/.tcorc by hand as WHICH_DEVICE_ID says: the deviceId the file shows if a folder of this computer has that very
-   * name, or else the name of this computer's folder, or none. box.vault is the only vault this computer's tco wrote to.
+   * name, or else the name of this computer's tco folder, or none. box.vault is the only vault this computer's tco wrote to.
    */
   const fixAsTheErrorSays = (error: unknown): string | undefined => {
     expect(error).toContain(WHICH_DEVICE_ID);
     const folder = box.path('TaskChute/Log/inbox');
-    const mine = existsSync(folder) ? readdirSync(folder) : [];
+    const all = readdirSync(folder).sort();
+    expect(all).toContain(PLUGIN_ID);
+    const mine = all.filter(name => name !== PLUGIN_ID);
     const shown = shownId();
     const kept = shown !== undefined && mine.includes(shown) ? shown : mine[0];
     writeFileSync(rc(), JSON.stringify({ vaultPath: '...', ...(kept && { deviceId: kept }) }));
@@ -61,6 +66,8 @@ describe('a broken ~/.tcorc (CLI E2E, LEV-646)', () => {
     whole = readFileSync(rc(), 'utf8');
     ({ deviceId } = JSON.parse(whole) as { deviceId: string });
     expect(inboxes()).toEqual([deviceId]);
+    mkdirSync(box.path('TaskChute/Log/inbox', PLUGIN_ID));
+    expect(readdirSync(box.path('TaskChute/Log/inbox')).sort()).toEqual([PLUGIN_ID, deviceId]);
   });
   afterEach(() => box.dispose());
 
@@ -143,8 +150,8 @@ describe('a broken ~/.tcorc (CLI E2E, LEV-646)', () => {
     expect(stateOf(taskId, json('list'))).toBe('done');
   });
 
-  it('starts a new inbox where this computer has none, once fixed with no deviceId as the error says', () => {
-    rmSync(box.path('TaskChute/Log/inbox'), { recursive: true });
+  it('starts a new inbox where only the plugin has one, once fixed with no deviceId as the error says', () => {
+    rmSync(box.path('TaskChute/Log/inbox', deviceId), { recursive: true });
     writeFileSync(rc(), cutShort());
 
     const { status, body } = json('init', box.vault);
