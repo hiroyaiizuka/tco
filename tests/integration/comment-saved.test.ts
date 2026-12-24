@@ -181,7 +181,7 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       undo?.();
 
       expect({ exitCode, body }).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringContaining(reason) } });
-      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again, .*See whether the project note has the comment; "tco skills get tco" says how to end the run from there\.$/u);
+      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again, for it would most likely stop here too\. "tco skills get tco" says how to end the run from there\.$/u);
       expect(body.error).not.toContain('"tco stop');
       expect(await timers()).toHaveLength(1);
       expect(await executions()).toEqual([expect.objectContaining(SAVED)]);

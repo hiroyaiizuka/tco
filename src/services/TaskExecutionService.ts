@@ -291,7 +291,7 @@ export class TaskExecutionService {
         saved: 'The run is saved in the execution log with its comment and any levels, and its timer is stopped: do not run the command again. ' +
           `Only the project note does not have the comment: add it there by hand.${aiGoesOn}`,
         savedOtherwise: err => err instanceof StopReceiptConflict
-          ? `${timerLeft} Do not run the same command again, for it would most likely stop here too. See whether the project note has the comment; ` +
+          ? `${timerLeft} Do not run the same command again, for it would most likely stop here too. ` +
           '"tco skills get tco" says how to end the run from there.'
           : stopAgain,
       }).catch((err: unknown) => {
