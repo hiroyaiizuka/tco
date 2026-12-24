@@ -337,6 +337,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 - exit 0 は「待てた」で、仕事の成否ではありません。成否は `runs[].outcome`（その回の `tco ai report`）、プロセスの終わり方は `status` です。`outcome` が `null` なら報告が無い回です。
 - exit 2 は「まだ終わっていない」で、失敗ではありません。`reason` が `wait_timed_out` なら、終わった分は `runs` にあります。tco は AI を止めていませんが、動き続けているかは分かりません。やり直さず、後で `tco ai logs` か `tco ai wait` で見ます。`error` に実行台帳が 3 分より前から書かれていないとあれば、Obsidian が閉じたのかもしれないので、本人に伝えます。`run_replaced` なら、同じタスクの新しい回が始まっています。`runs[].newRunId` の回を待つかを本人に聞きます。
 - 終わった回に `newRunId` があれば、その後に同じタスクの回（続きの指示ややり直し）が始まっています。続きを待つなら、その ID を `--run` に渡してもう 1 回待ちます。
+- **チャットの続きの指示は、このコマンドでは待てません。** 開いているチャットに続きを送っても `runId` は同じままで、`newRunId` は出ません（`newRunId` が無くても、続きが無いとは言えません）。報告は 1 つの `runId` に 1 回だけなので、1 回報告したチャットは、その報告ですぐ返ります。`--run` を付けて打ち直しても同じ報告で返り、注意 `ended-before-wait` が消えるだけです。続きの様子は、本人に聞くか、チャットの画面で見ます。
 - exit 1 の `conflict` は、`reason` が `not_running`（そのタスクに動いた記録が無い・`--run` が別のタスクの回）か `run_record_unavailable`（`--run` が無く、実行台帳が使えない）です。`--run` を付けて打ち直すか、本人に伝えます。
 - 端末やチャットで動く AI は、仕事の後も開いたまま残るので、実行台帳がある時（実行台帳を書く版の TaskChute）は、その回の `tco ai report` が届いた時に返ります（注意 `terminal-still-open`。`status: "running"` のままで、費用と時間は `null`）。端末やチャットの AI を待つなら、依頼文の最後に「`tco ai report` を打つ」と書きます。書かないと、人がタブやチャットを閉じるまで返りません。台帳が無い時は、報告があっても閉じるまで返りません。
 - `runs[].warnings` があれば、`code` で次の手を分けます。
@@ -344,7 +345,7 @@ tco ai wait <taskId> --run <runId> --timeout 5 --json
 | `code` | AI の次の手 |
 | --- | --- |
 | `may-still-run` | `status` が `interrupted` でも AI が動いていることがある。自動でやり直さず、本人に伝える |
-| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末やチャットの回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す |
+| `ended-before-wait` | 返ったのは待ち始める前に終わっていた（端末やチャットの回は報告していた）回。起こした回を待つなら `--run` を付けて打ち直す（チャットの続きは待てない。上の「チャットの続きの指示」） |
 | `terminal-still-open` | 報告で返った、端末かチャットの回。費用と時間は、タブやチャットを閉じた後に `tco ai logs` で見る |
 | `log-unavailable` | 実行ログが残らなかった、またはまだ無い。費用は分からないと本人に伝える |
 | `report-unreadable` | 報告を読めなかった。`message` のパスを本人に伝える |
