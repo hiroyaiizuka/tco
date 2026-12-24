@@ -6,12 +6,31 @@
 
 ## How to get to it (user POV)
 
-開始後、終了前に `comment <ID> Memo --date <日>`。
+開始後、終了前に `comment <taskId> Memo`。
 
 ## Driving it with scripts/verify/check.sh
 
-Actions の `scripts/verify/check.sh save`。`YYYY-MM-state.json` の当日の comments に1件。本文・ID・時刻・instanceId が一致し、終了前後の `list` にも残る。
+`scripts/verify/check.sh map comment`
+
+```tco
+tco add 資料
+  save taskId {id}
+  file TaskChute/Task/資料.md {id}
+tco comment {id} Memo
+  exit 1
+  json code conflict
+tco start {id}
+  json alreadyRunning false
+  file TaskChute/Log/running-task.json {id}
+  file TaskChute/Log/{month}-state.json lastUpdated
+tco comment {id} Memo
+  json comment.text Memo
+  save comment.id {comment}
+  file TaskChute/Log/{month}-state.json "id": "{comment}"
+```
+
+Actions の `scripts/verify/check.sh save` は、`YYYY-MM-state.json` の当日の comments が1件で、本文・ID・時刻・instanceId が一致し、終了前後の `list` にも残ることを見る。
 
 ## Gotchas
 
-日全体への `--day` とは保存先の行が違う。タイマーがなければこの経路は成立しない。
+日全体への `--day` とは保存先の項目が違う（[実行の記録とレビュー](review.md)）。タイマーがなければ exit 1 で、何も書かない。
