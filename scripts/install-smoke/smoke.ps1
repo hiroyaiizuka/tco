@@ -241,9 +241,33 @@ Check 'a quoted --source-id keeps its quote, # and space' {
   $dry.externalId -ceq 'it''s ISS-12#設計の 下書き'
 }
 
+# skills/tco.md, skills/import.md and docs/commands.md: text that starts with '-' goes after '--', in quotes
+# for tco (PowerShell drops a bare -- on its way to tco.ps1) and bare for tco.cmd. Each check reads the text back.
+Write-Host '== text that starts with -'
+function Same([string]$got, [string]$want) { [string]::Equals($got, $want, [StringComparison]::Ordinal) }
+$dashName = '-1日 締切の確認'
+Check 'tco add takes a name that starts with - after ''--''' {
+  Same (tco add --source tracker --source-id 'ISS-13' --dry-run --json '--' '-1日 締切の確認' | Json).name $dashName
+}
+Check 'tco.cmd add takes it after a bare --' {
+  Same (tco.cmd add --source tracker --source-id 'ISS-13' --dry-run --json -- '-1日 締切の確認' | Json).name $dashName
+}
+Check 'tco start before that comment' { (tco start $pipeId --json | Json).success }
+# Two spaces: a text that arrived as separate words would be joined with one.
+Check 'tco comment takes a text that starts with - after ''--''' {
+  $said = tco comment --json '--' $pipeId '- 半分  まで' | Json
+  $said.success -and (Same $said.taskId $pipeId) -and (Same $said.comment.text '- 半分  まで')
+}
+# The vault has no such project: the answer has to name it as it was typed.
+function NotFoundAsTyped($none) { $none.code -ceq 'not_found' -and $none.error.StartsWith('Project not found: "-1日 プロジェクト"', [StringComparison]::Ordinal) }
+Check 'tco project show takes a project that starts with - after ''--''' { NotFoundAsTyped (tco project show --json '--' '-1日 プロジェクト' | Json) }
+Check 'tco.cmd project show takes it after a bare --' { NotFoundAsTyped (tco.cmd project show --json -- '-1日 プロジェクト' | Json) }
+
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {
   Write-Host "$($script:failures) check(s) failed"
   exit 1
 }
 Write-Host 'all checks passed'
+# GitHub ends the step with $LASTEXITCODE, still 1 from a tco that was meant to fail above.
+exit 0
