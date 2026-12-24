@@ -1,7 +1,8 @@
 import { writeFileSync } from 'node:fs';
+import timersPromises from 'node:timers/promises';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
-import { after, before, RUNNING, timers } from './pastDayStart';
+import { after, before, goneForAMoment, RUNNING, timers } from './pastDayStart';
 
 const DAILY = 'tc-task-daily-001';
 const OTHER = 'tc-task-weekly-001';
@@ -46,6 +47,9 @@ describe('running-task.json read while another program writes it (LEV-533)', () 
   afterEach(() => box.tearDown());
 
   const save = (text: string) => (): void => writeFileSync(box.path(RUNNING), text, 'utf-8');
+  /** What the log was told of the runs, in order. */
+  const ops = async (): Promise<string[]> =>
+    (await box.readText(INBOX)).trimEnd().split('\n').map(line => (JSON.parse(line) as { op: string }).op);
 
   const COMMANDS: Array<[name: string, run: () => Promise<CommandRun>]> = [
     ['reset', () => box.reset(DAILY, NOW)],
@@ -81,7 +85,7 @@ describe('running-task.json read while another program writes it (LEV-533)', () 
 
       expect(run).toMatchObject({ exitCode: undefined, body: { was: 'running' } });
       expect(timers(box)).toEqual([]);
-      expect((await box.readText(INBOX)).trimEnd().split('\n').map(line => (JSON.parse(line) as { op: string }).op)).toEqual(['upsert', 'delete']);
+      expect(await ops()).toEqual(['upsert', 'delete']);
     });
 
     it('is read again before it is written over: start keeps the timers the other program was writing', async () => {
@@ -106,9 +110,7 @@ describe('running-task.json read while another program writes it (LEV-533)', () 
 
   describe.each(UNSETTLED)('a file that is %s once the command has written the log', (name, cut) => {
     const LEFT = ', so tco took no timer out of it: the timer may still be running.';
-    const CHECK = ` Do not run the command again before you have checked "tco today" and "tco log". ${SAID[name].advice}`;
-    const ops = async (): Promise<string[]> =>
-      (await box.readText(INBOX)).trimEnd().split('\n').map(line => (JSON.parse(line) as { op: string }).op);
+    const CHECK = ` Do not run the command again before you have checked "tco today" and "tco log <date>". ${SAID[name].advice}`;
 
     it.each<[command: string, run: () => Promise<CommandRun>, log: string[], saved: string]>([
       ['stop', () => box.stop(DAILY, NOW), ['upsert', 'upsert'], ' The run is in the execution log already, with any comment.'],
@@ -137,7 +139,97 @@ describe('running-task.json read while another program writes it (LEV-533)', () 
     });
   });
 
-  describe('a file that goes away after tco saw it and before it read it', () => {
+  describe('a file that is gone for a moment', () => {
+    it.each<[command: string, run: () => Promise<CommandRun>, body: unknown]>([
+      ['list', () => cli(box, 'list', DAY), { tasks: expect.arrayContaining([expect.objectContaining({ taskId: DAILY, state: 'running' })]) }],
+      ['today', () => box.today(NOW), { success: true, runningTasks: [expect.objectContaining({ taskId: DAILY })] }],
+    ])('is read again: tco %s shows the running task', async (_command, run, body) => {
+      const gone = before('readFile', RUNNING, goneForAMoment(box));
+
+      const answer = await run();
+
+      expect(gone.ran).toBe(true);
+      expect(answer).toMatchObject({ exitCode: undefined, body });
+    });
+
+    it.each([
+      ['before the first read of it', [DAILY], before],
+      ['between two reads of it', ['running'], after],
+    ])('is read again: tco edit --ai leaves the running task as it is, gone %s', async (_when, selector, step) => {
+      const others = async (): Promise<unknown[]> => [...await box.files()].filter(([path]) => !path.endsWith(RUNNING));
+      const files = await others();
+      const gone = step('readFile', RUNNING, goneForAMoment(box));
+
+      const run = await cli(box, 'edit', ...selector, '--ai');
+
+      expect(gone.ran).toBe(true);
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringContaining(`Task ${DAILY} is running`) } });
+      expect(await others()).toEqual(files);
+      expect(await box.readText(RUNNING)).toBe(whole);
+    });
+
+    it.each([
+      ['before the first read of it', before],
+      ['once it has written the log', after],
+    ])('is read again: tco reset takes the timer away with the run, gone %s', async (_when, step) => {
+      const gone = step('readFile', RUNNING, goneForAMoment(box));
+
+      const run = await box.reset(DAILY, NOW);
+
+      expect(gone.ran).toBe(true);
+      expect(run).toMatchObject({ exitCode: undefined, body: { was: 'running' } });
+      expect(timers(box)).toEqual([]);
+      expect(await ops()).toEqual(['upsert', 'delete']);
+    });
+
+    it('is read again: tco stop takes the timer away, gone once it has written the log', async () => {
+      const gone = after('readFile', RUNNING, goneForAMoment(box));
+
+      const run = await box.stop(DAILY, NOW);
+
+      expect(gone.ran).toBe(true);
+      expect(run).toMatchObject({ exitCode: undefined, body: { success: true } });
+      expect(timers(box)).toEqual([]);
+      expect(await ops()).toEqual(['upsert', 'upsert']);
+    });
+
+    it('is read again before it is written over: tco start keeps the timers in it', async () => {
+      // tco looks for a running timer twice, and then reads the file it writes over.
+      const gone = before('readFile', RUNNING, goneForAMoment(box), 3);
+
+      const run = await box.start(OTHER, NOW);
+
+      expect(gone.ran).toBe(true);
+      expect(run).toMatchObject({ exitCode: undefined, body: { alreadyRunning: false } });
+      expect(timers(box).map(timer => timer.taskId)).toEqual([DAILY, OTHER]);
+    });
+
+    it.each(UNSETTLED)('is a failure when it comes back %s', async (name, cut) => {
+      before('readFile', RUNNING, async () => {
+        await box.remove(RUNNING);
+        setTimeout(save(cut(whole)), 100);
+      });
+
+      expect(await box.reset(DAILY, NOW)).toMatchObject({
+        exitCode: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(SAID[name].problem) },
+      });
+      expect(await ops()).toEqual(['upsert']);
+    });
+  });
+
+  it('a file that never was there is not waited for', async () => {
+    await box.remove(RUNNING);
+    const waits = jest.spyOn(timersPromises, 'setTimeout');
+
+    await box.reset(DAILY, NOW);
+    await box.today(NOW);
+    await box.start(OTHER, NOW);
+
+    expect(waits.mock.calls.filter(([ms]) => ms === 300)).toEqual([]);
+    waits.mockRestore();
+  });
+
+  describe('a file that goes away for good after tco saw it and before it read it', () => {
     it.each<[command: string, run: () => Promise<CommandRun>, body: unknown]>([
       ['list', () => cli(box, 'list', DAY), { tasks: expect.arrayContaining([expect.objectContaining({ taskId: DAILY, state: 'done' })]) }],
       ['show', () => box.show(DAILY, NOW), { success: true }],

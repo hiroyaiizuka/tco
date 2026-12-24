@@ -25,7 +25,7 @@ export const TRIES = 10;
 /** How often takeBack reads the file again when another writer changed it in between. */
 const TAKE_BACK_TRIES = 3;
 
-/** How long until the file is read once more when it was empty or not whole JSON. */
+/** How long until the file is read once more when it was empty, not whole JSON, or gone though it was there before. */
 const REREAD_DELAY_MS = 300;
 
 /**
@@ -42,7 +42,7 @@ class UnsettledFileError extends TcoError {
   /** The same, met when the command had written `saved` already: its timer is still there, and running it again may write over that. */
   withTimerLeft(saved: string): TcoError {
     return new TcoError('io_error', `${this.problem}, ${TIMER_LEFT}${saved} ` +
-      `Do not run the command again before you have checked "tco today" and "tco log". ${adviceOn(this.ifItStays)}`);
+      `Do not run the command again before you have checked "tco today" and "tco log <date>". ${adviceOn(this.ifItStays)}`);
   }
 }
 
@@ -75,6 +75,9 @@ export type TakenBack = 'taken-back' | 'gone' | { other: RunningTaskRecord };
  * writes only over the file as read.
  */
 export class RunningTaskService {
+  /** The file was there when this command last looked: missing now, it may only be on its way back (a sync replaces it so). */
+  private wasThere = false;
+
   constructor(
     private readonly vault: VaultService,
     private readonly pathService: PathService,
@@ -176,6 +179,7 @@ export class RunningTaskService {
   private async writeOver(read: VaultFileSnapshot | null, entries: unknown[]): Promise<boolean> {
     try {
       await this.vault.writeFileIfUnchanged(this.dataPath, JSON.stringify(entries, null, 2), read);
+      this.wasThere = true;
       return true;
     } catch (err) {
       if (err instanceof TcoError && err.code === 'conflict') return false;
@@ -188,30 +192,37 @@ export class RunningTaskService {
    * command goes by timers tco could not read.
    */
   private async readEntries(): Promise<unknown[]> {
-    if (!this.vault.fileExists(this.dataPath)) return [];
+    this.wasThere ||= this.vault.fileExists(this.dataPath);
+    if (!this.wasThere) return [];
     return (await this.readSettled(async () => ({ content: await this.vault.readFile(this.dataPath) })))?.entries ?? [];
   }
 
   /**
-   * The file as it is now, or null when it is not there; read once more after a moment when it was unsettled. Gone by
-   * then, it is as unsettled as it was. Any other failure throws: timers tco cannot read are not none.
+   * The file as it is now, or null when it is not there; read once more after a moment when it was unsettled, or gone
+   * though it was there before. Unsettled and then gone, it is as unsettled as it was. Any other failure throws: timers
+   * tco cannot read are not none.
    */
   private async readSettled<F extends { content: string }>(read: () => Promise<F>): Promise<{ file: F; entries: unknown[] } | null> {
-    const first = await read().catch((err: unknown) => {
-      if (isMissing(err)) return null;
-      throw err;
-    });
-    if (!first) return null;
-    try {
-      return { file: first, entries: this.parseEntries(first.content) };
-    } catch (err) {
-      if (!(err instanceof UnsettledFileError)) throw err;
-      await wait(REREAD_DELAY_MS);
-      const second = await read().catch((again: unknown) => {
-        throw isMissing(again) ? err : again;
+    const look = async (): Promise<{ file: F; entries: unknown[] } | null> => {
+      const file = await read().catch((err: unknown) => {
+        if (isMissing(err)) return null;
+        throw err;
       });
-      return { file: second, entries: this.parseEntries(second.content) };
+      return file && { file, entries: this.parseEntries(file.content) };
+    };
+    let unsettled: UnsettledFileError | undefined;
+    let found = await look().catch((err: unknown) => {
+      if (!(err instanceof UnsettledFileError)) throw err;
+      unsettled = err;
+      return null;
+    });
+    if (!found && (unsettled || this.wasThere)) {
+      await wait(REREAD_DELAY_MS);
+      found = await look();
+      if (!found && unsettled) throw unsettled;
     }
+    this.wasThere = found !== null;
+    return found;
   }
 
   private parseEntries(raw: string): unknown[] {
