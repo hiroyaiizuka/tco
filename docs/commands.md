@@ -31,7 +31,7 @@ tco init /path/to/your/obsidian-vault
 
 `vaultPath` の閉じる引用符が無い時は、`deviceId` が次の行にあれば（tco が書いた形）引き継ぎ、同じ行にあるか、パスに `{` か `[` があれば止まります。手で付けた `deviceId`（`my-mac` など）や、手で足した項目があるファイルは、壊れると止まります。`deviceId` が無いと決める前には、ほかの tco が書いている途中かもしれないので、少し（0.3 秒）待って読み直します。書く直前にも読み直し、変わっていれば決め直します（3 回読んでも変わり続ける時は、何も書かずに `io_error`）。一度読めた `deviceId` は、その間にファイルが消えても空になっても引き継ぎます。
 
-`error` に `could not be written` とある時は、`~/.tcorc` に書き込めずに止まっただけで、中身は前のままです。消したり直したりせず、括弧の中の原因（空き容量の不足など）を直してから、`tco init` を打ち直します。
+`error` に `could not be written` とある時は、`~/.tcorc` に書き込めずに止まっただけで、中身は前のままです。消したり直したりせず、括弧の中の原因（空き容量の不足など）を直してから、止まったコマンドを打ち直します（`tco init` のほか、`tco stop`・`tco review`・`tco reset` でも同じエラーが出ます）。
 
 権限などで `~/.tcorc` を読めない時も、何も書かずに `io_error` で止まります。この時は、読めるように権限を直して打ち直します。UTF-16 などで文として読めない時は、エディタで中身が見えるなら、UTF-8 で保存し直します。ほかの、中身が壊れていて止まった時は、`~/.tcorc` を消さずに、エディタで `{"vaultPath": "<Vault のパス>", "deviceId": "…"}` の形に直します。ファイルに見えている `deviceId` を残すのは、この PC の物で、切れていない時だけです（手で付けた `my-mac` なども）。この PC の tco が書いた Vault の `TaskChute/Log/inbox/`（新しい Vault は `Logs`）の下に、まったく同じ名前のフォルダがあれば、切れていません。切れた値も `deviceId` として通るので、残すと、`tco init` は何も言わずに成功し、前の記録を tco が読めなくなります。同じ名前のフォルダが無いか、この PC の物でなければ、残さずに、そこにあるこの PC の tco のフォルダ名を使います（`tc-dev-tco-…` か、手で付けた名前。`tc-dev-<UUID>` は TaskChute プラグインのフォルダなので使いません。写すと、前の記録を tco が読めなくなります）。`inbox/` の下と、`error` に並ぶフォルダには、ほかの PC の物もありえます。ほかの PC の物を写すと、その PC の inbox に書いてしまいます。この PC の tco がどの Vault にもまだ inbox を作っていなければ、`deviceId` は書かずに `{"vaultPath": "<Vault のパス>"}` に直してかまいません。`the inbox folders could not be checked` と出た時は、プラグインの設定（`data.json`）などを読めず、inbox の有無を確かめられていません。先にそれを直すか、フォルダを自分で見ます。空のファイルを書き直した後に知らせが出た時も、この PC の物があれば、次に tco で書く前に、そのフォルダ名を `deviceId` として `~/.tcorc` に足します。足さないと、次の書き込みで新しい `deviceId` ができ、前の inbox を tco が読まなくなります。
 
@@ -712,8 +712,8 @@ TaskChute Plus 3.1.10 は、タスクフォルダ内のノートの追加・削�
 # シンプルにタスクを追加
 tco add "企画書を書く"
 
-# 時刻・見積もり・プロジェクトを指定
-tco add "クライアントMTG" --time 14:00 --estimate 60 --project "ProjectA"
+# 時刻・見積もり・プロジェクトを指定（プロジェクトは、tco project list --json の linkValue を渡す）
+tco add "クライアントMTG" --time 14:00 --estimate 60 --project "[[Project - ProjectA]]"
 
 # 明日のタスクとして追加
 tco add "レポート提出" --date tomorrow --time 10:00
@@ -822,8 +822,8 @@ tco add "定例会議" --date 2026-12-14 --time 10:00 --estimate 60 --source gca
 作ったタスクの表示名・予定時刻・見積・プロジェクト・本文と、AI タスクの設定を直します。表示名は frontmatter の `title`。ファイル名は変わりません（改名は後回し）。
 
 ```bash
-# 表示名・時刻・見積・プロジェクトを直す
-tco edit tc-task-abc12345 --title "企画書（第2版）" --time 10:30 --estimate 45 --project "ProjectA"
+# 表示名・時刻・見積・プロジェクトを直す（プロジェクトは、tco project list --json の linkValue を渡す）
+tco edit tc-task-abc12345 --title "企画書（第2版）" --time 10:30 --estimate 45 --project "[[Project - ProjectA]]"
 
 # 消す（--no-time / --no-estimate / --no-project）
 tco edit tc-task-abc12345 --no-time
@@ -1050,7 +1050,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
   - `stop`・`reset` は、実行の記録を書いた後や外した後で、このエラーになることがあります。その時は `error` に `so tco took no timer out of it` と出ます。打ち直さずに、`kept changing` の `conflict` の時と同じに確かめます（下の `tco stop`）。
 - `startTime` は `stop`・`list` と同じ現地時刻の `HH:mm:ss` です（日付は `date`）。
 - 開始する日の実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で exit 1 です（過去の日からの開始では、今日の実行ログも見ます）。もう終えた実行かを確かめられず、始めて止めると、その記録を上書きするためです。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。もう実行中のタスクには、`taskId` か `running` で指せば、実行ログを読めなくても `alreadyRunning: true` を返します（`title:` は、どのタスクかを確かめられないので `io_error` です）。前の日から動いている複製は、`--instance` と一緒に `--date <その日>` を付けた時です（付けないと `io_error`。実行ログを読める時も、付けないと `not_found` です）。`taskId` の無いタイマー（古いプラグインの形）は、読めない間は `io_error` です。
-- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。終えた後でノートの名前や場所を変えると、一覧に未実行の件も出ることがありますが、tco で計測した記録がその日にあれば同じに断ります（始めると、前の記録を上書きするためです）。記録が Obsidian で計測した物だけなら、その未実行の件が始まり、2 件とも残ります。終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない時は、`ambiguous` で同じ 2 行（過去の日から始める時は、先に打つ `tco move` も）を案内します（[終えた実行が、どのタスクの物か決められない時](#終えた実行がどのタスクの物か決められない時)）。
+- 未来の日は開始できません（exit 1）。同じ日に終えたタスクをもう一度開始すると exit 1 で、`tco duplicate <taskId>` と `tco start <taskId> --instance <複製の instanceId>` の 2 行を案内します。終えた後でノートの名前や場所を変えると、一覧に未実行の件も出ることがありますが、今日の一覧から始める時は、tco で計測した記録がその日にあれば同じに断ります（始めると、前の記録を上書きするためです。`--date` で過去の日から始める時は、今日の記録になるので始まり、前の記録も残ります）。記録が Obsidian で計測した物だけなら、その未実行の件が始まり、2 件とも残ります。終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない時は、`ambiguous` で同じ 2 行（過去の日から始める時は、先に打つ `tco move` も）を案内します（[終えた実行が、どのタスクの物か決められない時](#終えた実行がどのタスクの物か決められない時)）。
 - `--instance` を付けなければ、タスクそのものの件（複製でない方）を開始します。複製を開始するときは、`tco duplicate` が出した `instanceId` を `--instance` に渡します。複製はその日のうちだけ開始できます（過去の日の複製は exit 1）。
 - 過去の日から開始する時は、タイマーを先に保存し、保存できた時だけノートを今日へ動かします（`target_date` を今日にします）。予定日の無いタスク・予定日のあるタスク・ルーチンのどれも同じです。
   - タイマーを保存できなかった時（`TaskChute/Log/running-task.json` に書けないなど）は exit 1 です。ノートには触れないので、一覧も目印の照合の答えも、開始の前と同じです。
@@ -1387,7 +1387,7 @@ tco skills get tco
 tco list --json
 
 # 2. 新しいタスクを追加
-tco add "議事録を書く" --time 15:00 --estimate 30 --project "会議" --json
+tco add "議事録を書く" --time 15:00 --estimate 30 --project "[[Project - 会議]]" --json
 
 # 3. タスクを明日に延期
 tco move tc-task-xxx --date tomorrow --json

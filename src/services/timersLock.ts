@@ -8,8 +8,9 @@ import type { LockTiming } from '../utils/fileLock.js';
 export const TIMERS_LOCK_NAME = '.tco-timers.lock';
 
 /**
- * One write of the timers holds the lock for milliseconds: it reads and writes one small file. Only a start that meets
- * the timer of a moved duplicate, or one started in Obsidian, reads every month's state file too while it holds the lock
+ * One write of the timers holds the lock for milliseconds: it reads and writes one small file. A start that meets the
+ * timer of a duplicate that was not moved reads one more, the state file of that day's month. Only one that meets the
+ * timer of a moved duplicate, or one started in Obsidian, reads every month's state file while it holds the lock
  * (TaskExecutionService.timerOfRow). A lock that stays the same for 2 seconds was left by a tco that was killed, or came
  * from another machine through a sync. A holder that is that slow (a suspended process, a stalled disk) loses it, which
  * costs no more than having no lock: the file is still written only as it was read. The wait is longer than that, so the
