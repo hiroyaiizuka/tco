@@ -1,6 +1,6 @@
 import type { DeletedInstance } from '../types/index.js';
 import type { TaskMutationService } from './TaskMutationService.js';
-import { DayStateService } from './DayStateService.js';
+import { DayStateService, type RunLog } from './DayStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -29,13 +29,17 @@ export class TaskRestoreService {
     private readonly dayStateService: DayStateService,
   ) {}
 
-  async restore(taskId: string, dateKey: string, now: Date): Promise<RestoreResult> {
+  async restore(taskId: string, dateKey: string, now: Date, log: RunLog): Promise<RestoreResult> {
     const task = await this.taskMutationService.findTaskByTaskId(taskId);
     const day = await this.dayStateService.loadDay(dateKey);
     // Every deletion that keeps the task off the board (as `tco list` decides), and one without a taskId on its note (plugin: isSameDeletedEntry).
     const ownInstanceId = generateInstanceId(taskId, dateKey);
-    const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
-      (!entry.taskId && !!task && entry.path === task.filePath);
+    const isOfSameDeletion = DayStateService.markOfSameDeletion(day, taskId, dateKey);
+    // A mark on the note's place too, whoever's it is: it keeps the note's row off the board all the same.
+    const isLifted = task && await this.dayStateService.marksToLift(task.filePath, dateKey, log, taskId);
+    const isOwn = (entry: DeletedInstance) => isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
+      (!entry.taskId && !!task && entry.path === task.filePath) ||
+      isOfSameDeletion(entry));
     const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 
@@ -51,15 +55,20 @@ export class TaskRestoreService {
     // A path-level hide with no deletion is a routine moved off the day (tco move); that is not undone here.
     if (deleted.length === 0) return { taskId, date: dateKey, restored };
     // As the plugin does, only the paths the deletions name (a hide is never matched through the note alone).
-    const paths = new Set(deleted.map(entry => entry.path).filter((path): path is string => !!path));
+    // Not the path of another task's mark, unless it is this note's: that task's hide would go with it.
+    const paths = new Set(deleted.filter(({ path, taskId: marked }) => path?.normalize('NFC') === task.filePath.normalize('NFC') || !marked || marked === taskId).map(entry => entry.path).filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
+    // The marks of one tco delete count as one deletion.
+    const undone = new Set<number | DeletedInstance>();
     await this.dayStateService.updateDay(dateKey, state => {
       for (const entry of state.deletedInstances) {
         if (!entry || !isOwn(entry) || !inForce(entry)) continue;
-        entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
-        restored.deletedInstances += 1;
+        const deletedAt = DayStateService.deletedAtOf(entry);
+        entry.restoredAt = DayStateService.restoredAtFor(deletedAt, entry.restoredAt, nowMs);
+        undone.add(isOfSameDeletion(entry) ? deletedAt : entry);
       }
+      restored.deletedInstances = undone.size;
       for (const entry of state.hiddenRoutines) {
         if (!entry || typeof entry !== 'object' || entry.instanceId || !paths.has(entry.path)) continue;
         if (!DayStateService.isHidden(entry)) continue;

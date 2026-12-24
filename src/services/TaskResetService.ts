@@ -140,7 +140,9 @@ export class TaskResetService {
     const day = await this.dayStateService.loadDay(dateKey);
     if (DayStateService.isInstanceDeleted(day, taskPath ?? '', instanceId, taskId, dateKey)) {
       if (instanceId !== generateInstanceId(taskId, dateKey)) {
-        throw new TcoError('conflict', `${instanceId} of ${taskId} is deleted on ${dateKey}; nothing there to reset. tco restore brings back only the task's own row.`);
+        const isOfTaskDeletion = day.deletedInstances.filter(DayStateService.markOfSameDeletion(day, taskId, dateKey)).some(entry => entry.instanceId === instanceId);
+        throw new TcoError('conflict', `${instanceId} of ${taskId} is deleted on ${dateKey}; nothing there to reset. ` +
+          (isOfTaskDeletion ? `Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.` : 'tco restore brings back only the task\'s own row.'));
       }
       throw new TcoError('conflict', `Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
     }

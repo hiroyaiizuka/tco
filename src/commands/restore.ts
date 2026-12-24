@@ -23,7 +23,7 @@ export async function restoreCommand(
       scope: 'task',
       now,
     });
-    const result = await services.taskRestoreService.restore(resolvedTaskId, dateKey, now);
+    const result = await services.taskRestoreService.restore(resolvedTaskId, dateKey, now, services.executionLogService);
 
     if (options.json) {
       console.log(formatOutput({

@@ -106,8 +106,8 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
           { ...row, date: DAY, taskPath: FIRST, instanceId: 'a' }, { ...row, date: NEXT, taskPath: SECOND, instanceId: 'b' },
         ]));
 
-        expect(await cli(box, 'delete', 'running', '--date', NEXT)).toEqual(refused);
-        expect(await cli(box, 'delete', 'running', '--date', DAY)).toMatchObject({ body: { success: true, date: DAY } });
+        expect(await cli(box, 'move', 'running', '--from', NEXT, '--date', '2026-02-28')).toEqual(refused);
+        expect(await cli(box, 'move', 'running', '--from', DAY, '--date', '2026-02-28')).toMatchObject({ body: { success: true } });
       });
 
       it('refuses edit before it reads stdin', async () => {
@@ -127,7 +127,6 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
         ['remind', ['remind', 'running', '--time', '09:15']],
         ['routinize', ['routinize', 'running', '--type', 'daily']],
         ['move', ['move', 'running', '--from', DAY, '--date', NEXT]],
-        ['delete --permanent', ['delete', 'running', '--permanent', '--date', DAY]],
       ];
 
       it.each(WRITES)('%s writes the note it checked, not one put in front of it after the check', async (_name, args) => {

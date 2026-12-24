@@ -19,7 +19,7 @@ const T = (path: string): string => `TaskChute/Task/${path}`;
 /** Tasks b8a5d06 started under the instanceId of a run logged that day, which the stop then replaced (LEV-702). */
 const STARTED_OVER_A_RUN = ['renamed', 'moved-titled', 'moved-between', 'id-only-titled', 'name-only-mixed'];
 
-/** Keep the b8a5d06 answers and edits. Only its exact month notifications and STARTED_OVER_A_RUN changed. */
+/** Keep the b8a5d06 answers and edits. Only its exact month notifications, STARTED_OVER_A_RUN and the deletion of the running task (LEV-736) changed. */
 function expectedResults(): Record<string, unknown> {
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf-8')) as Record<string, { written?: [string, unknown][] }>;
   const counts = { review: 0, reset: 0, start: 0 };
@@ -41,6 +41,10 @@ function expectedResults(): Record<string, unknown> {
     expect(golden[`start ${key}`]).toMatchObject({ exit: 0, body: { instanceId: `${id}::${DAY}` } });
     golden[`start ${key}`] = JSON.parse(JSON.stringify(golden['start kept']).replaceAll('tc-task-kept', id)) as { written: [] };
   }
+  expect(golden['delete title:running']).toMatchObject({ exit: 0, gone: ['vault/TaskChute/Task/running.md'] });
+  golden['delete title:running'] = {
+    exit: 1, body: { success: false, code: 'conflict', error: expect.stringContaining('Task tc-task-running is running on 2026-03-10') as string }, written: [], gone: [],
+  } as { written: [] };
   return golden;
 }
 

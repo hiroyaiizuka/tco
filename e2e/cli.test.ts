@@ -215,6 +215,31 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(sandbox.json('restore', taskId, '--date', DATE).body).toMatchObject({ restored: { deletedInstances: 0, hiddenRoutines: 0 } });
   });
 
+  it('計測中の delete は conflict で何も書かない。stop すれば消え、restore で終えた行に戻る', () => {
+    const { taskId, filePath } = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e delete running').body;
+    const states = () => sandbox.json<ListBody>('list').body.tasks.filter(task => task.taskId === taskId).map(task => (task as unknown as { state: string }).state);
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    const files = () => [
+      readFileSync(sandbox.path(filePath), 'utf8'),
+      ...readdirSync(sandbox.path('TaskChute', 'Log'), { withFileTypes: true }).filter(entry => entry.isFile())
+        .map(entry => readFileSync(sandbox.path('TaskChute', 'Log', entry.name), 'utf8')),
+    ];
+    const before = files();
+
+    for (const args of [[taskId], ['running'], [taskId, '--permanent'], [taskId, '--dry-run']]) {
+      const refused = sandbox.json<{ code: string; error: string }>('delete', ...args);
+      expect(refused).toMatchObject({ status: 1, body: { success: false, code: 'conflict' } });
+      expect(refused.body.error).toContain(`"tco stop ${taskId} --date `);
+    }
+    expect(files()).toEqual(before);
+
+    expect(sandbox.json('stop', taskId).status).toBe(0);
+    expect(sandbox.json('delete', taskId).status).toBe(0);
+    expect(states()).toEqual([]);
+    expect(sandbox.json('restore', taskId).body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect(states()).toEqual(['done']);
+  });
+
   it('ルーチンを delete → restore で、その日に戻る。--permanent の削除は exit 1 で .trash を案内する', () => {
     const day = '2026-02-26';
     const routine = 'tc-task-routine-001';
