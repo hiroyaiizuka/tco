@@ -31,13 +31,25 @@ const REREAD_DELAY_MS = 300;
 /**
  * The file is empty or not whole JSON: what a reader sees while Obsidian or a sync writes it over in place, for tco
  * and the plugin leave at least `[]`. So it says nothing about which timers run, and may be whole a moment later.
+ * `ifItStays`: how to mend a file that stays so. The plugin's save writes the timers on its screen, those of the open
+ * day, and what it can read in the file: none of an unsettled one.
  */
 class UnsettledFileError extends TcoError {
-  constructor(problem: string) {
-    super('io_error', `${problem}. Another program may be writing it right now. Do not remove it: look again in a moment. ` +
-      'If it stays so, start a task in Obsidian, which writes the file anew.');
+  constructor(private readonly problem: string, private readonly ifItStays: string) {
+    super('io_error', `${problem}. ${adviceOn(ifItStays)}`);
+  }
+
+  /** The same, met when the command had written `saved` already: its timer is still there, and running it again may write over that. */
+  withTimerLeft(saved: string): TcoError {
+    return new TcoError('io_error', `${this.problem}, ${TIMER_LEFT}${saved} ` +
+      `Do not run the command again before you have checked "tco today" and "tco log". ${adviceOn(this.ifItStays)}`);
   }
 }
+
+const adviceOn = (ifItStays: string): string =>
+  `Another program may be writing it right now. Do not remove it: look with "tco today" in a moment. ${ifItStays}`;
+
+const TIMER_LEFT = 'so tco took no timer out of it: the timer may still be running.';
 
 /** What a read of the file comes to: `entries` to write over it, if any, and the `result` once they are written. */
 interface Change<T> {
@@ -123,10 +135,10 @@ export class RunningTaskService {
   /**
    * Remove exactly these records (same date, startTime, taskPath and instanceId), read before; returns how many went.
    * A `conflict`, with nothing written, when none is there but the same start still is, under another path or date.
-   * `saved`: what the command wrote before this, for the error.
+   * `saved`: what the command wrote before this, for the error, also when the file cannot be read by now.
    */
   async removeRecords(records: RunningTaskRecord[], saved = ''): Promise<number> {
-    const gaveUp = `${this.dataPath} kept changing, so tco took no timer out of it: the timer may still be running.${saved}`;
+    const gaveUp = `${this.dataPath} kept changing, ${TIMER_LEFT}${saved}`;
     return this.update(TRIES, gaveUp, async (entries = []) => {
       const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record =>
         entry.date === record.date && entry.startTime === record.startTime &&
@@ -139,6 +151,8 @@ export class RunningTaskService {
         records.some(record => entry.instanceId === record.instanceId && entry.startTime === record.startTime));
       if (changed) throw new TcoError('conflict', gaveUp);
       return { result: 0 };
+    }).catch((err: unknown) => {
+      throw err instanceof UnsettledFileError ? err.withTimerLeft(saved) : err;
     });
   }
 
@@ -150,22 +164,12 @@ export class RunningTaskService {
   private async update<T>(tries: number, gaveUp: string, change: (entries?: unknown[]) => Promise<Change<T>>): Promise<T> {
     return withTimersLock(this.vault, this.pathService.getLogDataPath(), async () => {
       for (let left = tries; left > 0; left -= 1) {
-        const read = await this.readSnapshot();
+        const read = await this.readSettled(() => this.vault.readFileWithSnapshot(this.dataPath));
         const { entries, result } = await change(read?.entries);
         if (!entries || await this.writeOver(read?.file ?? null, entries)) return result;
       }
       throw new TcoError('conflict', gaveUp);
     });
-  }
-
-  /** The file as it is now, or null when it is not there. Any other failure throws: timers tco cannot read are not none. */
-  private async readSnapshot(): Promise<{ file: VaultFileSnapshot; entries: unknown[] } | null> {
-    try {
-      return await this.readSettled(() => this.vault.readFileWithSnapshot(this.dataPath));
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw err;
-    }
   }
 
   /** Write the entries over the file as read (`null`: not there); false, writing nothing, when it changed since. */
@@ -185,12 +189,19 @@ export class RunningTaskService {
    */
   private async readEntries(): Promise<unknown[]> {
     if (!this.vault.fileExists(this.dataPath)) return [];
-    return (await this.readSettled(async () => ({ content: await this.vault.readFile(this.dataPath) }))).entries;
+    return (await this.readSettled(async () => ({ content: await this.vault.readFile(this.dataPath) })))?.entries ?? [];
   }
 
-  /** Read the file, and once more after a moment when it was unsettled. Gone by then, it is as unsettled as it was. */
-  private async readSettled<F extends { content: string }>(read: () => Promise<F>): Promise<{ file: F; entries: unknown[] }> {
-    const first = await read();
+  /**
+   * The file as it is now, or null when it is not there; read once more after a moment when it was unsettled. Gone by
+   * then, it is as unsettled as it was. Any other failure throws: timers tco cannot read are not none.
+   */
+  private async readSettled<F extends { content: string }>(read: () => Promise<F>): Promise<{ file: F; entries: unknown[] } | null> {
+    const first = await read().catch((err: unknown) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    if (!first) return null;
     try {
       return { file: first, entries: this.parseEntries(first.content) };
     } catch (err) {
@@ -204,12 +215,17 @@ export class RunningTaskService {
   }
 
   private parseEntries(raw: string): unknown[] {
-    if (raw.trim().length === 0) throw new UnsettledFileError(`${this.dataPath} is empty`);
+    if (raw.trim().length === 0) {
+      throw new UnsettledFileError(`${this.dataPath} is empty`, 'If it stays empty, starting a TaskChute task in Obsidian writes it anew, ' +
+        'but timers that ran before may not come back: check what was running.');
+    }
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch (err) {
-      throw new UnsettledFileError(`Failed to parse ${this.dataPath}: ${err instanceof Error ? err.message : String(err)}`);
+      throw new UnsettledFileError(`Failed to parse ${this.dataPath}: ${err instanceof Error ? err.message : String(err)}`,
+        'If it stays so, look at what is in it first: starting a TaskChute task in Obsidian writes it anew, ' +
+        'without the timers of other days that are in it.');
     }
     if (!Array.isArray(parsed)) {
       throw new TcoError('io_error', `${this.dataPath} must contain a JSON array.`);

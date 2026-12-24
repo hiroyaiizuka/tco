@@ -133,6 +133,13 @@ export const after = (name: Step, path: string, act: () => unknown, nth = 1): { 
     return result;
   }, nth);
 
+/** Another writer gets in right before that call of tco's. */
+export const before = (name: Step, path: string, act: () => unknown, nth = 1): { ran: boolean } =>
+  change(name, path, async real => {
+    await act();
+    return real();
+  }, nth);
+
 /** That call of tco's fails, with the disk as it was. */
 export const failing = (name: Step, path: string, nth?: number): { ran: boolean } =>
   change(name, path, async () => {
