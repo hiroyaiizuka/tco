@@ -54,7 +54,7 @@ export interface ExecutionCommentSyncParams {
   /** As in RunningCommentSyncParams. */
   saved: string;
   /** The same for any other failure, when that leaves another state than a note that keeps changing. */
-  savedOtherwise?: string;
+  savedOtherwise?: (err: unknown) => string;
 }
 
 /**
@@ -165,7 +165,7 @@ export class ProjectNoteSyncService {
   ): Promise<ProjectNoteSyncResult> {
     const { taskPath, frontmatter, saved } = params;
     const fail = (err: unknown): never => this.failAfterSaving(err,
-      `It failed while copying the comment to the project note. ${('savedOtherwise' in params && params.savedOtherwise) || saved}`);
+      `It failed while copying the comment to the project note. ${('savedOtherwise' in params && params.savedOtherwise?.(err)) || saved}`);
     for (let left = TRIES; ; left -= 1) {
       const { note, warnings } = await this.resolveProjectNote(taskPath, frontmatter).catch(fail);
       if (!note) return { changed: false, projectPath: null, warnings };

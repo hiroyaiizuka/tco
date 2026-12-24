@@ -338,6 +338,15 @@ describe('projectNoteLogMarkdown', () => {
       for (const body of ['\n', day('2026-02-25', '登壇発表', ...entry), day('2026-02-26', '登壇発表', entry[0]), day('2026-02-26', '登壇発表', '        - 10:00 感想', entry[1])]) {
         expect(again(body)).toEqual({ body, changed: false, absent: true });
       }
+      for (const body of [
+        day('2026-02-26', '登壇発表', ...entry, '            - 後から足した行'),
+        ['', '- [[2026-02-26]]', '  - 登壇発表', '    - ✓ 感想', '      - 続き', ''].join('\n'),
+        ['', '- [[2026-02-26]]', '  - 登壇発表', '    - 10:00 途中', '', '    - ✓ 感想', '      - 続き', '      - 後から足した行', '    - ほかのタスク', '        - ✓ 別の感想', ''].join('\n'),
+      ]) {
+        expect(again(body)).toEqual({ body, changed: false });
+      }
+      const titled = day('2026-02-26', '旧コメント', '        - 10:00 途中');
+      expect(setExecutionCommentEntry(titled, '2026-02-26', '旧コメント', '旧コメント', '旧コメント')).toEqual({ body: titled, changed: false, absent: true });
       const unmarked = day('2026-02-26', '登壇発表', '        - 旧コメント');
       expect(setExecutionCommentEntry(unmarked, '2026-02-26', '登壇発表', '旧コメント', '旧コメント')).toEqual({ body: unmarked, changed: false });
     });

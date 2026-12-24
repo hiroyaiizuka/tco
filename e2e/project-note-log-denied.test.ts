@@ -46,9 +46,10 @@ describe('a project note tco may not read or write when it copies a comment into
     .filter(name => statSync(box.path(name)).isFile())
     .map(name => text(name).split(COMMENT).length - 1)
     .filter(count => count > 0);
-  /** The command the failure names in quotes, without the --json that box.json adds. */
+  /** The command the failure names in quotes, without the --json that box.json adds, and with the id it gives at its end. */
   const named = (error: string, command: string): string[] =>
-    (error.match(new RegExp(`"tco (${command} [^"]+?)(?: --json)?"`, 'u'))?.[1] ?? `(no ${command} in the error)`).split(' ');
+    (error.match(new RegExp(`"tco (${command} [^"]+?)(?: --json)?"`, 'u'))?.[1] ?? `(no ${command} in the error)`).split(' ')
+      .map(word => word === '<instanceId>' ? error.match(/ instanceId: (.+)$/u)![1] : word);
 
   const says = ([, before, args, left]: Case, path: string, mode: number): void => {
     prepare(before);

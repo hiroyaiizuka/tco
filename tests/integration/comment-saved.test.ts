@@ -1,4 +1,6 @@
-import { VaultService } from '../../src/services/VaultService';
+import { NOTE_CHANGED, VaultService } from '../../src/services/VaultService';
+import { AI_TASK_STOP_WARNING } from '../../src/utils/aiTask';
+import { TcoError } from '../../src/utils/tcoError';
 import { ExecutionSandbox, LOG, at, type CommandRun, type ReviewArgs } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -33,10 +35,10 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
   const review = (args: ReviewArgs = REVIEW): Promise<CommandRun> => box.review(TASK_ID, at(DAY, '10:00:00'), args);
 
   /** tco may not write `target`; returns how to let it again. */
-  const deny = (method: 'appendMonthNotification' | 'writeFileIfUnchanged' | 'deleteFile', target: string | RegExp): () => void => {
+  const deny = (method: 'appendMonthNotification' | 'writeFileIfUnchanged' | 'deleteFile', target: string | RegExp, other?: (path: string) => Error | undefined): () => void => {
     const real = VaultService.prototype[method] as (path: string, ...rest: unknown[]) => Promise<unknown>;
     const spy = jest.spyOn(VaultService.prototype, method).mockImplementation(async function (this: VaultService, path: string, ...rest: unknown[]) {
-      if (path.match(target)) throw Object.assign(new Error(`EACCES: permission denied, '${path}'`), { code: 'EACCES' });
+      if (path.match(target)) throw other?.(path) ?? Object.assign(new Error(`EACCES: permission denied, '${path}'`), { code: 'EACCES' });
       return real.call(this, path, ...rest);
     } as never);
     return () => spy.mockRestore();
@@ -81,9 +83,11 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
   });
 
   describe('when the timer stays, tco stop names the command that ends that run with its comment', () => {
+    /** The command the failure names, with the value it gives at its end for <instanceId>. */
     const command = (error: unknown): { date?: string; instance?: string } => {
-      const [, id, date, instance] = String(error).match(/"tco stop (\S+) --date (\S+?)(?: --instance (\S+))?"/u) ?? [];
-      expect(id).toBe(TASK_ID);
+      const [, id, date, named] = String(error).match(/"tco stop (\S+) --date (\S+?)( --instance <instanceId>)?"/u) ?? [];
+      const instance = String(error).match(/ instanceId: (.+)$/u)?.[1];
+      expect([id, named !== undefined]).toEqual([TASK_ID, instance !== undefined]);
       return { date, instance };
     };
 
@@ -112,6 +116,22 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       expect((await box.readText(PROJECT)).match(/what I did/gu)).toHaveLength(1);
     });
 
+    it.each([['alone', false], ['with a note that kept changing too', true]])('gives the id of a run begun in Obsidian, which has spaces, outside the command: %s', async (_what, changing) => {
+      const instanceId = 'TaskChute/Task/My saved task.md_2026-02-26_1772064000000_ab12';
+      await box.writeJson(RUNNING, [{ ...(await timers())[0], instanceId }]);
+      const allow = deny('writeFileIfUnchanged', changing ? /running-task\.json$|Project - Log\.md$/u : RUNNING,
+        path => path === PROJECT ? new TcoError('conflict', 'changed', { details: NOTE_CHANGED }) : undefined);
+      const { error } = (await stop(REVIEW)).body;
+      allow();
+
+      expect(error).toContain(`"tco stop ${TASK_ID} --date ${DAY} --instance <instanceId>" with the same --comment, --focus and --energy`);
+      expect(String(error).includes('The project note does not have the comment')).toBe(changing);
+      const { date, instance } = command(error);
+      expect(instance).toBe(instanceId);
+      expect((await box.stop(TASK_ID, at(DAY, '09:20:00'), date, REVIEW, instance)).body).toMatchObject({ success: true, instanceId, ...SAVED });
+      expect((await box.readText(PROJECT)).match(/what I did/gu)).toHaveLength(1);
+    });
+
     it('leaves --instance out for a timer without an id', async () => {
       await box.writeJson(RUNNING, [{ ...(await timers())[0], instanceId: undefined }]);
       const allow = deny('writeFileIfUnchanged', PROJECT);
@@ -125,6 +145,61 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       expect((await box.readText(PROJECT)).match(/what I did/gu)).toHaveLength(1);
     });
   });
+
+  describe('when tco stop cannot tell whether an earlier one copied the comment', () => {
+    const RECEIPT = /\.tco-stop-/u;
+    const receipt = async (): Promise<string> => [...(await box.files()).keys()].find(name => RECEIPT.test(name))!.replace('vault/', '');
+
+    const changes: Array<[string, string, () => Promise<void | (() => void)>, number | undefined]> = [
+      ['the note changed since', 'Cannot tell whether', async () => box.write(PROJECT, `${await box.readText(PROJECT)}\nby hand\n`), undefined],
+      ['the stop record is another one', 'Unrecognized stop record', async () => box.write(await receipt(), 'something else'), 1],
+      ['the stop record keeps changing', 'changed. Check the project note', async () => {
+        await box.write(PROJECT, '# Log\n');
+        await box.remove(await receipt());
+        const real = VaultService.prototype.createFile;
+        const spy = jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path: string, content: string) {
+          return RECEIPT.test(path) ? false : real.call(this, path, content);
+        });
+        return () => spy.mockRestore();
+      }, undefined],
+    ];
+    it.each(changes)('%s: it does not name the same command, and the way out ends the run without a second copy', async (_what, reason, change, cleared) => {
+      const allow = deny('writeFileIfUnchanged', RECEIPT);
+      expect((await stop(REVIEW)).body.error).toContain('run "tco stop');
+      allow();
+      const undo = await change();
+
+      const { exitCode, body } = await stop(REVIEW, '09:20:00');
+      undo?.();
+
+      expect({ exitCode, body }).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringContaining(reason) } });
+      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again: look in the project note for the comment, and ask the user what to do\.$/u);
+      expect(body.error).not.toContain('"tco stop');
+      expect(await timers()).toHaveLength(1);
+      expect(await executions()).toEqual([expect.objectContaining(SAVED)]);
+
+      // The way out in docs/commands.md: the comment out of the note by hand, then these two, and it goes back by hand.
+      // A stop record that is not tco's own stays, and fails the stop once the timer is out.
+      const before = (await box.readText(PROJECT)).replace(/\n.*✓ what I did/u, '');
+      await box.write(PROJECT, before);
+      expect((await stop({}, '09:30:00')).exitCode).toBe(cleared);
+      expect(await timers()).toEqual([]);
+      expect((await review()).body).toMatchObject({ success: true, warnings: [{ code: NOT_IN_NOTE }] });
+      expect(await executions()).toEqual([expect.objectContaining({ ...SAVED, stopTime: '09:30:00' })]);
+      expect(await box.readText(PROJECT)).toBe(before);
+    });
+  });
+
+  it.each([['the state of the month cannot be touched', 'appendMonthNotification', STATE], ['the stop record cannot be cleared', 'deleteFile', /\.tco-stop-/u]] as const)(
+    'says that the AI is still running when the timer of an AI task is stopped, but %s', async (_what, method, target) => {
+      await box.write(TASK, (await box.readText(TASK)).replace('tags:', 'ai_task: true\ntags:'));
+      deny(method, target);
+
+      const { body } = await stop(REVIEW);
+
+      expect(await timers()).toEqual([]);
+      expect(String(body.error).split(AI_TASK_STOP_WARNING)).toHaveLength(2);
+    });
 
   describe('tco review with the comment the run has already', () => {
     const codes = ({ body }: CommandRun): unknown => ((body.warnings ?? []) as Array<{ code: string }>).map(warning => warning.code);

@@ -39,7 +39,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### 失敗 JSON の `code`（9 種類）と次の手
 
-`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。ただし `reason: "note_changed"` が付いていれば、どの文でも打ち直さず、先に下の「ノートが途中で変わった時」に従います。
+`error` に `running-task.json` とある時は、`code` が何でも、この表より先に 5. の「エラーに `running-task.json` とある時」に従います。ただし `reason: "note_changed"` が付いていれば、どの文でも打ち直さず、先に下の「ノートが途中で変わった時」に従います。`error` に `is saved` とある時は、`code` が何でも、`running-task.json` とあっても、先に下の「コメントを書き写せなかった時」に従います。
 
 | `code` | 意味 | AI の次の手 |
 | --- | --- | --- |
@@ -53,7 +53,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（`tco ai stop` の `reason: "run_replaced"`。exit 1） | 同じタスクの新しい回と入れ替わったか、どの計測を止めるか決められない。もう止めた回があるかもしれない | 打ち直さない。`tco today --json` の `runningTasks` で計測を見て（`tco list` には、前の日に始めた計測が出ない）、`error` と一緒に本人に伝える。`tco ai wait` の `run_replaced`（exit 2。何も止めていない）は別で、5 章の「AI の実行が終わるまで待つ」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
-| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `is saved` とあれば（`tco comment`・`tco stop`・`tco review`）下の「コメントを書き写せなかった時」、`Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」、`could not be written` とあれば下の「`~/.tcorc` に書き込めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
+| `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」、`could not be written` とあれば下の「`~/.tcorc` に書き込めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
 **`tco review`・`tco reset` が `io_error` で止まったら、打ち直しません（どう指した時も、下のどの節でも、原因が直った後も）。** `error` を本人に見せ、原因が直ったら、感想や取り消しは本人に Obsidian でやってもらいます。待つ間に計測や記録が変わると、同じコマンドが別の実行に効き、感想や記録が消えるためです。
@@ -114,11 +114,16 @@ tco move tc-task-xxx --date tomorrow --json
 
 #### コメントを書き写せなかった時
 
-コメントは保存済みです（`error` に `is saved` とあります）。書き写す先のプロジェクトのノートが変わり続けた（`note_changed`）か、権限などで書けなかった（`io_error` など）ので、そのノートだけが前のままです。
+`tco comment`・`tco stop`・`tco review` で、`error` に `is saved` とある時です。コメントや実行の記録は保存済みです。その後の手順（プロジェクトのノートへの書き写し・`running-task.json`・月の状態ファイルなど）で止まっています。
 
-- 次の `did not stop its timer` の時のほかは、原因が直った後も打ち直しません。`tco comment` は 2 件になり、`tco review` はノートを直しません。感想は保存済みなので、本人に Obsidian で入れ直してもらうこともしません（前と同じコメントを保存しても、ノートは直りません）。
-- **`tco stop` の `error` に `did not stop its timer` とある時は、タイマーが動いたままです。** エラーの直後に `tco today --json` の `runningTasks` で、その計測の `instanceId` と `startTime` を見ておきます。原因を本人に直してもらった後でもう一度見て、両方とも同じなら、`error` に出た `tco stop …` を、前と同じ `--comment`・`--focus`・`--energy` を付けて打ちます。違う・比べられない時は、打たずに本人に聞きます（取り消して始め直した計測も、`instanceId` は同じことがあります）。付けないと、記録から消えることがあります。終わりの時刻は、打ち直した時になります。打ち直しがノートにも書き写すので、先に手で足しません（2 件になります）。
-- **`tco stop --comment` は、`note_changed` の時と、`error` に `timer is stopped` とある時は、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。`error` に `project note does not have the comment` とあれば、残っているのは、プロジェクトのノートにコメントを手で足すことだけです。無ければ、もう書き写してあるので、足しません。
+- 次の「タイマーが動いたまま」で打ってよい時のほかは、原因が直った後も打ち直しません。`tco comment` は 2 件になり、`tco review` はノートを直しません。感想は保存済みなので、本人に Obsidian で入れ直してもらうこともしません（前と同じコメントを保存しても、ノートは直りません）。
+- **`tco stop` の `error` に `did not stop its timer` とある時は、タイマーが動いたままです。** エラーの直後に `tco today --json` の `runningTasks` で、その計測の `instanceId` と `startTime` を見ておきます。原因を本人に直してもらった後でもう一度見て、両方とも同じなら、`error` に出た `tco stop …` を、前と同じ `--comment`・`--focus`・`--energy` を付けて打ちます。違う・比べられない時は、打たずに本人に聞きます（取り消して始め直した計測も、`instanceId` は同じことがあります）。`--comment` などを付けないと、記録から消えることがあります。`--instance <instanceId>` には、`error` の終わりの `instanceId: ` より後ろの全部を、引用符で囲んで入れます（Obsidian で始めた計測の `instanceId` はノートのパスを含むので、空白があることがあります）。終わりの時刻は、打ち直した時になります。打ち直しがノートにも書き写すので、先に手で足しません（2 件になります）。
+- **`did not stop its timer` の後に `Do not run the same command again` とある時は、同じコマンドを打ちません。** 前の `tco stop` がノートに書き写したかを、tco が決められません（同じコマンドを打っても、ふつうはまた止まります）。記録は保存済みで、タイマーは動いたままです。プロジェクトのノートにこのコメントがあるかを見て、本人に伝え、どうするかを聞きます。`error` に出る `.tco-stop-…` のファイルは消しません（消して打ち直すと、2 件になることがあります）。本人が tco で止めると決めた時は、上と同じく `instanceId` と `startTime` を比べてから、次の順にします。
+  1. ノートにこのコメントがあれば、本人の OK をもらって、その行を外します。
+  2. `tco stop <taskId> --date <日付> --instance '<instanceId>' --json` を、`--comment` を付けずに打ちます。`error` に `The timer is stopped` と出て exit 1 になっても、タイマーは止まっているので、次に進みます。
+  3. すぐに `tco review <taskId> --date <計測を始めた日> --instance '<instanceId>' --comment "…" --focus … --energy … --json` で、前と同じ物を付け直します。付け直さないと、記録からコメントが消えることがあります。
+  4. ノートを見て、このコメントが無ければ、手で足します（`warnings` に `comment-not-in-project-note` が出ます）。
+- **`tco stop --comment` は、`note_changed` の時と、`error` に `timer is stopped` とある時は、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。`error` に `project note does not have the comment` とあれば、残っているのは、プロジェクトのノートにコメントを手で足すことだけです。この文が無ければ、足す前にノートを見ます。もうあれば足しません（ふつうは書き写してあります。書き写す先のノートが見つからなかった時は、ありません）。
 - 書き写せなかった時は、プロジェクトのノートに書き写しが無いこと（`tco review` なら、前のコメントが残っているかもしれないこと）を、本人に伝えます。コメントは、`tco comment` は `error` に出る `tco list <日付> --json`、`tco review` は `tco log <日付> --json` で見られます。`tco stop` は、付けたコメントをそのまま伝えます。
 - `tco review` が成功しても、`warnings` に `comment-not-in-project-note` があれば、前と同じコメントを渡したのに、プロジェクトのノートにそれがありません。tco は足していないので、本人に伝えます（本人がわざと消したのかもしれません）。
 
@@ -277,11 +282,11 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - 同じタスクのタイマーが残っているか、残っているかもしれません。残っていても、すぐに `tco reset` を打ちません。別の開始（別の tco など）の、正しいタイマーのことがあります。
 - 要らない計測に見える時（ほかに始めた物が無い、相手の開始が途中で止まった、など）も、自分では取り消さず、見た内容を本人に伝えて聞きます。本人が取り消すとはっきり言った時だけ、`tco reset <taskId> --date <エラーに出た日付> --json` を打ちます。
 
-**C. `tco stop`・`tco reset` の時**（`error` の文は問いません）
+**C. `tco stop`・`tco reset` の時**（`error` に `is saved` とある `tco stop` は、ここではなく、2 章の「コメントを書き写せなかった時」に従います）
 
 - すぐに打ち直しません。その間に始め直された計測を止めたり、その間に書かれた実行の記録を消したりすることがあります。
 - タイマーを外す前に、次の物を書きます。`error` に `so tco took no timer out of it` とあれば、もう書かれています（`kept changing` の時も、`is empty`・`Failed to parse` の時もあります）。`is empty`・`Failed to parse` でこの文が無ければ、まだ何も書いていません。ほかの文の時は、書く前だったか後だったかを、エラーからは見分けられません。
-  - `tco stop`：実行の記録と、付けたコメントを保存します。この後で `tco reset` を打つと、その記録とコメントも実行ログから外れることがあります。
+  - `tco stop`：実行の記録と、付けたコメントを保存します。この後で `tco reset` を打つと、その記録とコメントも実行ログから外れることがあります。同じ計測を止め直す時は、前と同じ `--comment`・`--focus`・`--energy` を付けます。付けないと、記録から消えることがあります。
   - `tco reset`：対象の実行の記録が、対象の日の実行ログにあれば、それを外します。ほかの実行の記録は外しません。対象は、`--instance` を付ければその実行、`running` で指せばそのタイマーの実行（複製のこともあります）、`taskId` か `title:` だけなら複製でない実行です。
 - ほかの書き手が終わってから、次を見ます。
   - `tco today --json`：タイマーが残っているか。exit 1 の間は、まだ分かりません（上の 1 つ目）。

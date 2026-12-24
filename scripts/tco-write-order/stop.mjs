@@ -30,8 +30,9 @@ function failureReport({ order, first, initial, partial }) {
   const missing = ' The project note does not have the comment, for it kept changing while tco was copying it there.';
   const left = io + '. It failed while copying the comment to the project note.' +
     ' The run is saved in the execution log with any comment and levels, but tco did not stop its timer.' +
-    ` Once that is put right, run "tco stop ${task} --date ${day} --instance ${initial[0].instanceId}"` +
-    ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.';
+    ` Once that is put right, run "tco stop ${task} --date ${day} --instance <instanceId>"` +
+    ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.' +
+    ` instanceId: ${initial[0].instanceId}`;
   const expected = io ? left : conflict + (blocked ? missing : '');
   if (first.error !== expected || first.code !== (io ? 'io_error' : 'conflict') ||
       first.exit !== 1 || first.success !== false) return { ok: false, reason: 'unexpected failure report' };

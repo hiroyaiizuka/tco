@@ -8,6 +8,13 @@ export interface StoppedTimer {
   startTime: string;
 }
 
+/** The receipt does not tell whether the comment is in the note: the same stop again would not find out either. */
+export class StopReceiptConflict extends TcoError {
+  constructor(message: string) {
+    super('conflict', message);
+  }
+}
+
 /**
  * One hidden file per timer. Each line after the owner is a completed copy's digest.
  * Only the last line can be pending, with the note's before and after digests and the staged file's identity.
@@ -30,7 +37,7 @@ export class StopCommentReceipt {
     if (owner !== this.owner || copies.some(line => !/^[a-f0-9]{64}$/u.test(line)) ||
       (pending !== undefined && !/^(?:[a-f0-9]{64} ){3}(?:[a-f0-9]{64}|unknown)$/u.test(pending)) ||
       (!pending && !copies.length)) {
-      throw new TcoError('conflict', `Unrecognized stop record at ${this.path}. Check the project note before retrying.`);
+      throw new StopReceiptConflict(`Unrecognized stop record at ${this.path}. Check the project note.`);
     }
     return { snapshot, copies, pending };
   }
@@ -50,7 +57,7 @@ export class StopCommentReceipt {
     } catch (err) {
       if (!isNoteChanged(err)) throw err;
     }
-    throw new TcoError('conflict', `The stop record at ${this.path} changed. Check the project note before retrying.`);
+    throw new StopReceiptConflict(`The stop record at ${this.path} changed. Check the project note.`);
   }
 
   async copy(path: string, text: string, read: VaultFileSnapshot, next: string): Promise<boolean> {
@@ -60,7 +67,7 @@ export class StopCommentReceipt {
       const [copy, before, after, replacement] = pending.split(' ');
       const written = read.sha256 === after && await this.vault.isReplacement(path, replacement);
       if (key !== copy || (read.sha256 !== before && !written)) {
-        throw new TcoError('conflict', `Cannot tell whether the previous stop copied the comment. Check ${path} and ${this.path}.`);
+        throw new StopReceiptConflict(`Cannot tell whether the previous stop copied the comment. Check ${path} and ${this.path}.`);
       }
       if (written) {
         if (!this.vault.planned) await this.save([this.owner, ...copies, key].join('\n'), snapshot);
@@ -88,7 +95,7 @@ export class StopCommentReceipt {
       else await this.remove(prepared);
       throw err;
     }
-    if (!prepared) throw new TcoError('conflict', `Could not track the copy to ${path}. Check the note before retrying.`);
+    if (!prepared) throw new StopReceiptConflict(`Could not track the copy to ${path}. Check the note.`);
     await this.save(`${base}\n${key}`, prepared);
     return true;
   }
@@ -97,7 +104,7 @@ export class StopCommentReceipt {
     const current = await this.vault.readRetryFile(this.path);
     if (!current) return;
     if (current.content !== expected.content || current.mtimeMs !== expected.mtimeMs) {
-      throw new TcoError('conflict', `The stop record at ${this.path} changed. It was kept.`);
+      throw new StopReceiptConflict(`The stop record at ${this.path} changed. It was kept.`);
     }
     await this.vault.deleteFile(this.path);
   }

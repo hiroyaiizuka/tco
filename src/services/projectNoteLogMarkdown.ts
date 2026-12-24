@@ -633,9 +633,15 @@ export function setExecutionCommentEntry(
 
   const parsed = parseLogBody(logBody);
   if (previousCandidates.some(previousLines => entriesMatch(previousLines, nextLines))) {
-    // Under any task of the day: the task may have had another title when the comment was copied.
-    const there = parsed.blocks.some(({ date, text }) => date === dateString &&
-      parseCommentEntries(text.split('\n').filter(isTaskSubLine)).some(entry => previousCandidates.some(lines => entriesMatch(entry, lines))));
+    // Under any task of the day, for the task may have had another title when the comment was copied; whatever the
+    // indents; and with lines of the user's own below it.
+    const there = parsed.blocks.some(({ date, text }) => {
+      const lines = text.split('\n').slice(1).filter(line => line.trim().length > 0).map(normalizeSubLine);
+      const taskIndent = Math.min(...lines.map(line => line.search(/\S/)));
+      const below = lines.filter(line => line.search(/\S/) > taskIndent).map(line => line.trim());
+      return date === dateString && previousCandidates.some(entry =>
+        below.some((_line, start) => entry.every((line, index) => below[start + index] === line.trim())));
+    });
     return { body: logBody, changed: false, ...(there ? {} : { absent: true }) };
   }
 
