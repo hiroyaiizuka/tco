@@ -59,6 +59,9 @@ const MAX_READS = 3;
 /** The errors after which ~/.tcorc is written in place: it is not there yet, or tco may not put another file in its place. */
 const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EROFS'];
 
+/** What chown and chmod answer on a file system without owners or modes. Only from them: a write that fails so may fail in place too. */
+const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
+
 const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
 
 /**
@@ -261,9 +264,9 @@ export class ConfigService {
       if (!existing.isFile() || existing.nlink > 1) return false;
       const made = tmpPath = join(dirname(target), `${CONFIG_FILENAME}.tmp-${randomUUID()}`);
       await writeFile(made, content, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
-      // Whatever error a file system without owners or modes gives here, the old file is whole and can be written in place.
-      await chown(made, existing.uid, existing.gid).then(() => chmod(made, existing.mode & 0o7777))
-        .catch(() => { throw permissionDenied(target); });
+      await chown(made, existing.uid, existing.gid).then(() => chmod(made, existing.mode & 0o7777)).catch((err: NodeJS.ErrnoException) => {
+        throw NO_OWNER_OR_MODE.includes(err.code ?? '') ? permissionDenied(target) : err;
+      });
       await rename(made, target);
       return true;
     } catch (err) {

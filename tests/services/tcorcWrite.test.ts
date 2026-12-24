@@ -15,6 +15,11 @@ const init = (plan?: WritePlan): Promise<unknown> => new ConfigService(plan).sav
 
 const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: made by the test`), { code });
 
+/** Errors after which a write in place may well fail too, once it has emptied the file. */
+const DISK_TROUBLE = ['ENOSPC', 'EDQUOT', 'EIO'];
+/** What chown and chmod answer on a file system without owners or modes. */
+const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
+
 /** A group of this user that a new file in the temp folder does not get by itself, if there is one. */
 function otherGroup(): number | undefined {
   const probe = fs.mkdtempSync(join(tmpdir(), 'tco-tcorc-group-'));
@@ -49,7 +54,7 @@ describe('writing ~/.tcorc (LEV-688)', () => {
   const put = (path = rc): void => fs.writeFileSync(path, JSON.stringify(OLD));
   const read = (path = rc): unknown => JSON.parse(fs.readFileSync(path, 'utf-8'));
 
-  it.each(['ENOSPC', 'EDQUOT', 'EIO'])('leaves the old file, and no other, when the write fails halfway (%s)', async code => {
+  it.each([...DISK_TROUBLE, ...NO_OWNER_OR_MODE])('leaves the old file, and no other, when the write fails halfway (%s)', async code => {
     put();
     jest.spyOn(fsp, 'writeFile').mockImplementation(async (path, data, options) => {
       const flag = (options as { flag?: string } | undefined)?.flag ?? 'w';
@@ -157,9 +162,8 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     expect(fs.readdirSync(home)).toEqual(['.tcorc']);
   });
 
-  /** As file systems without owners or modes answer. The old file is whole until then. */
   describe.each(['chown', 'chmod'] as const)('when %s fails on the file beside it', call => {
-    it.each(['EINVAL', 'ENOTSUP', 'ENOSYS', 'EPERM'])('is written where it is (%s)', async code => {
+    it.each([...NO_OWNER_OR_MODE, 'EPERM'])('is written where it is (%s)', async code => {
       put();
       jest.spyOn(fsp, call).mockRejectedValue(errno(code));
 
@@ -169,6 +173,17 @@ describe('writing ~/.tcorc (LEV-688)', () => {
       expect(fs.readdirSync(home)).toEqual(['.tcorc']);
     });
   });
+
+  it.each((['chown', 'chmod', 'rename'] as const).flatMap(call => [...DISK_TROUBLE, 'ENOEXEC'].map(code => [call, code] as const)))(
+    'leaves the old file, and no other, when %s fails on the file beside it (%s)', async (call, code) => {
+      put();
+      jest.spyOn(fsp, call).mockRejectedValue(errno(code));
+
+      await expect(init()).rejects.toMatchObject({ code });
+
+      expect(fs.readFileSync(rc, 'utf-8')).toBe(JSON.stringify(OLD));
+      expect(fs.readdirSync(home)).toEqual(['.tcorc']);
+    });
 
   itWithPosixPermissions('lets nobody else read the file beside it before it has the owner and the mode of the old one', async () => {
     put();
