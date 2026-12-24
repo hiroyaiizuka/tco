@@ -40,6 +40,15 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
   const messageOf = (body: Record<string, unknown>, code: string) =>
     (body.warnings as Array<{ code: string; message: string }>).find(warning => warning.code === code)?.message;
 
+  /** No warning may name a day tco move hid, or a --start: that cuts off a routine that ends, or shifts one with an interval. */
+  function expectFactsOnly(body: Record<string, unknown>): void {
+    const message = messageOf(body, 'earlier-days-due');
+    expect(message).toContain('the days of the rule before 2027-');
+    expect(message).toContain('tco list <YYYY-MM-DD>');
+    expect(new Set(message?.match(/\d{4}-\d{2}-\d{2}/g)).size).toBe(1);
+    for (const warning of body.warnings as Array<{ message: string }>) expect(warning.message).not.toContain('--start');
+  }
+
   /** The days of March 2027 from `from` to `to` that `tco list` shows the task on. */
   async function listedOn(from: number, to: number): Promise<number[]> {
     const days: number[] = [];
@@ -133,9 +142,9 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
   describe('a note that is a routine already', () => {
     it.each([
-      ['with a routine_start', 'routine_start: 2027-03-01\n', '2027-03-01', '2027-03-01'],
-      ['without one', '', undefined, TODAY],
-    ])('%s: keeps it, and the days between when one run was moved, and says so', async (_name, startLine, start, firstDay) => {
+      ['with a routine_start', 'routine_start: 2027-03-01\n', '2027-03-01'],
+      ['without one', '', undefined],
+    ])('%s: keeps it, and the days between when one run was moved, and says so', async (_name, startLine, start) => {
       setLines(`isRoutine: true\nroutine_type: daily\nroutine_interval: 1\nroutine_enabled: true\n${startLine}`);
       await cli(box, 'move', taskId, '--from', '2027-03-05', '--date', '2027-03-08');
       expect(await listedOn(4, 9)).toEqual([8, 9]);
@@ -144,7 +153,7 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
       expect(await listedOn(4, 9)).toEqual([4, 6, 7, 8, 9]);
       expect(warningCodes(run.body)).toEqual(['earlier-days-due']);
-      expect(messageOf(run.body, 'earlier-days-due')).toContain(`from ${firstDay} on`);
+      expectFactsOnly(run.body);
       const { body } = await cli(box, 'show', taskId);
       expect(body.targetDate).toBeNull();
       expect((body.routine as { start?: string }).start).toBe(start);
@@ -159,11 +168,12 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
       expect(await listedOn(1, 19)).toEqual([5, 12, 19]);
       expect(run.body.warnings).toEqual([
         { code: 'planned-day-not-due', path: NOTE, message: expect.stringContaining('2027-03-11') as string },
-        { code: 'earlier-days-due', path: NOTE, message: expect.stringContaining('from 2027-03-05 on') as string },
+        { code: 'earlier-days-due', path: NOTE, message: expect.stringContaining('before 2027-03-11') as string },
       ]);
+      expectFactsOnly(run.body);
     });
 
-    it('gets no start date when it has none, and says so with the way to give one', async () => {
+    it('gets no start date when it has none, and says so', async () => {
       // What tco wrote without --start before LEV-701: a routine that kept its target_date.
       setLines(`target_date: '${PLANNED}'\nisRoutine: true\nroutine_type: weekly\nroutine_interval: 1\nroutine_enabled: true\nroutine_weekday: 3\nweekday: 3\n`);
       expect(await listedOn(1, 18)).toEqual([9, 10, 17]);
@@ -172,7 +182,7 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
       expect(await listedOn(1, 18)).toEqual([3, 10, 17]);
       expect(warningCodes(run.body)).toEqual(['planned-day-not-due', 'earlier-days-due']);
-      expect(messageOf(run.body, 'earlier-days-due')).toContain(`--start ${PLANNED}`);
+      expectFactsOnly(run.body);
       expect((await cli(box, 'show', taskId)).body).toHaveProperty('targetDate', null);
 
       const started = await routinize(...WEDNESDAYS, '--start', PLANNED);
@@ -180,7 +190,7 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
       expect(started.body).not.toHaveProperty('warnings');
     });
 
-    it('names today when the days between begin today, and a rerun with the --start it gives takes them off', async () => {
+    it('comes up again from today when the days between begin today', async () => {
       setToday('2026-12-24');
       setLines('isRoutine: true\nroutine_type: daily\nroutine_interval: 1\nroutine_enabled: true\nroutine_start: 2026-12-14\n');
       await cli(box, 'move', taskId, '--from', '2026-12-25', '--date', '2027-01-13');
@@ -188,13 +198,42 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
       const run = await routinize('--type', 'daily');
 
-      expect(messageOf(run.body, 'earlier-days-due')).toMatch(/from 2026-12-24 on.*--start 2027-01-13/);
+      expect(warningCodes(run.body)).toEqual(['earlier-days-due']);
+      expectFactsOnly(run.body);
       expect(await isListed('2026-12-24')).toBe(true);
+      expect(await isListed('2026-12-25')).toBe(false);
       expect(await isListed('2027-01-12')).toBe(true);
+    });
 
-      await routinize('--type', 'daily', '--start', '2027-01-13');
-      expect(await isListed('2027-01-12')).toBe(false);
-      expect(await isListed('2027-01-13')).toBe(true);
+    // Each was thrown off by a rerun with --start <moved to>, which the warning once told people to do.
+    it.each([
+      ['that ends before the day a run was moved to', ['--type', 'daily', '--start', '2027-03-01', '--end', '2027-03-07'], '2027-03-07', '2027-03-08',
+        ['--type', 'daily'], [1, 2, 3, 4, 5, 6], ['planned-day-not-due', 'earlier-days-due']],
+      ['every 2 weeks', [...WEDNESDAYS, '--interval', '2', '--start', '2027-03-03'], '2027-03-17', '2027-03-25',
+        [...WEDNESDAYS, '--interval', '2', '--start', '2027-03-03'], [3, 31], ['planned-day-not-due', 'earlier-days-due']],
+    ])('%s: a rerun as the warnings say leaves it on the days of its rule', async (_name, first, from, to, again, days, codes) => {
+      await routinize(...first);
+      await cli(box, 'move', taskId, '--from', from, '--date', to);
+
+      const run = await routinize(...again);
+
+      expect(warningCodes(run.body)).toEqual(codes);
+      expectFactsOnly(run.body);
+      expect(await listedOn(1, 31)).toEqual(days);
+      expect((await routinize(...again)).body).not.toHaveProperty('warnings');
+      expect(await listedOn(1, 31)).toEqual(days);
+    });
+
+    it('every 2 months: keeps its months', async () => {
+      const rule = ['--type', 'monthly_date', '--monthday', '15', '--interval', '2', '--start', '2027-03-01'];
+      await routinize(...rule);
+      await cli(box, 'move', taskId, '--from', '2027-05-15', '--date', '2027-06-02');
+
+      const run = await routinize(...rule);
+
+      expectFactsOnly(run.body);
+      const listed = await Promise.all(['2027-05-15', '2027-06-15', '2027-07-15', '2027-08-15', '2027-09-15'].map(isListed));
+      expect(listed).toEqual([false, false, true, false, true]);
     });
   });
 
@@ -210,10 +249,12 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
 
   describe('no day left to come up on', () => {
     it.each([
-      ['a task with a later routine_start left', 'isRoutine: false\nroutine_start: 2027-03-11\n', ['--type', 'daily', '--end', '2027-03-10'], '2027-03-11'],
-      ['a run moved before the routine_start', 'isRoutine: true\nroutine_type: daily\nroutine_start: 2027-03-11\n', ['--type', 'daily', '--end', '2027-03-10'], '2027-03-11'],
-      ['no day of the rule before the end', '', [...WEDNESDAYS, '--end', PLANNED], PLANNED],
-    ])('%s: says so with both dates, and a rerun with a later --end brings it back', async (_name, lines, args, start) => {
+      ['a task with a later routine_start left', 'isRoutine: false\nroutine_start: 2027-03-11\n', ['--type', 'daily', '--end', '2027-03-10'], '2027-03-11', '2027-03-11'],
+      ['a run moved before the routine_start', 'isRoutine: true\nroutine_type: daily\nroutine_start: 2027-03-11\n', ['--type', 'daily', '--end', '2027-03-10'], '2027-03-11', '2027-03-11'],
+      ['no day of the rule before the end', '', [...WEDNESDAYS, '--end', PLANNED], PLANNED, '2027-03-10'],
+      ['a rule whose next day is weeks on', '', ['--type', 'monthly_date', '--monthday', '20', '--end', PLANNED], PLANNED, '2027-03-20'],
+      ['every 2 weeks', '', [...WEDNESDAYS, '--interval', '2', '--start', '2027-03-04', '--end', '2027-03-10'], '2027-03-04', '2027-03-17'],
+    ])('%s: says so with both dates, and a rerun with the --end it gives is enough', async (_name, lines, args, start, next) => {
       setLines(`target_date: ${PLANNED}\n${lines}`);
 
       const run = await routinize(...args);
@@ -223,8 +264,23 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
       expect(warningCodes(run.body)).toEqual(['planned-day-not-due', 'no-due-day']);
       expect(messageOf(run.body, 'no-due-day')).toContain(`from its start date ${start} to its end date ${args.at(-1)}`);
 
-      await routinize(...args.slice(0, -1), '2027-03-17');
-      expect(await isListed('2027-03-17')).toBe(true);
+      expect(messageOf(run.body, 'no-due-day')).toContain(`--end ${next} or later`);
+      expect(messageOf(run.body, 'no-due-day')).not.toContain('--start');
+
+      await routinize(...args.slice(0, -1), next);
+      expect(await listedOn(1, 24)).toEqual([Number(next.slice(-2))]);
+    });
+
+    it('gives a next day that is not over when the end date is', async () => {
+      setLines(`target_date: ${PLANNED}\nisRoutine: true\nroutine_type: monthly_date\nroutine_monthday: 20\nroutine_start: 2027-01-21\n`);
+      setToday('2027-03-05');
+      const run = await routinize('--type', 'monthly_date', '--monthday', '20', '--end', '2027-02-15');
+      expect(messageOf(run.body, 'no-due-day')).toContain('--end 2027-03-20 or later');
+    });
+
+    it('gives no day when there is none within a year', async () => {
+      const run = await routinize('--type', 'monthly_date', '--monthday', '31', '--interval', '12', '--start', '2027-02-21', '--end', PLANNED);
+      expect(messageOf(run.body, 'no-due-day')).toMatch(/to its end date 2027-03-09\.$/);
     });
 
     it.each([
@@ -238,7 +294,8 @@ describe('tco routinize on a task with a planned day (target_date)', () => {
       expect(warningCodes(reached.body)).not.toContain('no-due-day');
 
       writeFileSync(box.path(NOTE), before);
-      expect(warningCodes((await routinize(...args, '--end', dayBefore)).body)).toContain('no-due-day');
+      const missed = await routinize(...args, '--end', dayBefore);
+      expect(messageOf(missed.body, 'no-due-day')).toContain(`--end ${firstDay} or later`);
     });
 
     it('says nothing when the first day is more than a year on, where tco stops looking', async () => {

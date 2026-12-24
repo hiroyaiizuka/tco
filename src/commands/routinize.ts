@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import type { RoutineRule, RoutineType } from '../types/index.js';
+import type { RoutineType } from '../types/index.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { formatOutput } from '../utils/output.js';
@@ -80,18 +80,6 @@ function dateUpdates(frontmatter: Record<string, unknown>, options: RoutinizeOpt
   return updates;
 }
 
-/** The first day of the rule from `from` to `to`: undefined when there is none, null when tco stopped looking after a year. */
-function firstDueDay(rule: RoutineRule | null, from: string, to: string): string | null | undefined {
-  const date = parseDate(from);
-  for (let looked = 0; date && looked <= 366; looked += 1) {
-    const day = formatDate(date);
-    if (day > to) return undefined;
-    if (RoutineService.isDue(day, rule)) return day;
-    date.setDate(date.getDate() + 1);
-  }
-  return null;
-}
-
 /** How the days the task comes up on change with target_date gone from the note `before`, and the new rule in `after`. */
 function plannedDayWarnings(path: string, before: Record<string, unknown>, after: Record<string, unknown>, today: string): RoutinizeWarning[] {
   const planned = frontmatterDate(before.target_date);
@@ -109,22 +97,24 @@ function plannedDayWarnings(path: string, before: Record<string, unknown>, after
     });
   }
   // The target_date of a routine kept it off the days before; a task that becomes one starts on that day.
-  const earlier = before.isRoutine === true ? firstDueDay(newRule, today, planned) : undefined;
+  const earlier = before.isRoutine === true ? RoutineService.firstDueDay(newRule, today, planned) : undefined;
   if (earlier && earlier < planned) {
     warnings.push({
       code: 'earlier-days-due',
       path,
-      message: `The routine also comes up on its days before ${planned}, from ${earlier} on. ` +
-        `To have it start later, run the same command again with a start date, such as --start ${planned}.`,
+      message: `The day this routine was moved to (or planned for), ${planned}, is gone from the note, so only its rule decides again: ` +
+        `it also comes up on the days of the rule before ${planned}, except days it is hidden on, such as the day tco move took it from. ` +
+        'Run tco list <YYYY-MM-DD> to see whether it comes up on a day.',
     });
   }
   // Without a start date, the rule always has a day before its end.
-  if (newRule?.start && newRule.end && firstDueDay(newRule, newRule.start, newRule.end) === undefined) {
+  if (newRule?.start && newRule.end && RoutineService.firstDueDay(newRule, newRule.start, newRule.end) === undefined) {
+    const next = RoutineService.firstDueDay({ ...newRule, end: undefined }, newRule.start > today ? newRule.start : today);
     warnings.push({
       code: 'no-due-day',
       path,
-      message: `The routine has no day to come up on from its start date ${newRule.start} to its end date ${newRule.end}. ` +
-        'Run the same command again with a later --end or an earlier --start.',
+      message: `The routine has no day to come up on from its start date ${newRule.start} to its end date ${newRule.end}.` +
+        (next ? ` The next day of its rule is ${next}: to have it come up, run the same command again with --end ${next} or later.` : ''),
     });
   }
   return warnings;
