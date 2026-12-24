@@ -17,7 +17,7 @@ tco doctor --json
 - `vault.path` が使う Vault、`vault.source` がその出どころです。`--vault`（その場の指定）・`TCO_VAULT_PATH`（環境変数）・`~/.tcorc`（`tco init` で保存した物）の順に優先します。
 - 本人が使うつもりの Vault か、`vault.path` を本人に見せて確かめます。違う Vault なら、その先は打ちません。
 - `success: false` で `error` が `Vault path not configured` で始まるなら、まだ `tco init` されていません。Vault のパスを本人に聞き、答えをもらってから `tco init <vaultPath>` を打ちます。パスを自分で探して決めません。
-- `success: false` で `error` が `~/.tcorc` のパスで始まる時（`is not valid JSON`・`must contain a JSON object`・`cannot be read`）と、`Invalid deviceId in <~/.tcorc のパス>` で始まる時（`tco stop` などが出します）は、`~/.tcorc` が壊れているか、読めません。`tco init` を打たず、消しもせず、すぐ本人に伝えます。直し方は 2 章の「実行ログを読めない時」の `~/.tcorc` の項目と同じです。
+- `success: false` で `error` が `~/.tcorc` のパスで始まる時（`is not valid JSON`・`must contain a JSON object`・`cannot be read`）と、`Invalid deviceId in <~/.tcorc のパス>` で始まる時（`tco stop` などが出します）は、`~/.tcorc` が壊れているか、読めません。`tco init` を打たず、消しもせず、すぐ本人に伝えます。直し方は 2 章の「実行ログを読めない時」の `~/.tcorc` の項目と同じです。ただし `could not be written` とある時は、書き込めずに止まっただけで、中身は前のまま（この失敗では壊れていない）なので、消さず、中身も直さず、`error` の括弧の中の原因（空き容量の不足など）を本人に直してもらってから、同じコマンドを打ち直します（`tco init` でも）。
 - `checks` に `ok: false` の項目があれば、その `message` を本人に伝えます。`~/.claude/skills/tco/SKILL.md` 等がある時は手引きの版（`skill-version`）も検査します（別のファイルを見る時は `tco doctor --skill-file <path> --json`）。`skill-version` が `ok: false` なら `tco skills get tco` で最新の手引きを取り直します。
 
 ## 2. 出力の読み方
