@@ -94,6 +94,12 @@ export type Settled =
 /** The log values the plugin writes once a run's log is saved, or that it has none to save. */
 const SETTLED_LOGS = new Set<string | null>(['saved', 'failed', 'none']);
 
+/** The modes in which a run stays open once its AI's work is done, until a person closes it: what stays, and what they close. */
+const OPEN_AFTER_WORK = new Map([
+  ['terminal', { stays: 'its terminal', closed: 'its tab' }],
+  ['chat', { stays: 'its chat', closed: 'its chat' }],
+]);
+
 const timeOf = (iso: string | null): number => (iso === null ? NaN : Date.parse(iso));
 
 /** Whole seconds from `startedAt` to `endedAt`; null without both, or with an end before the start. */
@@ -265,10 +271,11 @@ function settleListed(target: WaitTarget, look: RunLook, listed: LedgerRun, { lo
     return done(target, ledger, listed, lost ? null : log, report, warnings);
   }
 
-  if (listed.mode === 'terminal' && listed.endsWithProcess !== true && report !== null) {
+  const open = OPEN_AFTER_WORK.get(listed.mode);
+  if (open !== undefined && listed.endsWithProcess !== true && report !== null) {
     warnings.push({
       code: 'terminal-still-open',
-      message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+      message: `The run reported its work done while ${open.stays} stays open, so its end, time and cost are not known yet: see tco ai logs once ${open.closed} is closed.`,
     });
     if (reportedBeforeWait(target, report)) {
       warnings.push({
