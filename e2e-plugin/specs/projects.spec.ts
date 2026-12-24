@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { ensureFolders } from '../helpers/folders';
 import { openProjectEditDialog } from '../helpers/projects';
 import { PLUGIN_ID } from '../obsidian/paths';
 
@@ -17,7 +18,6 @@ const INSTRUCTIONS = '\n  日本語で答える。\n\n# 守ること\n- npm に�
 interface ObsidianFiles {
   vault: {
     getAbstractFileByPath(path: string): unknown;
-    createFolder(path: string): Promise<void>;
     create(path: string, data: string): Promise<unknown>;
   };
   metadataCache: {
@@ -63,11 +63,9 @@ async function setLicensed(page: Page, licensed: boolean): Promise<void> {
 test('AI instructions saved by the plugin are read by tco project show and list with the same text', async ({ obsidian, tco }) => {
   const { page } = obsidian;
 
+  await ensureFolders(page, ['TaskChute/Projects', 'TaskChute/Tasks']);
   await page.evaluate(async () => {
     const app = window.app as unknown as ObsidianFiles;
-    for (const dir of ['TaskChute/Projects', 'TaskChute/Tasks']) {
-      if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir);
-    }
     await app.vault.create('TaskChute/Projects/Project - Launch.md', '---\nstatus: in-progress\n---\n# Launch\n');
     await app.vault.create('TaskChute/Projects/Project - Quiet.md', '---\nstatus: todo\n---\n');
     await app.vault.create('TaskChute/Tasks/Write README.md', '---\ntaskId: tc-task-e2e-proj-1\nproject: "[[Project - Launch]]"\ntags:\n  - task\n---\n');
