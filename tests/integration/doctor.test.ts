@@ -9,6 +9,8 @@ import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version;
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
+const KEEP_TCORC = 'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
+  'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
 
 interface Check {
   id: string;
@@ -166,7 +168,7 @@ describe('tco doctor', () => {
     expect(body.device).toEqual({ deviceId: DEVICE, inbox: null });
     expect((body.checks as Check[]).find(c => c.id === 'inbox')).toEqual({
       id: 'inbox', ok: false,
-      message: `Execution log inbox cannot be read: ${LOG}/inbox/${DEVICE}/2026-02.jsonl (the last line is cut short: ${reason})`,
+      message: `Execution log inbox cannot be read: ${LOG}/inbox/${DEVICE}/2026-02.jsonl (the last line is cut short or broken: ${reason})`,
     });
   });
 
@@ -342,8 +344,8 @@ describe('tco doctor', () => {
     const { exitCode, body } = await doctor(null);
 
     expect(exitCode).toBe(1);
-    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. Fix or remove it, then retry. ` +
-      'It may hold your deviceId: fix it rather than running tco init, or pass --vault.');
+    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. ${KEEP_TCORC} ` +
+      'Until then, name the vault with --vault or TCO_VAULT_PATH.');
   });
 
   it('says a task folder not made yet is fine: tco add makes it (plural when absent)', async () => {
@@ -402,8 +404,7 @@ describe('tco doctor', () => {
     expect((body.checks as Check[]).find(c => c.id === 'device-id')).toEqual({
       id: 'device-id',
       ok: false,
-      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ` +
-        'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.',
+      message: `Invalid deviceId in ${join(sandbox.home, '.tcorc')}: expected letters, digits, "-" or "_" (max 64). ${KEEP_TCORC}`,
     });
     expect((body.device as Record<string, unknown>).deviceId).toBeNull();
   });
