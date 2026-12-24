@@ -252,16 +252,16 @@ Check 'tco add takes a name that starts with - after ''--''' {
 Check 'tco.cmd add takes it after a bare --' {
   Same (tco.cmd add --source tracker --source-id 'ISS-13' --dry-run --json -- '-1日 締切の確認' | Json).name $dashName
 }
+Check 'tco start before that comment' { (tco start $pipeId --json | Json).success }
+# Two spaces: a text that arrived as separate words would be joined with one.
 Check 'tco comment takes a text that starts with - after ''--''' {
-  tco start $pipeId --json | Out-Null
-  $said = tco comment --json '--' $pipeId '- 半分まで' | Json
-  $said.success -and (Same $said.taskId $pipeId) -and (Same $said.comment.text '- 半分まで')
+  $said = tco comment --json '--' $pipeId '- 半分  まで' | Json
+  $said.success -and (Same $said.taskId $pipeId) -and (Same $said.comment.text '- 半分  まで')
 }
 # The vault has no such project: the answer has to name it as it was typed.
-Check 'tco project show takes a project that starts with - after ''--''' {
-  $none = tco project show --json '--' '-1日 プロジェクト' | Json
-  $none.code -ceq 'not_found' -and $none.error.StartsWith('Project not found: "-1日 プロジェクト"', [StringComparison]::Ordinal)
-}
+function NotFoundAsTyped($none) { $none.code -ceq 'not_found' -and $none.error.StartsWith('Project not found: "-1日 プロジェクト"', [StringComparison]::Ordinal) }
+Check 'tco project show takes a project that starts with - after ''--''' { NotFoundAsTyped (tco project show --json '--' '-1日 プロジェクト' | Json) }
+Check 'tco.cmd project show takes it after a bare --' { NotFoundAsTyped (tco.cmd project show --json -- '-1日 プロジェクト' | Json) }
 
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {
@@ -269,3 +269,5 @@ if ($script:failures -gt 0) {
   exit 1
 }
 Write-Host 'all checks passed'
+# GitHub ends the step with $LASTEXITCODE, still 1 from a tco that was meant to fail above.
+exit 0
