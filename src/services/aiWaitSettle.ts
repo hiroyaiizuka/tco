@@ -207,12 +207,18 @@ const hasWarning = (run: WaitRun, code: WaitWarningCode): boolean => run.warning
 export const isReturnedOpen = (run: WaitRun): boolean => hasWarning(run, 'terminal-still-open');
 
 /**
- * A run settled before as a later look has it: closed or logged since. Null when that look tells no more, as while its
- * log is being saved, or without the ledger, which alone tells that it is over.
+ * A run settled by the look `before`, as the later `look` has it: closed or logged since. It stays as `before` has it
+ * when `look` tells no more, as while its log is being saved, or without the ledger, which alone tells that it is over;
+ * and when it had ended and still has no log, as the ledger may give it a later end then (its tab closed).
+ * A report read by `before` is kept; else that of `look` is taken, whatever else `look` tells.
  */
-export function settleAgain(target: WaitTarget, look: RunLook): WaitRun | null {
-  const state = settle(target, look);
-  return state.kind === 'done' && !hasWarning(state.run, 'not-in-ledger') ? state.run : null;
+export function settleAgain(target: WaitTarget, before: RunLook, look: RunLook): WaitRun | null {
+  const report = before.report.kind === 'read' ? before.report : look.report;
+  const [was, is] = [settle(target, { ...before, report }), settle(target, { ...look, report })];
+  if (was.kind !== 'done') return null;
+  if (is.kind !== 'done' || hasWarning(is.run, 'not-in-ledger')) return was.run;
+  const logged = ownLogOf(look.logs).log !== null && !hasWarning(is.run, 'log-unavailable');
+  return logged || isReturnedOpen(was.run) ? is.run : was.run;
 }
 
 /** Where the run waited for stands in `look`. */

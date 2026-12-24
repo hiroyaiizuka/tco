@@ -180,8 +180,8 @@ export class AiWaitService {
     // By target: two tasks may come to one run, from one log named after both.
     const runs = new Map<WaitTarget, WaitRun>();
     const settled = new Map<WaitTarget, WaitRun>();
-    // Of the runs settled while their terminal or chat was open, or with no log yet: the report they were settled with.
-    const unfinished = new Map<WaitTarget, ReportLook>();
+    // Of the runs settled while their terminal or chat was open, or with no log yet: the look they were settled by.
+    const unfinished = new Map<WaitTarget, RunLook>();
     const quietSince = (ledger: LedgerLook): string | null =>
       (ledger.kind === 'read' && isQuiet(ledger.updatedAt, new Date(request.begunAt.getTime() + (this.clock.now() - startedAt))) ? ledger.updatedAt : null);
     let noted = startedAt;
@@ -194,9 +194,10 @@ export class AiWaitService {
       lastLedger = [...looks?.values() ?? []][0]?.ledger ?? lastLedger;
       ledgerRead ||= lastLedger?.kind === 'read';
       for (const target of waiting.keys()) {
-        const look = looks?.get(target);
-        if (look === undefined) continue;
-        const state = settle(target, { ...look, quietLedgerSince: quietSince(look.ledger) });
+        const read = looks?.get(target);
+        if (read === undefined) continue;
+        const look = { ...read, quietLedgerSince: quietSince(read.ledger) };
+        const state = settle(target, look);
         if (state.kind === 'other-task') {
           throw new TcoError('conflict', `${target.title} (${target.taskId}) has no run ${target.runId}: ${state.because}.`, {
             details: { reason: 'not_running' },
@@ -205,7 +206,7 @@ export class AiWaitService {
         runs.set(target, state.run);
         if (state.kind !== 'done') continue;
         settled.set(target, state.run);
-        if (isReturnedOpen(state.run) || look.logs.every(({ owner }) => owner === 'other')) unfinished.set(target, look.report);
+        if (isReturnedOpen(state.run) || look.logs.every(({ owner }) => owner === 'other')) unfinished.set(target, look);
       }
       const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blankRun(target));
       const replaced = shown.filter(run => !run.done && run.newRunId !== null);
@@ -215,8 +216,8 @@ export class AiWaitService {
         const earlier = new Map([...notes].filter(([target]) => unfinished.has(target) && !waiting.has(target)));
         const again = await this.lookAt(earlier, ledgerRead);
         const latest = targets.map((target, i) => {
-          const [look, report] = [again?.get(target), unfinished.get(target)];
-          return (look && report && settleAgain(target, { ...look, report, quietLedgerSince: quietSince(look.ledger) })) ?? shown[i];
+          const [before, look] = [unfinished.get(target), again?.get(target)];
+          return (before && look && settleAgain(target, before, { ...look, quietLedgerSince: quietSince(look.ledger) })) ?? shown[i];
         });
         return { kind: 'done', runs: latest };
       }
