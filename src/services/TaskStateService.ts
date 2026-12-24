@@ -70,7 +70,9 @@ export function buildDoneInstances(
   const ownIdEnds = [generateInstanceId('', dateKey), DayStateService.pluginRowId('', dateKey)];
   const duplicateIds = new Set(dayState.duplicatedInstances.flatMap(entry => text(entry.instanceId) ?? [])
     .filter(id => !ownIdEnds.some(end => id.endsWith(end))));
-  const ownRanAt = new Set(runs.filter(({ entry }) => !duplicateIds.has(text(entry.instanceId) ?? '')).map(({ note }) => note?.filePath));
+  // By the taskId too: a run of its own is left without the note when that is renamed since.
+  const ownRanAt = new Set(runs.filter(({ entry }) => !duplicateIds.has(text(entry.instanceId) ?? ''))
+    .flatMap(({ entry, note }) => tasks.filter(task => task === note || (!!task.taskId && task.taskId === text(entry.taskId)))));
 
   for (const { entry, task, note, mayBeOf } of runs) {
     const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
@@ -97,7 +99,7 @@ export function buildDoneInstances(
       durationSec: resolveDurationSec(entry),
       ...reviewOf(entry),
     });
-    if (note && ownRanAt.has(note.filePath)) processedPaths.add(note.filePath);
+    if (note && ownRanAt.has(note)) processedPaths.add(note.filePath);
   }
   return { instances, processedPaths, undecided, othersRanAt };
 }

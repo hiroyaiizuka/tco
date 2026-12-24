@@ -1,3 +1,4 @@
+import { rename } from 'node:fs/promises';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { pluginBoard } from './plugin-board';
 
@@ -73,9 +74,12 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
     const shown = (await box.show(taskId, LATER)).body.instances as unknown[];
     expect(shown).toHaveLength(2);
     expect(shown).toEqual(expect.arrayContaining([own, copy]));
-    const today = todayRows((await box.today(LATER)).body).filter(row => row.taskId === taskId);
+    const { body } = await box.today(LATER);
+    const today = todayRows(body).filter(row => row.taskId === taskId);
     expect(today).toHaveLength(2);
     expect(today).toEqual(expect.arrayContaining([own, copy]));
+    // The plugin starts no scheduled AI task by itself once a row at its place, a duplicate's too, has run that day.
+    expect((body.scheduledAiTasks as Array<Record<string, unknown>>).filter(row => row.taskId === taskId).map(row => row.state)).toEqual(taskId === AI ? ['done'] : []);
   });
 
   it('is listed without a file written', async () => {
@@ -109,6 +113,18 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
 
     expect(await rowsOf(ONE_OFF)).toEqual(['done copy', 'idle', 'idle copy']);
     expect(await boardOf(ONE_OFF)).toEqual(['copy', 'done', 'idle']);
+  });
+
+  it('stays without a taskId, beside a run of another task that is logged without one', async () => {
+    const path = 'TaskChute/Task/no-id.md';
+    await box.write(path, `---\ntarget_date: "${DAY}"\ntags:\n  - task\n---\n`);
+    await editDay(day => {
+      day.duplicatedInstances.push({ instanceId: 'copy-1', originalPath: path });
+    });
+    await addRun({ ...runOf(ONE_OFF, 'copy-1', '09'), taskId: undefined, taskPath: path, taskTitle: 'no-id' });
+    await addRun({ ...runOf(ONE_OFF, 'gone-1', '10'), taskId: undefined, taskPath: 'TaskChute/Task/gone.md', taskTitle: 'gone' });
+
+    expect((await box.list(DAY)).filter(row => row.filePath === path).map(row => row.state).sort()).toEqual(['done', 'idle']);
   });
 
   it('runs under its own timer, which leaves the other duplicate to do', async () => {
@@ -148,6 +164,13 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
       }
     });
 
+    it('once it is done too, logged without a taskId', async () => {
+      await doneCopy(ONE_OFF);
+      await addRun({ ...runOf(ONE_OFF, `${PATHS[ONE_OFF]}_${DAY}_base`, '11'), taskId: undefined });
+
+      expect(await rowsOf(ONE_OFF)).toEqual(['done', 'done copy']);
+    });
+
     it.each(own.slice(0, 2))('when it is saved among its duplicates and done, with %s', async (_label, idOf) => {
       await editDay(day => {
         day.duplicatedInstances.push({ instanceId: idOf(ONE_OFF), originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF });
@@ -164,6 +187,44 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
       await addRun(runOf(ONE_OFF, undefined, '11'));
 
       expect(await rowsOf(ONE_OFF)).toEqual(['done']);
+      expect(await boardOf(ONE_OFF)).toEqual(['done']);
+    });
+
+    // Not so on the board, whose rules go by the path in the log and not by the taskId.
+    describe('when its note is renamed outside Obsidian after its run', () => {
+      const RENAMED = 'TaskChute/Task/renamed.md';
+      const SECOND = 'TaskChute/Task/second.md';
+      const runAt = (path: string, instanceId: string, hour: string): Run =>
+        ({ ...runOf(ONE_OFF, instanceId, hour), taskPath: path, taskTitle: path.slice('TaskChute/Task/'.length, -'.md'.length) });
+      const idleNotes = async (): Promise<unknown[]> => (await box.list(DAY)).filter(row => row.taskId === ONE_OFF && row.state === 'idle').map(row => row.filePath);
+
+      it.each(own.slice(0, 2))('and a duplicate made since is done, with %s', async (_label, idOf) => {
+        await addRun(runOf(ONE_OFF, idOf(ONE_OFF), '08'));
+        await rename(box.path(PATHS[ONE_OFF]), box.path(RENAMED));
+        expect(await rowsOf(ONE_OFF)).toEqual(['done', 'idle']);
+        const copy = await duplicate(ONE_OFF);
+        await addRun(runAt(RENAMED, copy, '09'));
+
+        expect(await rowsOf(ONE_OFF)).toEqual(['done', 'done copy']);
+        expect((await box.start(ONE_OFF, LATER)).body).toMatchObject({ code: 'conflict' });
+      });
+
+      // Which of two notes with one taskId the run is of is not told: the one with a run of a duplicate stays off, as before LEV-747.
+      it.each([
+        ['the run is at neither, the duplicate at the first', PATHS[ONE_OFF], RENAMED, [SECOND]],
+        ['the run is at neither, the duplicate at the second', PATHS[ONE_OFF], SECOND, [RENAMED]],
+        ['the run is at the first, the duplicate at the second', RENAMED, SECOND, []],
+      ])('and two notes have its taskId: %s', async (_label, ranAt, copiedAt, idle) => {
+        await rename(box.path(PATHS[ONE_OFF]), box.path(RENAMED));
+        await box.write(SECOND, await box.readText(RENAMED));
+        await editDay(day => {
+          day.duplicatedInstances.push({ instanceId: 'copy-1', originalPath: copiedAt, originalTaskId: ONE_OFF });
+        });
+        await addRun(runAt(ranAt, `${ONE_OFF}::${DAY}`, '08'));
+        await addRun(runAt(copiedAt, 'copy-1', '09'));
+
+        expect(await idleNotes()).toEqual(idle);
+      });
     });
 
     it.each(KINDS)('when it is deleted: %s', async (_kind, taskId) => {

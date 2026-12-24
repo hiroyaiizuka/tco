@@ -107,7 +107,7 @@ export class TaskLoaderService {
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
     if (stateRead.status === 'rejected') throw stateRead.reason;
     const dayState = stateRead.value;
-    // Done rows first: a task with a visible execution that day, not only its duplicates', gets no idle row.
+    // Done rows first: a task with a visible execution that day gets no idle row.
     const { instances, processedPaths, undecided, othersRanAt } = buildDoneInstances(executions, tasks, dateKey, dayState, this.sectionConfig);
 
     for (const task of tasks) {

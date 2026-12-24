@@ -49,7 +49,7 @@ export async function pluginBoard(box: ExecutionSandbox, day: string, base = '')
   const titleOf = (run: Run): string => run.taskTitle ?? (/([^/]+)\.md$/u.exec(placeOf(run))?.[1] ?? 'Untitled task');
   const noteOf = (run: Run): Note | undefined => notes.find(note => note.path === placeOf(run)) ??
     (run.taskId && placeOf(run) ? undefined : notes.find(note => note.name === titleOf(run)));
-  const isCopyRun = (run: Run): boolean => !run.instanceId?.endsWith(`_${day}_base`) && duplicatedInstances.some(copy => copy.instanceId === run.instanceId);
+  const isCopyRun = (run: Run): boolean => !!run.instanceId && !run.instanceId.endsWith(`_${day}_base`) && duplicatedInstances.some(copy => copy.instanceId === run.instanceId);
 
   const done = runs.filter(run => {
     const note = noteOf(run);
