@@ -518,9 +518,9 @@ describe('tco ai wait (LEV-483)', () => {
     });
 
     /** A as it is returned when it becomes `ended`, with no log yet, at 1 s, `then` runs at 3 s, and B reports at 5 s. */
-    async function endedWithNoLog(ended: LedgerRun, then: () => Promise<void> | void): Promise<unknown> {
+    async function endedWithNoLog(ended: LedgerRun, then: () => Promise<void> | void, ...others: LedgerRun[]): Promise<unknown> {
       ledger({ ...ended, status: 'running', endedAt: null, log: null, cliEndedAt: undefined }, B);
-      clock.when(1000, () => ledger(ended, B));
+      clock.when(1000, () => ledger(ended, B, ...others));
       clock.when(3000, then);
       clock.when(5000, () => report(NEWER, OTHER));
 
@@ -592,6 +592,24 @@ describe('tco ai wait (LEV-483)', () => {
     it('says the report could not be read when that is all the later look tells of it', async () => {
       expect(await endedWithNoLog(cliEnded, () => box.write(`${LOGS}/${RUN}.report.json`, '{')))
         .toEqual({ ...unlogged, ...unreported, warnings: [expect.objectContaining({ code: 'report-unreadable' }), NO_LOG_YET] });
+    });
+
+    describe('a newer run of its task', () => {
+      const again = ledgerRun('ai-run-1772074800000-3-0000000c', TASK, time('02:00:00'));
+      const interrupted = { ...doneRun, ...unreported, status: 'interrupted', costUsd: null, exitCode: null, warnings: [MAY_STILL_RUN] };
+
+      it.each<[string, LedgerRun, LedgerRun, object]>([
+        ['cut off with no log', cutOff('none'), cutOff('none'), interrupted],
+        ['cut off, its log being saved since', cutOff('none'), cutOff('saving'), interrupted],
+        ['returned as its CLI ended', cliEnded, cliEnded, { ...unlogged, ...unreported }],
+        ['returned as its CLI ended, its tab closed since', cliEnded, { ...cliEnded, status: 'stopped', endedAt: time('01:40:00'), log: 'failed' }, { ...unlogged, ...unreported }],
+      ])('is named when it started after this one was settled, the rest as before: %s', async (_name, ended, later, asBefore) => {
+        expect(await endedWithNoLog(ended, () => ledger(later, B, again))).toEqual({ ...asBefore, newRunId: again.runId });
+      });
+
+      it('is still named when the later ledger lists it no more', async () => {
+        expect(await endedWithNoLog(cutOff('none'), () => ledger(cutOff('none'), B), again)).toEqual({ ...interrupted, newRunId: again.runId });
+      });
     });
 
     describe.each(['stopped', 'interrupted'])('its log not saved, its tab closed later (%s)', status => {
