@@ -37,7 +37,8 @@ export async function showCommand(
       scope: 'task',
       now,
     });
-    // Every timer `running` found is of this task: the day asked for when it has one of them, else the day of the timer.
+    // `running`: the day asked for when a timer is dated that day, else the date of the timer found above.
+    // This reads the timers again, of any task: one started in between counts too, and keeps the day asked for.
     const runsThatDay = runningDate === undefined || (await services.runningTaskService.listForDate(requestedDate)).length > 0;
     const dateKey = runsThatDay ? requestedDate : runningDate;
     const day = await services.taskLoaderService.loadDay(dateKey, now, { strictLog: true });

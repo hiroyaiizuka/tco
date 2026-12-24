@@ -145,7 +145,10 @@ tco move tc-task-xxx --date tomorrow --json
 
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
-- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。`tco show running --json` は、今日の計測が無ければ、計測を始めた日の行を出します（`date` がその日）。`date` が今日でない時に、`running` でなく `taskId` で打つなら、`--date <date>` を付けます（`tco stop <taskId> --date <date> --json` など。付けないと、`tco show` は今日の行を出し、`tco stop`・`tco comment` は `conflict` で止まります）。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
+- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
+  - `tco show running --json` は、今日の日付のタイマーが無ければ、タイマーの日付（計測中の行が載っている日）の行を出します。`date` がその日です。
+  - `date` が今日でない時に、`running` でなく `taskId` で打つなら、`--date <date>` を付けます（`tco stop <taskId> --date <date> --json` など。付けないと、`tco show` は今日の行を出し、`tco stop`・`tco comment` は `conflict` で止まります）。複製だけが動いている時は、`tco stop`・`tco comment`・`tco reset` に `--instance <instanceId>` も付けます（`instances` の、`state` が `running` の行の物）。
+  - `tco delete`・`tco duplicate`・`tco restore`・`tco review` は、`running` で指しても、`--date` が無ければ今日の行が相手です。`date` が今日でない時は `--date <date>` を付けます。`tco move` は `--from <date>` です（`--date` は移す先）。複製だけが動いている時、`tco delete`・`tco move` は、動いている複製ではなく元の行に効きます。
 - `title:<表示名>`：全部のタスクノートと対象日の一覧の行から、表示名（frontmatter の `title`、無ければファイル名）が完全に同じタスクを探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同じタスクの複数の行は 1 つと数えます。当たるタスクが 2 つ以上あると、予定日が別の日でも、`tco show` でも、`ambiguous`（`candidates` 付き）で止まります（下の節）。0 件なら `not_found` です。対象日の月の実行ログが、あるのに読めない間は、どのコマンドでも `io_error` で止まります（上の「実行ログを読めない時」）。
 
 ```sh
@@ -374,7 +377,7 @@ tco add "レポート提出" --date tomorrow --json
 | `tco init <vaultPath>` | 使う Vault のパスを `~/.tcorc` に保存する | ○ |
 | `tco today` | 今日の全体像（ゴール → プロジェクト別のタスク・実行中・予約 AI・昨日のやり残し） | |
 | `tco list [date]` | その日のタスク（`--slot`、`--ai` / `--human`） | |
-| `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・親子タスク・その日の状態、`--date`。無ければ今日、`running` なら計測を始めた日） | |
+| `tco show <taskId>` | 1 つのタスクの全容（frontmatter・本文・親子タスク・その日の状態、`--date`。無ければ今日。`running` で、今日の日付のタイマーが無ければ、タイマーの日付） | |
 | `tco context <taskId>` | タスクが何のためにあるか（ゴールの道筋・プロジェクトの指示とメモリ、`--format prompt`） | |
 | `tco log [date]` | その日の実行記録とサマリー（`--month <YYYY-MM>` で月） | |
 | `tco add <name>` | タスクを足す（`--date` `--time` `--estimate` `--project` `--goal` `--parent` `--remind` `--action-url` `--open-in` `--action-ai`、`--ai` `--host`、取り込み元の目印 `--source` `--source-id`） | ○ |
