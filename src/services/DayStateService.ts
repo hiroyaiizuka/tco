@@ -120,8 +120,8 @@ export class DayStateService {
   }
 
   /**
-   * The instanceIds of the duplicates registered on any day of any month, for `tco move` registers a running duplicate on
-   * the day moved to while its timer keeps its date. A month that cannot be read, or listed, names none, and `onUnreadable` is told.
+   * The instanceIds of the duplicates registered on any day of any month: `tco move` before LEV-721 registered one that ran on
+   * the day moved to, while its timer and run kept theirs. A month that cannot be read, or listed, names none, and `onUnreadable` is told.
    */
   async duplicateIdsOfAllMonths(onUnreadable?: (error: unknown) => void): Promise<Set<string>> {
     const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch((error: unknown) => void onUnreadable?.(error)) ?? [];
@@ -272,7 +272,7 @@ export class DayStateService {
   }
 
   /** Whether an entry names that row of a note. The plugin holds a note's path in NFC, whatever the disk does. */
-  private static namesPluginRow(entry: DeletedInstance, path: string, dateKey: string): boolean {
+  private static namesPluginRow(entry: Pick<HiddenRoutine, 'instanceId'>, path: string, dateKey: string): boolean {
     return text(entry.instanceId)?.normalize('NFC') === DayStateService.pluginRowId(path, dateKey).normalize('NFC');
   }
 
@@ -313,17 +313,14 @@ export class DayStateService {
     };
   }
 
-  /** Lift the marks on the row of a note about to be made at `path` (marksToLift). Writes nothing without one, nor while the state cannot be read. */
-  async freeRowOfNewNote(path: string, dateKey: string, log: RunLog): Promise<void> {
-    const day = await this.loadDay(dateKey).catch(() => undefined);
-    if (!day?.deletedInstances.some(entry => DayStateService.hidesPluginRow(entry, path, dateKey))) return;
-    const isLifted = await this.marksToLift(path, dateKey, log);
-    if (!day.deletedInstances.some(isLifted)) return;
-    await this.updateDay(dateKey, state => {
-      for (const entry of state.deletedInstances.filter(isLifted)) {
-        entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, Date.now());
-      }
-    });
+  /** Whether the day, as its file is now, hides any note at `path` from the plugin's board (isVisibleInstance); an older plugin's hide is the path itself. No while tco cannot read it. */
+  async isPlaceHidden(path: string, dateKey: string): Promise<boolean> {
+    this.clearCache();
+    const day = await this.loadDay(dateKey).catch(createEmptyDayState);
+    const isHere = (entry: { path?: string }): boolean => text(entry.path ?? entry)?.normalize('NFC') === path.normalize('NFC');
+    return day.deletedInstances.some(entry => DayStateService.isInForce(entry) &&
+      (DayStateService.namesPluginRow(entry, path, dateKey) || (entry.deletionType === 'permanent' && isHere(entry)))) ||
+      day.hiddenRoutines.some(entry => DayStateService.isHidden(entry) && (entry.instanceId ? DayStateService.namesPluginRow(entry, path, dateKey) : isHere(entry)));
   }
 
   /**
