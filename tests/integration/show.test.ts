@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { ExecutionSandbox, at } from './execution-sandbox';
+import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { FrontmatterService, noteBody } from '../../src/services/FrontmatterService';
 import { VaultService } from '../../src/services/VaultService';
 
@@ -249,6 +249,71 @@ describe('tco show', () => {
 
       expect(text).toContain('  line 20\n  … (+3 lines)');
       expect(text).not.toContain('line 21');
+    });
+  });
+
+  describe('running, without --date (LEV-637)', () => {
+    const ROUTINE = 'tc-task-routine-001';
+    const timerOf = (date: string, startTime: Date): Record<string, unknown> => ({
+      date, taskTitle: 'routine-task', taskPath: 'TaskChute/Task/routine-task.md', taskId: ROUTINE,
+      instanceId: `${ROUTINE}::${date}`, startTime: startTime.toISOString(), slotKey: '16:00-0:00', isRoutine: true,
+    });
+    const states = ({ body }: CommandRun): unknown => ({
+      date: body.date, rows: (body as Body).instances.map(row => [row.instanceId, row.state, row.startTime]),
+    });
+    const cutShort = (month: string): Promise<void> => box.write(`${LOG}/${month}-tasks.json`, '{"taskExecutions":');
+
+    it.each([
+      ['a one-off task', DAILY, '2026-02-26', '2026-02-27'],
+      ['a daily routine', ROUTINE, '2026-02-26', '2026-02-27'],
+      ['a one-off task, over the end of a month', DAILY, '2026-02-28', '2026-03-01'],
+      ['a daily routine, over the end of a month', ROUTINE, '2026-02-28', '2026-03-01'],
+    ])('shows the row of the day the timer began, as with --date: %s', async (_name, taskId, began, next) => {
+      if (taskId === DAILY) await box.write('TaskChute/Task/daily-task.md', `---\ntaskId: ${DAILY}\ntarget_date: "${began}"\n---\n`);
+      await box.start(taskId, at(began, '23:50:00'));
+      await box.comment(taskId, 'half way', at(began, '23:55:00'));
+      const now = at(next, '00:10:00');
+
+      const shown = await box.show('running', now);
+
+      expect(shown.exitCode).toBeUndefined();
+      expect(states(shown)).toEqual({ date: began, rows: [[`${taskId}::${began}`, 'running', '23:50:00']] });
+      expect(shown).toEqual(await box.show('running', now, began));
+      expect(await box.showText('running', now)).toContain(`On ${began}:\n  running 23:50  [16:00-0:00]  💬1\n`);
+    });
+
+    it('shows today for the same timer when the task is given by its taskId or title', async () => {
+      await box.start(ROUTINE, at(DAY, '23:50:00'));
+
+      for (const selector of [ROUTINE, 'title:routine-task']) {
+        expect(states(await box.show(selector, at('2026-02-27', '00:10:00'))))
+          .toEqual({ date: '2026-02-27', rows: [[`${ROUTINE}::2026-02-27`, 'idle', null]] });
+      }
+    });
+
+    it.each([['yesterday', 0], ['today', 1]])('shows today when the task runs since yesterday and since today, the timer of %s first', async (_first, turn) => {
+      const timers = [timerOf('2026-02-28', at('2026-02-28', '23:50:00')), timerOf('2026-03-01', at('2026-03-01', '00:05:00'))];
+      await box.writeJson(`${LOG}/running-task.json`, turn ? timers.reverse() : timers);
+      const shown = await box.show('running', at('2026-03-01', '00:10:00'));
+
+      expect(states(shown)).toEqual({ date: '2026-03-01', rows: [[`${ROUTINE}::2026-03-01`, 'running', '00:05:00']] });
+
+      await cutShort('2026-02');
+      expect(await box.show('running', at('2026-03-01', '00:10:00'))).toEqual(shown);
+    });
+
+    it('goes by the execution log of the day the timer began, not of today', async () => {
+      const now = at('2026-03-01', '00:10:00');
+      await box.start(ROUTINE, at('2026-02-28', '23:50:00'));
+
+      await cutShort('2026-03');
+      expect(states(await box.show('running', now))).toEqual({ date: '2026-02-28', rows: [[`${ROUTINE}::2026-02-28`, 'running', '23:50:00']] });
+
+      await cutShort('2026-02');
+      expect(await box.show('running', now)).toEqual({
+        exitCode: 1,
+        body: { success: false, code: 'io_error', error: expect.stringContaining(`Execution log snapshot is broken: ${LOG}/2026-02-tasks.json`) as string },
+      });
     });
   });
 
