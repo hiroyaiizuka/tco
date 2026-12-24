@@ -120,8 +120,8 @@ export class DayStateService {
   }
 
   /**
-   * The instanceIds of the duplicates registered on any day of any month, for `tco move` registers a running duplicate on
-   * the day moved to while its timer keeps its date. A month that cannot be read, or listed, names none, and `onUnreadable` is told.
+   * The instanceIds of the duplicates registered on any day of any month: `tco move` before LEV-721 registered one that ran on
+   * the day moved to, while its timer and run kept theirs. A month that cannot be read, or listed, names none, and `onUnreadable` is told.
    */
   async duplicateIdsOfAllMonths(onUnreadable?: (error: unknown) => void): Promise<Set<string>> {
     const entries = await this.vault.listEntries(this.pathService.getLogDataPath()).catch((error: unknown) => void onUnreadable?.(error)) ?? [];

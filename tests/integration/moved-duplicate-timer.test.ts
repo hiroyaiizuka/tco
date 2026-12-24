@@ -1,6 +1,6 @@
 import fsp from 'node:fs/promises';
 import { basename } from 'node:path';
-import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { RUNNING } from './pastDayStart';
 
 const T = 'tc-task-daily-001';
@@ -8,7 +8,27 @@ const OTHER = 'tc-task-weekly-001';
 const YESTERDAY = '2026-02-26';
 const TODAY = '2026-02-27';
 
-/** tco move registers the duplicate on the day moved to, and its timer keeps the day it was started on. */
+type Registered = Record<string, { duplicatedInstances?: Array<{ originalTaskId?: string }> }>;
+
+/**
+ * tco move as it was before LEV-721: it registered a duplicate that ran on the day moved to too, while its timer and its
+ * run kept their day. A vault such a tco wrote is still so.
+ */
+async function moveWithAll(box: ExecutionSandbox, taskId: string, from: string, to: string, now: Date): Promise<CommandRun> {
+  const moved = await box.move(taskId, from, to, now);
+  const pathOf = (date: string): string => `${LOG}/${date.slice(0, 7)}-state.json`;
+  const daysOf = async (date: string): Promise<{ days: Registered }> => box.readJson<{ days: Registered }>(pathOf(date));
+  const source = await daysOf(from);
+  const all = source.days[from].duplicatedInstances ?? [];
+  const left = all.filter(entry => entry.originalTaskId === taskId);
+  source.days[from].duplicatedInstances = all.filter(entry => entry.originalTaskId !== taskId);
+  await box.writeJson(pathOf(from), source);
+  const target = await daysOf(to);
+  target.days[to].duplicatedInstances = [...target.days[to].duplicatedInstances ?? [], ...left];
+  await box.writeJson(pathOf(to), target);
+  return moved;
+}
+
 describe('a duplicate that still runs since yesterday, of a task moved to today (LEV-569)', () => {
   const box = new ExecutionSandbox();
   let moved: string;
@@ -17,7 +37,7 @@ describe('a duplicate that still runs since yesterday, of a task moved to today 
     await box.setUp();
     moved = String((await box.duplicate(T, at(YESTERDAY, '21:00:00'))).body.instanceId);
     await box.start(T, at(YESTERDAY, '22:00:00'), undefined, moved);
-    await box.move(T, YESTERDAY, TODAY, at(TODAY, '09:00:00'));
+    await moveWithAll(box, T, YESTERDAY, TODAY, at(TODAY, '09:00:00'));
   });
   afterEach(() => box.tearDown());
 
@@ -61,7 +81,7 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
     if (from !== YESTERDAY) await box.move(T, YESTERDAY, from, at(from, '08:00:00'));
     const id = String((await box.duplicate(T, at(from, '08:10:00'))).body.instanceId);
     expect((await box.start(T, at(from, '08:20:00'), undefined, id)).body).toMatchObject({ success: true, alreadyRunning: false });
-    expect((await box.move(T, from, to, at(from, '08:30:00'))).body).toMatchObject({ success: true });
+    expect((await moveWithAll(box, T, from, to, at(from, '08:30:00'))).body).toMatchObject({ success: true });
     return id;
   }
 
@@ -112,7 +132,7 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
 
   it('is told from the task when it was moved twice', async () => {
     const id = await movedWhileRunning(YESTERDAY, TODAY);
-    await box.move(T, TODAY, FIRST_OF_MARCH, at(TODAY, '08:40:00'));
+    await moveWithAll(box, T, TODAY, FIRST_OF_MARCH, at(TODAY, '08:40:00'));
 
     expect(await box.stop(T, at(TODAY, '09:00:00'), YESTERDAY)).toEqual(onlyDuplicate(YESTERDAY, id));
   });
@@ -127,6 +147,134 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
     expect((await box.start(T, at(FIRST_OF_MARCH, '09:00:00'))).body).toMatchObject(started(FIRST_OF_MARCH) as object);
 
     expect(await box.readText(JANUARY)).toBe(BROKEN);
+  });
+
+  it('is registered on its own day again once its task is moved back there', async () => {
+    const id = await movedWhileRunning(LAST_OF_FEBRUARY, FIRST_OF_MARCH);
+
+    await box.move(T, FIRST_OF_MARCH, LAST_OF_FEBRUARY, at(FIRST_OF_MARCH, '09:00:00'));
+
+    expect((await box.list(LAST_OF_FEBRUARY)).filter(row => row.instanceId === id)).toMatchObject([{ state: 'running', isDuplicate: true }]);
+    expect((await box.list(FIRST_OF_MARCH)).filter(row => row.instanceId === id)).toEqual([]);
+  });
+
+  describe('tco reset', () => {
+    const NOW = at(FIRST_OF_MARCH, '09:00:00');
+    const contents = async (): Promise<unknown> => [...await box.files()].map(([path, { content }]) => [path, content]);
+    const reset = (date: string, instance?: string): Promise<CommandRun> => box.reset(T, NOW, { date, instance });
+    /** T's own timer as Obsidian starts one more run of a task: its instanceId looks like a duplicate's. */
+    const startInObsidian = async (instanceId: string | number): Promise<void> => box.writeJson(RUNNING, [...box.exists(RUNNING) ? await box.readJson<unknown[]>(RUNNING) : [], {
+      date: YESTERDAY, taskTitle: 'daily-task', taskPath: 'TaskChute/Task/daily-task.md',
+      startTime: at(YESTERDAY, '22:00:00').toISOString(), slotKey: '16:00-0:00', instanceId, taskId: T,
+    }]);
+
+    it.each([
+      ['the next day', YESTERDAY, TODAY],
+      ['the next month', LAST_OF_FEBRUARY, FIRST_OF_MARCH],
+    ])('asks for --instance when only a duplicate runs, its task moved to %s', async (_label, from, to) => {
+      const id = await movedWhileRunning(from, to);
+      const before = await contents();
+
+      const refused = await reset(from);
+
+      expect(refused).toMatchObject({ exitCode: 1, body: { code: 'ambiguous' } });
+      expect(String(refused.body.error)).toBe(`Only duplicates of ${T} ran on ${from}; pass --instance with one of them. Instances: ${id} (running since 08:20:00).`);
+      expect(await contents()).toEqual(before);
+      expect((await reset(from, id)).body).toMatchObject({ success: true, was: 'running', instanceId: id });
+    });
+
+    it('asks for --instance when only a duplicate is done, and keeps its run', async () => {
+      const id = await movedWhileRunning(YESTERDAY, TODAY);
+      await box.stop(T, at(YESTERDAY, '09:00:00'), YESTERDAY, {}, id);
+
+      expect(await reset(YESTERDAY)).toMatchObject({ exitCode: 1, body: { code: 'ambiguous' } });
+
+      expect((await box.log(YESTERDAY, NOW)).body.executions).toMatchObject([{ instanceId: id }]);
+    });
+
+    it('puts back the task\'s own run started in Obsidian, and not the duplicate\'s', async () => {
+      const id = await movedWhileRunning(YESTERDAY, TODAY);
+      await startInObsidian(OBSIDIAN_ID);
+
+      expect((await reset(YESTERDAY)).body).toMatchObject({ success: true, resetInstances: [{ instanceId: OBSIDIAN_ID, was: 'running' }] });
+
+      expect(await timerIds()).toEqual([id]);
+    });
+
+    it.each([
+      ['is not a state file', BROKEN],
+      ['is cut off', '{ "days": '],
+    ])('writes nothing while a month that may register the duplicate %s', async (_label, broken) => {
+      const id = await movedWhileRunning(LAST_OF_FEBRUARY, FIRST_OF_MARCH);
+      await box.write(MARCH, broken);
+      const before = await contents();
+
+      const refused = await reset(LAST_OF_FEBRUARY);
+
+      expect(refused).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+      expect(String(refused.body.error)).toContain(MARCH);
+      expect(String(refused.body.error)).toMatch(/[^.]\. Pass --instance with the one to reset\./u);
+      expect(String(refused.body.error)).toContain(`Instances: ${id} (running since 08:20:00).`);
+      expect(await contents()).toEqual(before);
+      expect((await reset(LAST_OF_FEBRUARY, id)).body).toMatchObject({ success: true, was: 'running' });
+    });
+
+    it.each([
+      ['by tco', () => box.start(T, at(YESTERDAY, '22:00:00'))],
+      ['in Obsidian, on the row it had', () => startInObsidian(`TaskChute/Task/daily-task.md_${YESTERDAY}_base`)],
+      ['in Obsidian, on the row of the day before', () => startInObsidian('TaskChute/Task/daily-task.md_2026-02-25_base')],
+      ['with a number for an instanceId, which --instance cannot name', () => startInObsidian(5)],
+    ])('reads no other month for the task\'s own run started %s', async (_label, start) => {
+      await box.write(JANUARY, BROKEN);
+      await start();
+
+      expect(await otherMonthsRead(async () => {
+        expect((await reset(YESTERDAY)).body).toMatchObject({ success: true, was: 'running' });
+      })).toEqual([]);
+    });
+
+    it.each([
+      ['of a time and a random part', OBSIDIAN_ID],
+      ['that ends in _base with no day', 'TaskChute/Task/daily-task.md_base'],
+      ['of the task with no day', `${T}::someday`],
+    ])('is refused for a run with an instanceId %s, which may be a duplicate\'s, while a month cannot be read', async (_label, id) => {
+      await box.write(JANUARY, BROKEN);
+      await startInObsidian(id);
+
+      expect(await reset(YESTERDAY)).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+
+      expect(await timerIds()).toEqual([id]);
+    });
+
+    const PATH = 'TaskChute/Task/daily-task.md';
+    describe.each([
+      { whose: 'the task\'s, by tco', idOf: (day: string) => `${T}::${day}`, kind: 'own' },
+      { whose: 'the task\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_base`, kind: 'own' },
+      { whose: 'a duplicate\'s, by tco', idOf: (day: string) => `${T}_${day}_dup-mm2n0bk0-4c15d13b`, kind: 'duplicate' },
+      { whose: 'a duplicate\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_1772064000000_abc123def`, kind: 'duplicate' },
+      { whose: 'a reused note\'s duplicate\'s, by Obsidian', idOf: () => '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b', kind: 'duplicate' },
+      { whose: 'the same, where there is no randomUUID', idOf: (day: string) => `reuse-daily-task-${day}-abc12345`, kind: 'duplicate' },
+      { whose: 'another task\'s that is not on the list, by tco', idOf: (day: string) => `tc-task-gone-001::${day}`, kind: 'unknown' },
+    ] as const)('a timer with an id like $whose', ({ idOf, kind }) => {
+      it.each([
+        ['that day', YESTERDAY, true],
+        ['the day before', '2026-02-25', true],
+        ['that day', YESTERDAY, false],
+        ['the day before', '2026-02-25', false],
+      ])('of %s (%s), with every month readable: %s', async (_label, day, isReadable) => {
+        const id = idOf(day);
+        const duplicatedInstances = kind === 'duplicate' ? [{ instanceId: id, originalPath: PATH, originalTaskId: T, slotKey: 'none' }] : [];
+        await box.writeJson(MARCH, { ...EMPTY_MONTH, days: { [FIRST_OF_MARCH]: { duplicatedInstances } } });
+        if (!isReadable) await box.write(MARCH, BROKEN);
+        await startInObsidian(id);
+
+        const { body } = await reset(YESTERDAY);
+
+        const refused = isReadable ? { own: undefined, duplicate: 'ambiguous', unknown: undefined } : { own: undefined, duplicate: 'io_error', unknown: 'io_error' };
+        expect([body.success, body.code]).toEqual([refused[kind] === undefined, refused[kind]]);
+        expect(await timerIds()).toEqual(refused[kind] === undefined ? [] : [id]);
+      });
+    });
   });
 
   describe('what stays as it was', () => {
@@ -157,7 +305,7 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
       const id = String((await box.duplicate(T, at(YESTERDAY, '08:10:00'))).body.instanceId);
       await box.start(T, at(YESTERDAY, '08:20:00'), undefined, id);
       await box.start(T, at(YESTERDAY, '08:25:00'));
-      await box.move(T, YESTERDAY, TODAY, at(YESTERDAY, '08:30:00'));
+      await moveWithAll(box, T, YESTERDAY, TODAY, at(YESTERDAY, '08:30:00'));
 
       expect((await box.start(T, at(TODAY, '09:00:00'))).body)
         .toMatchObject({ success: true, alreadyRunning: true, instanceId: `${T}::${YESTERDAY}` });

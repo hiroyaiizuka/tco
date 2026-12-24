@@ -153,9 +153,12 @@ export function restoreRunningInstances(
     const startTime = Number.isNaN(start.getTime()) ? undefined : formatTimeHMS(start);
     const slotKey = record.slotKey || sectionConfig.getCurrentTimeSlot(now);
 
+    // Not the row of a duplicate that has a timer of its own: the task's may have no row left that day (tco move).
+    const isFree = (inst: TaskInstance): boolean =>
+      inst.state === 'idle' && !(inst.isDuplicate && records.some(({ instanceId }) => instanceId === inst.instanceId));
     const running = instances.find(inst => !!record.instanceId && inst.instanceId === record.instanceId) ??
-      instances.find(inst => inst.state === 'idle' && inst.task.filePath === record.taskPath) ??
-      instances.find(inst => inst.state === 'idle' && !!record.taskId && inst.task.taskId === record.taskId);
+      instances.find(inst => isFree(inst) && inst.task.filePath === record.taskPath) ??
+      instances.find(inst => isFree(inst) && !!record.taskId && inst.task.taskId === record.taskId);
 
     if (running) {
       if (running.slotKey !== slotKey) {
@@ -251,7 +254,9 @@ export function restoreDuplicatedInstances(
     }
 
     const isTaken = isAnothersPlace(originalPath, entry.originalTaskId, tasks);
-    const file = tasks.find(task => (isTaken ? task.taskId === entry.originalTaskId : task.filePath === originalPath));
+    const ofTask = tasks.filter(task => !!entry.originalTaskId && task.taskId === entry.originalTaskId);
+    // With no note at its place, it is of the one with its taskId, renamed since. Of two, either may be the one.
+    const file = isTaken ? ofTask[0] : tasks.find(task => task.filePath === originalPath) ?? (ofTask.length === 1 ? ofTask[0] : undefined);
     const base: TaskData = file
       ? { ...file, taskId: file.taskId ?? entry.originalTaskId }
       : { filePath: originalPath, frontmatter: {}, name: titleFromPath(originalPath) ?? originalPath, taskId: entry.originalTaskId };

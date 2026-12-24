@@ -4,6 +4,7 @@ import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService, type RunLog } from './DayStateService.js';
+import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf } from './notesOfRecords.js';
 import { loggedPath, noteShownByPlugin, refuseUndecidedRun, tasksOfRuns, type TaskRun } from './runsOfTasks.js';
@@ -23,6 +24,9 @@ export interface FoundTask extends NoteRead {
 const IN_OBSIDIAN = 'Delete it in Obsidian, which for a one-off task moves its note to the trash too.';
 
 type RowServices = Pick<TaskSelectorServices, 'taskLoaderService' | 'runningTaskService'>;
+
+/** What tells whether a row ran that day: its run in the log, or its timer. */
+type RunServices = { executionLogService: RunLog; runningTaskService: Pick<RunningTaskService, 'listForDate'> };
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -81,7 +85,7 @@ export class TaskMutationService {
     fromDate: string,
     toDate: string,
     chosen?: FoundTask,
-    log?: RunLog,
+    runs?: RunServices,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
@@ -93,6 +97,12 @@ export class TaskMutationService {
     // Before any day is written: a note whose frontmatter tco cannot edit fails here.
     const movedText = setFrontmatterKeys(read.content, [['target_date', toDate]]);
     const sourceState = await this.dayStateService.loadDay(fromDate);
+    const isOwnDuplicate = (entry: DayState['duplicatedInstances'][number]): boolean =>
+      entry.originalTaskId === taskId || (entry.originalPath === filePath && canBeOf({ taskId: entry.originalTaskId }, { taskId }));
+    const ownDuplicates = sourceState.duplicatedInstances.filter(isOwnDuplicate);
+    // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
+    const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
+    const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
     const saves: DaySave[] = [];
     const updateDay = async (
       dateKey: string,
@@ -112,7 +122,7 @@ export class TaskMutationService {
 
     const timestamp = Date.now();
     const destinationInstanceId = generateInstanceId(taskId, toDate);
-    const isLifted = log && await this.dayStateService.marksToLift(filePath, toDate, log, taskId);
+    const isLifted = runs && await this.dayStateService.marksToLift(filePath, toDate, runs.executionLogService, taskId);
 
     try {
       // Restore deleted tombstones on destination so moved tasks become visible again.
@@ -172,9 +182,6 @@ export class TaskMutationService {
       }
 
       // Transfer duplicated instances
-      const isOwnDuplicate = (entry: DayState['duplicatedInstances'][number]): boolean =>
-        entry.originalTaskId === taskId || (entry.originalPath === filePath && canBeOf({ taskId: entry.originalTaskId }, { taskId }));
-      const dupsToMove = sourceState.duplicatedInstances.filter(isOwnDuplicate);
       if (dupsToMove.length > 0) {
         const dupInstanceIds = new Set(dupsToMove.map(d => d.instanceId));
         const deletedDupEntriesToMove = sourceState.deletedInstances
@@ -211,7 +218,7 @@ export class TaskMutationService {
         });
 
         await updateDay(fromDate, state => {
-          state.duplicatedInstances = state.duplicatedInstances.filter(entry => !isOwnDuplicate(entry));
+          state.duplicatedInstances = state.duplicatedInstances.filter(entry => !(isOwnDuplicate(entry) && dupInstanceIds.has(entry.instanceId)));
 
           if (deletedDupEntriesToMove.length > 0) {
             const movedDeletedDupIds = new Set(
@@ -246,6 +253,13 @@ export class TaskMutationService {
       if (code !== 'conflict') throw error;
       throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
+  }
+
+  /** The instanceIds with a timer or a run on that day. The timers first: a stop writes the log before it drops the timer. */
+  private async idsRunOn(dateKey: string, { runningTaskService, executionLogService }: RunServices): Promise<Set<string>> {
+    const timers = await runningTaskService.listForDate(dateKey);
+    const ran = [...timers, ...await executionLogService.loadExecutionsForDate(dateKey, { strict: true })];
+    return new Set(ran.flatMap(({ instanceId }) => text(instanceId) ?? []));
   }
 
   /** Move task to a different slot */

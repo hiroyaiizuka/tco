@@ -44,7 +44,7 @@ export async function moveCommand(
 
     if (options.date) {
       const toDate = resolveDate(options.date, now);
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services.executionLogService);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }

@@ -9,7 +9,7 @@ import { refuseUndecidedRun } from './runsOfTasks.js';
 import { isInstanceVisible } from './TaskStateService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
 
 export type ResetState = 'running' | 'done';
 
@@ -122,10 +122,10 @@ export class TaskResetService {
     }
 
     // As start and stop: without --instance, the task's own rows, not its duplicates' (tco duplicate).
-    const own = rows.filter(row => row.isDuplicate !== true);
+    const own = await this.withoutDuplicates(rows, taskId, dateKey);
     const running = own.filter(row => row.state === 'running');
     const done = own.filter(row => row.state === 'done');
-    if (running.length + done.length === 0 && rows.some(row => row.isDuplicate === true && row.state !== 'idle')) {
+    if (running.length + done.length === 0 && rows.some(row => !own.includes(row) && row.state !== 'idle')) {
       throw new TcoError('ambiguous', `Only duplicates of ${taskId} ran on ${dateKey}; pass --instance with one of them. ${describeCandidates(rows)}`);
     }
     if (running.length > 1 || done.length > 1) {
@@ -133,6 +133,24 @@ export class TaskResetService {
     }
     if (own.length === 0) await this.assertOnTheDay(taskId, dateKey, taskPath, generateInstanceId(taskId, dateKey));
     return [...running, ...done];
+  }
+
+  /**
+   * The task's own rows, by their ids from tco (`<taskId>::<date>`) and Obsidian (`…_<date>_base`), whatever the date: a run moved
+   * since keeps its id. Another may be a duplicate's, registered on any day by an older tco move; an unreadable month may have it.
+   */
+  private async withoutDuplicates(rows: TaskInstance[], taskId: string, dateKey: string): Promise<TaskInstance[]> {
+    const own = rows.filter(row => row.isDuplicate !== true);
+    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined &&
+      id !== generateInstanceId(taskId, /\d{4}-\d{2}-\d{2}$/u.exec(id)?.[0] ?? dateKey) && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
+    if (unknown.length === 0) return own;
+    const unreadable: unknown[] = [];
+    const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
+    if (unreadable.length > 0 && unknown.some(row => !duplicates.has(row.instanceId))) {
+      throw new TcoError('io_error', `tco cannot tell whether a run of ${taskId} on ${dateKey} is a duplicate's, so it reset nothing. ` +
+        `${classifyError(unreadable[0]).message.replace(/\.$/u, '')}. Pass --instance with the one to reset. ${describeCandidates(rows)}`);
+    }
+    return own.filter(row => !duplicates.has(row.instanceId));
   }
 
   /** Refuse an instance the day's DayState takes off the board, saying whether tco restore brings it back. */
