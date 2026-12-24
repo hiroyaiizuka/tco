@@ -4,7 +4,7 @@ import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService } from './DayStateService.js';
-import type { TaskLoaderService } from './TaskLoaderService.js';
+import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf } from './notesOfRecords.js';
 import { noteShownByPlugin, refuseUndecidedRun, tasksOfRuns } from './runsOfTasks.js';
 import { generateInstanceId } from '../utils/id.js';
@@ -19,6 +19,8 @@ export interface FoundTask extends NoteRead {
   taskId: string;
   frontmatter: Record<string, unknown>;
 }
+
+type RowServices = Pick<TaskSelectorServices, 'taskLoaderService' | 'runningTaskService'>;
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -260,13 +262,13 @@ export class TaskMutationService {
 
   /**
    * The instanceIds a temporary deletion names, which take every row of the task (not its duplicates') off tco's list and
-   * the plugin's board: tco's `<taskId>::<date>`, the plugin's id of each note's row that has not run, and the day's runs
-   * and timers. The plugin hides a one-off task's row by its id alone, so a run logged without one, or one that may be
+   * the plugin's board: tco's `<taskId>::<date>`, the plugin's id of each note's row that has not run, and the day's
+   * runs. The plugin hides a one-off task's row by its id alone, so a run logged without one, or one that may be
    * another task's, is refused; a routine's goes with its path.
    */
-  private async ownRowIds({ taskId, filePath, frontmatter }: FoundTask, dateKey: string, loader: Pick<TaskLoaderService, 'loadDay'>): Promise<string[]> {
+  private async ownRowIds({ taskId, filePath, frontmatter }: FoundTask, dateKey: string, { taskLoaderService }: RowServices): Promise<string[]> {
     const isRoutine = frontmatter.isRoutine === true;
-    const { instances, tasks, executions } = await loader.loadDay(dateKey, undefined, { strictLog: !isRoutine });
+    const { tasks, executions } = await taskLoaderService.loadDay(dateKey, undefined, { strictLog: !isRoutine });
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths();
     const runs = tasksOfRuns(executions, tasks).filter(({ entry, task }) => task.taskId === taskId && !duplicates.has(text(entry.instanceId) ?? ''));
     for (const { entry, mayBeOf } of runs) {
@@ -276,24 +278,42 @@ export class TaskMutationService {
         throw new TcoError('conflict', `The execution of ${taskId} on ${dateKey} has no instanceId, so Obsidian would go on showing it; tco deleted nothing. Delete it in Obsidian.`);
       }
     }
-    const timers = instances.filter(row => row.state === 'running' && row.task.taskId === taskId && !duplicates.has(row.instanceId));
     return [...new Set([
       generateInstanceId(taskId, dateKey),
       ...tasks.filter(note => note.taskId === taskId).map(note => DayStateService.pluginRowId(note.filePath, dateKey)),
       ...runs.flatMap(({ entry }) => text(entry.instanceId) ?? []),
-      ...timers.map(row => row.instanceId),
     ])];
   }
 
   /**
-   * Delete a task (temporary or permanent). `loader` reads the rows a temporary deletion takes off the day. `chosen` as in
-   * moveToDate, for a permanent deletion: only that one touches the note.
+   * Refuse to delete a row that is running, which would leave its timer. A temporary deletion leaves the task's duplicates
+   * and its other days as they are, running or not; a permanent one takes the note of them all.
    */
+  private async refuseRunning({ taskId, filePath }: FoundTask, dateKey: string, permanent: boolean, services: RowServices): Promise<void> {
+    const records = await (permanent ? services.runningTaskService.listAll() : services.runningTaskService.listForDate(dateKey));
+    const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
+    const timer = records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
+    if (!timer) return;
+
+    const { date, instanceId } = timer;
+    const refused = `Task ${taskId} is running on ${date}, and deleting it would leave the timer, so tco deleted nothing.`;
+    if (timer.taskId && timer.taskId !== taskId) {
+      throw new TcoError('conflict', `${refused} The timer of its note, ${filePath}, has another taskId, ${timer.taskId}: stop it in Obsidian first.`);
+    }
+    const row = `${taskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
+    // tco reset goes by the rows on the list, and without an instanceId it takes the task's done run too.
+    const { instances } = await services.taskLoaderService.loadDay(date);
+    const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId);
+    throw new TcoError('conflict', `${refused} First run "tco stop ${row}" to keep the run in the log` +
+      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then delete it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
+  }
+
+  /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. */
   async deleteTask(
     taskId: string,
     dateKey: string,
     permanent: boolean,
-    loader: Pick<TaskLoaderService, 'loadDay'>,
+    services: RowServices,
     chosen?: FoundTask,
   ): Promise<void> {
     this.validateTaskId(taskId);
@@ -302,7 +322,8 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, loader);
+    await this.refuseRunning(task, dateKey, permanent, services);
+    const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);
     let trashedPath: string | undefined;
 
     // Permanent deletion: validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
@@ -313,7 +334,7 @@ export class TaskMutationService {
 
     try {
       await this.dayStateService.updateDay(dateKey, state => {
-        if (isRoutine) {
+        if (isRoutine && !state.hiddenRoutines.some(entry => entry?.path === filePath && entry.instanceId === null && DayStateService.isHidden(entry))) {
           // Add hidden routine entry
           state.hiddenRoutines.push({
             path: filePath,
@@ -322,15 +343,22 @@ export class TaskMutationService {
           });
         }
 
-        // Add deleted instance entries: one deletion's have the same deletedAt, which tco restore goes by
+        // One deletion's marks have the same deletedAt, which tco restore goes by. It is after every restore of these rows:
+        // the plugin merges the marks of a row to the latest of each time.
+        const ofRows = state.deletedInstances.filter(entry => entry?.deletionType === 'temporary' && entry.taskId === taskId && rowIds.includes(entry.instanceId ?? ''));
+        const deletedAt = Math.max(Date.now(), ...ofRows.flatMap(entry => [DayStateService.deletedAtOf(entry), entry.restoredAt ?? 0]));
         const deleteEntry: DayState['deletedInstances'][number] = {
           path: filePath,
           deletionType: permanent ? 'permanent' : 'temporary',
-          deletedAt: Date.now(),
+          deletedAt,
           taskId,
         };
 
-        state.deletedInstances.push(...(permanent ? [deleteEntry] : rowIds.map(instanceId => ({ ...deleteEntry, instanceId }))));
+        // A mark still in force is the row's one mark: the plugin's own has the time in `timestamp` too.
+        const inForce = ofRows.filter(DayStateService.isInForce);
+        for (const entry of inForce) Object.assign(entry, { deletedAt }, entry.timestamp !== undefined && { timestamp: deletedAt });
+        const unmarked = rowIds.filter(instanceId => !inForce.some(entry => entry.instanceId === instanceId));
+        state.deletedInstances.push(...(permanent ? [deleteEntry] : unmarked.map(instanceId => ({ ...deleteEntry, instanceId }))));
       });
     } catch (error) {
       if (permanent && trashedPath) {
