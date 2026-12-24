@@ -19,8 +19,8 @@ result=0
 nice -n 15 node "$scripts/replay.mjs" "$1" 2> >(tee "$out/replay.err" >&2) | tee "$out/replay.jsonl" || result=$?
 if [[ "$mode" == compare ]]; then
   [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_OS:-} == Linux ]] || exit 2
-  curl -fsSL --retry 2 -o "$work/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-  echo "b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  $work/tla2tools.jar" | sha256sum -c -
+  curl -fsSL --retry 2 -o "$work/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+  echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $work/tla2tools.jar" | sha256sum -c -
 fi
 cp "$scripts/checker.lock" "$work/package-lock.json"
 (

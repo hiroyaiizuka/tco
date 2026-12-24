@@ -34,7 +34,7 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 ```
 
 同期点は実装とモデルの対応を読んだ版。違反の解消や CI 成功を示さない。TCO の対象は実行時の HEAD。
-ツールは `scripts/tco-write-order/checker.lock` の TLA-ts 0.0.24 と TypeScript 6.0.2（SHA-512）、`run.sh` の TLC 1.8.0（SHA-256）。隔離 HOME にだけ展開する。
+ツールは `scripts/tco-write-order/checker.lock` の TLA-ts 0.0.24 と TypeScript 6.0.2（SHA-512）、`run.sh` の TLC 1.7.4（SHA-256）。TLC の v1.8.0 は同じ版名のまま jar が差し替わるので使わない。隔離 HOME にだけ展開する。
 
 | モデル | 初期状態と割り込み | 終端で見るもの |
 | --- | --- | --- |
