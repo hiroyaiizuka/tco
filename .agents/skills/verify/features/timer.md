@@ -1,17 +1,58 @@
-# タイマー
+# 計測を始める・止める・やり直す
 
 ## Sub-features
 
-開始、再度の開始、終了、再度の終了。
+開始、再度の開始、終了、再度の終了。間違えて始めた・終えたタスクを未実行に戻す。
 
 ## How to get to it (user POV)
 
-追加で得たIDを使い `start <ID>`、コメント後に `stop <ID>` をそれぞれ2回実行する。
+追加で得たIDを使い `start <taskId>`、終えたら `stop <taskId>`。感想も残すなら `stop <taskId> --comment <文> --focus <0-5> --energy <0-5>`。取り消すのは `reset <taskId>`。
 
 ## Driving it with scripts/verify/check.sh
 
-Actions の `scripts/verify/check.sh save`。`running-task.json` は1件から空になり、inbox に upsert が1行だけ残る。`list` の状態、時刻、秒数を照合する。
+`scripts/verify/check.sh map timer`。Actions の `scripts/verify/check.sh save` は、inbox の upsert が1行だけであることと、`list` の状態、時刻、秒数も照合する。
+
+```tco
+tco add 資料
+  json taskId {id}
+  file TaskChute/Task/資料.md {id}
+tco start {id}
+  json startTime {started}
+  file TaskChute/Log/running-task.json {id}::{today}
+  file TaskChute/Log/{month}-state.json "metadata"
+tco start {id}
+  json alreadyRunning true
+  json startTime {started}
+tco comment {id} 途中のメモ
+  file TaskChute/Log/{month}-state.json 途中のメモ
+tco stop {id} --comment 早く終わった
+  file TaskChute/Log/running-task.json []
+  file TaskChute/Log/inbox/*/{month}.jsonl "op":"upsert"
+  file TaskChute/Log/{month}-state.json "metadata"
+  file ~/.tcorc "deviceId"
+tco log {today}
+  json executions.0.executionComment 早く終わった
+tco stop {id}
+  exit 1
+  json code conflict
+tco reset {id}
+  json was done
+  file TaskChute/Log/inbox/*/{month}.jsonl "op":"delete"
+  file TaskChute/Log/{month}-state.json "metadata"
+tco log {today}
+  json executions []
+tco show {id}
+  json instances.0.state idle
+  json instances.0.comments.0.text 途中のメモ
+tco start {id}
+  file TaskChute/Log/running-task.json {id}::{today}
+  file TaskChute/Log/{month}-state.json "metadata"
+tco reset {id}
+  json was running
+  file TaskChute/Log/running-task.json []
+  file TaskChute/Log/{month}-state.json "metadata"
+```
 
 ## Gotchas
 
-開始は東京の今日。日付をまたいだ場合は実行時刻を確認する。2度目の終了は exit 1、変更なし。
+開始はその機械の時刻で今日だけで、`start <taskId> --date <過去の日>` はタスクを今日へ移して始める。日付をまたいだ計測は始めた日に残るので、`stop running` か `stop <taskId> --date <始めた日>` で止める。2度目の終了は exit 1、変更なし。終えたタスクの `reset` は、実行の記録を `stop --comment` の感想・集中度・元気度ごと実行ログから外すが、`comment` で付けたコメントと、プロジェクトのノートに書き写した感想は残る。計測中の `reset` はタイマーを外すだけで、かかった時間は記録されない。
