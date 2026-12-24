@@ -16,6 +16,9 @@ case "${1:-preview}" in
     nice -n 15 node esbuild.config.mjs
     nice -n 15 node scripts/verify/drive.mjs "${1:-preview}" "$out"
     test -s "$out/cli.jsonl" ;;
+  map)
+    nice -n 15 node esbuild.config.mjs
+    nice -n 15 node scripts/verify/map.mjs "$out" ${2:+"$2.md"} ;;
   model)
     nice -n 15 node scripts/verify/table.mjs "$scratch" > "$out/decisions.json"
     nice -n 15 python3 scripts/verify/retry.py "$out/decisions.json" | tee "$out/model.txt" ;;
