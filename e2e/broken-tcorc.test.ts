@@ -1,4 +1,4 @@
-import { appendFileSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runTcoAsWritten, Sandbox, type RunResult } from './tco';
 
@@ -7,7 +7,7 @@ type Json = Record<string, unknown>;
 /** Each test runs up to 9 tcos one after another. */
 jest.setTimeout(60_000);
 
-describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, LEV-646)', () => {
+describe('a broken ~/.tcorc (CLI E2E, LEV-646)', () => {
   let box: Sandbox;
   let taskId: string;
   let deviceId: string;
@@ -15,13 +15,20 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
   let whole: string;
   const rc = (): string => join(box.home, '.tcorc');
 
-  /** No --vault and no TCO_VAULT_PATH (an empty one counts as not set): the vault comes from the sandbox's ~/.tcorc. */
-  const tco = (...args: string[]): RunResult => runTcoAsWritten({ vault: '', home: box.home }, args);
-  const json = (...args: string[]): { status: number | null; stderr: string; body: Json } => {
-    const { status, stdout, stderr } = tco(...args, '--json');
-    return { status, stderr, body: JSON.parse(stdout) as Json };
+  const parsed = ({ status, stdout, stderr }: RunResult): { status: number | null; stderr: string; body: Json } =>
+    ({ status, stderr, body: JSON.parse(stdout) as Json });
+  /** With --vault, as every command that writes gets here. */
+  const json = (...args: string[]): ReturnType<typeof parsed> => parsed(box.run(...args, '--json'));
+  /** tco list with no --vault and no TCO_VAULT_PATH (an empty one counts as not set): the vault comes from the sandbox's ~/.tcorc. */
+  const listByTcorc = (): ReturnType<typeof parsed> => parsed(runTcoAsWritten({ vault: '', home: box.home }, ['list', '--json']));
+  const stateOf = (id: string, list = listByTcorc()): unknown => (list.body.tasks as Json[]).find(task => task.taskId === id)?.state;
+  const stateOfTask = (): unknown => stateOf(taskId);
+  const runOnce = (title: string): string => {
+    const id = json('add', title).body.taskId as string;
+    expect(json('start', id).status).toBe(0);
+    expect(json('stop', id).status).toBe(0);
+    return id;
   };
-  const stateOfTask = (): unknown => (json('list').body.tasks as Json[]).find(task => task.taskId === taskId)?.state;
   const inboxes = (): string[] => readdirSync(box.path('TaskChute/Log/inbox')).filter(name => name.startsWith('tc-dev-tco-'));
   const files = (): Record<string, string> => Object.fromEntries((readdirSync(box.root, { recursive: true }) as string[])
     .filter(name => statSync(join(box.root, name)).isFile())
@@ -33,9 +40,7 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
     const { configPath } = box.json<{ vault: { configPath: string } }>('doctor').body.vault;
     if (configPath !== rc()) throw new Error(`tco takes ${configPath} as ~/.tcorc, not ${rc()}`);
     expect(json('init', box.vault).status).toBe(0);
-    taskId = json('add', 'Writing').body.taskId as string;
-    expect(json('start', taskId).status).toBe(0);
-    expect(json('stop', taskId).status).toBe(0);
+    taskId = runOnce('Writing');
     whole = readFileSync(rc(), 'utf8');
     ({ deviceId } = JSON.parse(whole) as { deviceId: string });
     expect(inboxes()).toEqual([deviceId]);
@@ -45,16 +50,14 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
   it('says ~/.tcorc is broken instead of asking for tco init, and tco init keeps the inbox', () => {
     writeFileSync(rc(), whole.replace(',', ''));
 
-    const refused = json('list');
+    const refused = listByTcorc();
     expect(refused).toMatchObject({ status: 1, body: { success: false, code: 'not_found' } });
     expect(refused.body.error).toMatch(/\.tcorc is not valid JSON\. .* fix it rather than removing it or running tco init\./);
 
     expect(json('init', box.vault)).toEqual({ status: 0, stderr: '', body: { success: true, vaultPath: box.vault } });
     expect(JSON.parse(readFileSync(rc(), 'utf8'))).toEqual({ vaultPath: box.vault, deviceId });
     expect(stateOfTask()).toBe('done');
-    const second = json('add', 'Reading').body.taskId as string;
-    expect(json('start', second).status).toBe(0);
-    expect(json('stop', second).status).toBe(0);
+    runOnce('Reading');
     expect(inboxes()).toEqual([deviceId]);
   });
 
@@ -62,16 +65,53 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
     writeFileSync(rc(), whole.slice(0, whole.indexOf(deviceId) + deviceId.length - 4));
     const before = files();
 
-    const readonly = runTcoAsWritten({ vault: '', home: box.home }, ['init', box.vault, '--json', '--dry-run']);
-    for (const { status, stdout } of [tco('init', box.vault, '--json'), readonly, box.runWithEnv({ TCO_READONLY: '1' }, 'init', box.vault, '--json')]) {
-      expect({ status, body: JSON.parse(stdout) as Json }).toEqual({
-        status: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId}.`) },
+    for (const run of [
+      box.run('init', box.vault, '--json'), box.run('init', box.vault, '--json', '--dry-run'),
+      box.runWithEnv({ TCO_READONLY: '1' }, 'init', box.vault, '--json'),
+    ]) {
+      const { status, body } = parsed(run);
+      expect({ status, body }).toEqual({
+        status: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId} (maybe other computers').`) },
       });
     }
     expect(files()).toEqual(before);
 
     writeFileSync(rc(), JSON.stringify({ vaultPath: box.vault, deviceId }));
     expect(stateOfTask()).toBe('done');
+  });
+
+  it('keeps a deviceId set by hand, and the run in its inbox, once fixed as the error says', () => {
+    rmSync(box.path('TaskChute/Log/inbox', deviceId), { recursive: true });
+    writeFileSync(rc(), JSON.stringify({ vaultPath: box.vault, deviceId: 'my-mac' }));
+    const byHand = runOnce('Reading');
+    writeFileSync(rc(), `{"vaultPath": ${JSON.stringify(box.vault)} "deviceId": "my-mac"}`);
+
+    const { status, body } = json('init', box.vault);
+    expect(status).toBe(1);
+    expect(body.error).toMatch(/inbox\/ has no tc-dev-tco-\.\.\. folder\. Next: fix it by hand as .*\. Keep the file's deviceId if it is this computer's; /);
+
+    writeFileSync(rc(), JSON.stringify({ vaultPath: '...', deviceId: 'my-mac' }));
+    expect(json('init', box.vault).status).toBe(0);
+    expect(JSON.parse(readFileSync(rc(), 'utf8'))).toEqual({ vaultPath: box.vault, deviceId: 'my-mac' });
+    expect(stateOf(byHand)).toBe('done');
+  });
+
+  it('does not lead to another computer\'s inbox in a vault this tco never wrote to, and keeps its own once fixed as the error says', () => {
+    const other = 'tc-dev-tco-99999999-8888-4777-a666-555555555555';
+    const elsewhere = join(box.root, 'elsewhere');
+    cpSync(join(__dirname, '../tests/fixtures/vault'), elsewhere, { recursive: true });
+    mkdirSync(join(elsewhere, 'TaskChute/Log/inbox', other), { recursive: true });
+    writeFileSync(rc(), whole.slice(0, whole.indexOf(deviceId) + deviceId.length - 4));
+
+    const { status, body } = json('init', elsewhere);
+    expect(status).toBe(1);
+    expect(body.error).toContain(`TaskChute/Log/inbox/ has ${other} (maybe other computers').`);
+    expect(body.error).toContain('use the name of its tc-dev-tco-... folder under inbox/ in a vault it wrote to');
+
+    writeFileSync(rc(), JSON.stringify({ vaultPath: '...', deviceId: inboxes()[0] }));
+    expect(json('init', elsewhere).status).toBe(0);
+    expect(JSON.parse(readFileSync(rc(), 'utf8'))).toEqual({ vaultPath: elsewhere, deviceId });
+    expect(stateOf(taskId, json('list'))).toBe('done');
   });
 
   it('does not take the deviceId of another computer from a comment, a git conflict or another item', () => {
@@ -86,7 +126,7 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
       writeFileSync(rc(), text);
 
       expect(json('init', box.vault)).toMatchObject({
-        status: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId}.`) },
+        status: 1, body: { success: false, code: 'io_error', error: expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId} (maybe other computers').`) },
       });
       expect(readFileSync(rc(), 'utf8')).toBe(text);
     }
@@ -98,7 +138,7 @@ describe('a broken ~/.tcorc, by someone who uses tco without --vault (CLI E2E, L
     const { status, stderr, body } = json('init', box.vault);
 
     expect({ status, body }).toEqual({ status: 0, body: { success: true, vaultPath: box.vault } });
-    expect(stderr.trimEnd().split('\n')).toEqual([expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId}.`)]);
+    expect(stderr.trimEnd().split('\n')).toEqual([expect.stringContaining(`TaskChute/Log/inbox/ has ${deviceId} (maybe other computers').`)]);
     expect(stateOfTask()).toBe('idle');
     writeFileSync(rc(), JSON.stringify({ ...JSON.parse(readFileSync(rc(), 'utf8')) as Json, deviceId }));
     expect(stateOfTask()).toBe('done');

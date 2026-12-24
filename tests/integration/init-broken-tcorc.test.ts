@@ -1,11 +1,26 @@
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, rm, writeFile } from 'node:fs/promises';
 import { runCli } from '../../src/cli';
+import { ConfigService } from '../../src/services/ConfigService';
 import { VaultService } from '../../src/services/VaultService';
 import { ISSUED_ID, KEPT, NOTHING_LEFT, OTHER_ID, UNCLEAR, UNSEEN } from '../brokenTcorc';
 import { itWithPosixPermissions } from '../permissions';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+
+/** Runs in place of tco's next wait, so that a test decides what happens meanwhile. */
+let mockDuringWait: (() => Promise<void>) | null = null;
+jest.mock('node:timers/promises', () => {
+  const real = jest.requireActual<typeof import('node:timers/promises')>('node:timers/promises');
+  return {
+    ...real,
+    setTimeout: async (ms: number) => {
+      const run = mockDuringWait;
+      mockDuringWait = null;
+      await (run ? run() : real.setTimeout(ms));
+    },
+  };
+});
 
 interface Run {
   exitCode: number | undefined;
@@ -31,6 +46,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
   });
   afterEach(async () => {
     delete process.env.TCO_READONLY;
+    mockDuringWait = null;
     if (vaultEnv !== undefined) process.env.TCO_VAULT_PATH = vaultEnv;
     await box.tearDown();
   });
@@ -84,7 +100,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
 
         expect(await init(mode)).toEqual({
           exitCode: 1,
-          body: { success: false, code: 'io_error', error: expect.stringContaining(`In this vault, ${LOG}/inbox/ has ${ISSUED_ID}, ${OTHER_ID}.`) },
+          body: { success: false, code: 'io_error', error: expect.stringContaining(`In this vault, ${LOG}/inbox/ has ${ISSUED_ID}, ${OTHER_ID} (maybe other computers').`) },
           stderr: [],
         });
 
@@ -98,7 +114,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
         const { exitCode, body } = await init(mode);
 
         expect({ exitCode, body }).toEqual({
-          exitCode: 1, body: { success: false, code: 'io_error', error: expect.stringMatching(/ cannot be read \(EACCES.*\)\. It may hold the deviceId .* Next: make it a file you may read .*, then run the command again\.$/) },
+          exitCode: 1, body: { success: false, code: 'io_error', error: expect.stringMatching(/ cannot be read \(EACCES.*\)\. It may hold the deviceId of tco's inbox, so do not remove it\. Next: make it a file you may read .*, then run the command again\.$/) },
         });
         await chmod(rc(), 0o600);
         expect(await readFile(rc(), 'utf-8')).toBe(saved({ deviceId: ISSUED_ID }));
@@ -107,23 +123,24 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
 
     describe('says what is wrong and what to do next when it stops', () => {
       const cut = `{"deviceId": "${ISSUED_ID.slice(0, -6)}`;
-      const unclear = 'It names a deviceId, but tco cannot tell for certain that it is the one to keep; nothing was written.';
-      const unseen = 'It is not plain UTF-8 text, so tco cannot tell whether it holds a deviceId; nothing was written.';
-      const withId = 'fix it by hand as {"vaultPath": "...", "deviceId": "tc-dev-tco-..."}, where the deviceId is the name of the folder that ' +
-        'this computer\'s tco writes under inbox/ in the vault\'s TaskChute log folder. Then run tco init again.';
-      const withoutId = 'fix it by hand as {"vaultPath": "..."} if this computer\'s tco has written to no other vault either; if it has, ' +
-        'add "deviceId": "tc-dev-tco-...", the name of its folder under inbox/ in that vault\'s TaskChute log folder. Then run tco init again.';
-      const resave = 'if an editor shows its text, save it as UTF-8; if not, ';
+      const folder = 'tc-dev-tco-... folder under inbox/ in a vault it wrote to, or no deviceId if there is none';
+      const unclear = 'It may name a deviceId, but tco cannot tell which to keep; nothing was written.';
+      const fixIt = 'Next: fix it by hand as {"vaultPath": "...", "deviceId": "..."}, then retry. ' +
+        `Keep the file's deviceId if it is this computer's; if not, use the name of its ${folder}.`;
+      const unseen = 'It is not plain UTF-8 text, so tco cannot look for a deviceId in it; nothing was written.';
+      const resave = 'Next: if an editor shows its text, save it as UTF-8. If not, write it anew as {"vaultPath": "...", "deviceId": "..."} ' +
+        `with the name of this computer's ${folder}. Then retry.`;
 
       it.each([
-        ['an unclear deviceId, with an inbox', cut, true, unclear, `Next: ${withId}`],
-        ['an unclear deviceId, with no inbox', cut, false, unclear, `Next: ${withoutId}`],
-        ['text it cannot read, with an inbox', Buffer.alloc(8), true, unseen, `Next: ${resave}${withId}`],
-        ['text it cannot read, with no inbox', Buffer.alloc(8), false, unseen, `Next: ${resave}${withoutId}`],
+        ['a deviceId cut short, with an inbox', cut, true, unclear, fixIt],
+        ['a deviceId set by hand, with no inbox of an issued one', '{"vaultPath": "/v" "deviceId": "my-mac"}', false, unclear, fixIt],
+        ['text it cannot read, with an inbox', Buffer.alloc(8), true, unseen, resave],
+        ['text it cannot read, with no inbox', Buffer.alloc(8), false, unseen, resave],
       ])('%s', async (_name, content, hasInbox, why, next) => {
-        if (hasInbox) await inbox(ISSUED_ID);
+        await inbox('my-mac');
+        if (hasInbox) await inbox(OTHER_ID);
         await writeFile(rc(), content);
-        const here = hasInbox ? `${LOG}/inbox/ has ${ISSUED_ID}` : 'tco has no inbox';
+        const here = hasInbox ? `${LOG}/inbox/ has ${OTHER_ID} (maybe other computers')` : `${LOG}/inbox/ has no tc-dev-tco-... folder`;
 
         expect((await init('live')).body.error).toBe(`${rc()} is not valid JSON. ${why} In this vault, ${here}. ${next}`);
       });
@@ -141,8 +158,8 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
 
       const said = String(body.error ?? stderr[0]);
       expect(said).toContain('In this vault, the inbox folders could not be checked (tco could not read .obsidian/plugins/taskchute-plus/data.json');
-      expect(said).not.toContain('tco has no inbox');
-      expect(said).not.toContain('by hand as {"vaultPath": "..."}');
+      expect(said).not.toContain('has no tc-dev-tco-... folder');
+      if (content === '') expect(said).toContain('. If a folder there is this computer\'s, add its name to ');
     });
 
     it.each(NOTHING_LEFT)('writes it anew, and names the inboxes in one line on stderr: %s', async (_name, content) => {
@@ -152,7 +169,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
       const { exitCode, body, stderr } = await init('live');
 
       expect({ exitCode, body }).toEqual({ exitCode: undefined, body: { success: true, vaultPath: box.vault } });
-      expect(stderr).toEqual([expect.stringContaining(`No deviceId is left in it, so tco will start a new inbox. In this vault, ${LOG}/inbox/ has ${ISSUED_ID}.`)]);
+      expect(stderr).toEqual([expect.stringContaining(`No deviceId is left in it, so tco will start a new inbox. In this vault, ${LOG}/inbox/ has ${ISSUED_ID} (maybe other computers'). If a folder there is this computer's, add its name to `)]);
       expect(stderr[0]).not.toContain('\n');
       expect(await readFile(rc(), 'utf-8')).toBe(saved({ vaultPath: box.vault }));
     });
@@ -162,7 +179,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
       await box.write(`Work/TaskChute/Logs/inbox/${ISSUED_ID}/2026-02.jsonl`, '{}\n');
       await writeFile(rc(), '');
 
-      expect((await init('live')).stderr).toEqual([expect.stringContaining(`Work/TaskChute/Logs/inbox/ has ${ISSUED_ID}.`)]);
+      expect((await init('live')).stderr).toEqual([expect.stringContaining(`Work/TaskChute/Logs/inbox/ has ${ISSUED_ID} (`)]);
     });
 
     it('says nothing more when the vault has no inbox of tco\'s, or ~/.tcorc is not there', async () => {
@@ -187,15 +204,32 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
 
       it('waits a moment before it takes an empty file for one with no deviceId', async () => {
         await writeFile(rc(), '');
-        const written = new Promise<void>((resolve, reject) => {
-          setTimeout(() => void writeFile(rc(), whole).then(resolve, reject), 100);
-        });
+        mockDuringWait = () => writeFile(rc(), whole);
 
         const { body, stderr } = await init('live');
-        await written;
 
         expect({ body, stderr }).toEqual({ body: { success: true, vaultPath: box.vault }, stderr: [] });
         expect(await readFile(rc(), 'utf-8')).toBe(saved({ vaultPath: box.vault, deviceId: ISSUED_ID }));
+      });
+
+      it.each([
+        ['removed', (): Promise<void> => rm(rc())],
+        ['emptied', (): Promise<void> => writeFile(rc(), '')],
+        ['written anew with no deviceId', (): Promise<void> => writeFile(rc(), saved({ vaultPath: '/w' }))],
+      ])('keeps a deviceId it has read when the file is %s before it writes', async (_name, change) => {
+        await writeFile(rc(), KEPT[0][1]);
+        const reader = ConfigService.prototype as unknown as { read(): Promise<unknown> };
+        const { read } = reader;
+        jest.spyOn(reader, 'read').mockImplementationOnce(async function (this: ConfigService) {
+          const first = await read.call(this);
+          await change();
+          return first;
+        });
+
+        const { body, stderr } = await init('live');
+
+        expect({ body, stderr }).toEqual({ body: { success: true, vaultPath: box.vault }, stderr: [] });
+        expect(JSON.parse(await readFile(rc(), 'utf-8'))).toEqual({ vaultPath: box.vault, deviceId: ISSUED_ID });
       });
 
       it('decides again when the file changed before it writes', async () => {

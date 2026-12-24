@@ -231,7 +231,7 @@ describe('ConfigService', () => {
         await writeFile(rc(), content);
 
         await expect(new ConfigService().saveConfig({ vaultPath: '/new' })).rejects.toMatchObject({
-          code: 'io_error', message: expect.stringMatching(/nothing was written\. .* Next: .*fix it by hand as .* Then run tco init again\.$/),
+          code: 'io_error', message: expect.stringMatching(/nothing was written\. .* Next: .* as \{"vaultPath": .*[Tt]hen retry\./),
         });
 
         expect(await readFile(rc())).toEqual(Buffer.from(content));
@@ -250,7 +250,7 @@ describe('ConfigService', () => {
         await chmod(rc(), 0o200);
 
         await expect(new ConfigService().saveConfig({ vaultPath: '/new' })).rejects.toMatchObject({
-          code: 'io_error', message: expect.stringContaining('fix it rather than removing it or running tco init'),
+          code: 'io_error', message: expect.stringContaining('It may hold the deviceId of tco\'s inbox, so do not remove it.'),
         });
 
         await chmod(rc(), 0o600);

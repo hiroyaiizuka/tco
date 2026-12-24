@@ -9,7 +9,7 @@ type TcorcCase = [name: string, content: string | Buffer];
 
 /** ~/.tcorc files that are not a JSON object, by what `tco init` does with them (LEV-646). */
 
-/** One deviceId as tco writes it, once, and nothing beside it but a vaultPath and braces, commas and blanks: carried over. */
+/** One deviceId as tco writes it, once, and nothing beside it but a vaultPath, a brace at the head, `}`, commas and blanks: carried over. */
 export const KEPT: TcorcCase[] = [
   ['a comma missing', `{"vaultPath": "/v" ${ITEM}}`],
   ['a comma too many', `{"vaultPath": "/v", ${ITEM},}`],
@@ -27,7 +27,7 @@ export const KEPT: TcorcCase[] = [
   ['a path that is not UTF-8', Buffer.concat([Buffer.from('{"vaultPath": "/'), Buffer.from([0x83, 0x65]), Buffer.from(`" ${ITEM}}`)])],
 ];
 
-/** A deviceId is named, but not as one whole item of tco's, or beside text tco does not write: nothing is written. */
+/** A deviceId may be named, but not as one whole item of tco's, or beside text tco does not write: nothing is written. */
 export const UNCLEAR: TcorcCase[] = [
   ['the id cut short', `{"vaultPath": "/v", "deviceId": "${ISSUED_ID.slice(0, -6)}`],
   ['the id cut short and closed', `{"vaultPath": "/v" "deviceId": "${ISSUED_ID.slice(0, -6)}"}`],
@@ -38,12 +38,16 @@ export const UNCLEAR: TcorcCase[] = [
   ['more before the id', `{"vaultPath": "/v" "deviceId": "x${ISSUED_ID}"}`],
   ['an id in capitals', `{"vaultPath": "/v" "deviceId": "tc-dev-tco-${'ABCDEF12-2222-4333-8444-555555555555'}"}`],
   ['the id a dry run stands in', '{"vaultPath": "/v" "deviceId": "tc-dev-tco-00000000-0000-0000-0000-000000000000"}'],
-  ['an id tco does not issue', '{"vaultPath": "/v" "deviceId": "my-mac"}'],
+  ['an id set by hand', '{"vaultPath": "/v" "deviceId": "my-mac"}'],
   ['the same id twice', `{${ITEM} "vaultPath": "/v" ${ITEM}}`],
   ['two ids', `{${ITEM} "vaultPath": "/v" "deviceId": "${OTHER_ID}"}`],
   ['an id in another object', `{"backup": {${ITEM}}, "vaultPath": "/v"`],
   ['an id in another object, with no brace at the head', `"vaultPath": "/v", "backup": {${ITEM}}}`],
   ['an id in another object, after the outer one is closed', `{"vaultPath": "/v"}, "backup": {${ITEM}}}`],
+  ['an id in a second object, with no brace at the head', `"vaultPath": "/v"}, {${ITEM}}`],
+  ['an id in an object after the vaultPath, with no brace at the head', `"vaultPath": "/v" {${ITEM}}`],
+  ['an id in an object that opens in a vaultPath with no closing quote', `{"vaultPath": "/v, backup: {\n  ${ITEM}}`],
+  ['only a vaultPath that has the words', '{"vaultPath": "/tc-dev-tco-notes/deviceId"'],
   ['an id in a second object with no name', `{"vaultPath": "/v"} {${ITEM}}`],
   ['an id in an array', `{"vaultPath": "/v", "old": [${ITEM}]`],
   ['an array around the object', `[{"vaultPath": "/v", ${ITEM}}]`],

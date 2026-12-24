@@ -25,13 +25,13 @@ tco init /path/to/your/obsidian-vault
 
 | 壊れた `~/.tcorc` の中 | `tco init` |
 | --- | --- |
-| tco が作った形の `deviceId`（`"deviceId": "tc-dev-tco-<UUID>"`）が、1 つだけそのまま読め、残りが `vaultPath` の項目と、1 つの `{`・`}`・カンマ・空白・改行だけ（カンマ抜け、最後の `}` が無いなど） | その `deviceId` を引き継いで書き直す |
-| `deviceId` か `tc-dev-tco-` の文字はあるが、1 つに決まらない（値が切れている・形が違う・2 つ以上ある）。または、コメント・git の衝突の印・`vaultPath` と `deviceId` のほかの項目・`[`・2 つ目の `{` など、tco が書かない文字がある（ほかの PC の `deviceId` かもしれないため）。または、UTF-16 などで文として読めない | 何も書かずに `io_error`（exit 1）。`error` に、止まった理由と、指定した Vault の inbox のフォルダ名と、次にする事（`Next:` で始まる文）を出す |
+| tco が作った形の `deviceId`（`"deviceId": "tc-dev-tco-<UUID>"`）が、1 つだけそのまま読め、残りが `vaultPath` の項目と、先頭の `{`・`}`・カンマ・空白・改行だけ（カンマ抜け、最後の `}` が無いなど） | その `deviceId` を引き継いで書き直す |
+| `deviceId` か `tc-dev-tco-` の文字はあるが、1 つに決まらない（値が切れている・形が違う・2 つ以上ある）。または、コメント・git の衝突の印・`vaultPath` と `deviceId` のほかの項目・`[`・先頭でない `{` など、tco が書かない文字がある（ほかの PC の `deviceId` かもしれないため）。または、UTF-16 などで文として読めない | 何も書かずに `io_error`（exit 1）。`error` に、止まった理由と、指定した Vault の inbox のフォルダ名と、次にする事（`Next:` で始まる文）を出す |
 | どちらの文字も無い（空のファイルなど） | `vaultPath` だけで書き直す。指定した Vault に `tc-dev-tco-…` の inbox があれば、標準エラーに 1 行で知らせる |
 
-`vaultPath` の閉じる引用符が無い時は、`deviceId` が次の行にあれば（tco が書いた形）引き継ぎ、同じ行にあれば止まります。手で足した項目があるファイルは、壊れると止まります。`deviceId` が無いと決める前には、ほかの tco が書いている途中かもしれないので、少し（0.3 秒）待って読み直します。書く直前にも読み直し、変わっていれば決め直します（3 回読んでも変わり続ける時は、何も書かずに `io_error`）。
+`vaultPath` の閉じる引用符が無い時は、`deviceId` が次の行にあれば（tco が書いた形）引き継ぎ、同じ行にあるか、パスに `{` があれば止まります。手で付けた `deviceId`（`my-mac` など）や、手で足した項目があるファイルは、壊れると止まります。`deviceId` が無いと決める前には、ほかの tco が書いている途中かもしれないので、少し（0.3 秒）待って読み直します。書く直前にも読み直し、変わっていれば決め直します（3 回読んでも変わり続ける時は、何も書かずに `io_error`）。一度読めた `deviceId` は、その間にファイルが消えても空になっても引き継ぎます。
 
-権限などで `~/.tcorc` を読めない時も、何も書かずに `io_error` で止まります。この時は、読めるように権限を直して打ち直します。UTF-16 などで文として読めない時は、エディタで中身が見えるなら、UTF-8 で保存し直します。ほかの理由で止まった時は、`~/.tcorc` を消さずに、エディタで `{"vaultPath": "<Vault のパス>", "deviceId": "tc-dev-tco-…"}` の形に直します。`deviceId` は、Vault の `TaskChute/Log/inbox/` の下のフォルダ名です（新しい Vault は `Logs`。ほかの PC の tco のフォルダもあるので、この PC で書いた物を選びます）。この PC の tco がどの Vault にもまだ inbox を作っていなければ、`deviceId` は書かずに `{"vaultPath": "<Vault のパス>"}` に直してかまいません。`the inbox folders could not be checked` と出た時は、プラグインの設定（`data.json`）などを読めず、inbox の有無を確かめられていません。先にそれを直すか、フォルダを自分で見ます。空のファイルを書き直した後に知らせが出た時も、この PC の物があれば、次に tco で書く前に、そのフォルダ名を `deviceId` として `~/.tcorc` に足します。足さないと、次の書き込みで新しい `deviceId` ができ、前の inbox を tco が読まなくなります。
+権限などで `~/.tcorc` を読めない時も、何も書かずに `io_error` で止まります。この時は、読めるように権限を直して打ち直します。UTF-16 などで文として読めない時は、エディタで中身が見えるなら、UTF-8 で保存し直します。ほかの理由で止まった時は、`~/.tcorc` を消さずに、エディタで `{"vaultPath": "<Vault のパス>", "deviceId": "…"}` の形に直します。ファイルに見えている `deviceId` がこの PC の物なら、そのまま残します（手で付けた `my-mac` なども）。切れているか、分からなければ、この PC の tco が書いた Vault の `TaskChute/Log/inbox/` の下の、`tc-dev-tco-…` のフォルダ名です（新しい Vault は `Logs`）。`error` に並ぶフォルダは、ほかの PC の物かもしれません。ほかの PC の物を写すと、その PC の inbox に書いてしまいます。この PC の tco がどの Vault にもまだ inbox を作っていなければ、`deviceId` は書かずに `{"vaultPath": "<Vault のパス>"}` に直してかまいません。`the inbox folders could not be checked` と出た時は、プラグインの設定（`data.json`）などを読めず、inbox の有無を確かめられていません。先にそれを直すか、フォルダを自分で見ます。空のファイルを書き直した後に知らせが出た時も、この PC の物があれば、次に tco で書く前に、そのフォルダ名を `deviceId` として `~/.tcorc` に足します。足さないと、次の書き込みで新しい `deviceId` ができ、前の inbox を tco が読まなくなります。
 
 `--vault` も `TCO_VAULT_PATH` も無い時に `~/.tcorc` が壊れていると、Vault を使うコマンドは、どれも `Vault path not configured` ではなく、`~/.tcorc` のパスで始まる `error` で、壊れている事と直し方を出します（`code` は同じ `not_found`）。
 
