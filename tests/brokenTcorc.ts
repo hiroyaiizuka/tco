@@ -2,6 +2,13 @@
 export const ISSUED_ID = 'tc-dev-tco-11111111-2222-4333-8444-555555555555';
 export const OTHER_ID = 'tc-dev-tco-99999999-8888-4777-a666-555555555555';
 
+/** What every message that has a person fix ~/.tcorc says of the deviceId to give it, word for word. */
+export const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short: ' +
+  'a folder under inbox/ in the TaskChute log folder of a vault it wrote to has that very name. ' +
+  'If not, use this computer\'s folder name there (some may be other computers\'). If none, leave deviceId out.';
+export const KEEP_TCORC = `It may hold the deviceId of tco's inbox: fix it rather than removing it or running tco init. ${WHICH_DEVICE_ID}`;
+export const VAULT_MEANWHILE = 'Until then, --vault or TCO_VAULT_PATH works only for commands that do not use the run log, such as tco add.';
+
 const ITEM = `"deviceId": "${ISSUED_ID}"`;
 const utf16be = (text: string): Buffer => Buffer.from(text, 'utf16le').swap16();
 
@@ -47,6 +54,7 @@ export const UNCLEAR: TcorcCase[] = [
   ['an id in a second object, with no brace at the head', `"vaultPath": "/v"}, {${ITEM}}`],
   ['an id in an object after the vaultPath, with no brace at the head', `"vaultPath": "/v" {${ITEM}}`],
   ['an id in an object that opens in a vaultPath with no closing quote', `{"vaultPath": "/v, backup: {\n  ${ITEM}}`],
+  ['an id in an array that opens in a vaultPath with no closing quote', `{"vaultPath": "/v, old: [\n  ${ITEM}`],
   ['only a vaultPath that has the words', '{"vaultPath": "/tc-dev-tco-notes/deviceId"'],
   ['an id in a second object with no name', `{"vaultPath": "/v"} {${ITEM}}`],
   ['an id in an array', `{"vaultPath": "/v", "old": [${ITEM}]`],

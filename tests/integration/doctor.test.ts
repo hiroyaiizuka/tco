@@ -4,13 +4,12 @@ import { join, resolve } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
 import { findSkill } from '../../src/services/skills';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
+import { KEEP_TCORC, VAULT_MEANWHILE } from '../brokenTcorc';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const VERSION = (JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8')) as { version: string }).version;
 const NOW = at('2026-02-10', '09:00:00');
 const DEVICE = 'tc-dev-tco-doctor';
-const KEEP_TCORC = 'It may hold the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
-  'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
 
 interface Check {
   id: string;
@@ -344,8 +343,7 @@ describe('tco doctor', () => {
     const { exitCode, body } = await doctor(null);
 
     expect(exitCode).toBe(1);
-    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. ${KEEP_TCORC} ` +
-      'Until then, name the vault with --vault or TCO_VAULT_PATH.');
+    expect(body.error).toBe(`${join(sandbox.home, '.tcorc')} is not valid JSON. ${KEEP_TCORC} ${VAULT_MEANWHILE}`);
   });
 
   it('says a task folder not made yet is fine: tco add makes it (plural when absent)', async () => {

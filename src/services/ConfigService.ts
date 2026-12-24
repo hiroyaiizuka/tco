@@ -8,23 +8,27 @@ import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from '../utils/writePlan.js';
 import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
 import { TcoError } from '../utils/tcoError.js';
-import { isMissing } from '../utils/unreadable.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
 import { isObject } from '../utils/object.js';
 import { isUtf8 } from '../utils/utf8.js';
 import { PathService } from './PathService.js';
-import { SettingsService } from './SettingsService.js';
+import { SETTINGS_PATH, SettingsService } from './SettingsService.js';
 import { VaultService } from './VaultService.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
 export const VAULT_NOT_CONFIGURED = 'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.';
 
-/** Ends every error about a ~/.tcorc tco cannot use: without its deviceId, tco no longer reads the inbox it wrote. */
-const KEEP_BROKEN_TCORC = 'It may hold the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
-  'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
+/** Which deviceId a ~/.tcorc fixed by hand gets. No other message says so: one cut short is still valid, and tco would silently start a new inbox. */
+const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short: a folder under inbox/ in the TaskChute log folder ' +
+  'of a vault it wrote to has that very name. If not, use this computer\'s folder name there (some may be other computers\'). ' +
+  'If none, leave deviceId out.';
 
-/** Put after such an error where it is why no vault path is known. */
-export const NAME_VAULT_MEANWHILE = 'Until then, name the vault with --vault or TCO_VAULT_PATH.';
+/** Ends every error about a ~/.tcorc tco cannot use: without its deviceId, tco no longer reads the inbox it wrote. */
+const KEEP_BROKEN_TCORC = `It may hold the deviceId of tco's inbox: fix it rather than removing it or running tco init. ${WHICH_DEVICE_ID}`;
+
+/** Put after such an error where it is why no vault path is known. Commands that read or write the run log need the deviceId too. */
+export const NAME_VAULT_MEANWHILE = 'Until then, --vault or TCO_VAULT_PATH works only for commands that do not use the run log, such as tco add.';
 
 /**
  * The inbox folder `<log>/inbox/<deviceId>/` is named after the device id, so
@@ -43,9 +47,9 @@ const ISSUED_ITEM_RE = /"deviceId"\s*:\s*"(tc-dev-tco-[0-9a-f]{8}-[0-9a-f]{4}-4[
 
 /**
  * The other item tco writes. Its value ends at its quote, or at the end of its line when the quote is missing (unless it
- * has a brace there, which may open another object).
+ * has a brace or a bracket there, which may open another object or an array).
  */
-const VAULT_ITEM_RE = /"vaultPath"\s*:\s*"(?:[^"\r\n]*"|[^"\r\n{]*(?=[\r\n]|$))/;
+const VAULT_ITEM_RE = /"vaultPath"\s*:\s*"(?:[^"\r\n]*"|[^"\r\n{[]*(?=[\r\n]|$))/;
 
 /** How long another tco may take to fill the ~/.tcorc it writes over, which reads as empty until then. */
 const REREAD_DELAY_MS = 300;
@@ -86,24 +90,22 @@ async function tcoInboxesIn(vaultPath: string): Promise<{ said: string; any: boo
       .map(({ name }) => name)
       .sort();
     return names.length > 0
-      ? { said: `${inbox}/ has ${names.join(', ')} (maybe other computers')`, any: true }
+      ? { said: `${inbox}/ has ${names.join(', ')}`, any: true }
       : { said: `${inbox}/ has no tc-dev-tco-... folder`, any: false };
   } catch (err) {
-    return { said: `the inbox folders could not be checked (${(err as Error).message})`, any: true };
+    const why = err instanceof UnreadableError ? `cannot read ${SETTINGS_PATH}` : (err as Error).message;
+    return { said: `the inbox folders could not be checked (${why})`, any: true };
   }
 }
 
 /** Why tco init stops at a ~/.tcorc whose deviceId is not certain, and what to do next. */
 function uncertain(left: 'unclear' | 'unseen', problem: string, inboxes: string): TcoError {
-  const folder = 'tc-dev-tco-... folder under inbox/ in a vault it wrote to, or no deviceId if there is none';
   const [why, next] = left === 'unclear'
     ? ['It may name a deviceId, but tco cannot tell which to keep',
-        'fix it by hand as {"vaultPath": "...", "deviceId": "..."}, then retry. ' +
-        `Keep the file's deviceId if it is this computer's; if not, use the name of its ${folder}.`]
-    : ['It is not plain UTF-8 text, so tco cannot look for a deviceId in it',
-        'if an editor shows its text, save it as UTF-8. If not, write it anew as {"vaultPath": "...", "deviceId": "..."} ' +
-        `with the name of this computer's ${folder}. Then retry.`];
-  return new TcoError('io_error', `${problem} ${why}; nothing was written. In this vault, ${inboxes}. Next: ${next}`);
+        'fix it by hand as {"vaultPath": "...", "deviceId": "..."}, then retry.']
+    : ['It is not UTF-8 text, so tco cannot see a deviceId in it',
+        'save it as UTF-8 in an editor, or rewrite it as {"vaultPath": "...", "deviceId": "..."}, then retry.'];
+  return new TcoError('io_error', `${problem} ${why}; nothing was written. In this vault, ${inboxes}. Next: ${next} ${WHICH_DEVICE_ID}`);
 }
 
 function isDirectory(path: string): boolean {

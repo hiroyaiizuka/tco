@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { chmod, writeFile } from 'node:fs/promises';
 import { ConfigService } from '../../src/services/ConfigService';
 import { VaultService } from '../../src/services/VaultService';
+import { KEEP_TCORC } from '../brokenTcorc';
 import { itWithPosixPermissions } from '../permissions';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 
@@ -172,12 +173,10 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
 
   describe('when ~/.tcorc does not say which inbox is tco\'s', () => {
     const tcorc = (): string => join(box.home, '.tcorc');
-    const keepIt = 'It may hold the deviceId of tco\'s inbox: fix it rather than removing it or running tco init. ' +
-      'The deviceId is the name of its tc-dev-tco-... folder under inbox/ in the vault\'s TaskChute log folder.';
 
     it('stops tco list, today and start instead of showing the run as not done, and writes nothing', async () => {
       await writeFile(tcorc(), '{', 'utf-8');
-      const error = `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. ${keepIt})`;
+      const error = `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. ${KEEP_TCORC})`;
       const before = await box.files();
 
       expect(await list(DAY)).toEqual(failed(error));
@@ -190,7 +189,7 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       await box.writeTcorc({ vaultPath: '/v', deviceId: '../x' });
 
       expect(await list(DAY)).toEqual(failed(
-        `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64). ${keepIt})`,
+        `Execution log inbox cannot be read: ${tcorc()} (Invalid deviceId in ${tcorc()}: expected letters, digits, "-" or "_" (max 64). ${KEEP_TCORC})`,
       ));
     });
 
@@ -223,7 +222,7 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       await writeFile(tcorc(), '', 'utf-8');
 
       expect(await list(DAY)).toEqual(failed(
-        `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. ${keepIt})`,
+        `Execution log inbox cannot be read: ${tcorc()} (${tcorc()} is not valid JSON. ${KEEP_TCORC})`,
       ));
     });
 

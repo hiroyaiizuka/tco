@@ -231,7 +231,7 @@ describe('ConfigService', () => {
         await writeFile(rc(), content);
 
         await expect(new ConfigService().saveConfig({ vaultPath: '/new' })).rejects.toMatchObject({
-          code: 'io_error', message: expect.stringMatching(/nothing was written\. .* Next: .* as \{"vaultPath": .*[Tt]hen retry\./),
+          code: 'io_error', message: expect.stringMatching(/nothing was written\. .* Next: .* as \{"vaultPath": .*, then retry\. Keep the file's deviceId only if /),
         });
 
         expect(await readFile(rc())).toEqual(Buffer.from(content));
