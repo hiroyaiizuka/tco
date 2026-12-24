@@ -3,17 +3,33 @@ import { existsSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
+import { setTimeout as wait } from 'node:timers/promises';
 import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from '../utils/writePlan.js';
 import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing, UnreadableError } from '../utils/unreadable.js';
+import { isObject } from '../utils/object.js';
+import { isUtf8 } from '../utils/utf8.js';
+import { PathService } from './PathService.js';
+import { SETTINGS_PATH, SettingsService } from './SettingsService.js';
+import { VaultService } from './VaultService.js';
 
 const CONFIG_FILENAME = '.tcorc';
 
 export const VAULT_NOT_CONFIGURED = 'Vault path not configured. Run `tco init` or set --vault / TCO_VAULT_PATH.';
 
-/** Put after an error about a broken ~/.tcorc where a deviceId is needed: its own text says to remove the file. */
-export const KEEP_BROKEN_TCORC = 'It holds the deviceId of tco\'s inbox: fix it rather than removing it or running tco init.';
+/** Which deviceId a ~/.tcorc fixed by hand gets. No other message says so: one cut short is still valid, and tco would silently start a new inbox. */
+const WHICH_DEVICE_ID = 'Keep the file\'s deviceId only if it is this computer\'s and not cut short (if whole, a folder under inbox/ in the TaskChute ' +
+  'log folder of a vault it wrote to has that very name). Otherwise use this computer\'s tco folder name there: ' +
+  'tc-dev-tco-... or one set by hand, not the plugin\'s tc-dev-... (some may be other computers\'). ' +
+  'If none, leave deviceId out.';
+
+/** Ends every error about a ~/.tcorc tco cannot use: without its deviceId, tco no longer reads the inbox it wrote. */
+const KEEP_BROKEN_TCORC = `It may hold the deviceId of tco's inbox: fix it rather than removing it or running tco init. ${WHICH_DEVICE_ID}`;
+
+/** Put after such an error where it is why no vault path is known. Commands that read or write the run log need the deviceId too. */
+export const NAME_VAULT_MEANWHILE = 'Until then, --vault or TCO_VAULT_PATH works only for commands that do not use the run log, such as tco add.';
 
 /**
  * The inbox folder `<log>/inbox/<deviceId>/` is named after the device id, so
@@ -23,6 +39,74 @@ const DEVICE_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 
 export function isValidDeviceId(value: unknown): value is string {
   return typeof value === 'string' && DEVICE_ID_RE.test(value);
+}
+
+const ISSUED_ID_PREFIX = 'tc-dev-tco-';
+
+/** The item as tco writes it, with an id getOrCreateDeviceId issues: the prefix and one whole randomUUID(). */
+const ISSUED_ITEM_RE = /"deviceId"\s*:\s*"(tc-dev-tco-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"/;
+
+/**
+ * The other item tco writes. Its value ends at its quote, or at the end of its line when the quote is missing (unless it
+ * has a brace or a bracket there, which may open another object or an array).
+ */
+const VAULT_ITEM_RE = /"vaultPath"\s*:\s*"(?:[^"\r\n]*"|[^"\r\n{[]*(?=[\r\n]|$))/;
+
+/** How long another tco may take to fill the ~/.tcorc it writes over, which reads as empty until then. */
+const REREAD_DELAY_MS = 300;
+const MAX_READS = 3;
+
+const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
+
+/**
+ * The deviceId that a ~/.tcorc which is not a JSON object still shows. `found`: the text names one, once, as tco's own
+ * item, and all the rest is what tco writes: a vaultPath, a `{` at the head, and `}`, commas and blanks. `unclear`: it may
+ * name one in any other way (beside a comment, a git conflict or an unknown item, it may be another computer's). `unseen`:
+ * the text itself cannot be read (not UTF-8, or NULs as in UTF-16), so that it names none says nothing. `none`: there is none.
+ */
+function deviceIdLeftIn(bytes: Buffer): { left: 'found'; deviceId: string } | { left: 'unclear' | 'unseen' | 'none' } {
+  const text = textOf(bytes);
+  if (!text.includes('deviceId') && !text.includes(ISSUED_ID_PREFIX)) {
+    return { left: isUtf8(bytes) && !text.includes('\0') ? 'none' : 'unseen' };
+  }
+  // The vaultPath goes first: one whose quote is missing on the line of the deviceId takes that item's quote with it.
+  const withoutVault = text.replace(VAULT_ITEM_RE, ',');
+  const item = withoutVault.match(ISSUED_ITEM_RE);
+  if (!item) return { left: 'unclear' };
+  // Each item leaves a comma, so that a `{` after one of them is not taken for the one at the head.
+  const rest = withoutVault.replace(item[0], ',').trimStart().replace(/^\{/, '');
+  return /^[\s},]*$/.test(rest) ? { left: 'found', deviceId: item[1] } : { left: 'unclear' };
+}
+
+/** What a message says of the inboxes tco issued ids for in a vault (`<log>/inbox/tc-dev-tco-...`), and whether there may be one. */
+async function tcoInboxesIn(vaultPath: string): Promise<{ said: string; any: boolean }> {
+  try {
+    const vault = new VaultService(vaultPath);
+    const settingsService = new SettingsService(vault);
+    const settings = await settingsService.loadSettings();
+    settingsService.assertRead();
+    const inbox = `${new PathService(settings, vault).getLogDataPath()}/inbox`;
+    const names = (await vault.listEntries(inbox) ?? [])
+      .filter(({ name, folder }) => folder && name.startsWith(ISSUED_ID_PREFIX) && isValidDeviceId(name))
+      .map(({ name }) => name)
+      .sort();
+    return names.length > 0
+      ? { said: `${inbox}/ has ${names.join(', ')}`, any: true }
+      : { said: `${inbox}/ has no tc-dev-tco-... folder`, any: false };
+  } catch (err) {
+    const why = err instanceof UnreadableError ? `cannot read ${SETTINGS_PATH}` : (err as Error).message;
+    return { said: `the inbox folders could not be checked (${why})`, any: true };
+  }
+}
+
+/** Why tco init stops at a ~/.tcorc whose deviceId is not certain, and what to do next. */
+function uncertain(left: 'unclear' | 'unseen', problem: string, inboxes: string): TcoError {
+  const [why, next] = left === 'unclear'
+    ? ['It may name a deviceId, but tco cannot tell which to keep',
+        'fix it by hand as {"vaultPath": "...", "deviceId": "..."}, then retry.']
+    : ['It is not UTF-8 text, so tco cannot see a deviceId in it',
+        'save it as UTF-8 in an editor, or rewrite it as {"vaultPath": "...", "deviceId": "..."}, then retry.'];
+  return new TcoError('io_error', `${problem} ${why}; nothing was written. In this vault, ${inboxes}. Next: ${next} ${WHICH_DEVICE_ID}`);
 }
 
 function isDirectory(path: string): boolean {
@@ -54,30 +138,52 @@ export class ConfigService {
     this.configPath = join(homedir(), CONFIG_FILENAME);
   }
 
-  /** Load config from ~/.tcorc */
+  /** Load config from ~/.tcorc; null when it names no vault, and when it cannot be used (resolveVaultPath says which). */
   async loadConfig(): Promise<TcoConfig | null> {
-    if (!existsSync(this.configPath)) return null;
-    try {
-      const content = await readFile(this.configPath, 'utf-8');
-      const raw: unknown = JSON.parse(content);
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-      const record = raw as Record<string, unknown>;
-      const vaultPath = Object.hasOwn(record, 'vaultPath') &&
-        typeof record.vaultPath === 'string' &&
-        record.vaultPath.trim().length > 0
-        ? record.vaultPath.trim()
-        : null;
-      return vaultPath ? { vaultPath } : null;
-    } catch {
-      return null;
-    }
+    const raw = await this.readRaw().catch(() => null);
+    const vaultPath = typeof raw?.vaultPath === 'string' ? raw.vaultPath.trim() : '';
+    return vaultPath ? { vaultPath } : null;
   }
 
-  /** Save config to ~/.tcorc, keeping the keys it does not set (deviceId and others). */
-  async saveConfig(config: TcoConfig): Promise<void> {
-    // A broken file has nothing worth keeping; `tco init` is how it gets repaired.
-    const existing = await this.readRaw().catch(() => ({}));
-    await this.writeRaw({ ...existing, ...config });
+  /**
+   * Save config to ~/.tcorc, keeping the keys it does not set (deviceId and others). A file that is not a JSON object is
+   * written anew with the deviceId its text still shows, and left as it is, with an error, when that is not certain.
+   * Returns a line for the user when it held none while the vault has inboxes that this computer's tco may have written.
+   */
+  async saveConfig(config: TcoConfig): Promise<string | null> {
+    let current = await this.read();
+    /** Once read, it is written even if the file is emptied or removed before tco writes. */
+    let deviceId: string | undefined;
+    for (let reads = 1; 'bytes' in current; reads++) {
+      const { bytes, problem } = current;
+      const found = deviceIdLeftIn(bytes);
+      let notice: string | null = null;
+      if (found.left === 'found') {
+        deviceId = found.deviceId;
+      } else {
+        const inboxes = await tcoInboxesIn(config.vaultPath);
+        if (found.left !== 'none') throw uncertain(found.left, problem, inboxes.said);
+        if (!deviceId && inboxes.any) {
+          notice = `Note: ${problem} No deviceId is left in it, so tco will start a new inbox. In this vault, ${inboxes.said}. ` +
+            `If a folder there is this computer's, add its name to ${this.configPath} as "deviceId", or tco will not read it.`;
+        }
+        await wait(REREAD_DELAY_MS);
+      }
+      // Another tco may have written the file meanwhile: only the bytes this was decided on are written over.
+      const now = await this.read();
+      if ('bytes' in now && now.bytes.equals(bytes)) {
+        await this.writeRaw({ ...config, ...(deviceId && { deviceId }) });
+        return notice;
+      }
+      if (reads === MAX_READS) {
+        throw new TcoError('io_error', `${this.configPath} keeps changing while tco reads it; nothing was written. ` +
+          'Next: run tco init again once nothing else writes it.');
+      }
+      current = now;
+    }
+    const kept = deviceId && current.record.deviceId === undefined ? { deviceId } : {};
+    await this.writeRaw({ ...current.record, ...config, ...kept });
+    return null;
   }
 
   /** The device id tco writes execution logs under, or null if none was issued yet. */
@@ -85,7 +191,7 @@ export class ConfigService {
     const raw = await this.readRaw();
     if (raw.deviceId === undefined) return null;
     if (!isValidDeviceId(raw.deviceId)) {
-      throw new TcoError('io_error', `Invalid deviceId in ${this.configPath}: expected letters, digits, "-" or "_" (max 64).`);
+      throw new TcoError('io_error', `Invalid deviceId in ${this.configPath}: expected letters, digits, "-" or "_" (max 64). ${KEEP_BROKEN_TCORC}`);
     }
     return raw.deviceId;
   }
@@ -94,25 +200,35 @@ export class ConfigService {
   async getOrCreateDeviceId(): Promise<string> {
     const existing = await this.loadDeviceId();
     if (existing) return existing;
-    const deviceId = this.plan ? PLANNED_DEVICE_ID : `tc-dev-tco-${randomUUID()}`;
+    const deviceId = this.plan ? PLANNED_DEVICE_ID : `${ISSUED_ID_PREFIX}${randomUUID()}`;
     await this.writeRaw({ ...(await this.readRaw()), deviceId });
     return deviceId;
   }
 
   private async readRaw(): Promise<Record<string, unknown>> {
-    if (this.planned) return { ...this.planned };
-    if (!existsSync(this.configPath)) return {};
-    const content = await readFile(this.configPath, 'utf-8');
+    const current = await this.read();
+    if ('record' in current) return current.record;
+    throw new TcoError('io_error', `${current.problem} ${KEEP_BROKEN_TCORC}`);
+  }
+
+  /** ~/.tcorc as a JSON object (an empty one when there is no file), or its bytes and why they are not one. Throws when it cannot be read. */
+  private async read(): Promise<{ record: Record<string, unknown> } | { bytes: Buffer; problem: string }> {
+    if (this.planned) return { record: { ...this.planned } };
+    let bytes: Buffer;
+    try {
+      bytes = await readFile(this.configPath);
+    } catch (err) {
+      if (isMissing(err)) return { record: {} };
+      throw new TcoError('io_error', `${this.configPath} cannot be read (${(err as Error).message}). It may hold the deviceId of tco's inbox, so do not remove it. ` +
+        'Next: make it a file you may read (look at the permissions of the file and of its folder), then run the command again.', { cause: err });
+    }
     let parsed: unknown;
     try {
-      parsed = JSON.parse(content);
+      parsed = JSON.parse(textOf(bytes));
     } catch {
-      throw new TcoError('io_error', `${this.configPath} is not valid JSON. Fix or remove it, then retry.`);
+      return { bytes, problem: `${this.configPath} is not valid JSON.` };
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new TcoError('io_error', `${this.configPath} must contain a JSON object.`);
-    }
-    return parsed as Record<string, unknown>;
+    return isObject(parsed) ? { record: parsed } : { bytes, problem: `${this.configPath} must contain a JSON object.` };
   }
 
   private async writeRaw(config: Record<string, unknown>): Promise<void> {
@@ -136,7 +252,8 @@ export class ConfigService {
   async resolveVaultPath(cliOption?: string): Promise<string> {
     const found = await this.findVaultPath(cliOption);
     if (found) return found.path;
-    throw new TcoError('not_found', VAULT_NOT_CONFIGURED);
+    const why = await this.readRaw().then(() => VAULT_NOT_CONFIGURED, (err: Error) => `${err.message} ${NAME_VAULT_MEANWHILE}`);
+    throw new TcoError('not_found', why);
   }
 
   /** The vault path and where it came from, by the same priority as resolveVaultPath; null when none is set. */
