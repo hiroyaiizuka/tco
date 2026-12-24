@@ -454,7 +454,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.', code: 'invalid_argument' } });
   });
 
-  it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done（元の行はプラグインと同じく出ない）→ reset --instance → 両方 idle', () => {
+  it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done・元は idle のまま（LEV-747）→ 元も start・stop → start は断る → 両方 reset → 両方 idle', () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
     const logDir = sandbox.path('TaskChute', 'Log');
     type Row = { taskId: string; instanceId: string; state: string; isDuplicate: boolean };
@@ -481,8 +481,11 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const stopped = sandbox.json<Record<string, unknown>>('stop', taskId, '--instance', dupId);
     expect(stopped.body).toMatchObject({ success: true, instanceId: dupId });
-    // The plugin's loader lists a task that ran that day only through its runs (TaskLoaderService.loadTasksForContext).
-    expect(rows(taskId)).toEqual([[dupId, 'done', true]]);
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'done', true]]);
+
+    expect(sandbox.json('start', taskId).body).toMatchObject({ success: true, instanceId: `${taskId}::${today}` });
+    expect(sandbox.json('stop', taskId).body).toMatchObject({ success: true, instanceId: `${taskId}::${today}` });
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'done', false], [dupId, 'done', true]]);
 
     const again = sandbox.json<{ error: string }>('start', taskId);
     expect(again.status).toBe(1);
@@ -490,6 +493,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const reset = sandbox.json<Record<string, unknown>>('reset', taskId, '--instance', dupId);
     expect(reset.status).toBe(0);
+    expect(sandbox.json('reset', taskId).status).toBe(0);
     expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'idle', true]]);
   });
 
