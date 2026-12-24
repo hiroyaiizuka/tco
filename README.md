@@ -50,7 +50,7 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 
 ### Windows で PowerShell を使う人へ
 
-PowerShell で打つ人だけ読んでください。コマンドプロンプトなら 1 と 3 は起きず、2 も、UTF-8 のファイルをパス（`--body-file notes.md`）か `type notes.md | tco …` で渡すなら起きません。
+PowerShell で打つ人だけ読んでください。コマンドプロンプトなら 1 と 3 は起きず、2 も、UTF-8 のファイルをパス（`--body-file notes.md`）で渡すなら起きません。
 
 **1. `npm` や `tco` が止まる。** 「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）と出た時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、署名の無いスクリプトも動かせるようにします（`npm.ps1`・`tco.ps1` はこれで動きます）。ブラウザやメールで受け取ったスクリプトは、署名が無ければ止まったままです。
 
@@ -63,7 +63,7 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 **2. tco にパイプで渡した日本語が、化けたままノートに書かれる。** Windows に初めから入っている Windows PowerShell 5.1 で起き、エラーは出ません。
 
 - `"日本語の本文" | tco edit <taskId> --body-file -` のように文を渡すと、`?` に変わります。元の文には戻せません。下の 1 行を先に打てば防げます。
-- ファイルの中身は `cat` で渡さず、`tco edit <taskId> --body-file notes.md` のようにパスで渡します。`cat` で渡すと、下の 1 行を打っても化けることがあります。
+- ファイルの中身は `cat` や `type` で渡さず、`tco edit <taskId> --body-file notes.md` のようにパスで渡します。`cat` や `type` で渡すと、下の 1 行を打っても化けることがあります。
 
 **3. tco の出力を PowerShell が受け取ると、日本語が化ける。** `tco list --json | Out-String | ConvertFrom-Json` のように使う時です。画面にそのまま出す時は化けません。これも下の 1 行で防げます。
 
