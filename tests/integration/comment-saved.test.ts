@@ -66,19 +66,9 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       const failed = await review();
 
       expect(failed).toEqual(failure(STATE));
-      expect(failed.body.error).toMatch(/The review is saved in the execution log: do not run the command again\..*project note.*by hand.*"tco log 2026-02-26 --json"/u);
+      expect(failed.body.error).toMatch(/The review is saved in the execution log: do not run the command again\. With --comment, the task's project note.*is as it was.*by hand.*"tco log 2026-02-26 --json"/u);
       expect(await executions()).toEqual([expect.objectContaining(SAVED)]);
       expect(await box.readText(PROJECT)).toBe(before);
-    });
-
-    it('tco review of the levels alone says nothing of a project note', async () => {
-      await stop(REVIEW);
-      deny('appendMonthNotification', STATE);
-
-      const { body } = await review({ focus: '1' });
-
-      expect(body.error).toMatch(/The review is saved in the execution log: do not run the command again\./u);
-      expect(body.error).not.toContain('project note');
     });
   });
 

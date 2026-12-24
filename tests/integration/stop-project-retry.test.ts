@@ -149,7 +149,7 @@ describe('retrying stop with a project comment', () => {
         if (box.exists(path)) throw Object.assign(new Error('receipt read failed'), { code: 'EIO' });
         return read.call(this, path);
       });
-      expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error', error: 'receipt read failed' } });
+      expect(await stop()).toMatchObject({ exitCode: 1, body: { code: 'io_error', error: expect.stringMatching(/^receipt read failed\. .*tco did not stop its timer/u) } });
       spy.mockRestore();
     }
     expect(await logs()).toEqual([entry(id)]);

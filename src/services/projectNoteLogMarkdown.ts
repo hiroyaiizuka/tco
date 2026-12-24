@@ -24,6 +24,8 @@ export interface SplitLogSectionResult {
 export interface LogMutationResult {
   body: string;
   changed: boolean;
+  /** Left as it was though it does not have the comment, which is the one from before. */
+  absent?: true;
 }
 
 export interface LogBodyOptions {
@@ -629,11 +631,14 @@ export function setExecutionCommentEntry(
     return { body: logBody, changed: false };
   }
 
+  const parsed = parseLogBody(logBody);
   if (previousCandidates.some(previousLines => entriesMatch(previousLines, nextLines))) {
-    return { body: logBody, changed: false };
+    // Under any task of the day: the task may have had another title when the comment was copied.
+    const there = parsed.blocks.some(({ date, text }) => date === dateString &&
+      parseCommentEntries(text.split('\n').filter(isTaskSubLine)).some(entry => previousCandidates.some(lines => entriesMatch(entry, lines))));
+    return { body: logBody, changed: false, ...(there ? {} : { absent: true }) };
   }
 
-  const parsed = parseLogBody(logBody);
   const block = parsed.blocks.find(candidate => candidate.date === dateString);
   if (block) {
     for (const previousLines of previousCandidates) {

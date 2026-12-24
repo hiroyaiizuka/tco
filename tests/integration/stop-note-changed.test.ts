@@ -131,16 +131,16 @@ describe('tco stop --comment while the project note keeps changing', () => {
   });
 
   it.each([
-    ['take the timer out', 'writeFileIfUnchanged' as const, RUNNING, 1],
-    ['touch the state of the month', 'appendMonthNotification' as const, STATE, 0],
-  ])('fails as before when it cannot %s, and says that the project note does not have the comment', async (_what, method, target, left) => {
+    ['take the timer out', 'writeFileIfUnchanged' as const, RUNNING, 1, 'tco did not stop its timer'],
+    ['touch the state of the month', 'appendMonthNotification' as const, STATE, 0, 'its timer is stopped'],
+  ])('fails when it cannot %s, and says what became of the timer and that the project note does not have the comment', async (_what, method, target, left, says) => {
     projectKeepsChanging();
     failsFor(method, target);
 
     const { exitCode, body } = await stop(REVIEW);
 
     expect({ exitCode, body }).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: expect.stringMatching(/^EACCES.* The project note does not have the comment/u) } });
-    expect(body.error).not.toMatch(/timer is stopped/u);
+    expect(body.error).toContain(`The run is saved in the execution log with any comment and levels, ${left ? 'but' : 'and'} ${says}`);
     expect(await timers()).toHaveLength(left);
     expect((await lines()).map(({ payload }) => payload.executionComment)).toEqual([SAVED.executionComment]);
   });
@@ -149,7 +149,7 @@ describe('tco stop --comment while the project note keeps changing', () => {
     it('cannot write the project note', async () => {
       failsFor('writeFileIfUnchanged', PROJECT);
 
-      expect(await stop(REVIEW)).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: `EACCES: permission denied, '${PROJECT}'` } });
+      expect(await stop(REVIEW)).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error: expect.stringMatching(/^EACCES: permission denied, '.*Project - Log\.md'\. .*tco did not stop its timer/u) } });
 
       expect(await timers()).toHaveLength(1);
       expect((await lines()).map(({ payload }) => payload)).toEqual([expect.objectContaining(SAVED)]);

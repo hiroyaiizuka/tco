@@ -264,6 +264,10 @@ export class TaskExecutionService {
       instanceId: loggedId,
       startTime: record.startTime,
     };
+    const logged = 'The run is in the execution log already, with any comment.';
+    const saved = 'The run is saved in the execution log with any comment and levels';
+    const timerLeft = `${saved}, but tco did not stop its timer. Once that is put right, run "tco stop ${taskId} --date ${record.date}` +
+      `${record.instanceId ? ` --instance ${record.instanceId}` : ''}" with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.`;
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
     if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
@@ -280,6 +284,7 @@ export class TaskExecutionService {
         nextText: review.executionComment,
         saved: 'The run is saved in the execution log with its comment and any levels, and its timer is stopped: do not run the command again. ' +
           `Only the project note does not have the comment: add it there by hand.${aiTask ? ` ${AI_TASK_STOP_WARNING}` : ''}`,
+        savedOtherwise: timerLeft,
       }).catch((err: unknown) => {
         if (!isNoteChanged(err)) throw err;
         notCopied = err;
@@ -289,13 +294,17 @@ export class TaskExecutionService {
     }
 
     try {
-      await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
+      await this.runningTaskService.removeRecords([record], ` ${logged}`).catch((err: unknown) => {
+        if (classifyError(err).message.includes(logged)) throw err;
+        this.projectNoteSyncService.failAfterSaving(err, timerLeft);
+      });
       const notification = await this.dayStateService.touchMonth(record.date.slice(0, 7), now)
+        .catch((err: unknown) => this.projectNoteSyncService.failAfterSaving(err, `${saved}, and its timer is stopped: do not run the command again.`))
         .then(() => null, (error: unknown) => ({ error }));
       try {
         await this.projectNoteSyncService.clearStopReceipt(timer);
       } catch (cleanup) {
-        if (!notification) throw cleanup;
+        if (!notification) this.projectNoteSyncService.failAfterSaving(cleanup, `${saved}.`);
         const { code, message, details } = classifyError(notification.error);
         throw new TcoError(code, `${message} ${classifyError(cleanup).message}`, { details });
       }
