@@ -40,7 +40,8 @@ function onceRead(kind: Kind, act: () => Promise<unknown>): { ran: boolean } {
 
 const ownRunning = { rows: ['own running'], again: { exitCode: 1, code: 'conflict', error: 'is already running on' } };
 const duplicateRunning = { ...ownRunning, rows: ['duplicate running'] };
-const duplicateDone = { rows: ['duplicate done'], again: { exitCode: 1, code: 'conflict', error: 'is already done on' } };
+// The run is the duplicate's: the task's own row stays to do (LEV-747).
+const duplicateDone = { rows: ['duplicate done', 'own idle'], again: { exitCode: 1, code: 'conflict', error: 'is already done on' } };
 const stopMissed = { rows: ['own idle', 'duplicate idle'], again: 'started' } as const;
 
 /**

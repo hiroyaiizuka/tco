@@ -123,6 +123,12 @@ describe('the row of a task whose duplicates alone are done (LEV-747)', () => {
     expect((await box.start(ONE_OFF, at(DAY, '10:10:00'), undefined, second)).body).toMatchObject({ success: true, instanceId: second });
   });
 
+  it('is the row tco duplicate copies', async () => {
+    await doneCopy(ONE_OFF);
+
+    expect((await box.duplicate(ONE_OFF, at(DAY, '10:00:00'))).body).toMatchObject({ success: true, sourceInstanceId: `${ONE_OFF}::${DAY}` });
+  });
+
   describe('is not back', () => {
     const own: Array<[string, (taskId: string) => string | undefined]> = [
       ['the id tco gives', taskId => `${taskId}::${DAY}`],
