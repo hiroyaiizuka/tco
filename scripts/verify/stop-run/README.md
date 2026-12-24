@@ -2,11 +2,41 @@
 
 Actions の **Stop run and timer** で比較する。専用枝への push で実行し、workflow が main に入った後は `gh workflow run stop-run.yml --ref <検証する枝>` で再実行できる。Actions の head SHA と [run.sh](run.sh) の `fixed` を記録する。手元では起動しない。
 
-1. artifact `stop-run` の `legacy.log` は旧版同士、`unsupported.log` は新 tco と旧プラグイン、`old-sender.log` は旧 tco と新プラグイン、`fixed.log` は両修正版。各行で送信、停止要求、ハンドル呼び出し、タスク単位の停止要求、完了ログ呼び出し、保存後の再読、応答を照合する。
-2. `normal` と `background` は A のみ停止。`blind` は背景画面の準備中、`absent` はログ保存時に B が開始する。`lost` は照会途中、`hidden` はログ保存時に同日画面外の iB を保存する。`sameRow` は行の ID を再利用するため、開始時刻も確認する。`turn` は同じ会話で次の回へ進む。旧 tco はプラグインからの `run_replaced` を `internal_error` に分類する。
-3. [#80 の固定版](https://github.com/hiroyaiizuka/tco/tree/84a3fadb6091b5f9645afe125192ffbd1c6fc1f3/.agents/skills/ai-stop-timer) を別のチェックアウトでそのまま実行する。`control/results.log` に `verified 8`、`control/replay.log` に `restored 18` が残る。旧版で成功する検査には既知の誤停止の再現も含まれる。
-4. [model.mjs](model.mjs) は同じ TLA-ts で、実関数の各書き込み、ログ、停止、応答時の観測を固定モデルの5条件と照合する。同じ行の別の開始時刻を iB として区別する。旧版の `timerOnly`、`noTimerB`、`lost` がそれぞれ ProtectTimer、ProtectRun、KeepSavedB に違反し、修正版の観測がすべて通ることを確認する。
+## 比べる版
 
-網羅探索は #80 の旧版と仮説に限る。修正版は観測した状態の検査で、全割り込み順の証明ではない。URI 配送、時計、ノート、画面準備、Vault adapter、ログ書込先、停止ハンドルは代役。実機での発生率や実プロセス終了は測らない。固定版3.1.3のライセンス拒否は Check の plugin-e2e で別に調べる。
+| run.sh の名前 | 中身 |
+| --- | --- |
+| `base` | `--run` の停止を直す前の tco（`bbdc6263`。#80 の固定版と `src/` が同じ） |
+| `main` | この変更に取り込んだ main の tco（`5cc385bc`。公開版の受け口が返す拒否を読める） |
+| `old` | TaskChute 3.1.10 |
+| `public` | TaskChute 3.1.12（公開版。`stop-run-timer` を知らない） |
+| `fixed` | TaskChute PR #494 の `a4371841`（3.2.0 向け、未公開。`stop-run-timer` を知る） |
+
+| artifact `stop-run` のログ | tco | プラグイン |
+| --- | --- | --- |
+| `legacy.log`・`legacy-main.log` | `base`・`main` | `old` |
+| `legacy-main-public.log` | `main` | `public` |
+| `unsupported.log`・`unsupported-public.log` | 検証する枝 | `old`・`public` |
+| `old-sender.log`・`old-sender-main.log` | `base`・`main` | `fixed` |
+| `fixed.log` | 検証する枝 | `fixed` |
+
+## 読み方
+
+1. 各行で送信（`calls`）、停止要求（`requested`）、ハンドル呼び出し（`stopped`）、タスク単位の停止要求（`reservations`）、完了ログ呼び出し（`logs`）、保存後の再読（`left`）、応答（`reply`）、tco の答え（`result`・`code`）を照合する。
+2. 入力は16例。A を指定して止める間に、同じタスクで B が始まる時点を変える。
+   - `normal`・`background`：B は始まらない。A の会話と計測が止まる。
+   - `otherRun`・`settled`：送信前に tco が答える（`run_replaced`・`not_running`）。
+   - `replace`・`sameRow`・`noTimerB`・`turn`：照会の後に交代する。`sameRow` は行の ID を再利用するので開始時刻も見る。`turn` は同じ会話で次の回へ進む。
+   - `blind`：背景画面の準備中に交代する。`lost`・`timerOnly`：プラグインが計測を読む間に交代する。
+   - `absent`・`hidden`・`visible`：A の計測をログに書く間に、A の AI が自分で終わって B が始まる。`hidden` の iB は同日の画面外に保存される。受け口は A の計測だけを止めて終え、B は続くので、`fixed` の答えは `ok`。
+   - `ended`：A の AI は終わり、計測だけが残る。`fixed` は `run_replaced` で断り、計測は残る。
+   - `replayed`：停止中の A の行で、AI の開始より後に計測が再び始まった。`fixed` は `run_replaced` で断り、その計測は残る。
+3. プラグインからの `run_replaced` を、`base` は `internal_error`、`main` と検証する枝は `conflict` に分類する。
+4. [#80 の固定版](https://github.com/hiroyaiizuka/tco/tree/84a3fadb6091b5f9645afe125192ffbd1c6fc1f3/.agents/skills/ai-stop-timer) を別のチェックアウトでそのまま実行する。`control/results.log` に `verified 8`、`control/replay.log` に `restored 18` が残る。旧版で成功する検査には既知の誤停止の再現も含まれる。
+5. [model.mjs](model.mjs) は同じ TLA-ts で、実関数の各書き込み、ログ、停止、応答時の観測を固定モデルの5条件と照合する。同じ行の別の開始時刻を iB として区別する。旧版の `timerOnly`、`noTimerB`、`lost` がそれぞれ ProtectTimer、ProtectRun、KeepSavedB に違反し、`fixed` の観測がすべて通ることを確認する。`replayed` は固定モデルに対応する状態が無いので、[replay.mjs](replay.mjs) の照合だけで見る。
+
+## 限界
+
+網羅探索は #80 の旧版と仮説に限る。`fixed` は観測した状態の検査で、全割り込み順の証明ではない。URI 配送、時計、ノート、画面準備、Vault adapter、ログ書込先、停止ハンドルは代役。実機での発生率や実プロセス終了は測らない。チャットの会話と、AI だけを先に止めた後の要求は、受け口の試験（PR #494 の `tests/features/ai-task/uri/`）で見る。固定版3.1.3のライセンス拒否は Check の plugin-e2e で別に調べる。
 
 #80 をそのまま合流すると、旧手順は `Recheck sync for src/services/AiControlService.ts` で停止する。旧手順の抽出関数、故障対照、期待する送信と応答は旧版用。同期 SHA だけを進めず、対象が変わったときは両製品の差分と観測箇所を突き合わせ、固定版の対照と現行版の比較を両方実行する。

@@ -206,6 +206,24 @@ async function replay(test) {
 const inputs = ['normal', 'otherRun', 'blind', 'absent', 'lost', 'replace', 'timerOnly', 'noTimerB',
   'hidden', 'visible', 'sameRow', 'background', 'ended', 'turn', 'settled', 'replayed'];
 const endsWhileLogged = ['absent', 'hidden', 'visible'];
+// Completed timers, stopped runs, timers left and the answer of tco.
+const publicOutcomes = {
+  normal: [['iA'], ['A'], [], 'ok'],
+  background: [['iA'], ['A'], [], 'ok'],
+  ended: [['iA'], [], [], 'ok'],
+  otherRun: [[], [], ['iA'], 'run_replaced'],
+  absent: [['iA'], [], [], 'ok'],
+  hidden: [['iA'], [], ['iB'], 'stop_failed'],
+  visible: [['iA'], [], ['iB'], 'stop_failed'],
+  blind: [['iB'], ['B'], [], 'ok'],
+  replayed: [['iB'], ['A'], [], 'ok'],
+  replace: [['iB'], ['B'], [], 'run_replaced'],
+  sameRow: [['iB'], ['B'], [], 'run_replaced'],
+  noTimerB: [['iA'], ['B'], [], 'run_replaced'],
+  turn: [['iA'], ['B'], [], 'run_replaced'],
+  lost: [['iA', 'iB'], [], [], 'run_replaced'],
+  timerOnly: [['iB', 'iA'], [], [], 'run_replaced'],
+};
 for (const name of inputs) {
   const r = await replay(name);
   const single = ['normal', 'background'].includes(name);
@@ -228,7 +246,12 @@ for (const name of inputs) {
     if (name === 'replayed') assert.deepEqual([r.logs, r.left, r.result], [['iB'], [], 'ok']);
     continue;
   }
-  if (mode === 'legacy-main-public') continue;
+  if (mode === 'legacy-main-public') {
+    // 3.1.12 keeps B in absent, hidden and visible, and still ends the timer or the run of B in the rest.
+    const [logs, stopped, left, result] = publicOutcomes[name];
+    assert.deepEqual([r.logs, r.stopped, r.left.map(([id]) => id), r.result], [logs, stopped, left, result]);
+    continue;
+  }
   if (mode.startsWith('old-sender') && name !== 'otherRun') {
     assert.deepEqual(r.calls[1], { op: 'stop-timer', taskId: task.taskId, runId: 'A' });
   } else if (name !== 'otherRun') {
