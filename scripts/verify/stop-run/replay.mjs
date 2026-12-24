@@ -103,6 +103,11 @@ async function replay(test) {
     visible.splice(0);
   }
   if (test === 'otherRun') replace();
+  if (test === 'closing') {
+    // The shell of an older run, whose CLI ended before A, is still closing.
+    add('old', { instanceId: 'iOld', startTime: new Date(100) });
+    Object.assign(manager.getRun('old'), { status: 'stopping', startedAt: 200, cliEndedAt: 500 });
+  }
   if (test === 'replayed') {
     // The row of A was played again while the AI of A is stopping.
     manager.getRun('A').status = 'stopping';
@@ -175,6 +180,7 @@ async function replay(test) {
       if (params.op === 'ai-status') {
         statusRun = response.runs.find(run => !run.cliEndedAt)?.runId ?? '-';
         if (['replace', 'sameRow', 'noTimerB', 'turn'].includes(test)) replace();
+        if (test === 'endedLater') end();
       } else {
         reply = [response.runs.map(r => r.runId), response.timers?.map(t => t.instanceId)];
       }
@@ -190,11 +196,6 @@ async function replay(test) {
   } catch (e) {
     if (!e.details?.reason) throw e;
     code = e.code;
-    if (e.details.reason === 'run_replaced') {
-      // bbdc6263 did not know the refusal of the plugin; main does since #86.
-      const legacyMapping = mode === 'old-sender' && calls.length === 2;
-      assert.equal(code, legacyMapping ? 'internal_error' : 'conflict');
-    }
     result = e.details.reason;
   }
   const left = (await new RunningTasksService(plugin).loadAll()).map(t => [t.instanceId, t.startTime]);
@@ -203,90 +204,97 @@ async function replay(test) {
   console.log(JSON.stringify(observed));
   return observed;
 }
-const inputs = ['normal', 'otherRun', 'blind', 'absent', 'lost', 'replace', 'timerOnly', 'noTimerB',
-  'hidden', 'visible', 'sameRow', 'background', 'ended', 'turn', 'settled', 'replayed'];
-const endsWhileLogged = ['absent', 'hidden', 'visible'];
-// Completed timers, stopped runs, timers left and the answer of tco.
-const publicOutcomes = {
-  normal: [['iA'], ['A'], [], 'ok'],
-  background: [['iA'], ['A'], [], 'ok'],
-  ended: [['iA'], [], [], 'ok'],
-  otherRun: [[], [], ['iA'], 'run_replaced'],
-  absent: [['iA'], [], [], 'ok'],
-  hidden: [['iA'], [], ['iB'], 'stop_failed'],
-  visible: [['iA'], [], ['iB'], 'stop_failed'],
-  blind: [['iB'], ['B'], [], 'ok'],
-  replayed: [['iB'], ['A'], [], 'ok'],
-  replace: [['iB'], ['B'], [], 'run_replaced'],
-  sameRow: [['iB'], ['B'], [], 'run_replaced'],
-  noTimerB: [['iA'], ['B'], [], 'run_replaced'],
-  turn: [['iA'], ['B'], [], 'run_replaced'],
-  lost: [['iA', 'iB'], [], [], 'run_replaced'],
-  timerOnly: [['iB', 'iA'], [], [], 'run_replaced'],
+
+const A_STOPPED = [['A'], ['iA']];
+const REFUSED = [[], undefined];
+const ALIKE = ['normal', 'background', 'closing'];
+const inputs = [...ALIKE, 'otherRun', 'settled', 'replace', 'sameRow', 'noTimerB', 'turn', 'blind', 'lost', 'timerOnly',
+  'absent', 'hidden', 'visible', 'ended', 'endedLater', 'replayed'];
+const each = (names, value) => Object.fromEntries(names.map(name => [name, value]));
+
+// Every table: completed timers, stopped runs, timers left, reply (runs, timers), answer of tco. iB is any timer that starts with B.
+
+// Written from the rules: only A and its own timer may stop, and everything else is refused and left as it was.
+const beforeAnyStop = {
+  ...each([...ALIKE, 'otherRun', 'blind', 'absent', 'hidden', 'visible', 'noTimerB', 'turn', 'ended', 'endedLater'], ['iA']),
+  ...each(['replace', 'sameRow', 'replayed'], ['iB']), ...each(['lost', 'timerOnly'], ['iA', 'iB']), settled: [],
 };
+const notAsked = {
+  otherRun: [[], [], ['iA'], undefined, 'run_replaced'],
+  settled: [[], [], [], undefined, 'not_running'],
+};
+const leftTimerNotAsked = { ended: [[], [], ['iA'], undefined, 'run_replaced'] };
+const refuse = result => Object.fromEntries(inputs.map(name => [name, [[], [], beforeAnyStop[name], REFUSED, result]]));
+const ruleOfA = each(ALIKE, [['iA'], ['A'], [], A_STOPPED, 'ok']);
+const fixedReceiver = {
+  ...refuse('run_replaced'), ...ruleOfA, ...notAsked,
+  // B took the place of A while its view was prepared: its timer is the only one left.
+  blind: [[], [], ['iB'], REFUSED, 'run_replaced'],
+  // The timer of A was stopped before its AI ended by itself, and B goes on.
+  absent: [['iA'], [], [], A_STOPPED, 'ok'],
+  ...each(['hidden', 'visible'], [['iA'], [], ['iB'], A_STOPPED, 'ok']),
+};
+const unknownRequest = { ...refuse('unknown_op'), ...notAsked, ...leftTimerNotAsked };
+// The rule of 3.1.x: it also completes the timer an ended AI left.
+const oldRules = { ...ruleOfA, ...notAsked, ...each(['ended', 'endedLater'], [['iA'], [], [], [[], ['iA']], 'ok']) };
+
+// Not rules: records of what the released versions do wrong, copied from Actions run 51544547950. B or its timer ends, or tco answers wrongly.
+const defectsOfBoth = {
+  blind: [['iB'], ['B'], [], A_STOPPED, 'ok'],
+  replace: [['iB'], ['B'], [], [['B'], ['iB']], 'run_replaced'],
+  sameRow: [['iB'], ['B'], [], [['B'], ['iA']], 'run_replaced'],
+  ...each(['noTimerB', 'turn'], [['iA'], ['B'], [], [['B'], ['iA']], 'run_replaced']),
+  timerOnly: [['iB', 'iA'], [], [], [[], ['iA', 'iB']], 'run_replaced'],
+  replayed: [['iB'], ['A'], [], A_STOPPED, 'ok'],
+};
+const defectsOf3110 = {
+  ...defectsOfBoth,
+  ...each(['absent', 'hidden'], [['iA'], ['B'], [], A_STOPPED, 'ok']), // In hidden, iB is gone without a log.
+  visible: [['iA', 'iB'], ['B'], ['iB'], A_STOPPED, 'stop_failed'],
+  lost: [['iA'], [], [], [[], ['iA', 'iB']], 'run_replaced'], // iB is gone without a log here too.
+};
+const defectsOf3112 = {
+  ...defectsOfBoth,
+  ...each(['hidden', 'visible'], [['iA'], [], ['iB'], A_STOPPED, 'stop_failed']),
+  lost: [['iA', 'iB'], [], [], [[], ['iA', 'iB']], 'run_replaced'],
+};
+const old3110 = { ...oldRules, ...defectsOf3110 };
+const outcomes = {
+  legacy: old3110,
+  'legacy-main': old3110,
+  'legacy-main-public': { ...oldRules, absent: fixedReceiver.absent, ...defectsOf3112 },
+  unsupported: unknownRequest,
+  'unsupported-public': unknownRequest,
+  'old-sender': fixedReceiver,
+  'old-sender-main': fixedReceiver,
+  fixed: { ...fixedReceiver, ...leftTimerNotAsked },
+}[mode];
+assert.deepEqual(Object.keys(outcomes).sort(), [...inputs].sort());
+
+const noSwitch = [...ALIKE, 'settled', 'ended', 'endedLater', 'replayed'];
+const newSender = ['fixed', 'unsupported', 'unsupported-public'].includes(mode);
 for (const name of inputs) {
   const r = await replay(name);
-  const single = ['normal', 'background'].includes(name);
-  assert.deepEqual(r.calls[0], { op: 'ai-status' });
-  if (name === 'settled') {
-    assert.equal(r.result, 'not_running');
-    assert.equal(r.calls.length, 1);
-    assert.deepEqual([r.logs, r.stopped, r.writes, r.reservations], [[], [], [], []]);
-    continue;
-  }
-  assert.equal(r.calls.length, name === 'otherRun' ? 1 : 2);
-  if (name === 'otherRun') assert.equal(r.result, 'run_replaced');
-  if (mode === 'legacy' || mode === 'legacy-main') {
-    if (name === 'blind' || name === 'absent') {
-      assert.deepEqual(r.stopped, ['B']);
-      assert.deepEqual(r.reply, [['A'], ['iA']]);
-      assert.equal(r.result, 'ok');
-    }
-    if (name === 'lost') assert.deepEqual(r.writes, [['iB'], []]);
-    if (name === 'replayed') assert.deepEqual([r.logs, r.left, r.result], [['iB'], [], 'ok']);
-    continue;
-  }
-  if (mode === 'legacy-main-public') {
-    // 3.1.12 keeps B in absent, hidden and visible, and still ends the timer or the run of B in the rest.
-    const [logs, stopped, left, result] = publicOutcomes[name];
-    assert.deepEqual([r.logs, r.stopped, r.left.map(([id]) => id), r.result], [logs, stopped, left, result]);
-    continue;
-  }
-  if (mode.startsWith('old-sender') && name !== 'otherRun') {
-    assert.deepEqual(r.calls[1], { op: 'stop-timer', taskId: task.taskId, runId: 'A' });
-  } else if (name !== 'otherRun') {
-    assert.deepEqual(r.calls[1], {
-      op: 'stop-run-timer', taskId: task.taskId, runId: 'A', instanceId: 'iA',
-      timerStartedAt: time(name === 'replayed' ? 'B' : 'A').toISOString(),
-    });
-  }
-  assert.deepEqual(r.reservations, []);
-  assert.deepEqual(r.requested, r.stopped);
-  if (mode.startsWith('unsupported')) {
-    assert.equal(r.result, name === 'otherRun' ? 'run_replaced' : 'unknown_op');
-    assert.deepEqual([r.logs, r.stopped, r.writes], [[], [], []]);
-    continue;
-  }
-  assert.ok(['old-sender', 'old-sender-main', 'fixed'].includes(mode));
-  assert.equal(r.switched, !single && !['ended', 'replayed'].includes(name));
-  assert.deepEqual(r.stopped, single ? ['A'] : []);
-  if (single) {
-    assert.equal(r.result, 'ok');
-    assert.deepEqual(r.logs, ['iA']);
-    assert.deepEqual(r.reply, [['A'], ['iA']]);
-    assert.deepEqual(r.left, []);
-  } else if (endsWhileLogged.includes(name)) {
-    // The timer of A was stopped before its AI ended by itself, and B goes on.
-    assert.equal(r.result, 'ok');
-    assert.deepEqual(r.logs, ['iA']);
-    assert.deepEqual(r.reply, [['A'], ['iA']]);
-  } else {
-    assert.equal(r.result, 'run_replaced');
-    assert.deepEqual([r.logs, r.writes], [[], []]);
-    if (name === 'ended') assert.deepEqual(r.left, [['iA', time('A').toISOString()]]);
-    if (name !== 'otherRun') assert.deepEqual(r.reply, [[], undefined]);
-  }
-  if (r.trace.at(-1).persistedB) {
-    assert.ok(r.left.some(([id, start]) => id === (['sameRow', 'replayed'].includes(name) ? 'iA' : 'iB') && start === time('B').toISOString()));
-  }
+  const [logs, stopped, left, reply, result] = outcomes[name];
+  const leftIds = r.left.map(([id, start]) => start === time('B').toISOString() ? 'iB' : id);
+  assert.deepEqual([r.logs, r.stopped, leftIds, r.reply, r.result], [logs, stopped, left, reply, result], name);
+
+  const request = newSender
+    ? { op: 'stop-run-timer', taskId: task.taskId, runId: 'A', instanceId: 'iA',
+      timerStartedAt: time(name === 'replayed' ? 'B' : 'A').toISOString() }
+    : { op: 'stop-timer', taskId: task.taskId, runId: 'A' };
+  assert.deepEqual(r.calls, reply ? [{ op: 'ai-status' }, request] : [{ op: 'ai-status' }], name);
+
+  const codes = { run_replaced: 'conflict', stop_failed: 'conflict', unknown_op: 'invalid_argument' };
+  // bbdc6263 did not know the refusal of the plugin; main does since #86.
+  const unknownRefusal = mode === 'old-sender' && reply && result === 'run_replaced';
+  assert.equal(r.code, unknownRefusal ? 'internal_error' : codes[result], name);
+
+  // 3.1.x refuses the new request before the later switches can happen.
+  if (!mode.startsWith('unsupported')) assert.equal(r.switched, !noSwitch.includes(name), name);
+
+  // A run is told to stop by its id, also when a later turn is at work in it.
+  assert.deepEqual(r.requested, name === 'turn' && stopped.length ? ['A'] : stopped, name);
+  if (!logs.length) assert.deepEqual(r.writes, [], name);
+  if (!mode.startsWith('legacy')) assert.deepEqual(r.reservations, [], name);
 }

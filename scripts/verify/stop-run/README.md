@@ -22,14 +22,18 @@ Actions の **Stop run and timer** で比較する。専用枝への push で実
 
 ## 読み方
 
-1. 各行で送信（`calls`）、停止要求（`requested`）、ハンドル呼び出し（`stopped`）、タスク単位の停止要求（`reservations`）、完了ログ呼び出し（`logs`）、保存後の再読（`left`）、応答（`reply`）、tco の答え（`result`・`code`）を照合する。
-2. 入力は16例。A を指定して止める間に、同じタスクで B が始まる時点を変える。
+1. 8組の全部の入力で、送信（`calls`）、停止要求（`requested`）、ハンドル呼び出し（`stopped`）、完了ログ呼び出し（`logs`）、保存後の再読（`left`）、応答（`reply`）、tco の答え（`result`・`code`）を照合する。タスク単位の停止要求（`reservations`）が0件であることは、旧版同士（`legacy` で始まる3組）を除く5組で照合する。期待値は [replay.mjs](replay.mjs) の中で2つに分けてある。
+   - 決まりから書いた物（`fixedReceiver`・`unknownRequest`・`oldRules`）。新しい受け口と新 tco の合否はこれだけで決まる。
+   - 公開版の不具合の記録（`defectsOf3110`・`defectsOf3112`）。Actions の run 51544547950 で観測した値を写した。正しい動きではなく、B やその計測が止まる・消える、答えが実際と違う、という記録。
+2. 入力は18例。A を指定して止める間に、同じタスクで B が始まる時点を変える。
    - `normal`・`background`：B は始まらない。A の会話と計測が止まる。
+   - `closing`：前の回の CLI は終わり、その端末がまだ閉じている途中（`stopping`）。その回は数えず、A の会話と計測が止まる。
    - `otherRun`・`settled`：送信前に tco が答える（`run_replaced`・`not_running`）。
    - `replace`・`sameRow`・`noTimerB`・`turn`：照会の後に交代する。`sameRow` は行の ID を再利用するので開始時刻も見る。`turn` は同じ会話で次の回へ進む。
    - `blind`：背景画面の準備中に交代する。`lost`・`timerOnly`：プラグインが計測を読む間に交代する。
    - `absent`・`hidden`・`visible`：A の計測をログに書く間に、A の AI が自分で終わって B が始まる。`hidden` の iB は同日の画面外に保存される。受け口は A の計測だけを止めて終え、B は続くので、`fixed` の答えは `ok`。
-   - `ended`：A の AI は終わり、計測だけが残る。`fixed` は `run_replaced` で断り、計測は残る。
+   - `ended`：照会の時に A の AI は終わっていて、計測だけが残る。新 tco は送信前に `run_replaced` で断り、計測は残る。旧 tco は送り、3.1.x は計測を完了し、新しい受け口は断る。
+   - `endedLater`：照会の後に A の AI が終わる。新 tco も送り、新しい受け口が `run_replaced` で断って、計測は残る。
    - `replayed`：停止中の A の行で、AI の開始より後に計測が再び始まった。`fixed` は `run_replaced` で断り、その計測は残る。
 3. プラグインからの `run_replaced` を、`base` は `internal_error`、`main` と検証する枝は `conflict` に分類する。
 4. [#80 の固定版](https://github.com/hiroyaiizuka/tco/tree/84a3fadb6091b5f9645afe125192ffbd1c6fc1f3/.agents/skills/ai-stop-timer) を別のチェックアウトでそのまま実行する。`control/results.log` に `verified 8`、`control/replay.log` に `restored 18` が残る。旧版で成功する検査には既知の誤停止の再現も含まれる。
