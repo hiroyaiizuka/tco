@@ -6,6 +6,8 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 
 毎PRの Check → verify で、[CLI の表示と保存](../.agents/skills/verify/SKILL.md)と[目印付き追加の競合](../.agents/skills/marked-add/SKILL.md)を調べる。実行記録は同じ run の artifact `verify` に残る。
 
+`src/`・見本 Vault・`package.json` などを変えた PR と main への push では、別の workflow「TCO write order」も走り、[保存順と再試行](../.agents/skills/tco-write-order/SKILL.md)を調べる（対象のパスは `.github/workflows/tco-write-order.yml`。docs だけの変更では走らない）。
+
 | 層 | コマンド | どこで回るか | 何を見るか |
 | --- | --- | --- | --- |
 | 整形 | （自動） / `npm run format` | Claude の編集後フック、pre-commit | `eslint --fix`（`@stylistic`：2 スペース・シングルクォート・セミコロン） |
@@ -51,6 +53,8 @@ Windows で飛ばしているテスト（どれもフォルダの権限・読め
 | `e2e/running-same-id.test.ts` › is refused when the note of the timer cannot be read: tco has no permission to read it | ファイルの `0o000` が読み取りを止めない（壊れた frontmatter と、同じ名前のフォルダのテストは Windows でも回る） |
 | `e2e/unreadable-log.test.ts` と `e2e/title-unreadable-log.test.ts` › 権限で読めないファイル・中を探せないフォルダの 4 つと 3 つ | ファイルとフォルダの `0o000` が読み取りを止めない（壊れた中身と、同じ名前のフォルダのテストは Windows でも回る） |
 | `tests/services/DayStateService.test.ts`・`tests/integration/unreadable-day-state.test.ts`・`e2e/unreadable-day-state.test.ts` › 状態ファイルと Log フォルダの `0o000` | 同上（形違い・壊れた JSON・同名ディレクトリ・非 UTF-8 のテストは Windows でも回る） |
+| `tests/integration/init-broken-tcorc.test.ts` › stops at a file it may not read と `tests/services/ConfigService.test.ts` › stops at a file it may not read, though it may write it | `~/.tcorc` の `0o200` が読み取りを止めない（壊れた中身のテストは Windows でも回る） |
+| `tests/integration/inbox-unread.test.ts` › stops tco list and today when tco may not enter the home folder… | HOME のフォルダの `0o000` が中のファイルの読み取りを止めない（同上） |
 
 macOS だけで回すテスト（`tests/birthTime.ts` の `itOnMac`。Linux と Windows では飛ばす）：`tests/services/vaultBirthTime.test.ts` と `e2e/birth-time.test.ts` の、作成時刻を引き継ぐことを見る物（LEV-520）。ほかの OS では tco が作成時刻を引き継がない。`tests/integration/task-note-changed.test.ts` › running › with one note of the task (LEV-555) › writes it when the timer spells its name in other code points (NFC for NFD) も同じ。Linux と Windows のディスクは、濁点の書き方（NFC と NFD）が違う名前を別のファイルと見る。
 
@@ -88,7 +92,7 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 | › add --ai → ai schedule → start --timer-only | 前日の `add --ai` を `ai schedule --at 23:59` で `changed: true`・今日、`show --json` の `scheduledTime` と `targetDate` が新しい値。2 回目は `changed: false` でノートが変わらない。人向けの出力と `ai schedule --help` に「tco does not start it」の 1 文。`start --timer-only` の後の `ai schedule` は exit 1（「already has a run today」）でノートが変わらない |
 | `e2e/ai-control.test.ts` | `ai start` / `ai stop` / `ai close` の `--dry-run --json`（`op: "uri"` と `<new requestId>`）・`TCO_READONLY=1` 拒否・事前バリデーション（`not_found`・`ai_task`・`invalid_argument`）。実 OS URI 発火には到達させない |
 | `e2e/ai-report.test.ts` | `ai report`（LEV-482）の一周。`taskId` と `--run` を手で渡し、初めて書く → 同じ内容（`changed: false`、中身と更新時刻が変わらない。`TCO_READONLY=1` でも）→ 違う内容（`report_conflict`）→ 別のタスク（`run_task_mismatch`）→ 形の合わない ID（`invalid_argument`）。`run_id` を書いた見本の実行ログを置いて `stale_run` と `currentRunId`、新しい実行の報告が `show` と `ai logs` に出る。1 つ目の CLI を報告の rename の直前で止め、2 つ目がロックを待ってから放す（同じ内容は成功、違えば `report_conflict`、残るのは 1 つ。待つ間にノートを入れ替えると `run_task_mismatch` で何も書かない）。プラグインが ID を渡す形は見ていない |
-| `e2e/ai-wait.test.ts` | `ai wait`（LEV-483）。PR 403 の形の実行台帳を一時 HOME に置き、`--timeout 0.05` で exit 2・`wait_timed_out`・`runs` を返して Vault と HOME が 1 つも変わらない（そのまま・`TCO_READONLY=1`・`--dry-run`）。待つ間に試験がログと台帳を書き換えると exit 0 で 15 項目を返す。300 KB を超える `--json` がパイプで切れずに exit 2。人向けは stderr に `Error:` とその回の行 |
+| `e2e/ai-wait.test.ts` | `ai wait`（LEV-483）。PR 403 の形の実行台帳を一時 HOME に置き、`--timeout 0.05` で exit 2・`wait_timed_out`・`runs` を返して Vault と HOME が 1 つも変わらない（そのまま・`TCO_READONLY=1`・`--dry-run`）。待つ間に試験がログと台帳を書き換えると exit 0 で 15 項目を返す。300 KB を超える `--json` がパイプで切れずに exit 2。人向けは stderr に `Error:` とその回の行。開いたチャット（LEV-678）は、台帳の `activity` が何でも、報告の前は exit 2、報告が届けば開いたままでも exit 0 と `terminal-still-open`。切れたチャットは、ログが無ければ返し、保存中は待ち、保存できるか失敗すれば返す。台帳が無い TaskChute では、報告があってもログが出るまで待ち（`not-in-ledger`）、`--run` が無ければ exit 1（`run_record_unavailable`） |
 | `e2e/ai-run-task-id.test.ts` | 実行ログの `task_id`（LEV-564）。報告の後にノートの名前を変える・別のフォルダへ動かす・前のパスに別のタスクのノートを作る、の 3 形で、`ai logs --task`・`show`・`today` に実行と報告が出て、古い実行の `ai report` は `stale_run`。前のパスに来た別のタスクには出ず、その報告は `run_task_mismatch`。ノートは毎日のルーチンなので、どの日に回しても `today` に出る |
 | `e2e/today.test.ts` | `today`（LEV-473・LEV-553）。ゴール → プロジェクトの組・実行中・予約の AI タスク・前日のやり残しを JSON と人向けで出し、何も書かない。ゴール機能オフでも exit 0。`ai report` の後に `status: stopped` のログを置くと、`lastRun` が `show` の `lastAiRun` と同じ値（`outcome: succeeded` など）になり、人向けに `reported` の行が出る。報告のファイルを壊すと、stdout は JSON のまま、stderr に `show` と同じ警告が 1 行 |
 | `e2e/version-value.test.ts` | 値が `--version`・`-V`・`-V` で始まる文の時（LEV-546）。値を取る全部のコマンドの、位置の引数とオプションの 1 つずつ（`createProgram()` から拾う）に渡し、何もせずに exit 0 で終わる物が無いこと。`ai report` の `--summary`・`--artifact` は、普通の実行なら文字のまま残り、`--dry-run` は同じ文字の予定だけを出し、初めての報告への `TCO_READONLY=1` は exit 1（どちらも何も書かない）。`add` の名前は `invalid_argument` で何も書かず、`--` の後ろなら名前になる。`tco --version` などの版を聞く形は、版だけを出して exit 0 |
@@ -126,11 +130,12 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 | `e2e/title-unreadable-log.test.ts` | あるのに読めない実行ログと `title:`（LEV-568）。同じ名前のタスクが 2 つあり、1 つは実行ログだけに出る。`title:` を受け取る全部のコマンドとオプション（`tests/titleCommands.ts` の一覧。`--help` とずれると結合テストが落ちる）が、ログを読める時は `ambiguous`、途中で切れた時は、普通の実行・`--dry-run`・`TCO_READONLY=1` のどれでも `io_error`・exit 1 で、ファイルの場所を出し、Vault と HOME の全ファイルが元のまま。`delete --permanent` は、終えたタスクのノートがもう無い時・空のファイル・同じ名前のフォルダ・自分の inbox・権限でも見る。終えたタスクのノートが無い時、読めるように戻すと `ambiguous`、Log のフォルダが無ければ残りの 1 つに書き、`taskId` と `running` で指した `edit`・`stop` は読めない間も動き、`show` は `io_error`・exit 1 で止まる（LEV-625） |
 | `e2e/same-name-records.test.ts` | 同じ名前のタスクが 2 つある時（LEV-584）。別フォルダの同じファイル名のうち片方だけが終えた時、`list` は終えた方だけを `done` にし、`reset`・`review` は終えた方の記録だけを変える。`taskId` も場所も無い記録では、どちらを指しても `review`・`reset`・`start` が `ambiguous` で、Vault と HOME の全ファイルが元のまま。予定日が別々の 2 つを `title:` で指すと、`title:` を受け取る全部のコマンドとオプション（`tests/titleCommands.ts`）が `ambiguous` で、場所・`taskId`・予定日を出し、全ファイルが元のまま |
 | `e2e/tagged-opening.test.ts` | 1 行目の `---` の後ろに印が付いたノート（LEV-541）をタスク・AI の記録・プロジェクト・ゴールに置き、`list`・`show`・`ai logs`・`project list` / `show`・`goal list` / `show` が、`TCO_READONLY=1` でも exit 0 で、印の付いたノートを frontmatter の無いノートとして読み、ほかのノートを今までどおり出し、何も書かないこと。`project edit`・`goal edit` が前に frontmatter を足し、元の文字を全部残すこと |
+| `e2e/broken-tcorc.test.ts` | 壊れた `~/.tcorc`（LEV-646）。カンマ抜けは、`list` が `tco init` を勧めずに直し方を出して exit 1、`init` が `deviceId` を引き継いで終えた実行が `done` のまま。`deviceId` が途中で切れた・手で付けた名前の時は、`init` が何も書かずに exit 1 で止まり、エラーの文のとおりに直すと通る。コメント・git の衝突・別の項目の中にある、ほかの端末の `deviceId` は拾わずに止まる。空のファイルは新しく書き、受信箱の名前を stderr に出す |
 | `e2e/package.test.ts` | 配る形（LEV-480）。`npm pack --json` の tgz が `dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ（`.map`・`src/`・`skills/` は無い）。一時フォルダの `HOME`・`USERPROFILE`・`npm_config_cache`・`npm_config_prefix` で `npm install --global <tgz> --offline` し、入った先が同じ 4 つ（依存の `node_modules` が無い）、入った `dist/tco.js` が束ねた全パッケージ（`// node_modules/<名前>/` の印から拾う）の `<名前>@<版> (<license>)` と LICENSE の全文を持つこと、入った `package.json` の `name`・`bin`・`engines`・`publishConfig`・`license`・`prepublishOnly` と `dependencies` が無いこと。入った bin（POSIX は `<prefix>/bin/tco`、Windows は `<prefix>\tco.cmd`）で `--help`・`--version`（`package.json` の版）・`init <見本 Vault> --json`（一時 HOME に `~/.tcorc`）・`doctor --json`（`vault.source` が `~/.tcorc`）・`skills get tco`（1 行目が版の目印）。`npm pack` はビルドしない（`prepack`・`prepare` が無い）ので、`npm run test:e2e` が先に作った `dist/tco.js` を包む。Windows は `npm.cmd` と `tco.cmd` を `shell: true` で動かす（`npm.cmd` は引用符で囲まない。囲むと `%~dp0` が今のフォルダになり、npm が見つからない） |
 
 ### 手引き（`tco skills`）のずれ防止
 
-- `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`--` の後ろの語は値として読み、そのコマンドのオプションと同じ綴りの語が `--` の後ろにあれば落ちる（オプションのつもりで書いた物が値になるため。引用符で囲んだ `'-x'` などは通る）。サブコマンドより前の `--` も落ちる（`tco project -- show --json` のように、`--` の後ろのオプションが読まれなくなるため）。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。
+- `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`--` の後ろの語は値として読み、そのコマンドのオプションと同じ綴りの語が `--` の後ろにあれば落ちる（オプションのつもりで書いた物が値になるため。引用符で囲んだ `'-x'` などは通る）。サブコマンドより前の `--` も落ちる（`tco project -- show --json` のように、`--` の後ろのオプションが読まれなくなるため）。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。`calendar` と `import` の手引きは、`sh` のコードブロックの書くコマンドごとに、それより前の `sh` のコードブロックか行に、引数とオプションまで同じで `--dry-run` だけを足した物が無ければ落ちる（読むだけのコマンドは `READ_COMMANDS` に並べる。新しい読むだけのコマンドを手引きに書いたら足す）。
 - `e2e/skills.test.ts` の単体実行：`dist/tco.js` 1 ファイルを写した先で手引きが出ることを見る。実行時に `skills/` を読む作りに変えると落ちる。
 
 ### README と docs のリンク
@@ -179,6 +184,8 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 
 手元（Mac）では回さない。`npm run test:plugin-e2e` は macOS と Windows では、`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` が無ければ何も作らずに止まる（`launch-plan.ts` の `assertLocalRunAllowed`）。この変数を手元で付けない。確かめは push して CI の `plugin-e2e` の結果で見る。失敗したら、スクリーンショット・console・Vault の `TaskChute/Log`（または `TaskChute/Logs`）が artifact `plugin-e2e-results` に上がる。
 
+`persistence.spec.ts` のコメントが消えて落ちた時は、まず時刻を見る。TaskChute 3.1.3 は、時間帯の境目（見本の設定では日本時間 0:00・8:00・12:00・16:00。UTC の 15:00・23:00・3:00・7:00）をまたぐと、日の記録を手元の古い内容で書くことがある（原因は LEV-665）。流し直す時は、落ちた理由を PR の結果コメントに残す。
+
 - なぜ：2026-11-29、プラグインの実機 E2E が起動した Obsidian が本物の HOME を使い、起動のたびに `~/.obsidian-cli.sock` を作り直し、終わるときに消していた。オーナーの Obsidian の CLI が切れ、それを使う bot が止まった。テストの Obsidian のウィンドウもオーナーの画面に出た。なので起動する Obsidian は必ず専用の一時 HOME と専用の `--user-data-dir` を持ち（本物の HOME を渡す選択肢は無い）、手元では起動しない。
 - 起動する Obsidian に渡す環境変数は、`launch-plan.ts` の許可した物だけ（`HOME`・`XDG_*`・`APPDATA` は一時 HOME の下を指す）。
 
@@ -210,8 +217,8 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
 
-1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。
-2. 版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げ、`"version"` スクリプト（`scripts/sync-skill-version.mjs`）が `skills/SKILL.md` と `README.md` の `<!-- tco-skill <版> -->` を新しい版へ同期して `git add` した上でコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・同梱手引きの版の目印はビルドが `package.json` の版を埋め、`skills/SKILL.md` と `README.md` の同期漏れは `tests/services/skillGuides.test.ts` が検知する（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
+1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。手元が main で、同じコミットにいる事を `git status -sb` の 1 行目で見る（`## main...origin/main` だけなら同じ。`[behind N]` だけが付けば `git pull --ff-only` で揃えて見直す。`ahead` が付けば止まり、余分なコミットを `git log origin/main..HEAD` で見る。別のブランチや detached なら、main に切り替えて見直す）。
+2. 1 で緑を見たコミットが手元の HEAD のままの時に（`npm version` は HEAD の上に版のコミットを作る）、版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げ、`"version"` スクリプト（`scripts/sync-skill-version.mjs`）が `skills/SKILL.md` と `README.md` の `<!-- tco-skill <版> -->` を新しい版へ同期して `git add` した上でコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・同梱手引きの版の目印はビルドが `package.json` の版を埋め、`skills/SKILL.md` と `README.md` の同期漏れは `tests/services/skillGuides.test.ts` が検知する（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
 3. `npm ci` で `node_modules` を `package-lock.json` に揃えてから、`npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。束ねる依存（commander・gray-matter・js-yaml とその下）の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まる（CI が試していない版を `dist/tco.js` に入れて配らないため）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
 4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
 5. （任意。`e2e/package.test.ts` が同じことをしている）一時フォルダに入れて版を見る。
@@ -273,6 +280,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
          fi
        else
          echo "前の版に戻せませんでした。この画面をそのまま見せてください。"
+         echo "止まった理由：$1"
          git_alone rev-parse HEAD > "$T/head"
          echo "前の版：$OLD、写し：$T/old.js と old.js.map、今の HEAD：$(<"$T/head")"; exit 1
        fi
@@ -292,6 +300,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    WAS=$(git status --porcelain --untracked-files=all) || stop "~/tco の今の状態を読めません"
    git fetch origin || stop "GitHub から新しい版を取れません"
    [ "$(git rev-parse "$SHA^{commit}")" = "$SHA" ] || stop "SHA が、GitHub にあるコミットの物ではありません（タグの ID は使えません）：$SHA"
+   git merge-base --is-ancestor "$SHA" origin/main || stop "SHA が、GitHub の main に入っているコミットではありません：$SHA"
    T=$(mktemp -d) && mkdir "$T/new" && git archive -o "$T/new.tar" "$SHA" && tar -xf "$T/new.tar" -C "$T/new" &&
      cp -R "$T/new/tests/fixtures/vault" "$T/v" || stop "一時フォルダに新しい版を置けません"
    (cd "$T/new" && npm ci && npm run build && chmod +x dist/tco.js) || stop "新しい版を組み立てられません"
@@ -308,12 +317,12 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    ```
 
    - 一時フォルダで build と確認を済ませ、`dist/` の 2 ファイルを入れ替え、PATH の `tco` で同じ確認をしてから、最後に `~/tco` のコミットを替える。コミットを替える前に失敗するか Ctrl-C で止めると、前の版のまま、または `dist/` を写しから戻して「止まりました」と出る（戻せなかった時だけ「前の版に戻せませんでした」と出る）。コミットを替える間の Ctrl-C は効かず、最後まで進む。
-   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
-   - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない。注釈付きタグの ID も 40 桁だが、コミットではないので止まる）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
-   - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`）にし、`check` から前の版に無い確認を外した物。
-   - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、`dist/` の入れ替えの途中、入れ替えた後の確認、最後の `git checkout`）・それぞれの間の Ctrl-C・確認の間の `~/tco` の編集を流す。
+   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。この後に打ち直すと、画面の「前の版」は、HEAD から読むので動いている版と違うことがある。動いている版は、最初に止まった画面の 8 桁で見る。前の版へ戻す時も、最初に作った戻すためのファイルを使う。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
+   - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない。注釈付きタグの ID も 40 桁だが、コミットではないので止まる。main に入っていないコミットでも止まる）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
+   - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`。これも main に入っている事）にし、`check` から前の版に無い確認を外した物。反映の前に 1 度だけ作り、checkout が途中で失敗した後も、最初に作った物を使う（作り直すと、HEAD が新しい版になっていて、戻す先を間違える）。
+   - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、`dist/` の入れ替えの途中、入れ替えた後の確認、最後の `git checkout`）・それぞれの間の Ctrl-C・確認の間の `~/tco` の編集・GitHub につながらない・始める前から手元に変更がある・端末を閉じた・前の版に戻す事もできない、を流す。オーナーの端末に近い形（`LANG=ja_JP.UTF-8`、疑似端末）で流し、どの場面でも終了コードと最後の文を見て、黙って終わる物が無い事を確かめる。
    - `~/tco` には何も置かない。移す前の置き場 `~/Desktop/tco` は 2026-12-24 の時点でもう無い（作り直さない）。npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）への切り替えは確かめていない。
-   - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
+   - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。`SHA` が main に入っているかを見るのは上の更新のスクリプトだけで、このブロックは見ない。打つ前に、main のコミットの 40 桁かを自分で確かめる。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
 
      ```zsh
      (SHA=<SHA> V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 &&
