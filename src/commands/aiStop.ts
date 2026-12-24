@@ -12,9 +12,9 @@ export interface AiStopCommandOptions {
   help?: string;
 }
 
-/** The plugin finds the note of a taskId, and the timer --timer stops, by itself: only a runId names one run. */
-const BY_RUN = 'If you know the runId, "tco ai stop --run <runId>" stops that AI run alone; leave out --timer, which goes by the taskId even then. ' +
-  'If you do not, stop it in Obsidian.';
+const BY_RUN = 'If you know the runId, "tco ai stop --run <runId>" stops that AI run alone, but in a goal or project session it also ends every timer of its note. ' +
+  'Leave out --timer when notes share a taskId. ' +
+  'If you do not know the runId, stop it in Obsidian.';
 
 /** Stop an AI task's AI run (or its timer + AI run with --timer) via obsidian://taskchute. */
 export async function aiStopCommand(

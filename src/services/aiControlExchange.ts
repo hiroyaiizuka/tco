@@ -9,8 +9,9 @@ import {
   runReplacedDetails,
   type AiRequestResponse,
   type AiRequestRunInfo,
-  type AiRequestTimerInfo,
+  type RunTimerTarget,
 } from './aiControlProtocol.js';
+import { isSafeString, isValidTaskId } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
 export interface RequestExchangeResult {
@@ -60,131 +61,134 @@ export function attachWarningsToError(
   });
 }
 
-/**
- * Collect the timer instanceIds belonging to `resolvedTaskId` / `matched.taskPath`
- * from the step-1 `ai-status` answer. Returns a non-empty Set only when every
- * matching timer has a non-empty string `instanceId`, so we can reliably detect
- * when step-2 `stop-timer` stopped a different instance.
- */
-export function expectedTimerInstanceIds(
-  statusResponse: AiRequestResponse,
-  resolvedTaskId: string,
-  matched: AiRequestRunInfo,
-): ReadonlySet<string> | null {
-  return instanceIdsOf(timersOfRun(statusResponse, resolvedTaskId, matched));
+const FINISHED_STATUSES = new Set(['interrupted', 'succeeded', 'failed', 'stopped']);
+
+// Date.parse also accepts local times and normalizes invalid days such as February 30.
+function instant(value: string | null | undefined): number {
+  if (!value || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
+  const day = value.slice(0, 10);
+  const time = Date.parse(value);
+  return Number.isFinite(time) && new Date(day).toISOString().startsWith(day) ? time : NaN;
 }
 
-function timersOfRun(
-  statusResponse: AiRequestResponse,
-  resolvedTaskId: string,
-  matched: AiRequestRunInfo,
-): AiRequestTimerInfo[] {
-  return (statusResponse.timers ?? []).filter(
-    timer => timer.taskId === resolvedTaskId || (matched.taskPath !== null && timer.path === matched.taskPath),
-  );
+function hasCliEnd(run: AiRequestRunInfo): boolean {
+  return Number.isFinite(instant(run.cliEndedAt));
 }
 
-function instanceIdsOf(matching: readonly AiRequestTimerInfo[]): ReadonlySet<string> | null {
-  if (matching.length === 0) return null;
-  if (!matching.every(timer => typeof timer.instanceId === 'string' && timer.instanceId.length > 0)) {
-    return null;
-  }
-  return new Set(matching.map(timer => timer.instanceId!));
-}
-
-export type CliEndedTimers =
-  | { kind: 'none' } |
-  { kind: 'left' } |
-  { kind: 'newer' | 'otherRun' | 'unreadableEnd' | 'unreadableStart'; timers: AiRequestTimerInfo[] };
-
-function activeRunsOfTask(
-  statusResponse: AiRequestResponse,
-  resolvedTaskId: string,
-  matched: AiRequestRunInfo,
-): AiRequestRunInfo[] {
-  return statusResponse.runs.filter(
-    run => ACTIVE_AI_RUN_STATUSES.has(run.status) &&
-      (run.taskId === resolvedTaskId || (matched.taskPath !== null && run.taskPath === matched.taskPath)),
-  );
-}
-
-/**
- * Sort the task's timers in step-1 `ai-status` around a goal session's `cliEndedAt` (plugin
- * LEV-607). The plugin stops the timers started by then, but later and asynchronously, and a
- * reopened session times the same task under a newer run, which `stop-timer` would stop too.
- */
-export function timersAtCliEnd(
-  statusResponse: AiRequestResponse,
-  resolvedTaskId: string,
-  matched: AiRequestRunInfo,
-  cliEndedAt: string,
-): CliEndedTimers {
-  const timers = timersOfRun(statusResponse, resolvedTaskId, matched);
-  if (timers.length === 0) return { kind: 'none' };
-  const endedAt = Date.parse(cliEndedAt);
-  if (Number.isNaN(endedAt)) return { kind: 'unreadableEnd', timers };
-  const startedAt = timers.map(timer => (timer.startedAt === null ? Number.NaN : Date.parse(timer.startedAt)));
-  if (startedAt.some(Number.isNaN)) return { kind: 'unreadableStart', timers };
-  const left = timers.filter((_, i) => startedAt[i] <= endedAt);
-  if (left.length === 0) return { kind: 'none' };
-  if (left.length < timers.length) return { kind: 'newer', timers };
-  const otherRun = activeRunsOfTask(statusResponse, resolvedTaskId, matched).some(
-    run => run.runId !== matched.runId &&
-      (typeof run.cliEndedAt !== 'string' || Number.isNaN(Date.parse(run.cliEndedAt))),
-  );
-  if (otherRun) return { kind: 'otherRun', timers };
-  return { kind: 'left' };
-}
-
-/** The plugin's task-wide `stop-timer` can stop another run even if its timer was never saved. */
-export function buildCliEndedConflict(
-  statusResponse: AiRequestResponse,
-  matched: AiRequestRunInfo,
-  resolvedTaskId: string,
-  cliEndedAt: string,
-  conflict: Extract<CliEndedTimers, { timers: AiRequestTimerInfo[] }>,
-): TcoError {
-  const why = {
-    newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${resolvedTaskId}), so nothing was stopped. Stop the older timer in Obsidian, or run this again after the newer run ends.`,
-    otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${resolvedTaskId}), so nothing was stopped. Try again after the other run ends.`,
-    unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${resolvedTaskId}) has a start time tco cannot read, so nothing was stopped. Stop the timer in Obsidian.`,
-    unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${resolvedTaskId}) it left, and nothing was stopped. Stop the timer in Obsidian.`,
-  }[conflict.kind];
-  return new TcoError('conflict', `Run ${matched.runId} ${why}`, {
-    details: {
-      reason: 'run_replaced',
-      expectedRunId: matched.runId,
-      requestId: statusResponse.requestId,
-      runs: activeRunsOfTask(statusResponse, resolvedTaskId, matched),
-      timers: conflict.timers,
-    },
-  });
-}
-
-/**
- * Detect whether a newer run or timer instance replaced `expectedRunId` between
- * step-1 `ai-status` and step-2 `stop-timer`.
- */
-export function buildRunReplacedError(
+function replaced(
+  response: AiRequestResponse,
   expectedRunId: string,
-  resolvedTaskId: string,
-  expectedInstanceIds: ReadonlySet<string> | null,
-  stopResponse: AiRequestResponse,
-): TcoError | null {
-  const runMismatch = stopResponse.runs.length > 0 && !stopResponse.runs.some(run => run.runId === expectedRunId);
-  const unexpectedTimer = expectedInstanceIds !== null
-    ? (stopResponse.timers ?? []).find(
-        timer => typeof timer.instanceId === 'string' && timer.instanceId.length > 0 && !expectedInstanceIds.has(timer.instanceId),
-      )
-    : undefined;
+  message: string,
+  task?: { taskId: string; path: string | null },
+): TcoError {
+  return new TcoError('conflict', message, { details: runReplacedDetails(expectedRunId, response, task) });
+}
 
-  if (!runMismatch && !unexpectedTimer) return null;
+export function resolveRunTimer(
+  response: AiRequestResponse,
+  runId: string,
+): { run: AiRequestRunInfo; target: RunTimerTarget | null } {
+  const matches = response.runs.filter(run => run.runId === runId);
+  const run = matches[0];
+  if (!run) {
+    throw new TcoError('not_found', `No run has runId ${runId}.`, {
+      details: { reason: 'run_not_found', requestId: response.requestId },
+    });
+  }
+  const shown = { ...response, runs: response.runs.filter(other => other.runId === runId || !FINISHED_STATUSES.has(other.status)) };
+  const conflict = (why = `Cannot identify a unique timer for run ${runId}.`) => replaced(shown, runId, `${why} No stop request was sent.`);
+  if (matches.length !== 1 || response.reason !== undefined) throw conflict();
+  if (FINISHED_STATUSES.has(run.status)) return { run, target: null };
+  if (!ACTIVE_AI_RUN_STATUSES.has(run.status)) throw conflict();
 
-  const message = runMismatch
-    ? `Run ${expectedRunId} ended and a newer run (${stopResponse.runs[0].runId}) replaced it on task ${resolvedTaskId} before stop-timer completed.`
-    : `Run ${expectedRunId} ended and a newer timer instance (${unexpectedTimer!.instanceId}) replaced it on task ${resolvedTaskId} before stop-timer completed.`;
+  const { taskId, taskPath } = run;
+  if (!taskId?.trim()) {
+    throw new TcoError('conflict', `Run ${runId} has no taskId, so tco cannot stop its timer; omit --timer to stop its AI run, and stop the timer in Obsidian.`, {
+      details: { reason: 'not_ai_task', requestId: response.requestId },
+    });
+  }
+  if (!isValidTaskId(taskId)) {
+    throw new TcoError('io_error', `TaskChute returned an invalid taskId for active run ${runId}.`, {
+      details: { requestId: response.requestId, runId },
+    });
+  }
+  if (!taskPath || taskPath.trim() !== taskPath || !isSafeString(taskPath) || !response.timers) throw conflict();
+  if (response.task && (response.task.taskId !== taskId || response.task.path !== taskPath)) throw conflict();
+  const timers = response.timers.filter(timer => timer.taskId === taskId || timer.path === taskPath);
+  // As the plugin counts them: a shell left after its CLI ended no longer holds the task, also while it closes.
+  const otherRun = response.runs.some(other => other !== run && !FINISHED_STATUSES.has(other.status) &&
+    (other.taskId === taskId || other.taskPath === taskPath) && !hasCliEnd(other));
 
-  return new TcoError('conflict', message, { details: runReplacedDetails(expectedRunId, stopResponse) });
+  const { cliEndedAt } = run;
+  if (typeof cliEndedAt === 'string') {
+    const endedAt = instant(cliEndedAt);
+    const starts = timers.map(timer => instant(timer.startedAt));
+    const left = starts.filter(start => start <= endedAt);
+    const reject = (kind: CliEndedConflict) => replaced(shown, runId, `Run ${runId} ${cliEndedMessage(kind, taskId, cliEndedAt)}`);
+    if (Number.isNaN(endedAt)) throw reject('unreadableEnd');
+    if (starts.some(Number.isNaN)) throw reject('unreadableStart');
+    if (left.length === 0) return { run, target: null };
+    if (left.length < timers.length) throw reject('newer');
+    if (otherRun) throw reject('otherRun');
+    // The plugin refuses this stop too, and asking it would only lose this reason. Only a goal or project session has a
+    // CLI end, and the plugin ends its timer itself, which may not be done yet.
+    throw reject('timerLeft');
+  }
+
+  if (otherRun) {
+    throw conflict(`Another run is at work on the same task (${taskId}). Leaving out --timer stops the AI of run ${runId}, but ` +
+      'in a goal or project session it also ends every timer of the task and can stop the other run. Stop its timer in Obsidian after the other run ends.');
+  }
+  if (timers.length === 0) {
+    throw conflict(`TaskChute reported no timer of the task (${taskId}). Look at runningTasks in "tco today --json": one may still be running. ` +
+      `Leaving out --timer stops the AI of run ${runId}, but ` +
+      'in a goal or project session it also ends every timer of the task.');
+  }
+  if (timers.length > 1) {
+    throw conflict(`${timers.length} timers of the same task (${taskId}) are running, and tco cannot tell which one is of run ${runId}. ` +
+      'Leaving out --timer stops its AI, but in a goal or project session it also ends every timer of the task. ' +
+      'With ■ in Obsidian, the AI goes on while another row of that day, or the row that started it, is running. ' +
+      'To stop the AI too, stop the timers of the other rows first: once ■ has stopped the last one, the AI has stopped as well.');
+  }
+  const { instanceId, startedAt } = timers[0];
+  if (timers[0].taskId !== taskId || timers[0].path !== taskPath ||
+    !instanceId || instanceId.trim() !== instanceId || !isSafeString(instanceId) ||
+    !startedAt || Number.isNaN(instant(startedAt))) throw conflict();
+  return { run, target: { taskId, runId, instanceId, timerStartedAt: startedAt } };
+}
+
+type CliEndedConflict = 'newer' | 'otherRun' | 'timerLeft' | 'unreadableEnd' | 'unreadableStart';
+
+function cliEndedMessage(kind: CliEndedConflict, taskId: string, cliEndedAt: string): string {
+  const stopLeftTimer = 'Check in Obsidian that no newer run is at work on the task, then stop the timer with ■ if it is still running.';
+  return {
+    newer: `ended its CLI at ${cliEndedAt}, but a newer run is timing the same task (${taskId}), so nothing was stopped. After the newer run ends, stop the older timer in Obsidian if it is still running.`,
+    otherRun: `ended its CLI at ${cliEndedAt}, but stopping the timer could stop another run on the same task (${taskId}), so nothing was stopped. After the other run ends, stop the timer in Obsidian if it is still running.`,
+    timerLeft: `ended its CLI at ${cliEndedAt}, but a timer of its task (${taskId}) is still running, so nothing was stopped. ${stopLeftTimer}`,
+    unreadableStart: `ended its CLI at ${cliEndedAt}, but a timer of the same task (${taskId}) has a start time tco cannot read, so nothing was stopped. ${stopLeftTimer}`,
+    unreadableEnd: `has a CLI end time tco cannot read (${cliEndedAt}), so tco cannot tell which timers of the same task (${taskId}) it left, and nothing was stopped. ${stopLeftTimer}`,
+  }[kind];
+}
+
+export function verifyRunTimerStop(response: AiRequestResponse, target: RunTimerTarget, path: string | null): void {
+  const { task, runs, timers = [], reason } = response;
+  const run = runs[0];
+  const timer = timers[0];
+  const matchesTask = task?.taskId === target.taskId && task.path === path;
+  const matchesRun = runs.length === 1 && run.runId === target.runId &&
+    run.taskId === target.taskId && run.taskPath === path;
+  const ended = matchesRun && (FINISHED_STATUSES.has(run.status) || (run.status === 'running' && hasCliEnd(run)));
+  const timerStartedAt = instant(target.timerStartedAt);
+  if (reason === 'not_running') {
+    if ((!task || matchesTask) && (runs.length === 0 || ended) && timers.length === 0) return;
+  } else if (reason === undefined && matchesTask && (ended || (matchesRun && run.status === 'stopping')) &&
+    timers.length === 1 &&
+    timer.taskId === target.taskId && timer.path === path && timer.instanceId === target.instanceId &&
+    instant(timer.startedAt) === timerStartedAt &&
+    (run.cliEndedAt == null || timerStartedAt <= instant(run.cliEndedAt))) {
+    return;
+  }
+  throw replaced(response, target.runId, `TaskChute did not confirm the requested run ${target.runId} and timer. Check the result in Obsidian.`, { taskId: target.taskId, path });
 }
 
 async function consumeResponseFile(
@@ -237,9 +241,12 @@ async function waitForResponse(
       return { response: parsed!, warnings };
     }
     if (Date.now() >= deadline) {
+      const advice = expectedOp === 'stop-run-timer'
+        ? 'The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.'
+        : `Check that the vault "${vaultName}" is open in Obsidian and TaskChute Plus 3.1.2+ is enabled.`;
       throw new TcoError(
         'io_error',
-        `Timed out waiting for TaskChute in Obsidian to answer request ${requestId} (${responseRelPath}). Check that the vault "${vaultName}" is open in Obsidian and TaskChute Plus 3.1.2+ is enabled.`,
+        `Timed out waiting for TaskChute in Obsidian to answer request ${requestId} (${responseRelPath}). ${advice}`,
         { details: { reason: 'timeout', requestId } },
       );
     }

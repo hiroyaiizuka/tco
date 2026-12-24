@@ -209,7 +209,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 - `goal log --task running`・`add` と `edit` の `--parent running` は、先頭のノートへのリンクを書きます。`--action-ai running` は `taskId` を書くので、どちらの AI タスクが始まるかはプラグインが決めます。
 - `restore running` は、`taskId` のある削除の記録を、どちらのノートの物でも戻します。`taskId` の無い古い記録は、先頭のノートの物だけを戻します。
 - `ai report running` は、どの実行の報告かを、先頭のノートの名前で照らします。
-- `tco ai stop --run <runId> --timer` は断りません。プラグインは `taskId` でノートを探してタイマーを止めるので、別のノートのタイマーに当たることがあります。同じ `taskId` のノートが 2 枚ある時は、`--timer` を付けません。
+- 同じ `taskId` のノートが 2 枚ある時は、`tco ai stop --run <runId>` に `--timer` を付けません。対象の計測は Obsidian で確認します。TaskChute Plus 3.2.0 以降が入っていると確かめた時だけは付けられます（[`tco ai stop`](commands-ai-goals.md#tco-ai-stop---実行中の-ai-タスクを止める)）。
 - 計測しているノートが前の場所に無く、同じ `taskId` のノートが 1 枚だけある時は、名前を変えた物と見て、その 1 枚を相手にします。計測しているノートを消して、複製だけが残った時も同じです。
 
 #### 実行ログを読めない時

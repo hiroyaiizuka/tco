@@ -75,21 +75,31 @@ tco ai start tc-task-abc12345 --dry-run --json
 tco ai stop tc-task-abc12345 --json
 tco ai stop --run ai-run-001 --json
 
-# AI と TaskChute のタイマーを両方止める（画面の ■ と同じ。op=stop-timer）
+# タスクの計測と AI を止める
 tco ai stop tc-task-abc12345 --timer --json
+# 指定した回とその計測だけを止める（TaskChute Plus 3.2.0 以降が必要）
 tco ai stop --run ai-run-001 --timer --json
 ```
 
 - `--timer` なし（`op=stop-ai`）で `--run <runId>` を指定すると、壁打ちの端末が `running` なら `cliEndedAt` があってもシェルごと止めます。`<taskId>` 指定で残ったシェルが対象から外れるのは、プラグインが CLI の終了を検知した時だけです。検知できていなければ、`<taskId>` でもシェルごと止めることがあります。検知済みでも、同じタスクの新しい回の AI が動いていればその回を止めます。
-- `--timer` を付けると、画面の ■ と同じく計測を止め、連動する AI も止めます（`op=stop-timer`）。
-- `--run <runId> --timer` でも、**同じタスクの新しい回の AI と計測を止めることがあります**。tco は `op=ai-status` で実行を探し、`op=stop-timer` に `taskId` と `runId` を渡します。プラグイン 3.1.10 でも、`stop-timer` は `taskId` でノートを選び、`runId` を照合せずにそのノートの計測をまとめて止めます。
-  - 既に終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `code: "conflict"`・`reason: "not_ai_task"` で exit 1 です。どちらも `stop-timer` は送りません。活動中で `taskId` があり、`cliEndedAt` が `null` か項目が無い時は、会話中でも送ることがあります。
-  - 壁打ちの CLI が終わった後も、シェルが動いている間は `running` です。プラグインは CLI の終了時刻（`cliEndedAt`）までに始まった計測をその時刻で止めますが、処理が遅れたり、失敗したりすることがあります。
-  - `cliEndedAt` を確認する版の tco では、その時刻までに始まった計測が無ければ `alreadyStopped: true` で返ります。新旧の計測が混在する時や、計測があって開始・終了時刻を読めない時は、送信前に `code: "conflict"`・`reason: "run_replaced"` で断ります。古い計測だけが残っている時も送信することがあります。その場合、計測の終了時刻は `stop-timer` で止めた時刻になります。
-  - 古い計測だけが見えても、新しい回の計測が保存されず AI が動いていることがあります。2 つの URI の間に新しい回が始まることもあります。停止後の応答に実行があるのに指定の `runId` が無い場合や、計測の ID を比較できて `ai-status` になかった `instanceId` が返った場合も `run_replaced`（exit 1）です。すでに止めた回は元に戻りません。`runs: []` で計測の ID でも区別できない時などは、入れ替わりを検出できません。
-- 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。プラグイン 3.1.5 の `op=stop-timer` は、`taskId` で最初に見つけたノートのタイマーを止め、渡した `runId` を見ないので、別のノートのタイマーに当たることがあります。
-- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
-- すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
+- `<taskId> --timer` は、画面の ■ と同じくタスクの計測と連動する AI を止めます（`op=stop-timer`）。
+- `--run <runId> --timer` は指定した回とその計測だけを止めます。**TaskChute Plus 3.2.0 以降が必要です。見回りには使いません。**
+  - 公開版の 3.1.x と `3.2.0-beta.14` までの試用版は、この停止要求に対応していません（3.2.0 は 2026-12-24 の時点で未公開）。`code: "invalid_argument"`・`reason: "unknown_op"` で exit 1 になり、AI も計測も何も止まりません。tco はタスク全体や AI だけの停止に切り替えません。Obsidian で、止めたい回がまだ動いているのを見てから、そのタスクの ■ を押します（新しい回に替わっていると、■ はその回を止めます）。`<taskId>` の指定で打ち直すのも、新しい回を止めることがあるのでやめます。3.2.0 が公開されたら、動いている AI が無い時に更新します（更新すると、動いている AI が全部止まることがあります）。入っている版は `tco doctor` の `plugin-installed` に出ます。
+  - 先に `ai-status` で照会します。実行が終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `conflict`・`not_ai_task` で exit 1 です。どちらも停止要求は送りません。
+  - 壁打ちの CLI が終了してもシェルは `running` のまま残ることがあります。`cliEndedAt` までに始まった計測が残っていなければ終了済みとして扱います。残っていれば、tco が停止要求を送らずに `run_replaced` で断ります（AI がもう終わっているので、3.2.0 のプラグインも断ります）。壁打ちの計測は、CLI の終了を検知したプラグインが自分で止めるので、その途中のこともあります。同じタスクの新しい回が動いていないのを Obsidian で見てから、まだ残っていれば ■ で止めます。照会の後に CLI が終わった時は、プラグインが断ります。
+  - ノートと計測を一意に確認できた時だけ、`stop-run-timer` に `taskId`、`runId`、`instanceId`、計測の開始時刻 `timerStartedAt` を渡します。AI と計測は、この 1 回の要求で一緒に止まります。成功時の JSON は従来どおり `op: "stop-timer"` です。`--dry-run` は照会の予定だけを示します。
+  - TaskChute が計測を 1 件も返さなかった時、2 件以上返した時、同じタスクの別の回も動いている時は、停止要求を送らずに `run_replaced` で断り、次の手を `error` に書きます。CLI が終わって端末だけが残っている回は、閉じている途中でも「動いている」と数えません。
+    - `--timer` を外すと、指定した回の AI を止めます。AI タスクの計測は残りますが、ゴール・プロジェクトの壁打ちでは、AI が止まるとプラグインがそのノートの計測を全部終わらせます（別の行や別の日の計測も）。同じタスクの別の回が動いていれば、その AI も止まることがあります。
+    - 計測が 2 件以上ある時、■ は押した行の計測を止めます。同じ日の別の行か、AI を始めた行（別の日でも）の計測が動いている間は、AI は動き続けます。AI も止めるなら、ほかの行の計測を先に ■ で止めます。最後の計測を ■ で止めると、AI も止まります。
+    - 計測が 1 件も返らなかった時は、`tco today --json` の `runningTasks` に残っていないかを見ます。`running-task.json` が空か途中で切れていると、プラグインは計測が無いものと読み、`tco today` は exit 1 になります。その間は、計測が無いとは決めません（[空か、途中で切れている時](commands.md#tco-start---タスクを開始)）。
+    - 別の回が動いている間は ■ を押さず、その回が終わってから止めます。
+  - 対象が曖昧な時、照会後に別の回に替わった時、停止結果が指定と合わない時は `conflict`・`run_replaced` で exit 1 です。AI が停止中の会話で、計測が AI の開始より後に始まっている時も、その計測を止めずに `run_replaced` になります。
+  - `run_replaced` は「何も止めていない」という意味ではありません。計測を止めた後に会話が替わった時も返ります。`runs` と `timers` に出るのは、指定した回と、そのタスクの物だけです。プラグインが断った時は空のことがあり、空は「分からない」という意味です。`error` に `No stop request was sent` か `nothing was stopped` とある時だけは、停止要求を送る前に断っています。時間切れも含めて再送せず、`tco today --json` の `runningTasks` で残っている計測を見て（`tco list` には、前の日に始めた計測が出ません）、AI の様子は Obsidian で確かめます。
+  - **計測も止めるなら、最初から `--timer` を付けます。** 先に AI だけを止めると、同じ `runId` で後から計測を止められないことがあります。3.2.0 のチャットは止めるとすぐに終わり、後の `--run <runId> --timer` は `run_not_found` か `not_running` か `run_replaced` になって、計測は動いたまま残ります。残った計測は Obsidian の ■ で止めます。ゴール・プロジェクトの壁打ちは例外で、AI だけを止めても、プラグインがそのノートの計測を全部終わらせます。
+  - 3.2.0 のチャットは、続きの指示を送っても `runId` が変わりません。最初の `runId` を `--run` で指定すると、続きも含めて会話ごと止まります。
+- 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。3.2.0 以降が入っていると確かめた時だけは付けられます（プラグインが、その回を始めたノートの計測だけを止めます。もう 1 枚も計測中なら、tco が要求を送らずに `run_replaced` で断ります）。
+- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。ゴール・プロジェクトの壁打ちは例外で、そのノートの計測も全部終わります（上の `--timer` を外した時と同じ）。
+- すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。`--run` の時は、その回が動いていないという意味です。計測が残っていることはあるので、`tco today --json` の `runningTasks` で確かめます。
 
 **JSON出力例：**
 
@@ -203,7 +213,7 @@ tco ai close --run ai-run-001 --json
 4. **残った会話は止めずに確認します。**
    - その回の確かな `runId` があり、終了済みなら閉じてよい時だけ、`tco ai close --run <runId> --json` を使います。`runId` が分からなければ、ログや `taskId` から推測せず本人に任せます。成功したらそこで終わりです。
    - exit 1 で `code: "conflict"`・`reason: "run_active"` なら、URI の応答にある `runs[0].runId` が指定した回と一致し、`runs[0].cliEndedAt` が有効な終了日時かを見ます。`run_active` には `starting`・`running`・`stopping` が含まれます。3.1.9 以前のように項目が無い時、`null`、不正な日時、別の回の応答は終了の証拠になりません。確かめられない時は本人に任せます。
-   - 日時があっても、終わったと分かるのはその回の CLI だけです。本人がシェルで AI を起動し直しても時刻は残ります。残った計測も本人に任せます。[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の `--timer` は `--run` を付けても別の回を止め得るため、見回りでは使いません。
+   - 日時があっても、終わったと分かるのはその回の CLI だけです。本人がシェルで AI を起動し直しても時刻は残ります。残った計測も本人に任せます。[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) は `--run` や `--timer` の有無にかかわらず見回りでは使いません。
 5. `reason: "obsidian_not_running"` なら Obsidian を起動せず見送ります。`reason: "timeout"` なら要求が後で処理されることがあるため、すぐに再送しません。以前の停止要求が `run_replaced` で断られた場合も、すでに停止した可能性があります。`tco today --json` の `runningTasks` で計測を確認し（`tco list` には、前の日に始めた計測が出ません）、停止を再試行せず本人に伝えます。
 
 ---

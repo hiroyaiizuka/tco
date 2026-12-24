@@ -16,12 +16,12 @@ export type AiRequestReason =
   'task_not_found' |
   'not_ai_task' |
   'run_not_found' |
+  'run_replaced' |
   'already_running' |
   'queued' |
   'not_running' |
   'ambiguous' |
   'run_active' |
-  'run_replaced' |
   'start_failed' |
   'stop_failed' |
   'view_unavailable' |
@@ -57,6 +57,13 @@ export interface AiRequestTimerInfo {
   instanceId: string | null;
   startedAt: string | null;
 }
+
+export type RunTimerTarget = {
+  taskId: string;
+  runId: string;
+  instanceId: string;
+  timerStartedAt: string;
+};
 
 export interface AiRequestResponse {
   schemaVersion: number;
@@ -275,6 +282,12 @@ function errorCodeForReason(reason: string | undefined): ErrorCode {
 }
 
 function messageForFailure(response: AiRequestResponse): string {
+  if (response.op === 'stop-run-timer' && response.reason === 'unknown_op') {
+    return 'Nothing was stopped: stopping one run together with its timer needs TaskChute 3.2.0 or later. ' +
+      'In Obsidian, check that the run you want to stop is still the one at work, then press ■ on its task. ' +
+      'Do not retry with the taskId, which can stop a newer run. ' +
+      'Once 3.2.0 is released, update TaskChute only while no AI is running, because updating can stop every AI at work.';
+  }
   switch (response.reason) {
     case 'unlicensed':
       return 'TaskChute Plus Pro license is not active in Obsidian; controlling AI tasks requires Pro.';
@@ -287,21 +300,34 @@ function messageForFailure(response: AiRequestResponse): string {
   }
 }
 
-/** The details of a `run_replaced` error, whether tco or the plugin found the replacement. */
-export function runReplacedDetails(expectedRunId: string | undefined, response: AiRequestResponse): Record<string, unknown> {
+/**
+ * The details of a `run_replaced` error, whether tco or the plugin found the replacement.
+ * They show only the run asked about and what belongs to its task (`task`, or the task the run names):
+ * the AI of another task must not look like the one that took its place.
+ */
+export function runReplacedDetails(
+  expectedRunId: string | undefined,
+  response: AiRequestResponse,
+  task?: { taskId: string | null; path: string | null },
+): Record<string, unknown> {
+  const isNamed = (run: AiRequestRunInfo) => run.runId === expectedRunId;
+  const owners = response.runs.filter(isNamed).map(run => ({ taskId: run.taskId, path: run.taskPath }));
+  if (task) owners.push(task);
+  const ofTask = (taskId: string | null, path: string | null) => owners.some(owner =>
+    (!!owner.taskId?.trim() && owner.taskId === taskId) || (!!owner.path?.trim() && owner.path === path));
   return {
     reason: 'run_replaced',
     expectedRunId,
     requestId: response.requestId,
-    runs: response.runs,
-    timers: response.timers ?? [],
+    runs: response.runs.filter(run => isNamed(run) || ofTask(run.taskId, run.taskPath)),
+    timers: (response.timers ?? []).filter(timer => ofTask(timer.taskId, timer.path)),
   };
 }
 
 export function mapPluginFailureToError(response: AiRequestResponse, expectedRunId?: string): TcoError {
   const code = errorCodeForReason(response.reason);
   if (response.reason === 'run_replaced') {
-    return new TcoError(code, messageForFailure(response), { details: runReplacedDetails(expectedRunId, response) });
+    return new TcoError(code, messageForFailure(response), { details: runReplacedDetails(expectedRunId, response, response.task) });
   }
   const details: Record<string, unknown> = {
     reason: response.reason ?? 'internal_error',
