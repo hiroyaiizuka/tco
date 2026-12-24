@@ -135,7 +135,7 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 
 ### 手引き（`tco skills`）のずれ防止
 
-- `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`--` の後ろの語は値として読み、そのコマンドのオプションと同じ綴りの語が `--` の後ろにあれば落ちる（オプションのつもりで書いた物が値になるため。引用符で囲んだ `'-x'` などは通る）。サブコマンドより前の `--` も落ちる（`tco project -- show --json` のように、`--` の後ろのオプションが読まれなくなるため）。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。`calendar` と `import` の手引きは、コードブロックの書くコマンドより前に、同じコマンドの `--dry-run` が無ければ落ちる（読むだけのコマンドは `READ_COMMANDS` に並べる。新しい読むだけのコマンドを手引きに書いたら足す）。
+- `tests/services/skillGuides.test.ts`：手引きのコードスパンとコードブロックの `tco …` を全部抜き出し（引用符の中の `;` や `|` では切らない）、`createProgram()` の `commands` を辿って作った「コマンド → 使えるオプション」に無いコマンド・オプションがあれば落ちる。`--…` だけのコードスパンは、同じ行に `tco …` があれば（早見表の行など）その行のどれかのコマンドに、無ければどれかのコマンドにあるかを見る。`--` の後ろの語は値として読み、そのコマンドのオプションと同じ綴りの語が `--` の後ろにあれば落ちる（オプションのつもりで書いた物が値になるため。引用符で囲んだ `'-x'` などは通る）。サブコマンドより前の `--` も落ちる（`tco project -- show --json` のように、`--` の後ろのオプションが読まれなくなるため）。`tco` の手引きにはコマンドが全部出ていること（新しいコマンドを足したら早見表に足す）、見本の `skills/SKILL.md` が README にそのまま載っていることも見る。`calendar` と `import` の手引きは、`sh` のコードブロックの書くコマンドごとに、それより前の `sh` のコードブロックか行に、引数とオプションまで同じで `--dry-run` だけを足した物が無ければ落ちる（読むだけのコマンドは `READ_COMMANDS` に並べる。新しい読むだけのコマンドを手引きに書いたら足す）。
 - `e2e/skills.test.ts` の単体実行：`dist/tco.js` 1 ファイルを写した先で手引きが出ることを見る。実行時に `skills/` を読む作りに変えると落ちる。
 
 ### README と docs のリンク
@@ -217,7 +217,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
 
-1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。手元も同じコミットかを `git rev-parse HEAD origin/main` で見る（2 つが違えば、`git pull --ff-only` で揃えてから見直す）。
+1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。手元が main で、同じコミットにいる事を `git status -sb` の 1 行目で見る（`## main...origin/main` だけなら同じ。`[behind N]` だけが付けば `git pull --ff-only` で揃えて見直す。`ahead` が付けば止まり、余分なコミットを `git log origin/main..HEAD` で見る。別のブランチや detached なら、main に切り替えて見直す）。
 2. 1 で緑を見たコミットが手元の HEAD のままの時に（`npm version` は HEAD の上に版のコミットを作る）、版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げ、`"version"` スクリプト（`scripts/sync-skill-version.mjs`）が `skills/SKILL.md` と `README.md` の `<!-- tco-skill <版> -->` を新しい版へ同期して `git add` した上でコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・同梱手引きの版の目印はビルドが `package.json` の版を埋め、`skills/SKILL.md` と `README.md` の同期漏れは `tests/services/skillGuides.test.ts` が検知する（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
 3. `npm ci` で `node_modules` を `package-lock.json` に揃えてから、`npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。束ねる依存（commander・gray-matter・js-yaml とその下）の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まる（CI が試していない版を `dist/tco.js` に入れて配らないため）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
 4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
@@ -317,12 +317,12 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    ```
 
    - 一時フォルダで build と確認を済ませ、`dist/` の 2 ファイルを入れ替え、PATH の `tco` で同じ確認をしてから、最後に `~/tco` のコミットを替える。コミットを替える前に失敗するか Ctrl-C で止めると、前の版のまま、または `dist/` を写しから戻して「止まりました」と出る（戻せなかった時だけ「前の版に戻せませんでした」と出る）。コミットを替える間の Ctrl-C は効かず、最後まで進む。
-   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。この後に打ち直すと、画面の「前の版」は、HEAD から読むので動いている版と違うことがある。動いている版は、最初に止まった画面の 8 桁で見る。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
+   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。この後に打ち直すと、画面の「前の版」は、HEAD から読むので動いている版と違うことがある。動いている版は、最初に止まった画面の 8 桁で見る。前の版へ戻す時も、最初に作った戻すためのファイルを使う。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
    - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない。注釈付きタグの ID も 40 桁だが、コミットではないので止まる。main に入っていないコミットでも止まる）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
-   - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`）にし、`check` から前の版に無い確認を外した物。
+   - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`。これも main に入っている事）にし、`check` から前の版に無い確認を外した物。反映の前に 1 度だけ作り、checkout が途中で失敗した後も、最初に作った物を使う（作り直すと、HEAD が新しい版になっていて、戻す先を間違える）。
    - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、`dist/` の入れ替えの途中、入れ替えた後の確認、最後の `git checkout`）・それぞれの間の Ctrl-C・確認の間の `~/tco` の編集・GitHub につながらない・始める前から手元に変更がある・端末を閉じた・前の版に戻す事もできない、を流す。オーナーの端末に近い形（`LANG=ja_JP.UTF-8`、疑似端末）で流し、どの場面でも終了コードと最後の文を見て、黙って終わる物が無い事を確かめる。
    - `~/tco` には何も置かない。移す前の置き場 `~/Desktop/tco` は 2026-12-24 の時点でもう無い（作り直さない）。npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）への切り替えは確かめていない。
-   - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
+   - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。`SHA` が main に入っているかを見るのは上の更新のスクリプトだけで、このブロックは見ない。打つ前に、main のコミットの 40 桁かを自分で確かめる。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
 
      ```zsh
      (SHA=<SHA> V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 &&
