@@ -17,6 +17,7 @@ export async function aiUnlinkCommand(
       console.log(formatOutput({
         success: true, action: 'ai-unlink', taskId: resolvedTaskId, linked: null, matchedHumanTasks: [], changed: result.changed,
         ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
+        ...(result.dayWritten ? { warnings: [result.dayWritten] } : {}),
       }, true));
     } else if (!result.changed) {
       console.log(`${result.title} has no link to a human task (obsidian_sync); nothing to change.`);
@@ -25,7 +26,7 @@ export async function aiUnlinkCommand(
         result.previous
           ? `Unlinked ${result.title} from the human task "${result.previous.taskTitle}".`
           : `Removed ${result.title}'s obsidian_sync, which the plugin could not read as a link.`,
-        ...result.warnings.map(warning => `Warning: ${warning}`),
+        ...[...result.warnings, ...(result.dayWritten ? [result.dayWritten.message] : [])].map(warning => `Warning: ${warning}`),
       ].join('\n'));
     }
   } catch (err) {

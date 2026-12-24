@@ -48,6 +48,7 @@ export async function aiLinkCommand(
         matchedHumanTasks: result.matchedHumanTasks,
         changed: result.changed,
         ...(result.warnings.length > 0 ? { warning: result.warnings.join(' ') } : {}),
+        ...(result.dayWritten ? { warnings: [result.dayWritten] } : {}),
       }, true));
       return;
     }
@@ -59,6 +60,7 @@ export async function aiLinkCommand(
       lines.push('Matching human tasks:', ...result.matchedHumanTasks.map(task => `  ${task.title}${task.taskId ? ` (${task.taskId})` : ''}`));
     }
     for (const warning of result.warnings) lines.push(`Warning: ${warning}`);
+    if (result.dayWritten) lines.push(`Warning: ${result.dayWritten.message}`);
     console.log(lines.join('\n'));
   } catch (err) {
     failCommand(err, { json: options.json });

@@ -273,15 +273,42 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
     - `process.exitCode` を置いて自然に終わるのを待つ形にしない理由：残ったタイマーや読みかけの stdin があると、終わらなくなる。読む側が先に閉じた時は、書き込みのエラーで待つのをやめて終わる。閉じもせず、tco の終了を待ってから読む親には、パイプに入り切らない大きさの失敗は終わらない（成功の大きな出力は前からそうで、待つのを打ち切ると、また途中で切れる）。親は、終了を待つ間も読む。
     - 崩れる条件：`failCommand` を、`CliExit` を捕まえて捨てる `try` の中で呼ぶと、失敗の後に処理が続く。書き出しを待つ間は、`Promise.all` で並べて始めた処理も進むので、書く処理を並べたまま失敗させない（今は読む処理だけ）。
 - 2026-12-16 frontmatter は YAML だけを受ける（LEV-541）。1 行目の `---` の後ろに半角スペースとタブ以外の文字（印）が付いたノート（`---yaml`・`--- x`・全角スペースなど、どの印でも）は、Obsidian と同じく frontmatter の無いノートとして読む。本文は BOM を除いた元の文字のまま。frontmatter のキーを書くコマンドは、前に新しい frontmatter を足し、元の文字を全部残す（`utils/noteText.ts` の `OPEN_RE` は印の付いた行に合わない）。指示の本文を丸ごと置き換える `tco project edit --instructions` は、プラグインの `ProjectInstructionsStore` と同じく、印から後ろも本文として置き換える。gray-matter を呼ぶのは `src/utils/grayMatter.ts` の `readGrayMatter` だけにし、YAML 以外のパーサーは gray-matter からも外す。`src` のほかの所が import すると lint で落ちる。`readGrayMatter` は、YAML のパーサーの指定が無い時に gray-matter へオプションを渡さない（渡すと gray-matter のキャッシュが使われず、壊れた YAML の 2 回目の読みが変わるため）。崩れる条件：Obsidian が印の付いた 1 行目を frontmatter と読むようになる。
+- 2026-12-24 Linux と Windows では、書き直すと日が移るタスクに、それまでの日を `target_date` として書く（LEV-534。開発マスターの決定）。作成時刻を引き継げるのは macOS だけ（下の LEV-520）なので、`target_date` の無いタスクは tco が書き直すと今日へ移っていた（CI の Linux と Windows で再現）。
+  - `services/taskCreatedDay.ts` の `rewriteTaskNote` が、コマンドの変更と `target_date` を 1 つの文字列にして、`writeFileIfUnchanged` を 1 回だけ呼ぶ。書けなければ、どちらも残らない。
+  - 書くのは、macOS 以外で、書き直す前も後もファイルの作成時刻で日が決まるノート（一覧と同じ `isOnFileDay`）の、作った日が今日でない時だけ。日は一覧と同じ `createdDay`。今日かどうかは、コマンドの `now` ではなく機械の時計で見る（新しいファイルの作成時刻は機械の時計で付くため）。作成時刻が読めない時と 0 以下の時は、推測せずに前と同じに書く。
+  - 書いた事は `warnings` の `target-date-written`（`code`・`path`・`message`・`targetDate`）で返す。`tco edit` は `changed` の最後にも `target_date` を入れる。
+  - ノートを書き直す所と、対象かどうか：
+
+    | 書き直す所 | コマンド | 対象 | 理由 |
+    | --- | --- | --- | --- |
+    | `TaskEditService.edit` | `edit`（`--goal`・`--parent` なども） | 対象 | 日を変えずにタスクのノートを書き直す |
+    | `AiLinkService.write` | `ai link`・`ai unlink` | 対象 | 同上 |
+    | `FrontmatterService.updateFrontmatter` | `remind` | 対象 | 同上 |
+    | 同上 | `routinize` | 書かない | 通る関数は同じ。書いた後はルーチンの規則で日が決まるので、`rewriteTaskNote` が書かない |
+    | `TaskMutationService.moveToDate` | `move --date` | 対象外 | 行き先の日を自分で `target_date` に書く |
+    | `PastDayStart.move` | 過去の日からの `start` | 対象外 | 今日を自分で `target_date` に書く |
+    | `AiScheduleService.schedule` | `ai schedule` | 対象外 | 今日を自分で `target_date` に書く（ルーチンは規則で決まる） |
+    | `VaultService.moveToTrash`・`restoreFromTrash` | `delete --permanent` と、その失敗の巻き戻し | 対象外 | `rename` で動かすだけで、作成時刻は変わらない |
+    | `FrontmatterService.createFile` | `add` | 対象外 | 新しく作る。日は自分で書く |
+    | `DayStateService`・`RunningTaskService`・`ExecutionLogService` | `restore`・`delete`・`duplicate`・`move --slot`・`start`・`stop`・`reset`・`comment`・`review` | 対象外 | 日次の状態・タイマー・ログの JSON だけで、タスクのノートは書かない |
+    | `ProjectNoteSyncService` | `comment`・`stop --comment`・`review --comment` の書き写し | 対象外 | プロジェクトのノート。一覧の日を持たない |
+    | `NoteWrites`（`noteEdits.ts`）・`roomPlan` | `goal edit`・`project edit`・`project add` | 対象外 | ゴール・プロジェクト・AI への指示のノート |
+    | `GoalLogService` | `goal log` | 対象外 | ゴールのノート（`--task` のタスクはリンクを書くだけ） |
+    | `ask`・`AiReportService`・`stopCommentReceipt` | `ask`・`ai report`・`stop --comment` | 対象外 | 質問のノートと、tco の受け渡しのファイル |
+
+  - 選ばなかった形：Vault の低い層（`writeFileIfUnchanged`）で全部のファイルに一括で書く。ゴールや日誌も通り、日を自分で決めるコマンドと重なり、書いた事をコマンドの出力に返せない。`tco edit` の `before`・`after` と `plannedWrites` には項目を足していない（後から足せるため）。
+  - `createdMillis` のあるノートには書かない（未決だった動きを変えない）。tco は `createdMillis` を、プラグインは作成時刻を見るので、どちらの日を書いても、もう片方の一覧でタスクが動く。書かなければ tco の日は動かず、プラグインの日は前と同じく書き直した日に移る。
+  - 崩れる条件・残る制約：利用者が消した予定日が、作った日の日付でまた付く。すでに移ったノートは戻らない。exFAT と FAT の macOS は書き直した日に移る。frontmatter の全体を 1 行の `{ … }` で書いたノートは、行を足せないので、`target_date` の要る `edit --body` が `io_error` になる（何も書かない。ほかの項目の変更は前から同じ）。日付が変わる瞬間に、今日のタスクを書き直すと、翌日に移ることがある。
+  - 確かめるテスト：`e2e/keep-day.test.ts`（3 つの OS で、ディスクの本物の作成時刻）、`tests/services/keepDay.test.ts`（書かない条件・作成時刻を読めない時・書き込みの失敗・ほかの書き手）、`tests/integration/goal-link.test.ts`（`--goal` の警告と並ぶ時）。
 - 2026-12-16 書き直したノートの作成時刻を macOS で引き継ぐ（LEV-520。開発マスターの決定）。`target_date` の無いタスクは、プラグインも tco もファイルの作成時刻の日に出す（下の LEV-516）。`VaultService.writeFile`・`writeFileIfUnchanged` は一時ファイルを `rename` で置き換えるので、書き直しただけで今日へ移っていた。
   - 今は、権限をそろえた後の一時ファイルに `utimes` を 2 回かける（`carryBirthTime`）。1 回目で更新時刻を元のノートの作成時刻にすると、APFS と HFS+ では作成時刻も一緒に戻る。2 回目で更新時刻だけを書いた時の値に戻す（1 マイクロ秒ほどのずれは残る）。その後の、最後の確かめ → `rename` は前と同じで、間に何も入れない。作成時刻は、ノートの版を確かめた時の `stat` の物を使う。
   - `utimes` に渡す秒は、マイクロ秒に切り下げた値の真ん中にする。Node 18 と 22 はマイクロ秒より下を切り捨てるので、ミリ秒を 1000 で割っただけの値では、`….5` ms が `….499` ms になる。Obsidian はミリ秒に丸めた更新時刻と大きさで変化を見るので、丸めた値が前の版と同じになると、同じ大きさの変更を見落としうる。ミリ秒の整数には丸めない（`writeFileIfUnchanged` の版の確かめが粗くなるため）。
   - 書き直すファイル全部に使う。`target_date` のあるノートを書き直し、後で予定日を消した時も、作った日に出る。
   - 1 回目の失敗では作成時刻をあきらめ、前と同じに書く（前に書けた場所で書けなくしないため）。ただし、失敗と言いながら更新時刻が前に戻っていれば、2 回目で戻す。戻ったかを確かめられない時と 2 回目の失敗では、一時ファイルを消し、そのファイルを置き換えずに失敗にする（`VaultService` が戻すのは、そのファイルだけ。コマンドが先に書いたほかのファイルは、コマンドごとに違う。過去の日からの `tco start` と `tco move` と `tco goal edit` は、自分で戻そうとする）。古い更新時刻のまま置き換えると、Obsidian と `writeFileIfUnchanged` が変化に気づけないことがあるため。
   - 元の作成時刻が 0 の時（作成時刻を持たないファイルシステム）、一時ファイルの更新時刻より後の時、書いた直後の一時ファイルの `stat` に失敗した時は、時刻に触らずに前と同じに書く。macOS 以外では時刻に触らない。
-  - 選ばなかった形：その場で書く（強制終了で空か半端なノートが残った。3 つの OS で実測）。`rename` の後に作成時刻を戻す（間で止まると日が移る）。書き直す時に作成日を `target_date` に書く（利用者が消した予定日を書き戻すことになる）。計測は[この run](https://github.com/hiroyaiizuka/tco/actions/runs/49569119024) と PR の本文。
+  - 選ばなかった形：その場で書く（強制終了で空か半端なノートが残った。3 つの OS で実測）。`rename` の後に作成時刻を戻す（間で止まると日が移る）。書き直す時に作成日を `target_date` に書く（利用者が消した予定日を書き戻すことになる。macOS では今も書かない。Linux と Windows では、上の LEV-534 でこの形にした）。計測は[この run](https://github.com/hiroyaiizuka/tco/actions/runs/49569119024) と PR の本文。
   - 成り立つ前提：更新時刻を作成時刻より前にすると作成時刻も前に動く、という APFS と HFS+ の性質。性質が変われば、下のテストが macOS で落ちる。
-  - 残る制約：exFAT と FAT にはこの性質が無いので、macOS でも書き直した日に移る。Linux と Windows は前のまま移る（Node の標準の機能だけで、作成時刻と安全さの両方を保つ方法が見つからなかった。[LEV-534](https://linear.app/leversco/issue/LEV-534)）。作成時刻が未来のノートは保てない。すでに移ったノートは戻らない。`cp`・`rsync -a`・`git switch` など、tco の外で作成時刻が変わる形も残る。
+  - 残る制約：exFAT と FAT にはこの性質が無いので、macOS でも書き直した日に移る。Linux と Windows では、Node の標準の機能だけで作成時刻と安全さの両方を保つ方法が見つからなかったので、作成時刻は変わり、代わりに `target_date` で日を保つ（上の LEV-534）。作成時刻が未来のノートは保てない。すでに移ったノートは戻らない。`cp`・`rsync -a`・`git switch` など、tco の外で作成時刻が変わる形も残る。
   - 未確認：Obsidian とプラグインの画面での表示、iCloud などの同期の中、ネットワークのドライブ、電源が落ちた時。
   - 確かめるテスト：`tests/services/vaultBirthTime.test.ts`（2 つの書き込みの、成功・`….5` ms ちょうどの更新時刻と作成時刻・1 回目と 2 回目の失敗・0 と未来・ディスクが一杯・`rename` の失敗・書けないフォルダ・続けて書いた時の `conflict`。Linux と Windows では時刻に触らないこと）、`e2e/birth-time.test.ts`（CLI で、チケットの手順・日を保つコマンドと移すコマンド・書いている途中の `SIGKILL`）。
 - 2026-12-15 `tco today` の `yesterdayUnfinished` に、前日に作った `target_date` の無いタスクも入れる（LEV-527。2026-12-15 の本人決定）。前は `TodayService` が `target_date` を自分で前日と比べていたので、`tco list <前日>` に出ているタスクが抜けた。今は一覧と同じ `TaskLoaderService.isDueOn` と `isTakenOffOn` で決める（今日のために読んだノートを使うので、ノートは読み直さない）。
@@ -301,7 +328,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 確かめるテスト：`tests/services/TaskLoaderService.createdDay.test.ts`（ノートごとに作成時刻を差し替え、真夜中の前の 0.5 ms の丸め・ふるい・`target_date` と `createdMillis` とルーチンが変わらないこと・読めない時・0 の時・照合の `io_error` を見る。どのタイムゾーンでも同じ答え）、`tests/integration/add-external-cleared-date.test.ts`（add → その場の書き込みで `target_date` を消す → `list` と再取り込み。翌日のタスクがある時も）、`tests/services/taskHierarchy.test.ts`（`tco show` の子の並びの丸めと 0）、`e2e/external-marker.test.ts`、`e2e-plugin/specs/external-marker.spec.ts`。
   - `--dry-run`：`PlannedVaultService` は作成時刻を予定に持たず、ディスクの値を読む（目印つきの add の照合は書く前なので、答えは本番と同じ）。
   - 成り立つ前提：tco と Obsidian が同じ機械の同じファイルを読む（作成時刻は機械ごとのファイルの値。同期がこれを運ぶかは確かめていない。運ばれなければ、同期した別の機械では日が違う）。tco と Obsidian のタイムゾーンが同じ（どちらもローカルの日付）。tco の Node と Obsidian（Electron の Node）が同じ `birthtimeMs` を返す（CI の Linux で、`adapter.stat` の `ctime` と tco 側の `Math.round(birthtimeMs)` が一致した。CI の 3 つの OS の一時フォルダで、作成時刻が今日の値で取れた）。
-  - 崩れる条件：Linux と Windows では、tco がノートを書き直すと（`VaultService.writeFile`・`writeFileIfUnchanged` の一時ファイル → `rename`）、作成時刻はその時刻になる。`target_date` の無いタスクは、プラグインでも tco でも書き直した日に移る（tco は同じ値を読むので、2 つは食い違わない。移った先の日に同じ目印があれば同じ日に 2 件並び、元の日の再取り込みはもう 1 つ作る。[LEV-534](https://linear.app/leversco/issue/LEV-534) で扱う）。macOS の APFS と HFS+ では作成時刻を引き継ぐので移らない（上の LEV-520）。Obsidian の書き込み（`processFrontMatter` など）はその場で書くので変わらない。プラグインが日の決め方（`ctime` 以外の値、`isTaskFile` のふるい）を変えた時。古い形の削除の記録（`taskId` の無い `permanent`）：プラグインは、ノートに `taskId` があれば、同じパスのこの記録を先にその ID つきの記録へ書き換え（`promoteDeletedEntriesToTaskId`）、作成時刻に関係なく隠す。tco も同じパスの記録で隠すので、答えは同じ。作成時刻と比べるのは、`taskId` の無いノートに残った記録だけで、プラグインはファイルが最後の削除より後に作られていれば出す（記録を日次の状態から外す）が、tco は今までどおり隠す（`target_date` のあるノートでも同じ。この変更の前から）。
+  - 崩れる条件：Linux と Windows では、tco がノートを書き直すと（`VaultService.writeFile`・`writeFileIfUnchanged` の一時ファイル → `rename`）、作成時刻はその時刻になる。`target_date` の無いタスクは、そのままなら書き直した日に移るので、tco が元の日を `target_date` に書く（上の LEV-534）。macOS の APFS と HFS+ では作成時刻を引き継ぐので移らない（上の LEV-520）。Obsidian の書き込み（`processFrontMatter` など）はその場で書くので変わらない。プラグインが日の決め方（`ctime` 以外の値、`isTaskFile` のふるい）を変えた時。古い形の削除の記録（`taskId` の無い `permanent`）：プラグインは、ノートに `taskId` があれば、同じパスのこの記録を先にその ID つきの記録へ書き換え（`promoteDeletedEntriesToTaskId`）、作成時刻に関係なく隠す。tco も同じパスの記録で隠すので、答えは同じ。作成時刻と比べるのは、`taskId` の無いノートに残った記録だけで、プラグインはファイルが最後の削除より後に作られていれば出す（記録を日次の状態から外す）が、tco は今までどおり隠す（`target_date` のあるノートでも同じ。この変更の前から）。
   - 過去の日からの `tco start` は、タイマー → ノートの順に書く（PR #43 の独立レビュー第 1〜3 回と、2026-12-15 の本人側の決定）。予定日なし・予定日あり・ルーチンの 3 種類とも、`running-task.json` に記録を保存し、保存できた時だけノートの `target_date` を今日にする。保存できなければ、ノートには触れない（`TaskExecutionService.startRow`。確かめとノートの書き込みは `services/pastDayStart.ts`）。
     - 理由：書き直したノートは元に戻せない。LEV-516 より前は「ノート → タイマー」の順で、タイマーを保存できないとノートを元の文字に書き戻した。文字は戻っても新しいファイルなので作成時刻は今になり、`target_date` の無いタスクは今日へ移った（プラグインでも。今日に同じ目印があれば 2 件並び、元の日の再取り込みはもう 1 つ作った）。元のファイルにハードリンクで隠しの名前を付けて戻す形も作ったが、レビューのたびに別の穴（確かめる前の差し替え、隠しの名前の消失、作成時刻を読めない環境、ハードリンクの無いファイルシステム）が出たので、巻き戻しそのものをやめた。この順なら、取り消す物は tco が足したタイマー 1 件だけになる。プラグインの過去の日からの開始は「ノート → タイマー」で、ノートの保存に失敗しても続ける。
     - 書く前の確かめ（`PastDayStart.check`）：日次の状態とノートをディスクから読み直し、選んだタスクか（`taskId`）、その日に出るか（一覧と同じ `isDueOn` と `isTakenOffOn`）、ルーチンかどうかが同じかを見る。違う時とノートが消えた時は、何も書かずに `conflict`。読めなかった時（作成時刻の `stat` の失敗も）は、変わったとは言わず、理由を添えて `io_error`。AI タスクかどうかと、記録に書く値（予定の時間帯も）も、読み直したノートで決める（選んだ後に `ai_task: true` になれば、最初からそうだった時と同じ断り方）。まだその日のタスクなら、ほかの変更は受け入れ、その内容から書く。書く前に分かる失敗（ノートが読み取り専用、行単位で直せない frontmatter）も、タイマーの前に確かめて止める（`PastDayStart.planMove`。main と同じ所で、同じく何も書かない）。

@@ -2,6 +2,7 @@ import yaml from 'js-yaml';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import { readGrayMatter } from '../utils/grayMatter.js';
 import { asWrittenSchema } from '../utils/yamlAsWritten.js';
+import { rewriteTaskNote, type TargetDateWarning } from './taskCreatedDay.js';
 import { editKeys, joinNote, loadFrontmatter, setFrontmatterKeys } from '../utils/noteText.js';
 import { TcoError } from '../utils/tcoError.js';
 
@@ -54,19 +55,20 @@ export class FrontmatterService {
   }
 
   /**
-   * Set (or, with `undefined`, remove) top-level frontmatter keys, rewriting
+   * Set (or, with `undefined`, remove) top-level frontmatter keys of a task's note, rewriting
    * only their own lines: every other line stays byte for byte as written.
    * Re-serializing the whole block (gray-matter) turned an unquoted date the
    * plugin wrote (`target_date: 2026-02-26`) into `2026-02-26T00:00:00.000Z`,
    * and the plugin's string compare then dropped the task from its day.
    * Writes nothing when every key already holds its value, and fails when the note is not the version `read` any more.
+   * Returns what to tell of a target_date written to keep the task on its day (rewriteTaskNote).
    */
   async updateFrontmatter(
     vaultRelativePath: string,
     updates: Record<string, unknown>,
     read: VaultFileSnapshot,
-  ): Promise<void> {
-    await this.vault.writeFileIfUnchanged(vaultRelativePath, setFrontmatterKeys(read.content, Object.entries(updates)), read);
+  ): Promise<TargetDateWarning | undefined> {
+    return rewriteTaskNote(this.vault, vaultRelativePath, setFrontmatterKeys(read.content, Object.entries(updates)), read);
   }
 
   /**
