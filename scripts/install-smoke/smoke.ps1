@@ -166,109 +166,68 @@ Write-Host '== long output'
 foreach ($n in 1..30) { tco add "長い一覧 $n" --json | Out-Null }
 Check 'tco list --json through a pipe holds all 30 of the long list' { @((tco list --json | Json).tasks | Where-Object { $_.name.StartsWith('長い一覧 ') }).Count -eq 30 }
 
-# LEV-636, measuring only: what reaches tco's stdin, and then the note, when Japanese text is piped to it.
-Write-Host '== Japanese text through a pipe (reported, not checked)'
-function Show([string]$text) {
-  -join ($text.ToCharArray() | ForEach-Object {
-    $code = [int]$_
-    if ($code -eq 13) { '\r' } elseif ($code -eq 10) { '\n' } elseif ($code -lt 32 -or $code -gt 126) { '\u{0:x4}' -f $code } else { $_ }
-  })
+# Windows PowerShell pipes to a command in ASCII until $OutputEncoding says otherwise, so Japanese
+# text reaches the note as '?' (LEV-636). README.md has one line to type first. Every option that
+# takes '-' reads stdin through src/utils/textInput.ts, so --body-file - stands for all of them.
+Write-Host '== Japanese text through a pipe'
+$body = '# 日本語の本文', '二行目'
+$pipeId = (tco add 'パイプ' --json | Json).taskId
+$pipeNote = Join-Path $tasks 'パイプ.md'
+$bodyFile = Join-Path $root 'body.md'
+# Ordinal: a culture-aware comparison does not see a U+FEFF left at the start of the body.
+function BodyArrived { (Utf8 $pipeNote).EndsWith("---`n$($body -join "`n")`n", [StringComparison]::Ordinal) }
+function ResetBody { tco edit $pipeId --body 'before' --json | Out-Null }
+
+# Reported, not checked, like the console in Shift_JIS above.
+$body | tco edit $pipeId --body-file - --json | Out-Null
+Write-Host "with `$OutputEncoding as it starts ($($OutputEncoding.WebName)), tco exits $LASTEXITCODE and the Japanese body is intact: $(BodyArrived)"
+
+$line = '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()'
+Check 'README.md gives the line typed next' { (Utf8 (Join-Path $PSScriptRoot '..\..\README.md')).Contains("`n$line`n") }
+$startEncoding = $OutputEncoding
+# 932 is the console of Japanese Windows; in 65001 Windows PowerShell puts a BOM of its own in the pipe.
+foreach ($codePage in 932, 65001) {
+  $OutputEncoding = $startEncoding
+  [Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($codePage)
+  . ([scriptblock]::Create($line))
+  foreach ($command in 'tco', 'tco.cmd') {
+    ResetBody
+    $body | & $command edit $pipeId --body-file - --json | Out-Null
+    Check "after that line, $command writes the piped body as it is (console $codePage)" { BodyArrived }
+  }
+  Check "after that line, PowerShell reads the Japanese tco prints (console $codePage)" { (tco show $pipeId --json | Json).name -ceq 'パイプ' }
 }
-function Describe($encoding) { "$($encoding.WebName) (preamble $($encoding.GetPreamble().Length))" }
-Write-Host "this process: `$OutputEncoding $(Describe $OutputEncoding), [Console]::InputEncoding $(Describe $consoleInput), [Console]::OutputEncoding $(Describe $consoleEncoding), [Text.Encoding]::Default $(Describe ([Text.Encoding]::Default))"
-$shellExe = (Get-Process -Id $PID).Path
-& $shellExe -NoProfile -Command '''a new window: $OutputEncoding '' + $OutputEncoding.WebName + '', in '' + [Console]::InputEncoding.WebName + '', out '' + [Console]::OutputEncoding.WebName'
-$stdinHex = Join-Path $root 'stdin-hex.js'
-[IO.File]::WriteAllText($stdinHex, "const c = []; process.stdin.on('data', d => c.push(d)).on('end', () => console.log(Buffer.concat(c).toString('hex')));")
-$pipeName = 'pipe target'
-$pipeId = (tco add $pipeName --json | Json).taskId
-$pipeNote = Join-Path $tasks "$pipeName.md"
-function NoteBody { ((Utf8 $pipeNote) -split '(?m)^---\r?\n', 3)[2] }
-function Report([string]$label, [scriptblock]$edit) {
-  tco edit $pipeId --body 'before' --json | Out-Null
-  $global:LASTEXITCODE = $null
-  $said = (& $edit 2>&1 | Out-String) -replace '\s+', ' '
-  $exit = $LASTEXITCODE
-  $why = if ($exit -ne 0) { " said $(Show $said)" } else { '' }
-  Write-Host "  $label -> exit $exit, body [$(Show (NoteBody))]$why"
-}
-$one = '日本語の本文'
-$two = '一行目', '二行目'
-$withLf = "一行目`n二行目"
-Write-Host "  expected: [$(Show $one)], [$(Show ($two -join '|'))]"
-$utf8 = [Text.Encoding]::UTF8
-$noBom = New-Object Text.UTF8Encoding $false
-# PowerShell 7 knows code page 932 on its own too; the console check above has already used it.
-$shiftJis = [Text.Encoding]::GetEncoding(932)
-$defaultOut = $OutputEncoding
-$settings = @(
-  @{ name = 'nothing typed'; out = $defaultOut; conIn = $consoleInput; conOut = $consoleEncoding },
-  @{ name = 'nothing typed, console 932'; out = $defaultOut; conIn = $shiftJis; conOut = $shiftJis },
-  @{ name = 'only [Console]::OutputEncoding = UTF8'; out = $defaultOut; conIn = $consoleInput; conOut = $utf8 },
-  @{ name = 'only $OutputEncoding = UTF8'; out = $utf8; conIn = $consoleInput; conOut = $consoleEncoding },
-  @{ name = 'only $OutputEncoding = UTF8, console 932'; out = $utf8; conIn = $shiftJis; conOut = $shiftJis },
-  @{ name = '$OutputEncoding = [Console]::OutputEncoding = UTF8, console input 932'; out = $utf8; conIn = $shiftJis; conOut = $utf8 },
-  @{ name = '$OutputEncoding = UTF8, console 65001 both'; out = $utf8; conIn = $utf8; conOut = $utf8 },
-  @{ name = '$OutputEncoding = UTF8 without BOM, console 65001 both'; out = $noBom; conIn = $utf8; conOut = $utf8 }
-)
-foreach ($setting in $settings) {
-  try {
-    [Console]::InputEncoding = $setting.conIn
-    [Console]::OutputEncoding = $setting.conOut
-    $OutputEncoding = $setting.out
-    Write-Host "-- $($setting.name): `$OutputEncoding $(Describe $OutputEncoding), in $(Describe ([Console]::InputEncoding)), out $(Describe ([Console]::OutputEncoding))"
-    Write-Host "  bytes, one string: $($one | node $stdinHex)"
-    Write-Host "  bytes, two lines: $($two | node $stdinHex)"
-    Report 'one string | tco' { $one | tco edit $pipeId --body-file - --json }
-    Report 'one string | tco.cmd' { $one | tco.cmd edit $pipeId --body-file - --json }
-    Report 'two lines | tco' { $two | tco edit $pipeId --body-file - --json }
-    Report 'one string with LF inside | tco' { $withLf | tco edit $pipeId --body-file - --json }
-  } catch { Write-Host "  could not run: $_" }
-}
-$OutputEncoding = $defaultOut
+$OutputEncoding = $startEncoding
 [Console]::InputEncoding = $consoleInput
-[Console]::OutputEncoding = $utf8
 
-Write-Host '-- a file, then --body-file <path>, nothing typed'
-$file = Join-Path $root 'body.md'
-$writers = [ordered]@{
-  'Out-File' = { $two | Out-File $file }
-  '>' = { $two > $file }
-  'Set-Content' = { $two | Set-Content $file }
-  'Out-File -Encoding UTF8' = { $two | Out-File -Encoding UTF8 $file }
-  'Set-Content -Encoding UTF8' = { $two | Set-Content -Encoding UTF8 $file }
-  'Shift_JIS bytes, as Set-Content would write them on a Japanese Windows' = { [IO.File]::WriteAllText($file, ($two -join "`r`n"), $shiftJis) }
-  'UTF-8 without a BOM, as an editor saves it' = { [IO.File]::WriteAllText($file, ($two -join "`r`n"), $noBom) }
+$body | Out-File $bodyFile
+ResetBody
+tco edit $pipeId --body-file $bodyFile --json | Out-Null
+Write-Host "a file from Out-File without -Encoding: tco exits $LASTEXITCODE and the Japanese body is intact: $(BodyArrived)"
+Check 'a file from Out-File -Encoding UTF8 is written as it is by --body-file <path>' {
+  $body | Out-File -Encoding UTF8 $bodyFile
+  tco edit $pipeId --body-file $bodyFile --json | Out-Null
+  BodyArrived
 }
-foreach ($writer in $writers.Keys) {
-  & $writers[$writer]
-  Report $writer { tco edit $pipeId --body-file $file --json }
+Check 'a file from Set-Content -Encoding UTF8 is written as it is by --body-file <path>' {
+  ResetBody
+  $body | Set-Content -Encoding UTF8 $bodyFile
+  tco edit $pipeId --body-file $bodyFile --json | Out-Null
+  BodyArrived
 }
-Write-Host '-- that last file through Get-Content and a pipe'
-$OutputEncoding = $utf8
-Report 'Get-Content | tco, $OutputEncoding = UTF8' { Get-Content $file | tco edit $pipeId --body-file - --json }
-Report 'Get-Content -Encoding UTF8 | tco, $OutputEncoding = UTF8' { Get-Content -Encoding UTF8 $file | tco edit $pipeId --body-file - --json }
-$OutputEncoding = $defaultOut
-Report 'Get-Content -Encoding UTF8 | tco, nothing typed' { Get-Content -Encoding UTF8 $file | tco edit $pipeId --body-file - --json }
+$env:SMOKE_BODY = $bodyFile
+$env:SMOKE_TASK = $pipeId
+Check 'the Command Prompt pipes that file as it is' {
+  ResetBody
+  InCmd 'type "%SMOKE_BODY%" | tco edit "%SMOKE_TASK%" --body-file - --json' | Out-Null
+  BodyArrived
+}
 
-Write-Host '-- the vault path tco init asks for, through a pipe'
-$said = ($vault | tco init --json 2>&1 | Out-String) -replace '\s+', ' '
-Write-Host "  nothing typed -> exit $LASTEXITCODE, said $(Show $said)"
-Write-Host "  ~/.tcorc: $(Show (Utf8 (Join-Path $homeDir '.tcorc')))"
-tco init $vault --json | Out-Null
-
-Write-Host '-- the quoting skills/import.md describes for PowerShell'
-$today = (Get-Date).ToString('yyyy-MM-dd')
-foreach ($command in 'tco', 'tco.cmd') {
-  $dry = & $command add 'ISS-12 設計''の下書き' --date $today --source tracker --source-id 'it''s ISS-12#設計の 下書き' --dry-run --json | Json
-  Write-Host "  $command, quote and # -> id intact $($dry.externalId -ceq 'it''s ISS-12#設計の 下書き'), name intact $($dry.name -ceq 'ISS-12 設計''の下書き')"
+# skills/import.md: in PowerShell, single quotes, with '' for a quote inside.
+Check 'a quoted --source-id keeps its quote, # and space' {
+  $dry = tco add 'ISS-12 設計' --source tracker --source-id 'it''s ISS-12#設計の 下書き' --dry-run --json | Json
+  $dry.externalId -ceq 'it''s ISS-12#設計の 下書き'
 }
-$said = (tco add --date $today --source tracker --source-id 'dash' --dry-run --json -- '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
-Write-Host "  tco -- -> exit $LASTEXITCODE, said $(Show $said)"
-$said = (tco.cmd add --date $today --source tracker --source-id 'dash' --dry-run --json -- '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
-Write-Host "  tco.cmd -- -> exit $LASTEXITCODE, said $(Show $said)"
-$said = (tco add --date $today --source tracker --source-id 'dash' --dry-run --json '--' '-1日 締切の確認' 2>&1 | Out-String) -replace '\s+', ' '
-Write-Host "  tco '--' -> exit $LASTEXITCODE, said $(Show $said)"
 
 [Console]::OutputEncoding = $consoleEncoding
 if ($script:failures -gt 0) {

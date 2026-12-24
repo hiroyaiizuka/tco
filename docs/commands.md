@@ -835,6 +835,7 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 - `--parent <taskId>` は `parent_task` 行だけを追加・更新します（`project`・`goal`・`goal_order` 等の他行は 1 バイトも書き換えません。既に同じ親に解けるなら書き換えず `changed: []`）。自分自身や自分の子孫（循環）の指定は `code: "conflict"` で拒否します。`--no-parent` は `parent_task` 行だけを削除します（リンク切れでも削除。最初から無ければ `changed: []`）。`--parent` と `--no-parent` の同時指定は exit 1。
 - `--action-url` / `--open-in` / `--action-ai` は既存の `task_actions` を指定したアクション列で置き換えます（冪等。既に同じ並びなら書き換えず `changed: []`）。`--no-action` は `task_actions` キーを削除します（`--action-url` / `--open-in` / `--action-ai` との同時指定は exit 1）。`--action-ai` に自分自身のタスクを指定すると `code: "conflict"` で拒否します。
 - `--body` / `--body-file` は frontmatter の後ろを全部置き換えます。末尾に改行が無ければ 1 つ足し、改行はノートに合わせます（CRLF のノートなら CRLF）。`--body-file` は通常のファイルか `-`（パイプした stdin）だけで、1 MiB まで。空のファイル・空の stdin は exit 1（本文を空にするのは `--body ''` だけ）。
+- Windows PowerShell 5.1 からそのままパイプで渡すと、日本語は `?` に変わってから tco に届き、成功として書かれます（`--prompt-file -`・`--instructions-file -` も同じ）。先に打つ 1 行は [README の「Windows で PowerShell を使う人へ」](../README.md#windows-で-powershell-を使う人へ) にあります。
 - 同じ項目の書く／消す（`--time` と `--no-time` など）を両方指定、何も指定しない、`--body` と `--body-file` の両方は exit 1。検査で落ちた時は何も書きません。
 - 直した後にプラグインがそのノートをタスクと見なさなくなる変更（`task` タグも `#task` も無いノートの見積を消すなど）は exit 1。
 - 値が今と同じなら書かず、`changed` は空。実行中・終えた実行とルーチンの規則には触りません。
