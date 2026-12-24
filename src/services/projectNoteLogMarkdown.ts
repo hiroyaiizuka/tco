@@ -642,7 +642,8 @@ export function setExecutionCommentEntry(
       const isUnderTask = (at: number, task = parent(at)): boolean => indents[task] > 0 &&
         (indents[parent(task)] === 0 || (isTaskLine(lines[task]) && isCommentLine(lines[at])));
       return date === dateString && previousCandidates.some(entry => lines.some((_line, start) =>
-        entry.every((line, index) => lines[start + index]?.trim() === line.trim()) && isUnderTask(start)));
+        entry.every((line, index) => lines[start + index]?.trim() === line.trim() && (index === 0 || indents[start + index] > indents[start])) &&
+        isUnderTask(start)));
     });
     return { body: logBody, changed: false, ...(there ? {} : { absent: true }) };
   }

@@ -358,6 +358,8 @@ describe('projectNoteLogMarkdown', () => {
       ['a line below a comment of the run', 'done', ['    - 登壇発表', '        - 10:00 途中', '            - done']],
       ['a line below another comment, two spaces a step', 'done', ['  - 登壇発表', '    - ✓ 別の感想', '      - done']],
       ['the title of a task, above a paragraph without indent', 'Other', ['    - 登壇発表', '        - 10:00 途中', '    - Other', '', '字下げの無い段落']],
+      ['a comment and the title of the next task', '感想\nDeploy', ['    - 登壇発表', '        - ✓ 感想', '    - Deploy']],
+      ['a comment and the one after it', '感想\nDeploy', ['    - 登壇発表', '        - ✓ 感想', '        - Deploy']],
       ['the title of a task, below such a paragraph', 'Other', ['    - 登壇発表', '', '字下げの無い段落', '    - Other']],
     ])('does not take %s for the comment', (_what, comment, lines) => {
       const again = (...more: string[]) => {
@@ -368,7 +370,7 @@ describe('projectNoteLogMarkdown', () => {
       };
 
       expect(again()).toEqual({ changed: false, absent: true });
-      expect(again('    - 後のタスク', `        - ✓ ${comment}`)).toEqual({ changed: false });
+      expect(again('    - 後のタスク', `        - ✓ ${comment.replace('\n', '\n            - ')}`)).toEqual({ changed: false });
     });
 
     it('cleans up empty task and date block when execution comment was the only entry, and no-ops when already empty', () => {

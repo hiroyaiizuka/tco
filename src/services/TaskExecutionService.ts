@@ -292,7 +292,7 @@ export class TaskExecutionService {
           `Only the project note does not have the comment: add it there by hand.${aiGoesOn}`,
         savedOtherwise: err => err instanceof StopReceiptConflict
           ? `${timerLeft} Do not run the same command again, for it would most likely stop here too. See whether the project note has the comment; ` +
-          'the tco stop section of docs/commands.md says how to end the run from there.'
+          '"tco skills get tco" says how to end the run from there.'
           : stopAgain,
       }).catch((err: unknown) => {
         if (!isNoteChanged(err)) throw err;

@@ -181,7 +181,7 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       undo?.();
 
       expect({ exitCode, body }).toEqual({ exitCode: 1, body: { success: false, code: 'conflict', error: expect.stringContaining(reason) } });
-      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again, .*See whether the project note has the comment; the tco stop section of docs\/commands\.md says how to end the run from there\.$/u);
+      expect(body.error).toMatch(/The run is saved in the execution log.*did not stop its timer\. Do not run the same command again, .*See whether the project note has the comment; "tco skills get tco" says how to end the run from there\.$/u);
       expect(body.error).not.toContain('"tco stop');
       expect(await timers()).toHaveLength(1);
       expect(await executions()).toEqual([expect.objectContaining(SAVED)]);
@@ -200,6 +200,22 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       expect(await executions()).toEqual([expect.objectContaining({ ...SAVED, stopTime: '09:30:00' })]);
       expect(await box.readText(PROJECT)).toBe(before);
     });
+  });
+
+  it('names the same command, which ends the run, when only the stop record it had just made was not a regular file', async () => {
+    const real = VaultService.prototype.createFile;
+    const spy = jest.spyOn(VaultService.prototype, 'createFile').mockImplementation(async function (this: VaultService, path: string, content: string) {
+      const made = await real.call(this, path, content);
+      if (path.includes('.tco-stop-')) await link(join(box.vault, path), join(box.vault, 'other-name'));
+      return made;
+    });
+    const { error } = (await stop(REVIEW)).body;
+    spy.mockRestore();
+
+    expect(error).toMatch(/^Expected a regular file at .*did not stop its timer\. Once that is put right, run "tco stop /u);
+    expect(await box.readText(PROJECT)).not.toContain('what I did');
+    expect((await stop(REVIEW, '09:20:00')).body).toMatchObject({ success: true, ...SAVED });
+    expect((await box.readText(PROJECT)).match(/what I did/gu)).toHaveLength(1);
   });
 
   it.each([['the state of the month cannot be touched', 'appendMonthNotification', STATE], ['the stop record cannot be cleared', 'deleteFile', /\.tco-stop-/u]] as const)(

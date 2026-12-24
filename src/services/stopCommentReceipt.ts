@@ -55,7 +55,8 @@ export class StopCommentReceipt {
     try {
       if (previous) return await this.vault.writeFileIfUnchanged(this.path, content, previous);
       if (await this.vault.createFile(this.path, content)) {
-        const made = await this.look().catch(async (err: unknown) => {
+        // Not look(): with this create undone, the same stop can end the run.
+        const made = await this.vault.readRetryFile(this.path).catch(async (err: unknown) => {
           // No replacement yet. Only undo this create, even if another writer took the path.
           await this.vault.removeMadeFile(this.path, content);
           throw err;
