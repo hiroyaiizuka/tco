@@ -1,3 +1,5 @@
+import { rename } from 'node:fs/promises';
+import { addCommand } from '../../src/commands/add';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 
 // LEV-711: when tco delete answers success, the task's rows are off tco's list and off the plugin's board. The plugin
@@ -178,6 +180,151 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
     expect(await markedIds()).toEqual([]);
   });
 
+  it('brings back every row of the deletion when the task is moved away and back, as restore does', async () => {
+    await writeRuns(run(AGAIN, '09'));
+    const before = await rows();
+    await box.delete(ONE_OFF, DAY);
+    await box.move(ONE_OFF, DAY, '2026-02-27', NOW);
+
+    expect((await box.move(ONE_OFF, '2026-02-27', DAY, NOW)).body.success).toBe(true);
+
+    expect(await rows()).toEqual(before);
+    expect(await markedIds()).toEqual([]);
+  });
+
+  it('marks a note whose name is NFD on the disk by both forms: the plugin names it in NFC', async () => {
+    const nfd = 'TaskChute/Task/\u304b\u3099.md';
+    const nfcId = `${nfd.normalize('NFC')}_${DAY}_base`;
+    await box.write(nfd, `---\ntaskId: tc-task-nfd-1\ntarget_date: "${DAY}"\n---\n#task\n`);
+
+    await box.delete('tc-task-nfd-1', DAY);
+    expect(await markedIds()).toEqual(expect.arrayContaining([`${nfd}_${DAY}_base`, nfcId]));
+
+    // Deleted in Obsidian: the plugin's one mark is in NFC.
+    await editDay(day => {
+      day.deletedInstances = [{ path: nfd.normalize('NFC'), instanceId: nfcId, deletionType: 'temporary', deletedAt: 5, taskId: 'tc-task-nfd-1' }];
+    });
+    expect(await rows('tc-task-nfd-1')).toEqual([]);
+  });
+
+  describe('another task made at the place of a deleted one', () => {
+    const NAME = '議事録を書く';
+    const PLACE = `TaskChute/Task/${NAME}.md`;
+    const BASE_THERE = `${PLACE}_${DAY}_base`;
+
+    async function add(): Promise<string> {
+      await addCommand(await box.services(), NAME, { json: true, date: DAY });
+      return (JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as { taskId: string }).taskId;
+    }
+    /** The two ways the place comes free while the deletion stays. */
+    const FREED: Array<[string, () => Promise<void>]> = [
+      ['its note renamed', () => rename(box.path(PLACE), box.path('TaskChute/Task/議事録（旧）.md'))],
+      ['its note file thrown away', () => box.remove(PLACE)],
+    ];
+
+    it.each(FREED)('%s: the new task is on both lists, and can be deleted and restored', async (_name, free) => {
+      const old = await add();
+      await box.delete(old, DAY);
+      await free();
+
+      const taskId = await add();
+
+      expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
+      expect(await markedIds()).toEqual([`${old}::${DAY}`]);
+      expect(await rows(old)).toEqual([]);
+      await box.delete(taskId, DAY);
+      expect(await rows(taskId)).toEqual([]);
+      expect(await markedIds()).toContain(BASE_THERE);
+      await box.restore(taskId, NOW, DAY);
+      expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
+      expect(await markedIds()).toEqual([`${old}::${DAY}`]);
+    });
+
+    it('made in Obsidian, which leaves the mark, it is on tco\'s list', async () => {
+      const old = await add();
+      await box.delete(old, DAY);
+      await box.write(PLACE, `---\ntaskId: tc-task-other-9\ntarget_date: "${DAY}"\n---\n#task\n`);
+
+      expect(await rows('tc-task-other-9')).toEqual([`idle tc-task-other-9::${DAY}`]);
+      expect((await box.start('tc-task-other-9', NOW, DAY)).body.success).toBe(true);
+    });
+
+    it('leaves the mark on a run logged with that id, which Obsidian would show again in place of the new row', async () => {
+      const old = await add();
+      await writeRuns(run(BASE_THERE, '09', { taskTitle: NAME, taskPath: PLACE, taskId: old }));
+      await box.delete(old, DAY);
+      await box.remove(PLACE);
+      const before = await box.readText(STATE);
+
+      const taskId = await add();
+
+      expect(await box.readText(STATE)).toBe(before);
+      expect(await rows(old)).toEqual([]);
+      expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
+    });
+
+    it('a deletion made after a device whose clock is ahead freed the place still hides the row', async () => {
+      await editDay(day => {
+        day.deletedInstances = [{ path: PLACE, instanceId: BASE_THERE, deletionType: 'temporary', deletedAt: 5, restoredAt: Date.now() + 3_600_000, taskId: 'tc-task-before-1' }];
+      });
+      const taskId = await add();
+
+      await box.delete(taskId, DAY);
+
+      const marks = (await readDay()).deletedInstances.filter(mark => mark.instanceId === BASE_THERE);
+      const latest = (key: 'deletedAt' | 'restoredAt') => Math.max(...marks.map(mark => Number(mark[key] ?? 0)));
+      expect(latest('deletedAt')).toBeGreaterThanOrEqual(latest('restoredAt'));
+    });
+
+    it('writes no state for a place no deletion names, and adds while the state cannot be read', async () => {
+      await box.delete(ONE_OFF, DAY);
+      const before = await box.readText(STATE);
+      expect(await add()).toMatch(/^tc-task-/u);
+      expect(await box.readText(STATE)).toBe(before);
+      await box.write(STATE, '{"days":');
+      expect(await add()).toMatch(/^tc-task-/u);
+      expect(await box.readText(STATE)).toBe('{"days":');
+    });
+  });
+
+  describe('while the state of another month cannot be read', () => {
+    beforeEach(() => box.write(`${LOG}/2026-03-state.json`, '{"days":'));
+
+    it.each([
+      [ONE_OFF, 'daily-task'], [ROUTINE, 'routine-task'],
+    ])('refuses %s with a run that may be a duplicate\'s, and writes nothing', async (taskId, taskTitle) => {
+      await writeRuns(run(COPY, '09', { taskTitle, taskPath: PATHS[taskId as keyof typeof PATHS], taskId }));
+      const before = await box.readText(STATE);
+
+      const answer = await box.delete(taskId, DAY);
+
+      expect(answer).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+      expect(answer.body.error).toContain('2026-03-state.json');
+      expect(answer.body.error).toContain(COPY);
+      expect(await box.readText(STATE)).toBe(before);
+    });
+
+    it('deletes one whose runs have only its own ids', async () => {
+      await writeRuns(run(BASE, '09'), run(`${ONE_OFF}::${DAY}`, '10'), run(`TaskChute/Task/old name.md_${DAY}_base`, '11'));
+
+      expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
+
+      expect(await rows()).toEqual([]);
+    });
+  });
+
+  it('a reset of a deleted run names the restore that brings it back', async () => {
+    await writeRuns(run(AGAIN, '09'));
+    await box.delete(ONE_OFF, DAY);
+
+    const { body } = await box.reset(ONE_OFF, NOW, { date: DAY, instance: AGAIN });
+
+    expect(body).toMatchObject({ success: false, code: 'conflict' });
+    expect(body.error).toContain(`"tco restore ${ONE_OFF} --date ${DAY}"`);
+    await box.restore(ONE_OFF, NOW, DAY);
+    expect((await box.reset(ONE_OFF, NOW, { date: DAY, instance: AGAIN })).body.success).toBe(true);
+  });
+
   describe('a run the plugin would go on showing', () => {
     it('refuses a one-off task whose run has no instanceId, and writes nothing', async () => {
       await writeRuns(run(undefined, '09'));
@@ -186,6 +333,7 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       const answer = await box.delete(ONE_OFF, DAY);
 
       expect(answer).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+      expect(answer.body.error).toContain('moves its note to the trash too');
       expect(await box.readText(STATE)).toBe(before);
     });
 
@@ -198,6 +346,8 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
 
       expect(answer).toMatchObject({ exitCode: 1, body: { success: false, code: 'ambiguous' } });
       expect(answer.body.candidates).toHaveLength(2);
+      expect(answer.body.error).toContain('look which task Obsidian shows it under');
+      expect(answer.body.error).toContain('moves its note to the trash too');
       expect(await box.readText(STATE)).toBe(before);
     });
 

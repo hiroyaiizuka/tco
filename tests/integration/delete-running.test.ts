@@ -1,3 +1,4 @@
+import { deleteCommand } from '../../src/commands/delete';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 
 // LEV-736: tco delete refuses a row that is running. Deleted, the row would be gone from both lists and its timer left.
@@ -149,14 +150,82 @@ describe('tco delete of a running row (LEV-736)', () => {
     expect(box.exists(PATHS[ONE_OFF])).toBe(false);
   });
 
-  it('refuses the note of a timer that names another taskId, which tco could not stop by this one', async () => {
-    await writeTimers(timer(ONE_OFF, 'old-1', { taskId: 'tc-task-before-1' }));
+  it('refuses the note of a timer that names another taskId, and gives the stop by that one', async () => {
+    for (const instanceId of ['old-1', undefined]) {
+      await writeTimers(timer(ONE_OFF, instanceId, { taskId: 'tc-task-before-1' }));
+
+      const error = await refused(ONE_OFF);
+
+      expect(error).toContain('"tco stop tc-task-before-1 ');
+      expect(error).not.toContain('tco reset');
+      expect((await follow(error, 'stop')).body.success).toBe(true);
+      expect(await timersLeft()).toEqual([]);
+      expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
+      expect(await rows()).toEqual([]);
+      await box.restore(ONE_OFF, NOW);
+    }
+  });
+
+  it('sends to Obsidian for a timer whose taskId tco does not take', async () => {
+    await writeTimers(timer(ONE_OFF, 'old-1', { taskId: 'not an id' }));
 
     const error = await refused(ONE_OFF);
 
-    expect(error).toContain('tc-task-before-1');
     expect(error).toContain('in Obsidian');
     expect(error).not.toContain('"tco ');
+  });
+
+  it('names the stop alone for a timer whose run is logged already: a reset would take that run off the log', async () => {
+    const saved = {
+      taskTitle: 'daily-task', taskPath: PATHS[ONE_OFF], taskId: ONE_OFF, instanceId: baseOf(ONE_OFF),
+      startTime: '09:00:00', stopTime: '09:10:00', durationSec: 600, executionComment: 'kept',
+    };
+    await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: [saved] }, dailySummary: {} });
+    await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF)));
+
+    const error = await refused(ONE_OFF);
+
+    expect(error).not.toContain('tco reset');
+    expect((await follow(error, 'stop')).body.success).toBe(true);
+    expect(await timersLeft()).toEqual([]);
+    expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
+  });
+
+  describe('tco delete running, past midnight', () => {
+    const deleteRunning = async (date?: string) => {
+      await deleteCommand(await box.services(), 'running', { json: true, permanent: false, date }, at(NEXT, '00:10:00'));
+      return JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as Json;
+    };
+
+    it.each([
+      ['alone', []],
+      ['beside a duplicate of the day', [timer(ONE_OFF, COPY, { date: NEXT })]],
+    ])('refuses the timer of the day before, %s, with the day of the timer', async (_name, others) => {
+      if (others.length > 0) {
+        await editDay(day => {
+          day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
+        });
+      }
+      await writeTimers(...others, timer(ONE_OFF, baseOf(ONE_OFF)));
+      const before = await box.files();
+
+      const body = await deleteRunning();
+
+      expect(body).toMatchObject({ success: false, code: 'conflict' });
+      expect(await box.files()).toEqual(before);
+      await follow(body.error as string, 'stop');
+      expect(await timersLeft()).toEqual(others.map(left => left.instanceId));
+    });
+
+    it('goes by the timers of a day given with --date, and by the day alone for a taskId', async () => {
+      await editDay(day => {
+        day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
+      });
+      await writeTimers(timer(ONE_OFF, COPY, { date: NEXT }), timer(ONE_OFF, baseOf(ONE_OFF)));
+
+      expect(await deleteRunning(NEXT)).toMatchObject({ success: true, date: NEXT });
+      expect((await box.delete(ONE_OFF, NEXT)).body.success).toBe(true);
+    });
   });
 
   it.each([['cut short', '[{"date":'], ['empty', '']])('writes nothing while the timers\' file is %s', async (_name, content) => {
