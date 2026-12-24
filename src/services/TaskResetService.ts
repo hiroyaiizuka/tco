@@ -84,7 +84,10 @@ export class TaskResetService {
       }
     }
     const timers = plans.flatMap(plan => plan.timers);
-    if (timers.length > 0) await this.runningTaskService.removeRecords(timers);
+    if (timers.length > 0) {
+      await this.runningTaskService.removeRecords(timers,
+        deletes.length > 0 ? ' The run that was in the execution log is out of it already, with any comment.' : '');
+    }
     await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
 
     const resetInstances = targets.map(row => ({ instanceId: row.instanceId, was: row.state as ResetState }));
