@@ -199,8 +199,8 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 - `ai start`・`ai stop`・`ai close` を `taskId` や `title:` で指した時は断りません。Obsidian が先頭と見たノートに当たるので、tco の一覧の先頭とも違うことがあります。もう 1 枚がその日の一覧に出ていなければ、下の `tco list --json` の確認でも見つかりません。
 - 違うタスクの計測が 2 件以上動いていると、`running` は `ambiguous` で終わり、候補に `taskId` と `filePath` を出します。その `taskId` で打ち直すと、一覧で先頭のノートに書きます。候補の `filePath` は、ふつうは計測しているノートですが、そのノートの名前が変わった時や読めない時は、`taskId` で探した先頭のノートです。打ち直す前に、`tco today --json` の `runningTasks` から同じ `taskId` の物を探し、その `taskPath`（記録のままの場所）を `tco show <taskId> --json` の `filePath` と比べます。違う時、同じ `taskId` の物が 2 件以上ある時、見つからない時は、打ち直しません。同じでも、`duplicate`（計測していない行を先に選びます）と `ai start`・`ai stop`・`ai close`（Obsidian がノートを探します）は、もう 1 枚の方に当たることがあります。`ai stop`・`ai close` は、`runId` が分かっていれば `--run` で指します。それ以外は `tco list --json`（`duplicate --date` なら、その日の一覧）も見て、同じ `taskId` の `filePath` が 2 種類以上あれば打ち直しません。計測しているノートの名前が変わり、複製がその名前を取った時は、記録に場所しか残らないので、`running` でもこの確かめ方でも見分けられません。
-- `delete running` は、計測しているのが先頭のノートなら通りますが、削除の記録は `taskId` で照らすので、もう 1 枚もその日の一覧から消えます（`--permanent` でも、ゴミ箱へ移すのは先頭のノートだけです）。通る時の `move --slot running` も、時間帯の移動を `taskId` で記録するので、もう 1 枚の時間帯も動かします。
-- 計測しているノートの名前が変わり、新しい場所で読めない時（壊れた frontmatter など）は、読めるもう 1 枚だけが見つかるので、そちらを相手にします。`delete --permanent` なら、そちらをゴミ箱へ移します。
+- `delete <taskId>` の削除の記録は `taskId` で照らすので、もう 1 枚もその日の一覧から消えます（`--permanent` でも、ゴミ箱へ移すのは先頭のノートだけです）。`delete running` は、計測中の行を消さないので、先頭のノートでも断ります（[`tco delete`](#tco-delete---タスク削除)）。通る時の `move --slot running` も、時間帯の移動を `taskId` で記録するので、もう 1 枚の時間帯も動かします。
+- 計測しているノートの名前が変わり、新しい場所で読めない時（壊れた frontmatter など）は、読めるもう 1 枚だけが見つかるので、そちらを相手にします。
 
 ノートが 1 枚でも断る、壊れた記録があります：`running-task.json` の `taskPath` が空か、Vault の外の場所（`../` や `/` で始まる物など）の時は、どのノートを計測しているか分からないので `io_error` で断ります。手で直したか、壊れた記録だけで起きます。
 
@@ -936,6 +936,14 @@ tco delete tc-task-abc12345 --permanent
 tco delete tc-task-abc12345 --date 2026-02-28
 ```
 
+- 一時削除は、その日にあるタスク自身の行（未着手も、終えた物も）を、tco の一覧からも TaskChute の画面からも外します。ノートと実行の記録は残り、[`tco restore`](#tco-restore---一時削除を戻す) で同じ行に戻ります。`tco duplicate` などで作った複製の行は、そのまま残ります。
+- TaskChute の画面で 1 回限りのタスクの行を消すと、ふつうはノートもごみ箱へ移りますが、`--permanent` の無い `tco delete` ではノートが残ります（ルーチンと複製は、画面で消してもノートが残ります）。
+- 計測中の行は消しません。`--dry-run` でも、何も書かずに `code: "conflict"` で exit 1 です。先に `tco stop`（記録を残す）か `tco reset`（計測を取り消す）を打ちます。打ち方はエラーの文に出ます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。
+  - 一時削除で見るのは、その日の、複製でない計測だけです。複製だけが計測中の時は、元の行を消し、複製の計測は続きます。
+  - `--permanent` はノートを動かすので、別の日の計測と複製の計測も見ます。
+  - 計測の記録（`running-task.json`）が空か、途中で切れている時は、`io_error` で止まり、ノートも動かしません。
+- 1 回限りのタスクで、消しても TaskChute の画面に残ってしまう実行がその日にある時は、一時削除をせずに exit 1 です。`instanceId` の無い古い記録（`conflict`）と、どのタスクの物か決められない記録（`ambiguous`）です。TaskChute の画面で消します。
+
 ---
 
 ### `tco routinize` - ルーチン化
@@ -1266,6 +1274,7 @@ tco restore tc-task-abc12345
 tco restore tc-task-abc12345 --date 2026-02-26
 ```
 
+- `tco delete` は、消した行ごとに削除の記録を書きます。`restore` はそれをまとめて戻し、`restored.deletedInstances` には 1 回の削除を 1 と数えます。
 - 日次状態の `deletedInstances` の削除の記録と、ルーチンの `hiddenRoutines`（その日まるごと非表示にした物）に `restoredAt` を立てます。記録は消さないので、ほかの端末にも同期で伝わります。
 - 完全削除（`--permanent`、プラグインでの通常タスクの削除）はノートが `.trash/` にあるので戻さず、exit 1 で場所を案内します。ノートを手で戻した後に打てば、その日の削除の記録も戻します。
 - 戻す物が無ければ何もせず exit 0（`restored` が両方 0）。
