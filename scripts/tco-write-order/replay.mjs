@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { git, product } from './sandbox.mjs';
 import { revisions, loadPlugin } from './plugin.mjs';
-import { monthCase, fault } from './month.mjs';
-import { stopCase, stopFault } from './stop.mjs';
+import { monthCase, monthFault, monthOrders, monthUnfixed } from './month.mjs';
+import { stopCase, stopFault, stopOrders, stopUnfixed } from './stop.mjs';
 import { moveCase, moveFault } from './move.mjs';
 
 const head = git('.', 'rev-parse', 'HEAD');
@@ -24,19 +24,33 @@ async function check(name, run, broken = false) {
     failed = 2;
   }
 }
-await check('01/tco', () => monthCase(tco, null, 'unreadable'));
+// The same code without each fix, on every route. Only the routes the fix is for may lose or repeat a comment.
+// Built inside check: when a fix is gone from the source, its own routes still report what the code did.
+function without(fault) {
+  let built;
+  return () => (built ??= product(fault));
+}
+const monthOld = without(monthUnfixed);
+const stopOld = without(stopUnfixed);
+await check('01/tco/unreadable', () => monthCase(tco, null, 'unreadable'));
+await check('01/tco/unfixed/unreadable', () => monthCase(monthOld(), null, 'unreadable', true));
 for (const revision of revisions) {
   let plugin;
   try { plugin = loadPlugin(repo, revision); }
   catch (error) { console.error('INCOMPLETE', revision, error); failed = 2; continue; }
-  for (const order of ['first', 'between', 'reopen', 'last', 'new', 'create']) {
+  for (const order of monthOrders.current.filter(name => name !== 'unreadable')) {
     await check('01/' + revision + '/' + order, () => monthCase(tco, plugin, order));
   }
-  await check('01/' + revision + '/fault', () => monthCase(product(fault), plugin, 'first'), true);
+  for (const order of monthOrders.unfixed.filter(name => name !== 'unreadable')) {
+    await check('01/' + revision + '/unfixed/' + order, () => monthCase(monthOld(), plugin, order, true),
+      monthOrders.lost.includes(order));
+  }
+  await check('01/' + revision + '/fault', () => monthCase(product(monthFault), plugin, 'first', true), true);
   await check('01/' + revision + '/restore', () => monthCase(tco, plugin, 'first'));
 }
-for (const order of ['normal', 'before', 'blocked', 'after', 'edit']) {
-  await check('05/' + order, () => stopCase(tco, order));
+for (const order of stopOrders.current) await check('05/' + order, () => stopCase(tco, order));
+for (const order of stopOrders.unfixed) {
+  await check('05/unfixed/' + order, () => stopCase(stopOld(), order), stopOrders.lost.includes(order));
 }
 await check('05/fault', () => stopCase(product(stopFault), 'normal'), true);
 await check('05/restore', () => stopCase(tco, 'normal'));

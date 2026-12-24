@@ -20,6 +20,7 @@ on:
       - 'src/services/RunningTaskService.ts'
       - 'src/services/ExecutionLogService.ts'
       - 'src/services/ProjectNoteSyncService.ts'
+      - 'src/services/stopCommentReceipt.ts'
       - 'src/services/TaskMutationService.ts'
       - 'src/utils/undoDaySave.ts'
 

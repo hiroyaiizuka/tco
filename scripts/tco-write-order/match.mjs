@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { revisions } from './plugin.mjs';
-import { monthChecks } from './month.mjs';
-import { stopChecks } from './stop.mjs';
+import { monthChecks, monthOrders } from './month.mjs';
+import { stopChecks, stopOrders } from './stop.mjs';
 import { moveChecks } from './move.mjs';
 
 function touch(row, has) {
@@ -23,7 +23,7 @@ function touch(row, has) {
     late ? [...notify, ...append] : [...append, ...notify], row.name + ' notification order');
   if (row.order !== 'create') assert.equal(present(row.before), !late, row.name);
   const written = row.order === 'reopen' ? 'between' : row.order;
-  has({ pc: 'written', disk: present(row.after), payload: row.order === 'create' ? false : present(row.payload) },
+  has({ pc: 'written', disk: present(row.after), payload: present(row.payload) },
     written, late || present(row.after));
   const before = { pc: row.order === 'reopen' ? 'opened' : 'written', disk: present(row.beforeNotify) };
   const after = { pc: late ? 'late' : 'merged', disk: present(row.afterNotify) };
@@ -48,11 +48,12 @@ function stop(row, has) {
     running: state.timers.some(t => t.instanceId === row.start.instanceId),
     other: state.timers.some(t => equal(t, row.newTimer)),
     edited: state.note.includes('手で追記した行'),
+    receipt: state.receipt,
   });
   if (row.retry) has({ pc: 'failed', ...observed(row.partial) }, row.order === 'edit' ? 'after' : row.order);
   const end = observed(row.final);
   has({ pc: 'end', ...end }, row.order, end.logged && end.copies === 'one' && !end.running &&
-    end.other === (row.order !== 'normal') && end.edited === (row.order === 'edit'));
+    end.other === (row.order !== 'normal') && end.edited === (row.order === 'edit') && end.receipt === 'none');
 }
 
 function move(row, has) {
@@ -80,32 +81,33 @@ function move(row, has) {
 }
 
 export const specs = {
-  Touch: { id: '01', count: 30, control: 6, orders: ['first', 'between', 'reopen', 'last', 'new', 'create', 'unreadable'],
-    match: touch, checks: monthChecks, fault: 'SaveFirst ReadMonth Rename' },
-  Stop: { id: '05', count: 25, control: 4, orders: ['normal', 'before', 'blocked', 'after', 'edit'],
-    match: stop, checks: stopChecks, fault: 'Upsert Copy Remove' },
-  Move: { id: '06', count: 18, control: 10, orders: ['normal', 'undo', 'refuse'],
-    match: move, checks: moveChecks, fault: 'ToMonth FromMonth Append Conflict UndoFrom UndoTo' },
+  Touch: { id: '01', match: touch, checks: monthChecks, control: 'first', orders: monthOrders,
+    counts: { normal: 7, fault: 6, unfixed: 30, current: 38 },
+    paths: { fault: 'SaveFirst ReadMonth Rename', unfixed: 'ReadMonth PluginSave Rename' } },
+  Stop: { id: '05', match: stop, checks: stopChecks, control: 'normal', orders: stopOrders,
+    counts: { normal: 5, fault: 4, unfixed: 25, current: 34 },
+    paths: { fault: 'Upsert Copy Remove', unfixed: 'Upsert Copy TimerConflict StartOther Upsert Copy Remove' } },
+  Move: { id: '06', match: move, checks: moveChecks, control: 'undo', orders: { current: ['normal', 'undo', 'refuse'] },
+    counts: { normal: 10, fault: 10, current: 18 },
+    paths: { fault: 'ToMonth FromMonth Append Conflict UndoFrom UndoTo' } },
 };
 
 export function match(spec, label, graph, rows, verdict) {
-  const current = label === 'current';
-  const control = spec.id === '06' ? 'undo' : spec.orders[0];
-  const orders = current ? spec.orders : [control];
+  const orders = spec.orders[label] ?? [spec.control];
   assert.equal(graph.filter(s => s.pc === 'start').length, 1);
   assert.deepEqual(graph.filter(s => s.pc === 'end').map(s => s.order).sort(), [...orders].sort());
-  const names = orders.flatMap(order => {
-    if (order === 'unreadable') return ['01/tco'];
-    const name = current || label === 'normal' ? order : label;
-    return spec.id === '01' ? revisions.map(rev => '01/' + rev + '/' + name) : [spec.id + '/' + name];
+  const wanted = orders.flatMap(order => {
+    const route = { fault: 'fault', restore: 'restore', unfixed: 'unfixed/' + order }[label] ?? order;
+    const places = spec.id !== '01' ? [spec.id] : order === 'unreadable' ? ['01/tco'] : revisions.map(rev => '01/' + rev);
+    return places.map(place => ({ name: place + '/' + route, order }));
   });
   const observed = new Set();
   const routes = [];
-  for (const name of names) {
+  for (const { name, order } of wanted) {
     const matches = rows.filter(r => r.name === name);
     assert.equal(matches.length, 1, 'Missing or repeated ' + name);
     const [row] = matches;
-    assert.equal(row.order, current ? (name === '01/tco' ? 'unreadable' : name.split('/').at(-1)) : control);
+    assert.equal(row.order, order);
     const checks = spec.checks(row);
     const checkpoints = [];
     spec.match(row, (fields, order = row.order, expected = true) => {

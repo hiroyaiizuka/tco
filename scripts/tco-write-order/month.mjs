@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { constants } from 'node:fs';
 import fs from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { log, sandbox } from './sandbox.mjs';
@@ -8,28 +9,42 @@ const month = '2026-02';
 const day = month + '-27';
 const path = log + month + '-state.json';
 const now = new Date('2026-02-26T12:00:00+09:00');
-export const fault = ['DayStateService', 'metadata.lastUpdated = now.toISOString();\n    await this.vault.writeFile',
-  'metadata.lastUpdated = now.toISOString(); parsed.days = {};\n    await this.vault.writeFile'];
+const routes = ['first', 'between', 'reopen', 'last', 'new', 'create', 'unreadable'];
+export const monthOrders = { current: [...routes, 'recheck'], unfixed: routes, lost: ['between', 'reopen'] };
+const append = `return await this.vault.appendMonthNotification(path, async () => {
+        const current = await this.readMonthFile(path).catch(() => null);
+        return isObject(current?.metadata);
+      });`;
+const rewrite = `parsed.metadata.lastUpdated = now.toISOString();
+      await this.vault.writeFile(path, JSON.stringify(parsed, null, 2));
+      return true;`;
+// The write that #83 replaced, and the same write with every other day dropped.
+export const monthUnfixed = ['DayStateService', append, rewrite];
+export const monthFault = ['DayStateService', append, 'parsed.days = {};\n      ' + rewrite];
 
-export async function monthCase(tco, plugin, order) {
+export async function monthCase(tco, plugin, order, rewrites = false) {
   const box = await sandbox(tco);
   const events = [];
-  const row = { month, day, order, events };
-  const disk = () => box.json(path).days[day]?.comments ?? [];
+  const row = { month, day, order, events, payload: [] };
+  const commentsIn = text => JSON.parse(text).days[day]?.comments ?? [];
+  const disk = () => commentsIn(box.read(path));
   const fresh = () => open(plugin, box, day, path, events);
   const create = order === 'new' || order === 'create';
   if (create) await fs.unlink(box.path(path));
   const read = box.vault.readFileBytes.bind(box.vault);
   box.vault.readFileBytes = async key => {
     assert.equal(key, path);
+    if (order === 'recheck' && events.includes('tco.read')) await save();
     events.push('tco.read');
     if (order === 'unreadable') throw Object.assign(Error('read denied'), { code: 'EACCES' });
-    return read(key);
+    const bytes = await read(key);
+    row.payload = commentsIn(bytes);
+    return bytes;
   };
   const touch = () => box.days.touchMonth(month, now);
   if (!plugin) {
     const before = box.read(path);
-    for (const method of ['writeFile', 'createFile']) {
+    for (const method of ['writeFile', 'createFile', 'appendMonthNotification']) {
       const write = box.vault[method].bind(box.vault);
       box.vault[method] = (...args) => { events.push(method); return write(...args); };
     }
@@ -51,8 +66,7 @@ export async function monthCase(tco, plugin, order) {
     assert.deepEqual(row.saved, [row.comment], 'UNREACHED completed comment save');
   }
   if (order === 'first') await save();
-  const link = fs.link;
-  const rename = fs.rename;
+  const { link, rename, open: openFile } = fs;
   fs.link = async (tmp, target) => {
     assert.equal(target, box.path(path));
     events.push('tco.link');
@@ -69,23 +83,42 @@ export async function monthCase(tco, plugin, order) {
   fs.rename = async (tmp, target) => {
     assert.equal(target, await fs.realpath(box.path(path)));
     events.push('tco.rename.ready');
-    row.payload = JSON.parse(await fs.readFile(tmp, 'utf8')).days[day]?.comments ?? [];
+    row.payload = commentsIn(await fs.readFile(tmp, 'utf8'));
     if (order === 'between' || order === 'reopen') await save();
     row.before = disk();
     await rename(tmp, target);
+    assert.equal(box.json(path).metadata.lastUpdated, now.toISOString());
     row.after = disk();
     events.push('tco.renamed');
   };
+  // Stop at the append itself, after every check tco makes on the open file.
+  fs.open = async (target, flags, mode) => {
+    const handle = await openFile(target, flags, mode);
+    if (typeof flags !== 'number' || !(flags & constants.O_APPEND)) return handle;
+    assert.equal(target, await fs.realpath(box.path(path)));
+    const appendFile = handle.appendFile.bind(handle);
+    handle.appendFile = async data => {
+      events.push('tco.append.ready');
+      if (order === 'between' || order === 'reopen') await save();
+      row.before = disk();
+      const text = box.read(path);
+      await appendFile(data);
+      assert.equal(box.read(path), text + '\n');
+      row.after = disk();
+      events.push('tco.appended');
+    };
+    return handle;
+  };
   try { row.touch = await touch(); }
-  finally { fs.rename = rename; fs.link = link; }
+  finally { Object.assign(fs, { link, rename, open: openFile }); }
   assert.equal(row.touch, true);
-  assert.equal(box.json(path).metadata.lastUpdated, now.toISOString());
   if (order === 'create') {
+    assert.equal(box.json(path).metadata.lastUpdated, now.toISOString());
     assert.deepEqual(events, ['tco.read', 'tco.link', 'tco.created']);
   } else {
     const race = create ? ['tco.link', 'EEXIST', 'tco.read'] : [];
-    assert.deepEqual(events.filter(e => e.startsWith('tco.') || e === 'EEXIST'),
-      ['tco.read', ...race, 'tco.rename.ready', 'tco.renamed']);
+    const write = rewrites ? ['tco.rename.ready', 'tco.renamed'] : ['tco.read', 'tco.append.ready', 'tco.appended'];
+    assert.deepEqual(events.filter(e => e.startsWith('tco.') || e === 'EEXIST'), ['tco.read', ...race, ...write]);
   }
   const late = order === 'last' || order === 'create';
   if (order === 'reopen') view = fresh();

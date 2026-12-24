@@ -2,6 +2,8 @@
 CONSTANT Mode
 VARIABLES pc, order, disk, payload, live, fresh
 vars == <<pc, order, disk, payload, live, fresh>>
+AllRoutes == Mode \in {"current", "unfixed"}
+Rewrites == Mode \in {"fault", "unfixed"}
 
 Init ==
   /\ pc = "start" /\ order = "pending"
@@ -13,23 +15,23 @@ SaveFirst ==
   /\ UNCHANGED <<payload, fresh>>
 
 ReadMonth ==
-  /\ (pc = "saved" \/ (pc = "start" /\ Mode = "current"))
+  /\ (pc = "saved" \/ (pc = "start" /\ AllRoutes))
   /\ pc' = "read" /\ payload' = (disk /\ Mode # "fault")
   /\ UNCHANGED <<order, disk, live, fresh>>
 
 ReadMissing ==
-  /\ pc = "start" /\ Mode = "current" /\ pc' = "missing"
+  /\ pc = "start" /\ AllRoutes /\ pc' = "missing"
   /\ UNCHANGED <<order, disk, payload, live, fresh>>
 
 ReadDenied ==
-  /\ pc = "start" /\ Mode = "current"
+  /\ pc = "start" /\ AllRoutes
   /\ order' = "unreadable" /\ pc' = "end"
   /\ UNCHANGED <<disk, payload, live, fresh>>
 
 PluginSave ==
-  /\ pc \in {"missing", "read"} /\ ~live
-  /\ pc' = IF pc = "missing" THEN "link" ELSE "ready"
-  /\ order' = IF pc = "missing" THEN "new" ELSE "between"
+  /\ pc \in {"missing", "read", "checked"} /\ ~live
+  /\ pc' = IF pc = "missing" THEN "link" ELSE pc
+  /\ order' = IF pc = "missing" THEN "new" ELSE IF pc = "read" /\ ~Rewrites THEN "recheck" ELSE "between"
   /\ disk' = TRUE /\ live' = TRUE /\ UNCHANGED <<payload, fresh>>
 
 Exists ==
@@ -37,11 +39,23 @@ Exists ==
   /\ UNCHANGED <<order, disk, payload, live, fresh>>
 
 ReadAgain ==
-  /\ pc = "reread" /\ pc' = "ready" /\ payload' = disk
+  /\ pc = "reread" /\ pc' = "read" /\ payload' = disk
   /\ UNCHANGED <<order, disk, live, fresh>>
 
+\* The month is opened, then read again, before the append.
+Check ==
+  /\ pc = "read" /\ ~Rewrites /\ pc' = "checked" /\ payload' = disk
+  /\ UNCHANGED <<order, disk, live, fresh>>
+
+\* One trailing LF: every day in the file stays as it is.
+Append ==
+  /\ pc = "checked" /\ pc' = "written"
+  /\ order' = IF live THEN order ELSE "last"
+  /\ UNCHANGED <<disk, payload, live, fresh>>
+
+\* Before #83 the month read earlier replaced the whole file.
 Rename ==
-  /\ pc \in {"ready", "read"} /\ pc' = "written"
+  /\ pc = "read" /\ Rewrites /\ pc' = "written"
   /\ order' = IF live THEN order ELSE "last"
   /\ disk' = payload
   /\ UNCHANGED <<payload, live, fresh>>
@@ -71,6 +85,6 @@ Recreate ==
 
 Finish == pc = "end" /\ UNCHANGED vars
 Next == SaveFirst \/ ReadMonth \/ ReadMissing \/ ReadDenied \/ PluginSave \/ Exists
-        \/ ReadAgain \/ Rename \/ Create \/ ReopenEarly \/ Notify \/ SaveLast \/ Recreate \/ Finish
+        \/ ReadAgain \/ Check \/ Append \/ Rename \/ Create \/ ReopenEarly \/ Notify \/ SaveLast \/ Recreate \/ Finish
 Keep == (live => disk) /\ ((pc = "end" /\ order # "unreadable") => (live /\ fresh /\ disk))
 ====================================================================

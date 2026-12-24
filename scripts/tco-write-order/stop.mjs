@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readdirSync } from 'node:fs';
 import { isDeepStrictEqual as equal } from 'node:util';
 import { sandbox, log } from './sandbox.mjs';
 
@@ -7,27 +8,32 @@ const task = 'tc-task-proj-001';
 const other = 'tc-task-daily-001';
 const project = 'TaskChute/Projects/Project - Record.md';
 const timers = log + 'running-task.json';
+const receipts = log + '.tco-stop-';
 const comment = '実行コメント';
 const edit = '手で追記した行';
 const at = time => new Date(day + 'T' + time + ':00+09:00');
+const routes = ['normal', 'before', 'blocked', 'after', 'edit'];
+export const stopOrders = { current: [...routes, 'unconfirmed'], unfixed: routes, lost: ['after', 'edit'] };
+// Without the timer the copy leaves no receipt, as before #84.
+export const stopUnfixed = ['TaskExecutionService', 'timer,\n        taskPath: note.taskPath', 'taskPath: note.taskPath'];
 export const stopFault = ['TaskExecutionService', 'if (review.executionComment &&', 'if (false && review.executionComment &&'];
 
 // Only interpret the messages emitted by the pinned execution paths.
 function failureReport({ order, first, initial, partial }) {
   if (order === 'normal') return null;
-  const io = order === 'before';
+  const io = { before: 'cannot copy', unconfirmed: 'cannot confirm' }[order];
   const blocked = order === 'blocked';
   const conflict = timers + ' kept changing, so tco took no timer out of it: the timer may still be running.' +
     ' The run is in the execution log already, with any comment.';
   const missing = ' The project note does not have the comment, for it kept changing while tco was copying it there.';
-  const expected = io ? 'cannot copy' : conflict + (blocked ? missing : '');
+  const expected = io ?? conflict + (blocked ? missing : '');
   if (first.error !== expected || first.code !== (io ? 'io_error' : 'conflict') ||
       first.exit !== 1 || first.success !== false) return { ok: false, reason: 'unexpected failure report' };
   return {
     log: io ? 'unreported' : 'saved',
     timer: io ? 'unreported' : 'not removed',
     project: blocked ? 'not copied' : 'unreported',
-    ok: io || (partial.logs.length === 1 && partial.logs[0].instanceId === initial[0].instanceId &&
+    ok: Boolean(io) || (partial.logs.length === 1 && partial.logs[0].instanceId === initial[0].instanceId &&
       equal(partial.timers, initial) && (!blocked || partial.copies === 0)),
   };
 }
@@ -68,6 +74,10 @@ tags: [task]
         if (!blocked) throw Object.assign(Error('cannot copy'), { code: 'EACCES' });
         box.write(project, box.read(project) + ' ');
       }
+      if (key.startsWith(receipts) && order === 'unconfirmed') {
+        events.push('before-confirm');
+        throw Object.assign(Error('cannot confirm'), { code: 'EACCES' });
+      }
       if (key === timers && retry) {
         assert.deepEqual(box.json(timers), initial);
         box.write(timers, box.read(timers) + ' ');
@@ -88,7 +98,12 @@ tags: [task]
     const inbox = services.executionLogService.getDeltaPath(await services.configService.loadDeviceId(), day.slice(0, 7));
     const lines = box.read(inbox).trim().split('\n').map(line => JSON.parse(line));
     const note = box.read(project);
-    return { timers: box.json(timers), logs, lines, note, copies: note.split('✓ ' + comment).length - 1 };
+    const names = readdirSync(box.path(log)).filter(name => (log + name).startsWith(receipts));
+    assert(names.length < 2);
+    // After its first line, a receipt has spaces only while the copy is not confirmed.
+    const receipt = names.length === 0 ? 'none' :
+      box.read(log + names[0]).split('\n').slice(1).some(line => line.includes(' ')) ? 'pending' : 'done';
+    return { timers: box.json(timers), logs, lines, note, copies: note.split('✓ ' + comment).length - 1, receipt };
   }
   const first = await box.command('stop', task, options, at('09:30'), interrupt);
   const partial = await state();
@@ -97,13 +112,16 @@ tags: [task]
   if (retry) {
     assert.equal(first.exit, 1);
     assert.equal(first.success, false);
-    assert.equal(first.code, order === 'before' ? 'io_error' : 'conflict');
+    assert.equal(first.code, order === 'before' || order === 'unconfirmed' ? 'io_error' : 'conflict');
     if (blocked) {
       assert.equal(events.filter(e => e === 'before-copy').length, 10);
       assert.deepEqual(conflicts, Array(10).fill('conflict'));
       assert(events.lastIndexOf('before-copy') < events.indexOf('timer.comparing'));
     } else if (before) assert(events.includes('before-copy'));
-    else {
+    else if (order === 'unconfirmed') {
+      assert(events.indexOf('saved:' + project) > 0);
+      assert.equal(events.at(-1), 'before-confirm');
+    } else {
       assert(events.indexOf('saved:' + project) > 0);
       assert(events.indexOf('saved:' + project) < events.indexOf('timer.comparing'));
       assert.deepEqual(conflicts, Array(10).fill('conflict'));
@@ -133,7 +151,8 @@ export function stopChecks(row) {
       line.op === 'upsert' && matches(line.payload)) && new Set(state.lines.map(line => line.entryId)).size === count;
   const modelOk = final.logs.length === 1 && final.logs[0].instanceId === start.instanceId &&
     final.copies === 1 && !final.timers.some(t => t.instanceId === start.instanceId) &&
-    final.timers.some(t => equal(t, row.newTimer)) === retry && final.note.includes(edit) === (order === 'edit');
+    final.timers.some(t => equal(t, row.newTimer)) === retry && final.note.includes(edit) === (order === 'edit') &&
+    final.receipt === 'none';
   const detailsOk = (!retry || (report.ok && equal(initial, partial.timers))) &&
     logged(partial, 1) && partial.copies === (before ? 0 : 1) &&
     result.exit === 0 && result.success === true && result.instanceId === start.instanceId && result.executionComment === comment &&

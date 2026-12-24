@@ -79,7 +79,7 @@ Step == Next /\\ kept' = Keep'
 let exit = 0;
 for (const [name, spec] of Object.entries(specs)) {
   let normal;
-  for (const label of ['normal', 'fault', 'restore', 'current']) {
+  for (const label of ['normal', 'fault', 'restore', ...(spec.orders.unfixed ? ['unfixed'] : []), 'current']) {
     try {
       const dir = join(out, name + '-' + label);
       mkdirSync(dir);
@@ -101,11 +101,11 @@ for (const [name, spec] of Object.entries(specs)) {
       const ts = explore('ts');
       if (compare) assert.deepEqual(explore('tlc'), ts);
       const { graph, verdict } = ts;
-      assert.equal(graph.length, label === 'current' ? spec.count : spec.control);
+      assert.equal(graph.length, spec.counts[label === 'restore' ? 'normal' : label]);
       console.log(compare ? 'TLC=TLA-ts' : 'TLA-ts only', name, label, graph.length, verdict.status, verdict.path ?? '');
       if (label === 'normal') normal = ts;
       if (label === 'restore') assert.deepEqual(ts, normal);
-      if (label === 'fault') assert.equal(verdict.path, spec.fault);
+      if (spec.paths[label]) assert.equal(verdict.path, spec.paths[label]);
       else if (verdict.status === 'violation') {
         console.error('VIOLATION', name, label, JSON.stringify(verdict.trace));
         exit = Math.max(exit, 1);
@@ -113,7 +113,7 @@ for (const [name, spec] of Object.entries(specs)) {
       const verify = evidence => match(spec, label, graph, evidence, verdict);
       const routes = verify(rows);
       writeFileSync(join(dir, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
-      if (label === 'current') checkControls(spec.id, rows, verify);
+      if (['unfixed', 'current'].includes(label)) checkControls(spec.id, label, rows, verify);
       console.log('MATCH', name, label);
     } catch (error) {
       console.error('INCOMPLETE', name, label, error);

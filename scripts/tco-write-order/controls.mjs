@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { revisions } from './plugin.mjs';
-import { stopChecks } from './stop.mjs';
+import { monthOrders } from './month.mjs';
+import { stopChecks, stopOrders } from './stop.mjs';
 
-export function checkControls(id, rows, compare) {
+export function checkControls(id, label, rows, compare) {
   const failures = [];
   function reject(name, field, mutate) {
     const copy = structuredClone(rows);
@@ -19,6 +20,13 @@ export function checkControls(id, rows, compare) {
     }
   }
   const flip = row => { row.ok = !row.ok; };
+  // What the code without the fix really saved, filed as the current code's: a lost fix must not pass.
+  function rejectUnfixed(name) {
+    const old = name.replace(/[^/]+$/, 'unfixed/$&');
+    const row = rows.find(item => item.name === old);
+    assert(row, old);
+    reject(name, 'without the fix', current => Object.assign(current, structuredClone(row), { name }));
+  }
   function rejectReport(order, label, change) {
     reject('05/' + order, label, row => {
       row.first.error = change(row.first.error);
@@ -27,7 +35,10 @@ export function checkControls(id, rows, compare) {
       assert.equal(checks.detailsOk, false, label);
     });
   }
-  if (id === '01') {
+  if (label === 'unfixed') {
+    const lost = id === '01' ? revisions.map(sha => '01/' + sha + '/unfixed/between') : ['05/unfixed/after'];
+    for (const name of lost) reject(name, 'false pass', flip);
+  } else if (id === '01') {
     for (const sha of revisions) {
       const prefix = '01/' + sha + '/';
       for (const order of ['create', 'last']) {
@@ -36,22 +47,20 @@ export function checkControls(id, rows, compare) {
         }
         reject(prefix + order, 'missing save', row => { row.saved = []; });
       }
-      reject(prefix + 'between', 'false pass', flip);
+      for (const order of monthOrders.lost) rejectUnfixed(prefix + order);
       reject(prefix + 'first', 'false failure', flip);
     }
-  }
-  if (id === '05') {
+  } else if (id === '05') {
     for (const order of ['before', 'blocked', 'after']) {
       rejectReport(order, 'false report', () =>
         'The timer is stopped. No execution log was saved. The project note does not have the comment.');
     }
     rejectReport('blocked', 'missing log', text => text.replace(' The run is in the execution log already, with any comment.', ''));
     rejectReport('blocked', 'missing timer', text => text.slice(text.indexOf('The run is')));
-    reject('05/after', 'false pass', flip);
+    for (const order of stopOrders.lost) rejectUnfixed('05/' + order);
     reject('05/blocked', 'false failure', flip);
-  }
-  if (id === '06') reject('06/refuse', 'false failure', flip);
+  } else reject('06/refuse', 'false failure', flip);
   compare(rows);
   assert.deepEqual(failures, [], 'Accepted invalid evidence');
-  console.log('RESTORED', id);
+  console.log('RESTORED', id, label);
 }
