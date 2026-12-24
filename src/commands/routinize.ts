@@ -1,8 +1,9 @@
 import type { ServiceContainer } from '../cli.js';
 import type { RoutineType } from '../types/index.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
+import { RoutineService } from '../services/RoutineService.js';
 import { formatOutput } from '../utils/output.js';
-import { parseDate, formatDate } from '../utils/date.js';
+import { parseDate, formatDate, frontmatterDate } from '../utils/date.js';
 import { parseStrictInteger } from '../utils/number.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
 
@@ -43,6 +44,67 @@ function parseMonthdays(value: string): Array<number | 'last'> {
     const trimmed = s.trim();
     return trimmed === 'last' ? 'last' : parseStrictInteger(trimmed);
   });
+}
+
+interface RoutinizeWarning {
+  code: 'planned-day-not-due' | 'routine-without-start';
+  path: string;
+  message: string;
+}
+
+/**
+ * The updates to routine_start, routine_end and target_date. target_date always goes, as when the plugin saves a
+ * routine: left in, it lists the routine on that day whatever its rule says. A task that becomes a routine starts on
+ * that day instead, which is the start date the plugin's board settings fill in.
+ */
+function dateUpdates(frontmatter: Record<string, unknown>, options: RoutinizeOptions): Record<string, unknown> {
+  const updates: Record<string, unknown> = { target_date: undefined };
+  if (options.start) updates.routine_start = options.start;
+  if (options.end) updates.routine_end = options.end;
+  // In a routine, target_date is where one run was moved: starting there would drop the runs before it.
+  if (frontmatter.isRoutine === true) return updates;
+
+  // Taking a task out of its routine leaves the old start and an end on that day in the note.
+  if (!options.end) updates.routine_end = undefined;
+  const planned = frontmatterDate(frontmatter.target_date);
+  const oldStart = frontmatterDate(frontmatter.routine_start);
+  if (options.start || !planned || (oldStart && oldStart >= planned)) return updates;
+  if (options.end && options.end < planned) {
+    throw new TcoError(
+      'invalid_argument',
+      `The task is planned for ${planned}, after the end date ${options.end}, so the routine would never come up. Nothing was written. ` +
+      `Run it again with --end ${planned} or later, or add --start ${options.end} or earlier.`,
+    );
+  }
+  updates.routine_start = planned;
+  return updates;
+}
+
+/** What taking target_date off the note `before` changes on the lists that the new rule in `after` does not say. */
+function plannedDayWarnings(path: string, before: Record<string, unknown>, after: Record<string, unknown>): RoutinizeWarning[] {
+  const planned = frontmatterDate(before.target_date);
+  if (!planned) return [];
+  const warnings: RoutinizeWarning[] = [];
+  const oldRule = RoutineService.parseFrontmatter(before);
+  const newRule = RoutineService.parseFrontmatter(after);
+  // A target_date equal to routine_start is no move: the rule alone decided that day.
+  const wasListed = !oldRule?.enabled || planned !== oldRule.start || RoutineService.isDue(planned, oldRule);
+  if (wasListed && !RoutineService.isDue(planned, newRule)) {
+    warnings.push({
+      code: 'planned-day-not-due',
+      path,
+      message: `The task was planned for (or moved to) ${planned}, which is not a day of the new routine, so it no longer comes up there as a task to do.`,
+    });
+  }
+  if (!newRule?.start) {
+    warnings.push({
+      code: 'routine-without-start',
+      path,
+      message: `The routine has no start date, so it also comes up on the days of its rule before ${planned}. ` +
+        'To give it one, run the same command again with --start <YYYY-MM-DD>.',
+    });
+  }
+  return warnings;
 }
 
 export async function routinizeCommand(
@@ -198,12 +260,8 @@ export async function routinizeCommand(
         break;
     }
 
-    // Set start/end dates if provided
-    if (options.start) {
-      updates.routine_start = options.start;
-      updates.target_date = undefined;
-    }
-    if (options.end) updates.routine_end = options.end;
+    Object.assign(updates, dateUpdates(task.frontmatter, options));
+    const warnings = plannedDayWarnings(task.filePath, task.frontmatter, { ...task.frontmatter, ...updates });
 
     await services.frontmatterService.updateFrontmatter(task.filePath, updates, task.read);
 
@@ -215,10 +273,12 @@ export async function routinizeCommand(
         routineType,
         interval: options.interval,
         filePath: task.filePath,
+        ...(warnings.length > 0 ? { warnings } : {}),
       }, true));
     } else {
       console.log(`Routinized task ${resolvedTaskId} as ${routineType} (interval: ${options.interval})`);
       console.log(`  File: ${task.filePath}`);
+      for (const warning of warnings) console.log(`Warning: ${warning.message}`);
     }
   } catch (err) {
     failCommand(err, { json: options.json });
