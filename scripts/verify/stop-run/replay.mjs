@@ -103,6 +103,13 @@ async function replay(test) {
     visible.splice(0);
   }
   if (test === 'otherRun') replace();
+  if (test === 'replayed') {
+    // The row of A was played again while the AI of A is stopping.
+    manager.getRun('A').status = 'stopping';
+    a.startTime = time('B');
+    saved.set('iA', record(a));
+    persistedB = true;
+  }
   manager.requestStopForTask = (...args) => {
     reservations.push(args[0]);
     return AiTaskManager.prototype.requestStopForTask.apply(manager, args);
@@ -112,15 +119,16 @@ async function replay(test) {
     return AiTaskManager.prototype.stopRun.call(manager, id);
   };
   const getViewDate = () => new Date(0);
-  const execution = Object.create(TaskExecutionService.prototype);
+  const executionHost = {};
+  const execution = new TaskExecutionService(executionHost);
   const view = Object.assign(Object.create(TaskChuteView.prototype), {
-    plugin, taskInstances: visible, taskExecutionService: execution, runningTasksService: new RunningTasksService(plugin),
+    app: plugin.app, plugin, taskInstances: visible, taskExecutionService: execution, runningTasksService: new RunningTasksService(plugin),
     invalidateAiStartAttempt: noop, getViewDate, getCurrentDateString: () => day,
     aiTaskObsidianLinkCoordinator: { handleSourceStopped: noop }, aiTaskLinkSync: { partnerOf: noop, afterStopped: noop },
-    reloadTasksAndRestore: noop,
+    reloadTasksAndRestore: noop, taskReloadCoordinator: { reloadTasksAndRestore: noop },
   });
-  execution.host = {
-    plugin, getViewDate, getCurrentInstance: noop, getInstanceDisplayTitle: () => task.name,
+  Object.assign(executionHost, {
+    app: plugin.app, plugin, getViewDate, getCurrentDateString: () => day, getCurrentInstance: noop, getInstanceDisplayTitle: () => task.name,
     calculateCrossDayDuration: () => 60000, sortTaskInstancesByTimeOrder: noop, renderTaskList: noop,
     saveTaskOrders: noop, tv: noop,
     saveRunningTasksState: (...args) => view.saveRunningTasksState(...args),
@@ -131,7 +139,7 @@ async function replay(test) {
       observe();
       if (inst.instanceId === 'iA' && ['absent', 'hidden', 'visible'].includes(test)) replace();
     } },
-  };
+  });
   const host = createAiRequestHost(plugin, {
     getViews: () => [view],
     createBackgroundView: async () => {
@@ -183,6 +191,7 @@ async function replay(test) {
     if (!e.details?.reason) throw e;
     code = e.code;
     if (e.details.reason === 'run_replaced') {
+      // bbdc6263 did not know the refusal of the plugin; main does since #86.
       const legacyMapping = mode === 'old-sender' && calls.length === 2;
       assert.equal(code, legacyMapping ? 'internal_error' : 'conflict');
     }
@@ -195,7 +204,8 @@ async function replay(test) {
   return observed;
 }
 const inputs = ['normal', 'otherRun', 'blind', 'absent', 'lost', 'replace', 'timerOnly', 'noTimerB',
-  'hidden', 'visible', 'sameRow', 'background', 'ended', 'turn', 'settled'];
+  'hidden', 'visible', 'sameRow', 'background', 'ended', 'turn', 'settled', 'replayed'];
+const endsWhileLogged = ['absent', 'hidden', 'visible'];
 for (const name of inputs) {
   const r = await replay(name);
   const single = ['normal', 'background'].includes(name);
@@ -208,46 +218,52 @@ for (const name of inputs) {
   }
   assert.equal(r.calls.length, name === 'otherRun' ? 1 : 2);
   if (name === 'otherRun') assert.equal(r.result, 'run_replaced');
-  if (mode === 'legacy') {
+  if (mode === 'legacy' || mode === 'legacy-main') {
     if (name === 'blind' || name === 'absent') {
       assert.deepEqual(r.stopped, ['B']);
       assert.deepEqual(r.reply, [['A'], ['iA']]);
       assert.equal(r.result, 'ok');
     }
     if (name === 'lost') assert.deepEqual(r.writes, [['iB'], []]);
+    if (name === 'replayed') assert.deepEqual([r.logs, r.left, r.result], [['iB'], [], 'ok']);
     continue;
   }
-  if (mode === 'old-sender' && name !== 'otherRun') {
+  if (mode === 'legacy-main-public') continue;
+  if (mode.startsWith('old-sender') && name !== 'otherRun') {
     assert.deepEqual(r.calls[1], { op: 'stop-timer', taskId: task.taskId, runId: 'A' });
   } else if (name !== 'otherRun') {
     assert.deepEqual(r.calls[1], {
-      op: 'stop-run-timer', taskId: task.taskId, runId: 'A', instanceId: 'iA', timerStartedAt: time('A').toISOString(),
+      op: 'stop-run-timer', taskId: task.taskId, runId: 'A', instanceId: 'iA',
+      timerStartedAt: time(name === 'replayed' ? 'B' : 'A').toISOString(),
     });
   }
   assert.deepEqual(r.reservations, []);
   assert.deepEqual(r.requested, r.stopped);
-  if (mode === 'unsupported') {
+  if (mode.startsWith('unsupported')) {
     assert.equal(r.result, name === 'otherRun' ? 'run_replaced' : 'unknown_op');
     assert.deepEqual([r.logs, r.stopped, r.writes], [[], [], []]);
     continue;
   }
-  assert.ok(['old-sender', 'fixed'].includes(mode));
-  assert.equal(r.switched, !single && name !== 'ended');
+  assert.ok(['old-sender', 'old-sender-main', 'fixed'].includes(mode));
+  assert.equal(r.switched, !single && !['ended', 'replayed'].includes(name));
   assert.deepEqual(r.stopped, single ? ['A'] : []);
   if (single) {
     assert.equal(r.result, 'ok');
     assert.deepEqual(r.logs, ['iA']);
     assert.deepEqual(r.reply, [['A'], ['iA']]);
     assert.deepEqual(r.left, []);
-  } else if (name === 'ended') {
-    assert.equal(r.result, 'run_replaced');
-    assert.deepEqual(r.logs, []);
-    assert.deepEqual(r.left, [['iA', time('A').toISOString()]]);
+  } else if (endsWhileLogged.includes(name)) {
+    // The timer of A was stopped before its AI ended by itself, and B goes on.
+    assert.equal(r.result, 'ok');
+    assert.deepEqual(r.logs, ['iA']);
+    assert.deepEqual(r.reply, [['A'], ['iA']]);
   } else {
     assert.equal(r.result, 'run_replaced');
-    assert.deepEqual(r.logs, ['absent', 'hidden', 'visible'].includes(name) ? ['iA'] : []);
+    assert.deepEqual([r.logs, r.writes], [[], []]);
+    if (name === 'ended') assert.deepEqual(r.left, [['iA', time('A').toISOString()]]);
+    if (name !== 'otherRun') assert.deepEqual(r.reply, [[], undefined]);
   }
   if (r.trace.at(-1).persistedB) {
-    assert.ok(r.left.some(([id, start]) => id === (name === 'sameRow' ? 'iA' : 'iB') && start === time('B').toISOString()));
+    assert.ok(r.left.some(([id, start]) => id === (['sameRow', 'replayed'].includes(name) ? 'iA' : 'iB') && start === time('B').toISOString()));
   }
 }

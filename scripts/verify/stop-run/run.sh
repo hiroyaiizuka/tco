@@ -13,8 +13,10 @@ results="$root/artifacts/stop-run"
 mkdir -p "$results"
 control=84a3fadb6091b5f9645afe125192ffbd1c6fc1f3
 base=bbdc6263e3dcbe7aca9fa87652f2a19018301b12
-old=0edb7751a54a7ed994716b9c9e2fc229692d8968
-fixed=a721ec09fc79779e1e7464e5d16eb10521f21142
+main=5cc385bc178f2dc78f5d453dbf0428198d8643f3
+old=0edb7751a54a7ed994716b9c9e2fc229692d8968 # TaskChute 3.1.10
+public=264d1fef8c00cc48c8ae1e950265eecf2fbfba13 # TaskChute 3.1.12
+fixed=a4371841d8267c8748dc9ffbde9dfa8933e7efa7 # TaskChute PR #494, for 3.2.0
 
 checkout() {
   git init -q "$1"
@@ -25,15 +27,21 @@ checkout() {
 checkout "$workdir/control" tco "$control"
 git -C "$workdir/control" fetch -q --no-tags --depth=1 https://github.com/hiroyaiizuka/tco.git "$base"
 git -C "$workdir/control" diff --exit-code "$base" "$control" -- src/
+checkout "$workdir/main" tco "$main"
 checkout "$workdir/old" taskchute-for-obsidian "$old"
+checkout "$workdir/public" taskchute-for-obsidian "$public"
 checkout "$workdir/plugin" taskchute-for-obsidian "$fixed"
 
 replay() {
   nice -n 15 node "$proof/replay.mjs" "$1" "$2" "$3" | tee "$results/$3.log"
 }
 replay "$workdir/control" "$workdir/old" legacy
+replay "$workdir/main" "$workdir/old" legacy-main
+replay "$workdir/main" "$workdir/public" legacy-main-public
 replay "$root" "$workdir/old" unsupported
+replay "$root" "$workdir/public" unsupported-public
 replay "$workdir/control" "$workdir/plugin" old-sender
+replay "$workdir/main" "$workdir/plugin" old-sender-main
 replay "$root" "$workdir/plugin" fixed
 
 cd "$workdir/control"

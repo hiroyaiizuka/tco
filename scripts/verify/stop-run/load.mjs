@@ -19,8 +19,9 @@ export function loadStop(root, plugin) {
     'ai-task/services/aiRunTurns', 'ai-task/services/taskRunOwner', 'core/views/TaskChuteView',
     'core/services/TaskExecutionService', 'core/services/RunningTasksService',
   ].map(file => 'src/features/' + file));
-  for (const file of ['src/utils/vaultFiles', 'src/services/TaskIdManager', 'src/features/ai-task/types',
-    'src/features/ai-task/services/AiTaskFrontmatterReader', 'src/features/ai-task/uri/stopRunTimer']) selected.add(file);
+  for (const file of ['src/utils/vaultFiles', 'src/utils/date', 'src/services/TaskIdManager', 'src/features/ai-task/types',
+    'src/features/ai-task/services/AiTaskFrontmatterReader', 'src/app/taskchute/inBackgroundView',
+    'src/features/estimate/estimateMinutes']) selected.add(file);
   function load(file) {
     if (modules.has(file)) return modules.get(file);
     if (plugin && !selected.has(file)) return host;

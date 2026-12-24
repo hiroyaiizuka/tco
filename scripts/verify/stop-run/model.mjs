@@ -56,4 +56,5 @@ for (const [test, property] of [['timerOnly', 'ProtectTimer'], ['noTimerB', 'Pro
 }
 const fixed = rows('fixed');
 assert.deepEqual(fixed.map(row => row.test), control.map(row => row.test));
-check('verified', fixed);
+// In #80 A at work owns iA, so a later timer on the row of a stopping A has no state there: replay.mjs asserts it.
+check('verified', fixed.filter(row => row.test !== 'replayed'));
