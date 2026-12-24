@@ -161,16 +161,76 @@ describe('a deletion on the place of a note (LEV-711)', () => {
   });
 
   describe('deleting the note now at the place of another task\'s run', () => {
-    it('leaves that run on both lists', async () => {
+    const ROUTINE = ['isRoutine: true', 'routine_type: "daily"', 'routine_interval: 1', 'routine_start: "2026-01-01"'];
+    const rowsOf = async (taskId: string) => ({
+      listed: (await listed()).filter(row => row.endsWith(taskId)), board: (await board()).filter(row => row.endsWith(taskId)),
+    });
+    // Renamed with the board closed, the run keeps its path; with it open, the plugin writes the new one and leaves the id (renameTaskPath).
+    const ranThere = async (more: string[] = [], over: Partial<Run> = {}) => {
       await box.write(ELSEWHERE, note(A));
-      await box.write(PLACE, note(B));
-      await writeRuns(run(A));
+      await box.write(PLACE, note(B, DAY, more));
+      await writeRuns(run(A, over));
+    };
+
+    it('leaves that run on both lists, and restore brings back that note alone', async () => {
+      await ranThere();
+      const [before, log] = [await rowsOf(A), await box.readText(SNAPSHOT)];
+      expect(before).toEqual({ listed: [`done ${A}`], board: [`done ${A}`] });
+
+      expect((await box.delete(B, DAY)).body.success).toBe(true);
+      expect(await rowsOf(B)).toEqual({ listed: [], board: [] });
+      expect(await rowsOf(A)).toEqual(before);
+
+      expect((await box.restore(B, NOW, DAY)).body).toMatchObject({ success: true, restored: { deletedInstances: 1 } });
+      // The board has no row for a note where another task's run is shown.
+      expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [] });
+      expect(await rowsOf(A)).toEqual(before);
+      expect(await box.readText(SNAPSHOT)).toBe(log);
+    });
+
+    it('refuses while the board shows both under the one id, and --permanent, as it says, takes the note alone', async () => {
+      await ranThere([], { taskPath: ELSEWHERE });
+      const [before, log, files] = [await rowsOf(A), await box.readText(SNAPSHOT), await box.files()];
+      expect(before).toEqual({ listed: [`done ${A}`], board: [`done ${A}`] });
+      expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [`idle ${B}`] });
+
+      const answer = await box.delete(B, DAY);
+
+      expect(answer).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+      expect(answer.body.error).toContain(`"tco delete ${B} --date ${DAY} --permanent"`);
+      expect(answer.body.error).toContain('trash');
+      expect(await box.files()).toEqual(files);
+
+      expect((await box.delete(B, DAY, true)).body.success).toBe(true);
+      expect(await rowsOf(B)).toEqual({ listed: [], board: [] });
+      expect(await rowsOf(A)).toEqual(before);
+      expect(await box.readText(SNAPSHOT)).toBe(log);
+      expect(box.exists(PLACE)).toBe(false);
+      expect(box.exists(ELSEWHERE)).toBe(true);
+    });
+
+    it('takes a routine off by its place, and leaves that run on both lists', async () => {
+      await ranThere(ROUTINE, { taskPath: ELSEWHERE });
+      const before = await rowsOf(A);
 
       expect((await box.delete(B, DAY)).body.success).toBe(true);
 
-      expect(await listed()).toContain(`done ${A}`);
-      expect(await board()).toContain(`done ${A}`);
-      expect((await bothLists()).filter(row => row.endsWith(B))).toEqual([]);
+      expect(await rowsOf(B)).toEqual({ listed: [], board: [] });
+      expect(await rowsOf(A)).toEqual(before);
+    });
+
+    it.each<[string, Partial<Run>, string]>([
+      ['with no path either', { taskPath: '' }, 'ambiguous'],
+      ['at a path no note is at', { taskPath: 'TaskChute/Task/gone.md', taskTitle: '週報' }, 'conflict'],
+    ])('refuses a run with the id and no taskId, %s, that may be of either task', async (_name, over, code) => {
+      await box.write(ELSEWHERE, note(A, DAY, [`title: ${over.taskTitle ?? NAME}`]));
+      await box.write(PLACE, note(B, DAY, [`title: ${over.taskTitle ?? NAME}`]));
+      await writeRuns(run(undefined, over));
+      const files = await box.files();
+
+      expect(await box.delete(B, DAY)).toMatchObject({ exitCode: 1, body: { success: false, code } });
+
+      expect(await box.files()).toEqual(files);
     });
 
     it.each(['restore', 'move'])('and %s of that note leaves a run deleted before deleted, also once the plugin merged the marks', async back => {
