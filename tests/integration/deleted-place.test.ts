@@ -355,6 +355,23 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     expect(await routineRows()).toEqual(before);
   });
 
+  // A gap that is left (docs/architecture.md): tco move leaves the note's name, and lifts the hide of a path for a routine alone.
+  it('a note moved to the place of a deleted routine, renamed since, is on tco\'s list alone, restored or not, and the routine\'s rows are as they were', async () => {
+    await box.write(PLACE, note(A, DAY, ROUTINE));
+    await box.delete(A, DAY);
+    await rename(box.path(PLACE), box.path(ELSEWHERE));
+    await box.write(PLACE, note(B, NEXT));
+    const rowsOf = async (taskId: string) => ({ listed: (await listed()).filter(row => row.endsWith(taskId)), board: (await board()).filter(row => row.endsWith(taskId)) });
+    const before = await rowsOf(A);
+
+    expect((await box.move(B, NEXT, DAY, NOW)).body.success).toBe(true);
+    expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [] });
+
+    expect((await box.restore(B, NOW, DAY)).body.success).toBe(true);
+    expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [] });
+    expect(await rowsOf(A)).toEqual(before);
+  });
+
   describe('tco ai schedule and the scheduledAiTasks of tco today', () => {
     const AI = ['scheduled_time: "15:00"', 'ai_task: true', 'ai_task_host: claude'];
     const scheduled = async (): Promise<unknown[]> => ((await box.today(NOW)).body.scheduledAiTasks as Array<{ taskId: string; state: string }>)
