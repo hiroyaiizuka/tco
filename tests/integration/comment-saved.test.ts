@@ -91,13 +91,16 @@ describe('what tco says once a comment is saved (LEV-560)', () => {
       ['the project note cannot be written', PROJECT],
       ['the timers cannot be written', RUNNING],
     ])('%s, tried again past midnight with another run of the task going', async (_what, target) => {
+      // Without --instance, tco stop takes the timer with the id a first run gets: here, the other run.
+      const [first] = await timers();
+      await box.writeJson(RUNNING, [{ ...first, instanceId: 'this-run' }]);
       const allow = deny('writeFileIfUnchanged', target);
       const failed = await stop(REVIEW, '23:50:00');
       allow();
       expect(failed).toEqual(failure(target));
       expect(failed.body.error).toContain('the same --comment, --focus and --energy');
       expect(await timers()).toHaveLength(1);
-      const other = { ...(await timers())[0], instanceId: 'another-run', startTime: at(DAY, '23:55:00').toISOString() };
+      const other = { ...first, startTime: at(DAY, '23:55:00').toISOString() };
       await box.writeJson(RUNNING, [...await timers(), other]);
 
       const { date, instance } = command(failed.body.error);
