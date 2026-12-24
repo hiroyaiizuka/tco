@@ -207,7 +207,7 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
     expect(await rows('tc-task-nfd-1')).toEqual([]);
   });
 
-  describe('another task made at the place of a deleted one', () => {
+  describe('another task made under the name of a deleted one', () => {
     const NAME = '議事録を書く';
     const PLACE = `TaskChute/Task/${NAME}.md`;
     const BASE_THERE = `${PLACE}_${DAY}_base`;
@@ -226,18 +226,22 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       const old = await add();
       await box.delete(old, DAY);
       await free();
+      const marks = await markedIds();
+      expect(marks).toEqual([`${old}::${DAY}`, BASE_THERE]);
 
       const taskId = await add();
 
+      // It takes the next name, for the mark stays on the place (LEV-742).
+      const row = `${PLACE.replace('.md', ' (1).md')}_${DAY}_base`;
       expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
-      expect(await markedIds()).toEqual([`${old}::${DAY}`]);
+      expect(await markedIds()).toEqual(marks);
       expect(await rows(old)).toEqual([]);
       await box.delete(taskId, DAY);
       expect(await rows(taskId)).toEqual([]);
-      expect(await markedIds()).toContain(BASE_THERE);
+      expect(await markedIds()).toEqual([...marks, `${taskId}::${DAY}`, row]);
       await box.restore(taskId, NOW, DAY);
       expect(await rows(taskId)).toEqual([`idle ${taskId}::${DAY}`]);
-      expect(await markedIds()).toEqual([`${old}::${DAY}`]);
+      expect(await markedIds()).toEqual(marks);
     });
 
     it('made in Obsidian, which leaves the mark, it is on tco\'s list', async () => {
@@ -249,7 +253,7 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       expect((await box.start('tc-task-other-9', NOW, DAY)).body.success).toBe(true);
     });
 
-    it('leaves the mark on a run logged with that id, which Obsidian would show again in place of the new row', async () => {
+    it('leaves the mark on a run logged with that id, which Obsidian would show again', async () => {
       const old = await add();
       await writeRuns(run(BASE_THERE, '09', { taskTitle: NAME, taskPath: PLACE, taskId: old }));
       await box.delete(old, DAY);

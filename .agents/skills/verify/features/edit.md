@@ -45,8 +45,13 @@ tco delete {id} --permanent --date 2027-03-11
   gone TaskChute/Task/資料.md
   file .trash/資料.md 見直し
   file TaskChute/Log/2027-03-state.json "deletionType": "permanent"
+tco add 資料 --date 2027-03-11
+  json filePath TaskChute/Task/資料 (1).md
+  file TaskChute/Task/資料*(1).md 2027-03-11
+tco list 2027-03-11
+  text 資料 (1)
 ```
 
 ## Gotchas
 
-`delete` は既定でその日から外すだけで、ノートは残る。消した印は行ごとに書くので、1回の `delete` で `deletedInstances` に2件以上入る。`--permanent` の時だけノートが Vault の `.trash/` へ移り、`restore` では戻らない。名前を直しても（`--title`）ファイル名は変わらず、予定日の無いタスクの出る日も変わらない。`restore` は消した印を残したまま、戻した時刻を足す。複製はノートを増やさず、その日の状態のファイルに1件足す。
+`delete` は既定でその日から外すだけで、ノートは残る。消した印は行ごとに書くので、1回の `delete` で `deletedInstances` に2件以上入る。`--permanent` の時だけノートが Vault の `.trash/` へ移り、`restore` では戻らない。名前を直しても（`--title`）ファイル名は変わらず、予定日の無いタスクの出る日も変わらない。`restore` は消した印を残したまま、戻した時刻を足す。消した日に同じ名前で `add` すると、消した印がその場所の行を隠すので、`資料 (1).md` に作る。複製はノートを増やさず、その日の状態のファイルに1件足す。
