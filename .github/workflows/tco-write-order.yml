@@ -2,27 +2,24 @@ name: TCO write order
 on:
   workflow_dispatch:
   push:
-    branches: [hiroyaiizuka/home172-tco-impl]
+    branches: [main]
     paths:
       - '.github/workflows/tco-write-order.yml'
       - '.agents/skills/tco-write-order/**'
       - 'scripts/tco-write-order/**'
+      - 'src/**'
+      - 'tests/fixtures/vault/**'
+      - 'package.json'
+      - 'package-lock.json'
   pull_request:
     paths:
       - '.github/workflows/tco-write-order.yml'
       - '.agents/skills/tco-write-order/**'
       - 'scripts/tco-write-order/**'
-      - 'src/commands/stop.ts'
-      - 'src/commands/move.ts'
-      - 'src/services/DayStateService.ts'
-      - 'src/services/VaultService.ts'
-      - 'src/services/TaskExecutionService.ts'
-      - 'src/services/RunningTaskService.ts'
-      - 'src/services/ExecutionLogService.ts'
-      - 'src/services/ProjectNoteSyncService.ts'
-      - 'src/services/stopCommentReceipt.ts'
-      - 'src/services/TaskMutationService.ts'
-      - 'src/utils/undoDaySave.ts'
+      - 'src/**'
+      - 'tests/fixtures/vault/**'
+      - 'package.json'
+      - 'package-lock.json'
 
 permissions:
   contents: read

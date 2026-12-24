@@ -14,7 +14,7 @@ async function check(name, run, broken = false) {
     const row = await run();
     console.log(JSON.stringify({ head, name, ...row }));
     assert.equal(typeof row.ok, 'boolean');
-    if (broken) assert(!row.ok, 'undetected fault');
+    if (broken) assert.equal(row.modelOk, false, 'undetected fault');
     else if (!row.ok) {
       console.error('VIOLATION', name);
       failed = Math.max(failed, 1);
@@ -59,4 +59,5 @@ for (const order of ['normal', 'undo', 'refuse']) {
 }
 await check('06/fault', () => moveCase(product(moveFault), 'undo'), true);
 await check('06/restore', () => moveCase(tco, 'undo'));
-process.exitCode = failed;
+// Node exits with 1 when it crashes, so a violation leaves here as 3 and run.sh turns it into 1.
+process.exitCode = failed === 1 ? 3 : failed;

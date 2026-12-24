@@ -121,4 +121,4 @@ for (const [name, spec] of Object.entries(specs)) {
     }
   }
 }
-process.exitCode = exit;
+process.exitCode = exit === 1 ? 3 : exit;

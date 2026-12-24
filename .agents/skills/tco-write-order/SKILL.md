@@ -16,11 +16,11 @@ bash scripts/tco-write-order/run.sh "$HOME/orca/taskchute-for-obsidian" preview 
 ```
 
 - `preview` は実処理と TLA-ts。実処理だけなら第1引数まで指定する。出力先は既存フォルダーに限る。
-- Actions の **TCO write order** は毎回 `compare` で TLC とも照合する。専用枝への push と対象パスの PR が入口。失敗時も artifact `tco-write-order` を開く。
-- `order.*/replay.jsonl` の各行は HEAD、経路名、待ち位置、実際の保存値と再読値。01 の経路名に TaskChute の SHA を含む。`replay.err` と `models.log` で違反と未到達を区別する。今のコードの製品違反は exit 1、取得失敗・不一致・未到達は失敗（照合器の INCOMPLETE は exit 2）。準備失敗や結果欠損も合格にしない。
+- Actions の **TCO write order** は `compare` で TLC とも照合する。走るのは、対象パス（`src/**`、`tests/fixtures/vault/**`、`package.json`・`package-lock.json`、この検査の資産と workflow）を変えた PR と main への push、手動の起動。失敗時も artifact `tco-write-order` を開く。
+- `order.*/replay.jsonl` の各行は HEAD、経路名、待ち位置、実際の保存値と再読値。01 の経路名に TaskChute の SHA を含む。`replay.err` と `models.log` で違反と未到達を区別する。`run.sh` の終了値は、違反なしが0、今のコードの製品違反だけなら1、それ以外（取得・導入の失敗、例外、不一致、未到達、結果の欠損）は2で、最後に `INCOMPLETE exit 2` と出す。違反と未到達が両方あれば2。workflow の `npm ci` は別の step なので、その失敗は step の名前で見分ける。
 - モデルごとに normal → fault → restore → unfixed → current を読む（unfixed は 01・05 だけ）。fault と unfixed だけが意図的な違反。実コードは一時コピーの1か所だけを変え、元のバンドルで同じ操作を再実行する。
 - current は今の実装。全経路で違反0件でなければ失敗する。
-- unfixed は直しを外した対照。01 は #83、05 は #84 の直しだけを外し、直す前と同じ全経路を毎回走らせる。直しの対象の経路（01 の between・reopen、05 の after・edit）で違反が出ること、ほかの経路では出ないこと、モデルの反例が固定した最短の操作順と一致することを求める。違反が出なければ検査の故障として失敗する。
+- unfixed は直しを外した対照。01 は #83、05 は #84 の直しだけを外し、直す前と同じ全経路を、検査のたびに走らせる。直しの対象の経路（01 の between・reopen、05 の after・edit）で違反が出ること、ほかの経路では出ないこと、モデルの反例が固定した最短の操作順と一致することを求める。fault と unfixed の検出は `modelOk` が false かどうかだけで数え、別の理由の不一致（`detailsOk` だけが false）や違反なしは検査の故障として失敗する。
 - `*-graph` は不変条件で打ち切らず全状態を採り、`*-keep` は Keep を検査する。同じ入力を両エンジンに渡し、全変数の状態集合、判定、反例の操作と各状態を比較する。各結果は pstack の `/statechart` でも読み、最短の順を実装の記録で確かめる。TLC と重い比較は Actions 限定。
 - 全状態の列挙時だけ `Tagged.tla` が対象モデルを読み込み、各状態の Keep を `kept` に記録する。元の変数で重複がないことも確認する。`*-current/routes.json` で経路・版ごとに各観測点の `kept` と実測の判定 `modelOk` を照合する。実処理固有の条件は `detailsOk` に分け、両方が真なら `ok`。1行でも保存値、判定、モデルが食い違えば INCOMPLETE とする。
 - `controls.mjs` は実測のコピーだけを改変する。虚偽の停止報告、通知時点の混同、追記欠落、合否の反転に加え、unfixed の実測を current の記録として渡した場合もそれぞれ対象経路で REJECTED となり、原記録に戻して RESTORED が5件（01・05 の unfixed と current、06 の current）出ることを確認する。
@@ -58,7 +58,7 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 - `receipt` は Vault に残った印のファイルを読んだ値。初回の失敗直後は before・blocked が none、unconfirmed が pending、after・edit が done で、再試行後は全経路で none。
 - 初回の `first.error` を対象版の文面と照合し、報告内容を `report`、実際の保存を `partial` に残す。before の「cannot copy」は保存範囲を報告していない。unconfirmed の「cannot confirm」も同じ。blocked はログ保存済み・計測未削除・転記なし、after と edit はログ保存済み・計測未削除を報告する。`unreported` は未報告を表す。文面変更時は推測せず、表示と保存の対応を再確認する。
 - unfixed の反例は転記成功 → タイマー競合 → 他の計測開始 → 再試行（#84 で直した不具合）。印を残さないため、inbox の2行が同じ instanceId に集約されても、ノートに同じ文が2件残る。ExecutionLogService.loadExecutionsForDate で読み直す。fault は転記を飛ばす。
-- 範囲外：AI 停止、別端末での集約、確定失敗の後の手編集（競合で止まる）、強制終了、別の計測の同文、印の消失。印の区別は `tests/integration/stop-project-retry.test.ts` が持つ。
+- 範囲外：AI 停止、別端末での集約、確定失敗の後の手編集（競合で止まる）、強制終了、別の計測の同文、印の消失。印の区別は `tests/integration/stop-project-retry.test.ts` が持つ。印を pending で用意した後、ノートを置き換える前にノートが変わり、印を片付けて転記をやり直す経路も、モデルと再生に無い。
 
 ### 06 月またぎの移動
 
