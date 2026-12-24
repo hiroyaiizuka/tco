@@ -123,8 +123,8 @@ tco move tc-task-xxx --date tomorrow --json
 
 - 次の `did not stop its timer` の時のほかは、原因が直った後も打ち直しません。`tco comment` は 2 件になり、`tco review` はノートを直しません。
 - **`tco stop` の `error` に `did not stop its timer` とある時は、タイマーが動いたままです。** 原因を本人に直してもらってから、`error` に出た `tco stop …` を、前と同じ `--comment`・`--focus`・`--energy` を付けて打ちます。付けないと、記録から消えることがあります。終わりの時刻は、打ち直した時になります。打ち直しがノートにも書き写すので、先に手で足しません（2 件になります）。
-- **`tco stop --comment` は、`note_changed` の時と、`error` に `its timer is stopped` とある時は、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。残っているのは、プロジェクトのノートにコメントを手で足すことだけです。
-- プロジェクトのノートに書き写しが無いこと（`tco review` なら、前のコメントが残っているかもしれないこと）を、本人に伝えます。コメントは、`tco comment` は `error` に出る `tco list <日付> --json`、`tco review` は `tco log <日付> --json` で見られます。`tco stop` は、付けたコメントをそのまま伝えます。
+- **`tco stop --comment` は、`note_changed` の時と、`error` に `timer is stopped` とある時は、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。`error` に `project note does not have the comment` とあれば、残っているのは、プロジェクトのノートにコメントを手で足すことだけです。無ければ、もう書き写してあるので、足しません。
+- 書き写せなかった時は、プロジェクトのノートに書き写しが無いこと（`tco review` なら、前のコメントが残っているかもしれないこと）を、本人に伝えます。コメントは、`tco comment` は `error` に出る `tco list <日付> --json`、`tco review` は `tco log <日付> --json` で見られます。`tco stop` は、付けたコメントをそのまま伝えます。
 - `tco review` が成功しても、`warnings` に `comment-not-in-project-note` があれば、前と同じコメントを渡したのに、プロジェクトのノートにそれがありません。tco は足していないので、本人に伝えます（本人がわざと消したのかもしれません）。
 
 ### `running` が計測中のノートに当たらない時（`error` に `The running timer points at` とある時）
