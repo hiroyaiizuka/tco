@@ -1,7 +1,7 @@
 import { access, chmod, chown, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { constants, existsSync, realpathSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
+import { constants as osConstants, homedir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { TcoConfig } from '../types/index.js';
@@ -265,14 +265,17 @@ export class ConfigService {
       const made = tmpPath = join(dirname(target), `${CONFIG_FILENAME}.tmp-${randomUUID()}`);
       await writeFile(made, content, { encoding: 'utf-8', flag: 'wx', mode: 0o600 });
       await chown(made, existing.uid, existing.gid).then(() => chmod(made, existing.mode & 0o7777)).catch((err: NodeJS.ErrnoException) => {
-        throw NO_OWNER_OR_MODE.includes(err.code ?? '') ? permissionDenied(target) : err;
+        // On macOS EOPNOTSUPP is a number apart from ENOTSUP's, and Node has no name for it.
+        const unsupported = NO_OWNER_OR_MODE.includes(err.code ?? '') || err.errno === -osConstants.errno.EOPNOTSUPP;
+        throw unsupported ? permissionDenied(target) : err;
       });
       await rename(made, target);
       return true;
     } catch (err) {
       if (tmpPath) await unlink(tmpPath).catch(() => undefined);
       if (WRITE_IN_PLACE.includes((err as NodeJS.ErrnoException).code ?? '')) return false;
-      throw err;
+      throw new TcoError('io_error', `${this.configPath} could not be written (${(err as Error).message}). It is unchanged and may hold ` +
+        'the deviceId of tco\'s inbox, so do not remove it. Next: fix the cause (a full disk, for example), then run the command again.', { cause: err });
     }
   }
 

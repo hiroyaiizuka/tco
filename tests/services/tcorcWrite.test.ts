@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { constants, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { ConfigService } from '../../src/services/ConfigService';
@@ -13,12 +13,17 @@ const OLD = { vaultPath: '/old', deviceId: ISSUED_ID, other: 1 };
 const NEW = { ...OLD, vaultPath: '/new' };
 const init = (plan?: WritePlan): Promise<unknown> => new ConfigService(plan).saveConfig({ vaultPath: '/new' });
 
-const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: made by the test`), { code });
+/** An error as Node makes it: EOPNOTSUPP is a number of its own on macOS (not ENOTSUP's), which Node gives no name. */
+function errno(name: string): NodeJS.ErrnoException {
+  const number = -constants.errno.EOPNOTSUPP;
+  const known = name === 'EOPNOTSUPP' ? { code: `Unknown system error ${number}`, errno: number } : { code: name };
+  return Object.assign(new Error(`${known.code}: made by the test`), known);
+}
 
 /** Errors after which a write in place may well fail too, once it has emptied the file. */
 const DISK_TROUBLE = ['ENOSPC', 'EDQUOT', 'EIO'];
 /** What chown and chmod answer on a file system without owners or modes. */
-const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
+const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS', 'EOPNOTSUPP'];
 
 /** A group of this user that a new file in the temp folder does not get by itself, if there is one. */
 function otherGroup(): number | undefined {
@@ -54,18 +59,55 @@ describe('writing ~/.tcorc (LEV-688)', () => {
   const put = (path = rc): void => fs.writeFileSync(path, JSON.stringify(OLD));
   const read = (path = rc): unknown => JSON.parse(fs.readFileSync(path, 'utf-8'));
 
-  it.each([...DISK_TROUBLE, ...NO_OWNER_OR_MODE])('leaves the old file, and no other, when the write fails halfway (%s)', async code => {
-    put();
+  /** Node's writeFile, except that a write to a path `fails` picks gets ten characters down and then fails. */
+  const failHalfway = (failure: Error, fails: (path: unknown) => boolean = () => true): void => {
+    const { writeFile } = fsp;
     jest.spyOn(fsp, 'writeFile').mockImplementation(async (path, data, options) => {
+      if (!fails(path)) return writeFile(path, data, options);
       const flag = (options as { flag?: string } | undefined)?.flag ?? 'w';
       fs.writeFileSync(path as string, String(data).slice(0, 10), { flag });
-      throw errno(code);
+      throw failure;
     });
+  };
 
-    await expect(init()).rejects.toMatchObject({ code });
+  /** tco init stops, says that ~/.tcorc is as it was and what to do, and it is: the old text, with no other file beside it. */
+  const expectStoppedWithTheOldFile = async (failure: Error): Promise<void> => {
+    const err = await init().then(() => undefined, (error: unknown) => error as Error);
 
+    expect(err).toMatchObject({
+      code: 'io_error', exitCode: 1,
+      message: `${rc} could not be written (${failure.message}). It is unchanged and may hold the deviceId of tco's inbox, so do not remove it. ` +
+        'Next: fix the cause (a full disk, for example), then run the command again.',
+    });
+    expect(err?.cause).toBe(failure);
     expect(fs.readFileSync(rc, 'utf-8')).toBe(JSON.stringify(OLD));
     expect(fs.readdirSync(home)).toEqual(['.tcorc']);
+  };
+
+  it.each([...DISK_TROUBLE, ...NO_OWNER_OR_MODE])('leaves the old file, and no other, when the write fails halfway (%s)', async code => {
+    put();
+    const failure = errno(code);
+    failHalfway(failure);
+
+    await expectStoppedWithTheOldFile(failure);
+  });
+
+  it('does not call the file unchanged when a write in place fails, which has emptied it', async () => {
+    put();
+    const failure = errno('ENOSPC');
+    jest.spyOn(fsp, 'rename').mockRejectedValue(errno('EPERM'));
+    failHalfway(failure, path => path === rc);
+
+    await expect(init()).rejects.toBe(failure);
+
+    expect(fs.readFileSync(rc, 'utf-8')).toHaveLength(10);
+  });
+
+  it('does not speak of an old file when there was none', async () => {
+    const failure = errno('ENOSPC');
+    failHalfway(failure);
+
+    await expect(init()).rejects.toBe(failure);
   });
 
   it('makes the file when there is none', async () => {
@@ -174,15 +216,13 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     });
   });
 
-  it.each((['chown', 'chmod', 'rename'] as const).flatMap(call => [...DISK_TROUBLE, 'ENOEXEC'].map(code => [call, code] as const)))(
+  it.each((['chown', 'chmod', 'rename'] as const).flatMap(call => [...DISK_TROUBLE, 'ENOEXEC', ...(call === 'rename' ? NO_OWNER_OR_MODE : [])].map(code => [call, code] as const)))(
     'leaves the old file, and no other, when %s fails on the file beside it (%s)', async (call, code) => {
       put();
-      jest.spyOn(fsp, call).mockRejectedValue(errno(code));
+      const failure = errno(code);
+      jest.spyOn(fsp, call).mockRejectedValue(failure);
 
-      await expect(init()).rejects.toMatchObject({ code });
-
-      expect(fs.readFileSync(rc, 'utf-8')).toBe(JSON.stringify(OLD));
-      expect(fs.readdirSync(home)).toEqual(['.tcorc']);
+      await expectStoppedWithTheOldFile(failure);
     });
 
   itWithPosixPermissions('lets nobody else read the file beside it before it has the owner and the mode of the old one', async () => {

@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Sandbox } from './tco';
+import { Sandbox, type RunResult } from './tco';
 
 /**
- * Loaded into tco before dist/tco.js: the process is gone, as by kill -9, once half of the new ~/.tcorc is on the disk,
- * in whichever file of the home folder tco writes it to.
+ * Loaded into tco before dist/tco.js: once half of the new ~/.tcorc is on the disk, in whichever file of the home folder tco
+ * writes it to, the disk is full (FULL=1), or else the process is gone, as by kill -9.
  */
 const PRELOAD = `
 const fsp = require('node:fs/promises');
@@ -16,6 +16,7 @@ const { writeFile } = fsp;
 fsp.writeFile = async (file, data, options) => {
   if (fs.realpathSync(path.dirname(String(file))) !== fs.realpathSync(process.env.HOME)) return writeFile(file, data, options);
   fs.writeFileSync(file, String(data).slice(0, String(data).length / 2), { flag: (options && options.flag) || 'w' });
+  if (process.env.FULL === '1') throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
   process.kill(process.pid, 'SIGKILL');
   await new Promise(() => {});
 };
@@ -39,13 +40,18 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
 
   afterEach(() => box.dispose());
 
-  /** Runs tco until half of the new ~/.tcorc is written; the old one is still there, byte for byte. */
-  const killedHalfway = (...args: string[]): void => {
+  /** Runs tco with PRELOAD. */
+  const cutShort = (env: Record<string, string>, args: string[]): RunResult => {
     const preload = join(box.root, 'preload.cjs');
     writeFileSync(preload, PRELOAD);
+    return box.runWithEnv({ NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}`, ...env }, ...args, '--json');
+  };
+
+  /** Runs tco until half of the new ~/.tcorc is written; the old one is still there, byte for byte. */
+  const killedHalfway = (...args: string[]): void => {
     const before = readFileSync(rc(), 'utf8');
 
-    const killed = box.runWithEnv({ NODE_OPTIONS: `--require ${preload.replaceAll('\\', '/')}` }, ...args, '--json');
+    const killed = cutShort({}, args);
 
     expect([killed.status === 0, killed.stdout]).toEqual([false, '']);
     expect(readFileSync(rc(), 'utf8')).toBe(before);
@@ -69,6 +75,45 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
 
     expect(box.json('stop', taskId).body).toMatchObject({ success: true });
     expect(states()).toEqual(['done']);
+  });
+
+  /** Runs tco on a full disk: it writes nothing, in the vault or the home folder, and says that ~/.tcorc is unchanged and to run it again. */
+  const stoppedByFullDisk = (...args: string[]): void => {
+    const files = (): Record<string, string> => Object.fromEntries([box.vault, box.home].flatMap(folder =>
+      (readdirSync(folder, { recursive: true }) as string[]).map(name => join(folder, name)).filter(path => statSync(path).isFile())
+        .map(path => [path, readFileSync(path, 'latin1')])));
+    const before = files();
+
+    const stopped = cutShort({ FULL: '1' }, args);
+
+    expect([stopped.status, JSON.parse(stopped.stdout)]).toEqual([1, {
+      success: false,
+      error: `${rc()} could not be written (ENOSPC: no space left on device, write). ` +
+        'It is unchanged and may hold the deviceId of tco\'s inbox, so do not remove it. ' +
+        'Next: fix the cause (a full disk, for example), then run the command again.',
+      code: 'io_error',
+    }]);
+    expect(files()).toEqual(before);
+  };
+
+  it('can be told tco init again, as the error says, once the disk is no longer full', () => {
+    expect(box.json('stop', taskId).status).toBe(0);
+    const before = readFileSync(rc(), 'utf8');
+
+    stoppedByFullDisk('init', box.vault);
+
+    expect(box.json('init', box.vault).body).toMatchObject({ success: true });
+    expect(readFileSync(rc(), 'utf8')).toBe(before);
+    expect(states()).toEqual(['done']);
+  });
+
+  it('can be told the first tco stop again, as the error says: the timer is still running until then', () => {
+    stoppedByFullDisk('stop', taskId, '--comment', '一度だけ');
+
+    expect(states()).toEqual(['running']);
+    expect(box.json('stop', taskId, '--comment', '一度だけ').body).toMatchObject({ success: true, executionComment: '一度だけ' });
+    expect(states()).toEqual(['done']);
+    expect(box.json<{ executions: unknown[] }>('log').body.executions).toHaveLength(1);
   });
 
   /** As an editor or a virus scanner may hold it: others may read and write the file, not delete or replace it. */
