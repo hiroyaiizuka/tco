@@ -20,7 +20,10 @@ const record = inst => ({
   instanceId: inst.instanceId, startTime: inst.startTime.toISOString(), date: inst.date,
 });
 
-async function replay(test) {
+// "<case>Later": the same case, but A ends (and B starts) after ai-status, so the new tco asks the plugin.
+async function replay(name) {
+  const late = name.endsWith('Later');
+  const test = name.replace(/Later$/, '');
   const calls = [], stopped = [], logs = [], writes = [], requested = [], trace = [], reservations = [];
   let statusRun, persistedB = false;
   const a = row('A'), b = row('B');
@@ -96,7 +99,7 @@ async function replay(test) {
       if (!['lost', 'hidden'].includes(test)) visible.push(b);
     }
   }
-  if (['ended', 'lost', 'timerOnly', 'noTimerB'].includes(test)) end();
+  if (!late && ['ended', 'lost', 'timerOnly', 'noTimerB'].includes(test)) end();
   if (test === 'settled') {
     end();
     saved.clear();
@@ -159,7 +162,7 @@ async function replay(test) {
     findTask: id => id === task.taskId ? task : null,
     async loadRunningTimers() {
       const rows = await loadTimers();
-      if (first && ['lost', 'timerOnly'].includes(test)) replace();
+      if (first && !late && ['lost', 'timerOnly'].includes(test)) replace();
       first = false;
       return rows;
     },
@@ -179,8 +182,8 @@ async function replay(test) {
       response = await handler.handle({ requestId, ...params });
       if (params.op === 'ai-status') {
         statusRun = response.runs.find(run => !run.cliEndedAt)?.runId ?? '-';
-        if (['replace', 'sameRow', 'noTimerB', 'turn'].includes(test)) replace();
-        if (test === 'endedLater') end();
+        if (test === 'ended' && late) end();
+        else if (late || ['replace', 'sameRow', 'noTimerB', 'turn'].includes(test)) replace();
       } else {
         reply = [response.runs.map(r => r.runId), response.timers?.map(t => t.instanceId)];
       }
@@ -200,7 +203,7 @@ async function replay(test) {
   }
   const left = (await new RunningTasksService(plugin).loadAll()).map(t => [t.instanceId, t.startTime]);
   observe(result);
-  const observed = { test, calls, switched, writes, logs, requested, stopped, reservations, reply, left, result, code, statusRun, trace };
+  const observed = { test: name, calls, switched, writes, logs, requested, stopped, reservations, reply, left, result, code, statusRun, trace };
   console.log(JSON.stringify(observed));
   return observed;
 }
@@ -208,22 +211,25 @@ async function replay(test) {
 const A_STOPPED = [['A'], ['iA']];
 const REFUSED = [[], undefined];
 const ALIKE = ['normal', 'background', 'closing'];
-const inputs = [...ALIKE, 'otherRun', 'settled', 'replace', 'sameRow', 'noTimerB', 'turn', 'blind', 'lost', 'timerOnly',
-  'absent', 'hidden', 'visible', 'ended', 'endedLater', 'replayed'];
+// The AI of A ended before ai-status, and its timer is left.
+const ENDED = ['ended', 'noTimerB', 'lost', 'timerOnly'];
+const later = names => names.flatMap(name => [name, name + 'Later']);
+const inputs = [...ALIKE, 'otherRun', 'settled', 'replace', 'sameRow', 'turn', 'blind', 'absent', 'hidden', 'visible', 'replayed',
+  ...later(ENDED)];
 const each = (names, value) => Object.fromEntries(names.map(name => [name, value]));
 
 // Every table: completed timers, stopped runs, timers left, reply (runs, timers), answer of tco. iB is any timer that starts with B.
 
 // Written from the rules: only A and its own timer may stop, and everything else is refused and left as it was.
 const beforeAnyStop = {
-  ...each([...ALIKE, 'otherRun', 'blind', 'absent', 'hidden', 'visible', 'noTimerB', 'turn', 'ended', 'endedLater'], ['iA']),
-  ...each(['replace', 'sameRow', 'replayed'], ['iB']), ...each(['lost', 'timerOnly'], ['iA', 'iB']), settled: [],
+  ...each([...ALIKE, 'otherRun', 'blind', 'absent', 'hidden', 'visible', 'turn', ...later(['ended', 'noTimerB'])], ['iA']),
+  ...each(['replace', 'sameRow', 'replayed'], ['iB']), ...each(later(['lost', 'timerOnly']), ['iA', 'iB']), settled: [],
 };
 const notAsked = {
   otherRun: [[], [], ['iA'], undefined, 'run_replaced'],
   settled: [[], [], [], undefined, 'not_running'],
 };
-const leftTimerNotAsked = { ended: [[], [], ['iA'], undefined, 'run_replaced'] };
+const leftTimerNotAsked = Object.fromEntries(ENDED.map(name => [name, [[], [], beforeAnyStop[name], undefined, 'run_replaced']]));
 const refuse = result => Object.fromEntries(inputs.map(name => [name, [[], [], beforeAnyStop[name], REFUSED, result]]));
 const ruleOfA = each(ALIKE, [['iA'], ['A'], [], A_STOPPED, 'ok']);
 const fixedReceiver = {
@@ -236,27 +242,27 @@ const fixedReceiver = {
 };
 const unknownRequest = { ...refuse('unknown_op'), ...notAsked, ...leftTimerNotAsked };
 // The rule of 3.1.x: it also completes the timer an ended AI left.
-const oldRules = { ...ruleOfA, ...notAsked, ...each(['ended', 'endedLater'], [['iA'], [], [], [[], ['iA']], 'ok']) };
+const oldRules = { ...ruleOfA, ...notAsked, ...each(later(['ended']), [['iA'], [], [], [[], ['iA']], 'ok']) };
 
 // Not rules: records of what the released versions do wrong, copied from Actions run 51544547950. B or its timer ends, or tco answers wrongly.
 const defectsOfBoth = {
   blind: [['iB'], ['B'], [], A_STOPPED, 'ok'],
   replace: [['iB'], ['B'], [], [['B'], ['iB']], 'run_replaced'],
   sameRow: [['iB'], ['B'], [], [['B'], ['iA']], 'run_replaced'],
-  ...each(['noTimerB', 'turn'], [['iA'], ['B'], [], [['B'], ['iA']], 'run_replaced']),
-  timerOnly: [['iB', 'iA'], [], [], [[], ['iA', 'iB']], 'run_replaced'],
+  ...each(['turn', ...later(['noTimerB'])], [['iA'], ['B'], [], [['B'], ['iA']], 'run_replaced']),
+  ...each(later(['timerOnly']), [['iB', 'iA'], [], [], [[], ['iA', 'iB']], 'run_replaced']),
   replayed: [['iB'], ['A'], [], A_STOPPED, 'ok'],
 };
 const defectsOf3110 = {
   ...defectsOfBoth,
   ...each(['absent', 'hidden'], [['iA'], ['B'], [], A_STOPPED, 'ok']), // In hidden, iB is gone without a log.
   visible: [['iA', 'iB'], ['B'], ['iB'], A_STOPPED, 'stop_failed'],
-  lost: [['iA'], [], [], [[], ['iA', 'iB']], 'run_replaced'], // iB is gone without a log here too.
+  ...each(later(['lost']), [['iA'], [], [], [[], ['iA', 'iB']], 'run_replaced']), // iB is gone without a log here too.
 };
 const defectsOf3112 = {
   ...defectsOfBoth,
   ...each(['hidden', 'visible'], [['iA'], [], ['iB'], A_STOPPED, 'stop_failed']),
-  lost: [['iA', 'iB'], [], [], [[], ['iA', 'iB']], 'run_replaced'],
+  ...each(later(['lost']), [['iA', 'iB'], [], [], [[], ['iA', 'iB']], 'run_replaced']),
 };
 const old3110 = { ...oldRules, ...defectsOf3110 };
 const outcomes = {
@@ -271,7 +277,7 @@ const outcomes = {
 }[mode];
 assert.deepEqual(Object.keys(outcomes).sort(), [...inputs].sort());
 
-const noSwitch = [...ALIKE, 'settled', 'ended', 'endedLater', 'replayed'];
+const noSwitch = [...ALIKE, 'settled', 'replayed', ...later(['ended'])];
 const newSender = ['fixed', 'unsupported', 'unsupported-public'].includes(mode);
 for (const name of inputs) {
   const r = await replay(name);
