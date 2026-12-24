@@ -965,7 +965,7 @@ tco routinize tc-task-abc12345 --type monthly_date --monthday last
 tco routinize tc-task-abc12345 --type daily --end 2026-12-31
 ```
 
-**前の決まりが残るノート：** `tco routinize` は、前の決まりの項目を全部消してから、新しい決まりを書きます。プラグインの古い項目（`monthly_week`・`monthly_weekday`・`monthly_weeks`・`monthly_weekdays`）も消します。前の版の tco では `monthly_weeks`・`monthly_weekdays` が残り、`--type monthly` で頼んだ日でなく古い決まりの日に出ることがありました。その時は、同じコマンドを打ち直すと直ります。
+**前の決まりが残るノート：** `tco routinize` は、前の決まりの項目を全部消してから、新しい決まりを書きます。プラグインの古い項目（`monthly_week`・`monthly_weekday`・`monthly_weeks`・`monthly_weekdays`）も消します。前の版の tco では `monthly_weeks`・`monthly_weekdays` が残り、`--type monthly` で頼んだ日でなく古い決まりの日に出ることがありました。その時は、同じコマンドを打ち直すと直ります。ノートにまだ先の予定日も残っている時は、下の「前の版の `tco routinize` で予定日が残ったルーチン」のとおりに `--start` を付けます（省くと、予定日より前の日にも出始めます）。
 
 **予定日のあるタスク：** `tco routinize` は、ノートの予定日（`target_date`）を必ず消します。残すと、決まりに合わなくてもその日に出るためです。
 
