@@ -139,7 +139,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 試験：`tests/services/ConfigService.test.ts`、`tests/integration/init-broken-tcorc.test.ts`（壊れ方の一覧は `tests/brokenTcorc.ts`）、`e2e/broken-tcorc.test.ts`。
 
 - 2026-12-24 `~/.tcorc` は、隣の一時ファイルに書き切ってから入れ替える（LEV-688、`ConfigService.replaceWith`）。前は空にしてから書いていたので、途中で止まるかディスクが一杯だと、`deviceId` と `vaultPath` を失った。
-  - 手順：リンクなら指す先を見て、書けること、普通のファイルであること、ほかのハードリンクが無いことを確かめる。その隣の `.tcorc.tmp-<UUID>` に、本人だけが読める 0600 で書き切り、持ち主・グループ・権限を前のファイルにそろえてから入れ替える。失敗したら一時ファイルを消す（残るのは強制終了した時だけで、tco は読まない）。
+  - 手順：リンクなら指す先を見て、書けること、普通のファイルであること、ほかのハードリンクが無いことを確かめる。その隣の `.tcorc.tmp-<UUID>` に、本人だけが読める 0600 で書き切り、持ち主・グループ・権限を前のファイルにそろえてから入れ替える。失敗したら一時ファイルを消す（残るのは、強制終了した時か、消せなかった時だけで、tco は読まない）。
   - 前と同じくその場で書く時（途中で止まると失う隙が残る）：
     - 書けない・使用中・まだ無い（`WRITE_IN_PLACE` の ENOENT・EACCES・EPERM・EBUSY・EROFS。ホームのフォルダに書けない時や、Windows でほかのプロセスが開いている時など）。
     - `chown`・`chmod` が「持ち主や権限が無い場所」の答えを返した（`NO_OWNER_OR_MODE` の EINVAL・ENOTSUP・ENOSYS と、EOPNOTSUPP。macOS の EOPNOTSUPP は ENOTSUP と別の番号で、Node に名前が無いので、番号で比べる）。`WRITE_IN_PLACE` に足さないのは、一時ファイルの書き込みや入れ替えが同じエラーで失敗した時に、その場で書いて前の中身を失わないため。
