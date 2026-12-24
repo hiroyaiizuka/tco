@@ -1,4 +1,5 @@
 import { expect, test } from '../fixtures';
+import { ensureFolders } from '../helpers/folders';
 import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
 
 // LEV-464: goals created by the real TaskChute plugin (3.1.1) via its Create Goal modal
@@ -83,17 +84,13 @@ test('goals created by the plugin match tco goal list / tree / show in structure
   }, child2Path)).toBe(1);
 
   // Create a project linked to Beta Goal, an inherited task, and a direct task on Child Two.
+  await ensureFolders(page, ['TaskChute/Projects', 'TaskChute/Tasks']);
   await page.evaluate(async () => {
     const app = window.app as unknown as {
       vault: {
-        getAbstractFileByPath(p: string): unknown;
-        createFolder(p: string): Promise<void>;
         create(p: string, data: string): Promise<unknown>;
       };
     };
-    for (const dir of ['TaskChute/Projects', 'TaskChute/Tasks']) {
-      if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir);
-    }
     await app.vault.create(
       'TaskChute/Projects/Project - Launch.md',
       '---\nstatus: in-progress\ngoal: "[[Goal - Beta Goal]]"\n---\n# Launch\n',
