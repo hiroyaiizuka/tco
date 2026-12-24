@@ -56,7 +56,7 @@ export class TaskRestoreService {
     if (deleted.length === 0) return { taskId, date: dateKey, restored };
     // As the plugin does, only the paths the deletions name (a hide is never matched through the note alone).
     // Not the path of another task's mark, unless it is this note's: that task's hide would go with it.
-    const paths = new Set(deleted.filter(({ path, taskId: marked }) => path === task.filePath || !marked || marked === taskId).map(entry => entry.path).filter((path): path is string => !!path));
+    const paths = new Set(deleted.filter(({ path, taskId: marked }) => path?.normalize('NFC') === task.filePath.normalize('NFC') || !marked || marked === taskId).map(entry => entry.path).filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
     // The marks of one tco delete count as one deletion.

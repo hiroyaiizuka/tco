@@ -281,8 +281,8 @@ export class TaskMutationService {
     const notes = tasks.filter(note => note.taskId === taskId);
     // The plugin holds a path in NFC, whatever the disk does.
     const isAt = (path: string, { entry }: TaskRun): boolean => loggedPath(entry)?.normalize('NFC') === path.normalize('NFC');
-    // A run of no known task is the note's when it was at its place (an older plugin's, with no taskId).
-    const isOwn = (run: TaskRun): boolean => (run.task.taskId ?? text(run.entry.taskId) ?? (notes.some(note => isAt(note.filePath, run)) ? taskId : undefined)) === taskId;
+    // A run logged without a taskId (an older plugin's) is the note's when it was at its place, whatever its title.
+    const isOwn = (run: TaskRun): boolean => (!text(run.entry.taskId) && notes.some(note => isAt(note.filePath, run))) || (run.task.taskId ?? text(run.entry.taskId)) === taskId;
     const runs = allRuns.filter(run => isOwn(run) && !duplicates.has(text(run.entry.instanceId) ?? ''));
     for (const { entry, mayBeOf } of runs) {
       const runId = text(entry.instanceId);
