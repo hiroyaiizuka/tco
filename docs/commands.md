@@ -21,7 +21,7 @@ tco init /path/to/your/obsidian-vault
 # Vault パスは ~/.tcorc に保存され、以降のコマンドで自動的に使用されます
 ```
 
-`~/.tcorc` には、tco の実行ログの置き場（inbox）の名前 `deviceId` も入ります。もうある `~/.tcorc` に `tco init` を打つと、`vaultPath` だけを変え、`deviceId` などは残します。tco が `~/.tcorc` を書いている途中で強制終了すると、書きかけの `.tcorc.tmp-<英数字>` が隣（リンクなら、指す先のファイルの隣）に残ることがあります。tco は使わないので、消してかまいません。`~/.tcorc` が壊れている時（JSON のオブジェクトとして読めない時）は、`deviceId` を黙って捨てないように、次のどれかになります。`--dry-run` と `TCO_READONLY=1` でも同じ判断です。
+`~/.tcorc` には、tco の実行ログの置き場（inbox）の名前 `deviceId` も入ります。もうある `~/.tcorc` に `tco init` を打つと、`vaultPath` だけを変え、`deviceId` などは残します。tco が `~/.tcorc` を書いている途中で強制終了すると、書きかけの `.tcorc.tmp-<UUID>` が隣（リンクなら、指す先のファイルの隣）に残ることがあります。tco は使わないので、消してかまいません。`~/.tcorc` が壊れている時（JSON のオブジェクトとして読めない時）は、`deviceId` を黙って捨てないように、次のどれかになります。`--dry-run` と `TCO_READONLY=1` でも同じ判断です。
 
 | 壊れた `~/.tcorc` の中 | `tco init` |
 | --- | --- |
