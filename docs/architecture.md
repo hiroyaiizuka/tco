@@ -99,6 +99,11 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 本人も複製も計測中のまま 1 回限りのタスクを動かすと、元の日に本人の行が無い。本人のタイマーを、自分のタイマーがある複製の行に重ねない（`restoreRunningInstances`）。プラグインの `restoreForDate` は重ねるので、画面では複製の印が入れ替わる見込み（コードの読み）。
   - 残る点：前の版が移した登録では、`tco list` と `tco start` は、元の日の複製を今も本人の行と見る。`tco move <taskId> --from <移した先> --date <元の日>` で戻せば、登録も元の日に戻る。
   - 崩れる条件：確かめてから書くまでの間に複製を始めると、その登録が移る。
+- 2026-12-25 終えた実行が全部その日の複製の物なら、ノートの元の行を残す（LEV-747。`buildDoneInstances` の `processedPaths`）。前は、複製だけを終えた日に、まだ始めていない元の行が `list`・`today`・`show` から消え、`tco start` も断った。プラグインの 3.1.11（LEV-665）と同じ決まり。
+  - 複製かは、その日の `duplicatedInstances` の ID で決める。`_<日付>_base` で終わる ID は、登録にあっても数えない（プラグインと同じ。元の行の ID なので、数えると終えた後にもう 1 行出る）。`<taskId>::<日付>` も数えない（tco だけの決まり。プラグインはこの ID を登録しない）。ID の無い実行は、元の物かもしれないので、元の行を出さない。
+  - 消した・隠した実行も、元の物があれば数える（元の行が出直さない）。
+  - 残る点：前の版の `tco move` が登録を別の日へ移した複製は、その日の登録に無いので、元の行は出ない（プラグインの画面も同じ）。前日に複製だけを終えたタスクは、`yesterdayUnfinished` に出ない（`docs/commands.md`）。
+  - 確かめるテスト：`tests/integration/finished-copy-keeps-original.test.ts`。
 - 2026-12-25 名前を変えたノートの複製は、`originalPath` に何も無ければ、`taskId` が同じノートを当てる（LEV-714。`restoreDuplicatedInstances`）。前は空の設定で行を作ったので、AI タスクの複製が `tco start --instance` で断られず、タイマーだけ始まった。同じ `taskId` のノートが 2 枚あれば、どちらか決められないので当てない（この時は、前と同じく AI タスクと分からない）。
 - 2026-12-24 `tco delete` の一時削除は、消す行を全部、行の ID で名指す（LEV-711）。前は `<taskId>::<日付>` の印を 1 件だけ書いていた。プラグインは一時削除の印を `instanceId` の一致だけで照らす（`DayStateStoreService.isDeleted`）ので、画面では 1 回限りのタスクの行がいつも残り、▶ で始めた行は `tco list` にも残った。
   - 印を書く ID（`TaskMutationService.ownRowIds`）：tco の `<taskId>::<日付>`、プラグインの未着手の行の `<パス>_<日付>_base`（▶ で始めた実行も同じ ID）、その日の実行の `instanceId`。複製の ID は、全部の月の `duplicatedInstances` を見て除く（前の版の `tco move` が、動いた複製も別の日へ移したため）。
