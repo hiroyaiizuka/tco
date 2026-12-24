@@ -136,19 +136,19 @@ export class TaskResetService {
   }
 
   /**
-   * The task's own rows. A duplicate that ran may be registered on another day (an older tco move took it along): a run not
-   * known to be the task's own is looked for in every month, and one tco cannot read may be the month that has it.
+   * The task's own rows. An id ending in `_base` is the task's own in Obsidian, of whatever day it had open. Another may be a
+   * duplicate's, which an older tco move registered on any day, so every month is read; one tco cannot read may have it.
    */
   private async withoutDuplicates(rows: TaskInstance[], taskId: string, dateKey: string): Promise<TaskInstance[]> {
     const own = rows.filter(row => row.isDuplicate !== true);
     const unknown = own.filter(({ state, instanceId: id }) =>
-      state !== 'idle' && id !== generateInstanceId(taskId, dateKey) && text(id)?.endsWith(DayStateService.pluginRowId('', dateKey)) === false);
+      state !== 'idle' && id !== generateInstanceId(taskId, dateKey) && text(id) !== undefined && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
     if (unknown.length === 0) return own;
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
     if (unreadable.length > 0 && unknown.some(row => !duplicates.has(row.instanceId))) {
       throw new TcoError('io_error', `tco cannot tell whether a run of ${taskId} on ${dateKey} is a duplicate's, so it reset nothing. ` +
-        `${classifyError(unreadable[0]).message} Pass --instance with the one to reset. ${describeCandidates(rows)}`);
+        `${classifyError(unreadable[0]).message.replace(/\.$/u, '')}. Pass --instance with the one to reset. ${describeCandidates(rows)}`);
     }
     return own.filter(row => !duplicates.has(row.instanceId));
   }

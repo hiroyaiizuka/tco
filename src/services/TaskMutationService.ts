@@ -97,8 +97,9 @@ export class TaskMutationService {
     // Before any day is written: a note whose frontmatter tco cannot edit fails here.
     const movedText = setFrontmatterKeys(read.content, [['target_date', toDate]]);
     const sourceState = await this.dayStateService.loadDay(fromDate);
-    const ownDuplicates = sourceState.duplicatedInstances.filter(entry =>
-      entry.originalTaskId === taskId || (entry.originalPath === filePath && canBeOf({ taskId: entry.originalTaskId }, { taskId })));
+    const isOwnDuplicate = (entry: DayState['duplicatedInstances'][number]): boolean =>
+      entry.originalTaskId === taskId || (entry.originalPath === filePath && canBeOf({ taskId: entry.originalTaskId }, { taskId }));
+    const ownDuplicates = sourceState.duplicatedInstances.filter(isOwnDuplicate);
     // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
     const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
     const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
@@ -217,7 +218,7 @@ export class TaskMutationService {
         });
 
         await updateDay(fromDate, state => {
-          state.duplicatedInstances = state.duplicatedInstances.filter(entry => !dupInstanceIds.has(entry.instanceId));
+          state.duplicatedInstances = state.duplicatedInstances.filter(entry => !(isOwnDuplicate(entry) && dupInstanceIds.has(entry.instanceId)));
 
           if (deletedDupEntriesToMove.length > 0) {
             const movedDeletedDupIds = new Set(

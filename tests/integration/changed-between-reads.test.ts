@@ -127,4 +127,18 @@ describe('a timer stopped or started between two reads of a day (LEV-569)', () =
       }
     });
   });
+
+  // A stop writes the log before it drops the timer: with the log read first, it could be in neither.
+  it.each(['timers', 'log'] as const)('tco move leaves a duplicate on its day that is stopped right after tco reads the %s', async kind => {
+    const { before, act } = ACTS['a running duplicate is stopped'];
+    await before();
+    const meanwhile = onceRead(kind, act);
+
+    expect((await box.move(ID, DAY, '2026-02-27', at(DAY, '11:00:00'))).body).toMatchObject({ success: true });
+
+    expect(meanwhile.ran).toBe(true);
+    const duplicatesOn = async (date: string): Promise<unknown[]> =>
+      (await box.list(date)).filter(row => row.instanceId === duplicate).map(row => [row.state, row.isDuplicate]);
+    expect([await duplicatesOn(DAY), await duplicatesOn('2026-02-27')]).toEqual([[['done', true]], []]);
+  });
 });

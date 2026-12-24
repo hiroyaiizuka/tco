@@ -147,6 +147,17 @@ describe('tco move of a task whose duplicates ran', () => {
     expect((await dayOf('2026-02-27')).deletedInstances).toEqual([mark(idle)]);
   });
 
+  it('leaves the duplicate of another task on its day when neither entry has an instanceId', async () => {
+    const entry = (originalTaskId: string, name: string): Row => ({ originalTaskId, originalPath: `TaskChute/Task/${name}.md`, slotKey: 'none', timestamp: 1 });
+    const [own, another] = [entry(TASK, 'daily-task'), entry(ROUTINE, 'routine-task')];
+    await box.writeJson(`${LOG}/2026-02-state.json`, { days: { [DAY]: { duplicatedInstances: [own, another] } }, metadata: { version: '1.0' } });
+
+    await move(TASK, DAY, '2026-02-27');
+
+    expect((await dayOf(DAY)).duplicatedInstances).toEqual([another]);
+    expect((await dayOf('2026-02-27')).duplicatedInstances).toEqual([own]);
+  });
+
   describe('when tco cannot read whether a duplicate ran', () => {
     const SNAPSHOT = `${LOG}/2026-02-tasks.json`;
     const contents = async (): Promise<unknown> => [...await box.files()].map(([path, { content }]) => [path, content]);
