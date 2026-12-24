@@ -48,6 +48,8 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
 export class Workshop {
   readonly root = mkdtempSync(join(tmpdir(), 'tco-combos-'));
   readonly clock = join(this.root, 'clock.cjs');
+  /** Node keeps tco compiled here: a sixth off each of the thousands of runs. */
+  readonly compiled = join(this.root, 'compiled');
   private made = 0;
 
   constructor() {
@@ -97,7 +99,7 @@ export class Box implements TcoTarget {
 
   /** `tco <args> --json` with the clock left where it is: for a command that reads. */
   look(...args: string[]): Promise<RunResult> {
-    const env = { NODE_OPTIONS: `--require ${this.shop.clock}`, COMBO_NOW: String(this.now) };
+    const env = { NODE_OPTIONS: `--require ${this.shop.clock}`, COMBO_NOW: String(this.now), NODE_COMPILE_CACHE: this.shop.compiled };
     return inTurn(() => runTcoAsync(this, [...args, '--json'], env));
   }
 

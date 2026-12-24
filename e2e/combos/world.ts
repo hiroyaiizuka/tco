@@ -225,7 +225,11 @@ export async function worldOf(box: Box, cast: Cast): Promise<World> {
   });
 
   const shown = show.status === 0 ? parse<NonNullable<World['shown']>>(show.stdout) : null;
-  if (shown && JSON.stringify(shown.instances) !== JSON.stringify(rows.today.filter(row => row.taskId === cast.tasks.own))) {
+  const listed = rows.today.filter(row => row.taskId === cast.tasks.own).map(row => JSON.stringify(row));
+  const told = shown?.instances.map(row => JSON.stringify(row)) ?? [];
+  // Of two notes with one taskId, show has the first only (docs/commands.md).
+  const isOneNote = notesOf(box).filter(path => idOf(box.read(path)) === cast.tasks.own).length < 2;
+  if (shown && !(isOneNote ? same(told, listed) : told.every(row => listed.includes(row)))) {
     disagreements.push('show and list differ on the rows of own today');
   }
   return { facts, rows, runs, timers, shown, disagreements };

@@ -63,7 +63,7 @@ const overnight = async (box: Box): Promise<Made> => {
 
 async function inProject(box: Box): Promise<string> {
   const settings = '.obsidian/plugins/taskchute-plus/data.json';
-  box.write(settings, JSON.stringify({ ...box.json(settings, {}), goalFeatureEnabled: true }));
+  box.write(settings, JSON.stringify({ ...box.json(settings, {}), goalFeatureEnabled: true, goalsFolder: 'TaskChute/Goals' }));
   await box.tco('goal', 'add', '講座で見せる');
   const { project } = await box.tco<{ project: { linkValue: string } }>('project', 'add', '発表準備');
   return (await added(box, '--project', project.linkValue, '--goal', '講座で見せる')).taskId;
@@ -208,7 +208,8 @@ export const STATES = {
       const { taskId, filePath } = await added(box);
       await ran(box, taskId);
       box.rename(filePath, pathOf('名前を変えた作業'));
-      return made(taskId, { today: 'own done' });
+      // The run stays under the old name, and the note is to do again (docs/commands.md, tco start).
+      return made(taskId, { today: 'own #2 idle, own done' });
     },
   },
   'renamed with a duplicate': {
@@ -234,7 +235,7 @@ export const STATES = {
       written(box, box.days.today);
       box.write(pathOf(`${NAME} 1`), note(ID, box.days.today));
       pressStart(box, ID, pathOf(`${NAME} 1`), box.days.today);
-      return made(ID, { today: 'own idle, own running' });
+      return made(ID, { today: 'own #2 idle, own running' });
     },
   },
   'at the place of a task that is still timed': {

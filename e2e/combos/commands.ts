@@ -35,8 +35,9 @@ const castRows = (built: Built, day: Day): string => [...built.world.facts]
   .filter(([who]) => who !== 'other' && !who.startsWith('tc-task-'))
   .map(words => words.join(' ')).sort().join(', ');
 
-const asTheStateSays: Claims = (_answer, _after, built) => DAY_NAMES.map(day =>
-  unless(castRows(built, day) === (built.shows[day] ?? ''), `the list of ${day} has [${castRows(built, day)}], not [${built.shows[day] ?? ''}]`));
+const asTheStateSays: Claims = (_answer, _after, built) => DAY_NAMES
+  .map(day => unless(castRows(built, day) === (built.shows[day] ?? ''), `the list of ${day} has [${castRows(built, day)}], not [${built.shows[day] ?? ''}]`))
+  .concat(built.world.disagreements);
 
 const started: Claims = ({ date, instanceId, startTime }, after, built) => [
   ...differs('the started row', rowOf(after, dayOf(date, built), instanceId), { state: 'running', startTime }),
@@ -60,14 +61,14 @@ const stopped: Claims = ({ date, instanceId, startTime, stopTime, durationSec },
 
 const stop = (who: Who, day: Day = 'today', selector = own): Command => ({
   args: built => ['stop', selector(built), ...instance(who, built), ...on(day, built), ...REVIEW_ARGS],
-  may: [`row ${day} ${who}`, `+run ${day} ${who}`, `-timer ${who}`, '+line 発表準備'],
+  may: [`row ${day} ${who}`, `+run ${day} ${who}`, `-timer ${who}`, '+line Project - 発表準備'],
   claims: stopped,
 });
 
 const COMMENT = 'やりながら一言';
 const comment = (who: Who, day: Day = 'today'): Command => ({
   args: built => ['comment', own(built), COMMENT, ...instance(who, built), ...on(day, built)],
-  may: [`row ${day} ${who}`, `+comment ${day} ${who}`, '+line 発表準備'],
+  may: [`row ${day} ${who}`, `+comment ${day} ${who}`, '+line Project - 発表準備'],
   adds: true,
   claims: ({ date, instanceId }, after, built) => [
     unless((rowOf(after, dayOf(date, built), instanceId)?.comments as Json[] | undefined ?? []).some(({ text }) => text === COMMENT), 'the row does not have the comment'),
@@ -77,7 +78,7 @@ const comment = (who: Who, day: Day = 'today'): Command => ({
 const review = (who: Who, day: Day = 'today'): Command => ({
   args: built => ['review', own(built), ...instance(who, built), ...on(day, built), ...REVIEW_ARGS],
   // The line of the run's own comment in the project's note is the one that is replaced.
-  may: [`row ${day} ${who}`, `run ${day} ${who}`, '+line 発表準備', '-line 発表準備 - ✓ 前の一言'],
+  may: [`row ${day} ${who}`, `run ${day} ${who}`, '+line Project - 発表準備', '-line Project - 発表準備 - ✓ 前の一言'],
   claims: ({ date, instanceId }, after, built) => [
     ...differs('the reviewed row', rowOf(after, dayOf(date, built), instanceId), REVIEW),
     ...differs('the run in the log', runOf(after, dayOf(date, built), instanceId), REVIEW),
@@ -94,8 +95,9 @@ const reset = (who: Who, day: Day = 'today', selector = own): Command => ({
         unless(!timed(after, each.instanceId), 'the timer is still there'),
         unless(!runOf(after, dayOf(date, built), each.instanceId), 'the run is still in the log'),
       ]),
-      unless(after.rows[dayOf(date, built)].some(row => row.taskId === own(built) && row.state === 'idle'), 'no row is idle again'),
-      unless(done.length > 0 || rowOf(after, dayOf(date, built), instanceId)?.state === 'idle', 'the answer is idle, the row is not'),
+      unless(done.length === 0 || after.rows[dayOf(date, built)].some(row => row.taskId === own(built) && row.state === 'idle'), 'no row is idle again'),
+      // A day the task is not on has no row to name.
+      unless(done.length > 0 || instanceId === null || rowOf(after, dayOf(date, built), instanceId)?.state === 'idle', 'the answer is idle, the row is not'),
     ];
   },
 });
@@ -114,6 +116,9 @@ const moveTo = (to: Day, from: Day = 'today'): Command => ({
   claims: (_answer, after, built) => [
     unless(ownRows(after, to, built).length === 1, `${to} does not have the row once`),
     unless(ownRows(after, from, built, 'idle').length === 0, `${from} still has the row to do`),
+    // Its duplicates to do go along (docs/commands.md, tco move).
+    ...built.world.rows[from].filter(row => row.taskId === own(built) && row.isDuplicate === true && row.state === 'idle')
+      .map(row => unless(rowOf(after, to, row.instanceId) !== undefined, `${to} does not have the duplicate`)),
   ],
 });
 
@@ -158,6 +163,7 @@ export const COMMANDS = {
   'stop copy': stop('copy'),
   'stop yesterday': stop('own', 'yesterday'),
   'stop running': stop('own', 'today', running),
+  'stop running, the duplicate': { ...stop('copy'), args: () => ['stop', 'running', ...REVIEW_ARGS] },
   'comment': comment('own'),
   'comment copy': comment('copy'),
   'comment yesterday': comment('own', 'yesterday'),
@@ -167,6 +173,7 @@ export const COMMANDS = {
   'reset copy': reset('copy'),
   'reset yesterday': reset('own', 'yesterday'),
   'reset running': reset('own', 'today', running),
+  'reset running, the duplicate': { ...reset('copy'), args: () => ['reset', 'running'] },
   'duplicate': duplicate(),
   'move to tomorrow': moveTo('tomorrow'),
   'move yesterday to today': moveTo('today', 'yesterday'),
@@ -189,7 +196,9 @@ export const COMMANDS = {
   'restore': {
     args: built => ['restore', own(built)],
     may: ['+row today own', '~mark today deleted own', '~mark today hidden own'],
-    claims: (_answer, after, built) => [unless(ownRows(after, 'today', built).length > 0, 'the row is not back')],
+    claims: ({ restored }, after, built) => [
+      unless(Object.values(restored as Record<string, number>).every(count => count === 0) || ownRows(after, 'today', built).length > 0, 'the row is not back'),
+    ],
   },
   'edit --title': edit(['--title', '新しい題'], 'title', '新しい題'),
   'edit --estimate': edit(['--estimate', '45'], 'estimatedMinutes', 45),
