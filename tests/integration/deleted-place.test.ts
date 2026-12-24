@@ -21,7 +21,7 @@ const B = 'tc-task-now-1';
 interface Mark { instanceId?: string; deletionType?: string; deletedAt?: number; timestamp?: number; restoredAt?: number; path?: string; taskId?: string }
 interface Hidden { path: string; instanceId: string | null; hiddenAt?: number; restoredAt?: number }
 interface Day { deletedInstances: Mark[]; hiddenRoutines: Hidden[]; [key: string]: unknown }
-interface Run { instanceId?: string; taskId?: string; taskPath: string; [key: string]: unknown }
+interface Run { instanceId?: string; taskId?: string; taskPath?: string; [key: string]: unknown }
 
 describe('a deletion on the place of a note (LEV-711)', () => {
   const box = new ExecutionSandbox();
@@ -72,14 +72,17 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     const logged = box.exists(SNAPSHOT)
       ? await box.readJson<{ taskExecutions: Record<string, Run[]> }>(SNAPSHOT).then(log => log.taskExecutions[DAY] ?? [], () => [])
       : [];
-    const done = logged.filter(one => isVisible(one.instanceId, one.taskPath, one.taskId));
+    // Without a path, the plugin reads the one in the id.
+    const placeOf = (one: Run): string => one.taskPath || (/^(.*)_\d{4}-\d{2}-\d{2}_/u.exec(one.instanceId ?? '')?.[1] ?? '');
+    const done = logged.filter(one => isVisible(one.instanceId, placeOf(one), one.taskId));
     const idle: string[] = [];
     for (const name of await readdir(box.path('TaskChute/Task'))) {
-      const path = `TaskChute/Task/${name}`;
-      const text = await box.readText(path);
+      const text = await box.readText(`TaskChute/Task/${name}`);
+      // The plugin holds a path in NFC, whatever the disk does.
+      const path = `TaskChute/Task/${name}`.normalize('NFC');
       const taskId = text.match(/^taskId: "?([^"\n]+)"?$/mu)?.[1];
       const isDue = text.includes('routine_type: "daily"') || text.includes(`target_date: "${DAY}"`) || text.includes(`target_date: '${DAY}'`);
-      if (isDue && !done.some(one => one.taskPath === path) && isVisible(`${path}_${DAY}_base`, path, taskId)) idle.push(`idle ${taskId}`);
+      if (isDue && !done.some(one => placeOf(one) === path) && isVisible(`${path}_${DAY}_base`, path, taskId)) idle.push(`idle ${taskId}`);
     }
     return [...done.map(one => `done ${one.taskId}`), ...idle];
   }
@@ -101,6 +104,7 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     day.deletedInstances = [...byId.values()];
   });
 
+  const ROUTINE = ['isRoutine: true', 'routine_type: "daily"', 'routine_interval: 1', 'routine_start: "2026-01-01"'];
   const COMMANDS: Record<string, () => Promise<{ taskId: string; ok: boolean }>> = {
     add: async () => ({ taskId: await add(), ok: true }),
     move: async () => {
@@ -161,7 +165,6 @@ describe('a deletion on the place of a note (LEV-711)', () => {
   });
 
   describe('deleting the note now at the place of another task\'s run', () => {
-    const ROUTINE = ['isRoutine: true', 'routine_type: "daily"', 'routine_interval: 1', 'routine_start: "2026-01-01"'];
     const rowsOf = async (taskId: string) => ({
       listed: (await listed()).filter(row => row.endsWith(taskId)), board: (await board()).filter(row => row.endsWith(taskId)),
     });
@@ -220,6 +223,18 @@ describe('a deletion on the place of a note (LEV-711)', () => {
       expect(await rowsOf(A)).toEqual(before);
     });
 
+    it('takes a note whose name is NFD on the disk off, where the run is shown at its place', async () => {
+      const nfd = 'TaskChute/Task/か\u3099.md';
+      await box.write(nfd, note(B));
+      await writeRuns(run(A, { taskPath: nfd.normalize('NFC'), instanceId: `${nfd.normalize('NFC')}_${DAY}_base` }));
+      const before = await rowsOf(A);
+
+      expect((await box.delete(B, DAY)).body.success).toBe(true);
+
+      expect(await rowsOf(B)).toEqual({ listed: [], board: [] });
+      expect(await rowsOf(A)).toEqual(before);
+    });
+
     it.each<[string, Partial<Run>, string]>([
       ['with no path either', { taskPath: '' }, 'ambiguous'],
       ['at a path no note is at', { taskPath: 'TaskChute/Task/gone.md', taskTitle: '週報' }, 'conflict'],
@@ -255,6 +270,59 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     });
   });
 
+  describe('deleting a note whose run is logged without a taskId, as an older plugin did', () => {
+    const NFD = 'TaskChute/Task/か\u3099.md';
+    const PLACES: Array<[string, string]> = [['NFC', NFD.normalize('NFC')], ['NFD', NFD]];
+    const KINDS: Array<[string, string[]]> = [['one-off task', []], ['routine', ROUTINE]];
+    // The run has the title the note had then.
+    const RECORDS: Array<[string, (place: string) => Partial<Run>]> = [
+      ['with its path', place => ({ taskPath: place })],
+      ['with no path', () => ({ taskPath: undefined })],
+    ];
+    const cases = KINDS.flatMap(([kind, more]) => PLACES.flatMap(([form, path]) => RECORDS.map(([record, over]) =>
+      [`a ${kind}, its name ${form} on the disk, a run ${record}`, more, path, over] as const)));
+    const rowsNow = async () => {
+      const ours = (rows: string[]) => rows.filter(row => row.endsWith(B) || !row.includes('tc-task-'));
+      return { listed: ours(await listed()), board: ours(await board()) };
+    };
+
+    it.each(cases)('%s: every row goes, and comes back', async (_name, more, path, over) => {
+      const place = path.normalize('NFC');
+      await box.write(path, note(B, DAY, [...more, 'title: 今の名前']));
+      await writeRuns(run(undefined, { taskTitle: '前の名前', instanceId: `${place}_${DAY}_base`, ...over(place) }));
+      const [before, log] = [await rowsNow(), await box.readText(SNAPSHOT)];
+      expect(before.board).toEqual(['done undefined']);
+
+      expect((await box.delete(B, DAY)).body).toMatchObject({ success: true });
+      expect(await rowsNow()).toEqual({ listed: [], board: [] });
+
+      expect((await box.restore(B, NOW, DAY)).body).toMatchObject({ success: true, restored: { deletedInstances: 1 } });
+      expect(await rowsNow()).toEqual(before);
+      expect(await box.readText(SNAPSHOT)).toBe(log);
+    });
+  });
+
+  it.each<[string, string, string[]]>([
+    // Renamed with the board open, the plugin writes the new path in the mark and the hide too, and leaves the id.
+    ['renamed since with the board open', ELSEWHERE, []],
+    ['renamed since with the board closed', PLACE, [`idle ${A}`]],
+  ])('restoring the note now at the place of a deleted routine, %s, brings no row of the routine back', async (_name, path, renamed) => {
+    await box.write(ELSEWHERE, note(A, DAY, ROUTINE));
+    await box.write(PLACE, note(B));
+    await editDay(day => {
+      day.deletedInstances = [markOf(A, { path })];
+      day.hiddenRoutines = [{ path, instanceId: null, hiddenAt: 5 }];
+    });
+    const rowsOf = async (taskId: string) => (await board()).filter(row => row.endsWith(taskId));
+    expect(await rowsOf(A)).toEqual(renamed);
+    expect(await rowsOf(B)).toEqual([]);
+
+    expect((await box.restore(B, NOW, DAY)).body.success).toBe(true);
+
+    expect(await rowsOf(A)).toEqual(renamed);
+    expect(await rowsOf(B)).toEqual([`idle ${B}`]);
+  });
+
   it('restores a note deleted after a device whose clock is ahead freed the place, once the plugin merged the marks', async () => {
     await writeMarks(markOf(A, { restoredAt: Date.now() + 3_600_000 }));
     const taskId = await add();
@@ -269,8 +337,7 @@ describe('a deletion on the place of a note (LEV-711)', () => {
 
   // The routine's hide is of the path, so it hides the new note too; restoring that one has no mark to lift, and leaves the hide.
   it('a note made at the place of a deleted routine is on tco\'s list alone, restored or not, and the routine stays off both lists', async () => {
-    const routine = ['isRoutine: true', 'routine_type: "daily"', 'routine_interval: 1', 'routine_start: "2026-01-01"'];
-    await box.write(PLACE, note(A, DAY, routine));
+    await box.write(PLACE, note(A, DAY, ROUTINE));
     await box.delete(A, DAY);
     await rename(box.path(PLACE), box.path(ELSEWHERE));
     const taskId = await add();
@@ -311,6 +378,22 @@ describe('a deletion on the place of a note (LEV-711)', () => {
       expect(answer.body.error).toContain(`tco restore ${B}`);
       await box.restore(B, NOW, DAY);
       expect((await box.aiSchedule(B, NOW, '16:00')).body.success).toBe(true);
+    });
+
+    it.each(['another task', undefined])('with a mark whose taskId is of %s on a run of another task: it says to start it in Obsidian, for restore does not lift that one', async owner => {
+      await box.write(PLACE, note(B, DAY, AI));
+      await writeMarks(markOf(owner && A));
+      await writeRuns(run(A));
+      const before = await box.files();
+
+      const answer = await box.aiSchedule(B, NOW, '16:00');
+
+      expect(answer).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+      expect(answer.body.error).toContain('Start it in Obsidian');
+      expect(answer.body.error).not.toContain('tco restore');
+      expect(await scheduled()).toEqual([]);
+      expect(await box.files()).toEqual(before);
+      expect((await box.restore(B, NOW, DAY)).body).toMatchObject({ restored: { deletedInstances: 0 } });
     });
 
     it('go on showing one that has started, whatever is on its place', async () => {
