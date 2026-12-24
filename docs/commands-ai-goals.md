@@ -204,7 +204,7 @@ tco ai close --run ai-run-001 --json
    - その回の確かな `runId` があり、終了済みなら閉じてよい時だけ、`tco ai close --run <runId> --json` を使います。`runId` が分からなければ、ログや `taskId` から推測せず本人に任せます。成功したらそこで終わりです。
    - exit 1 で `code: "conflict"`・`reason: "run_active"` なら、URI の応答にある `runs[0].runId` が指定した回と一致し、`runs[0].cliEndedAt` が有効な終了日時かを見ます。`run_active` には `starting`・`running`・`stopping` が含まれます。3.1.9 以前のように項目が無い時、`null`、不正な日時、別の回の応答は終了の証拠になりません。確かめられない時は本人に任せます。
    - 日時があっても、終わったと分かるのはその回の CLI だけです。本人がシェルで AI を起動し直しても時刻は残ります。残った計測も本人に任せます。[`tco ai stop`](#tco-ai-stop---実行中の-ai-タスクを止める) の `--timer` は `--run` を付けても別の回を止め得るため、見回りでは使いません。
-5. `reason: "obsidian_not_running"` なら Obsidian を起動せず見送ります。`reason: "timeout"` なら要求が後で処理されることがあるため、すぐに再送しません。以前の停止要求が `run_replaced` で断られた場合も、すでに停止した可能性があります。`tco list --json` で計測を確認し、停止を再試行せず本人に伝えます。
+5. `reason: "obsidian_not_running"` なら Obsidian を起動せず見送ります。`reason: "timeout"` なら要求が後で処理されることがあるため、すぐに再送しません。以前の停止要求が `run_replaced` で断られた場合も、すでに停止した可能性があります。`tco today --json` の `runningTasks` で計測を確認し（`tco list` には、前の日に始めた計測が出ません）、停止を再試行せず本人に伝えます。
 
 ---
 
