@@ -168,7 +168,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 確かめるテスト：`tests/integration/same-name-records.test.ts`・`tests/integration/one-name-each.test.ts`・`e2e/same-name-records.test.ts`。
 - 2026-12-17 `title:<表示名>` は、予定日がいつの物でも、当たるタスクが 2 つ以上あれば `ambiguous` で断る（LEV-584。断ること・数え方・返し方は開発マスターの決定）。前は、対象の日の一覧に 1 つあれば、ほかの日の同じ名前のタスクを見ずにそれへ決めた。逆に、指したいタスクが別の日にあると、`tco delete title:…` などが、今日の別のタスクに書いた。
   - 数えるのは `taskSelector.ts` の `resolveTitle` の 1 か所。全部のタスクノートと、対象の日の一覧の行（ノートの無い、終えたタスク）を合わせ、`taskId` ごとに 1 つと数える。`taskId` の無い（または tco が使えない）ノートも数える。数えないと、残った 1 つに決まって、指したのと違うタスクに書くため。タスクのフォルダにあるだけの、タスクでないファイルは数えない（`notATask`）。
-  - `candidates` の項目は増やさない。`date` は計測を始めた日の意味なので、予定日は入れず、`error` の文にだけ書く（`describeTasks`）。`taskId` の無いノートも文にだけ出す。そのため候補が 1 つだけのことがあり、文の終わりに「候補に残った 1 つに決めない」と書く。
+  - `candidates` の項目は増やさない。`date` はタイマーの日付の意味なので、予定日は入れず、`error` の文にだけ書く（`describeTasks`）。`taskId` の無いノートも文にだけ出す。そのため候補が 1 つだけのことがあり、文の終わりに「候補に残った 1 つに決めない」と書く。
   - 前のまま：当たるのが `taskId` の無いノートだけなら `not_found`。`taskId` の無いノートと、ノートの無い `taskId` が両方当たった時も `ambiguous` で断る。
   - 崩れる条件：読めないノートと、frontmatter が壊れたノートは数に入らない。
   - 確かめるテスト：`tests/integration/title-same-name.test.ts`・`e2e/same-name-records.test.ts`（`title:` を受け取る全部のコマンドとオプション）。

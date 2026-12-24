@@ -146,9 +146,11 @@ tco move tc-task-xxx --date tomorrow --json
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
 - `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製行だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
-  - `tco show running --json` は、今日の日付のタイマーが無ければ、タイマーの日付（計測中の行が載っている日）の行を出します。`date` がその日です。
-  - `date` が今日でない時に、`running` でなく `taskId` で打つなら、`--date <date>` を付けます（`tco stop <taskId> --date <date> --json` など。付けないと、`tco show` は今日の行を出し、`tco stop`・`tco comment` は `conflict` で止まります）。複製だけが動いている時は、`tco stop`・`tco comment`・`tco reset` に `--instance <instanceId>` も付けます（`instances` の、`state` が `running` の行の物）。
-  - `tco delete`・`tco duplicate`・`tco restore`・`tco review` は、`running` で指しても、`--date` が無ければ今日の行が相手です。`date` が今日でない時は `--date <date>` を付けます。`tco move` は `--from <date>` です（`--date` は移す先）。複製だけが動いている時、`tco delete`・`tco move` は、動いている複製ではなく元の行に効きます。
+  - `tco show running --json` の `date` が今日でない時は、前の日から計測中です。下の `<date>` はこの `date`、`<instanceId>` は `instances` の `state` が `running` の行の物です。
+  - `tco stop`・`tco comment`・`tco reset`・`tco show` を `taskId` で打つ時は、`--date <date>` を付けます。付けないと今日の行が相手になり、`tco reset` は、今日終えた実行の記録を外すことがあります。動いているのが複製なら、`tco show` のほかは `--instance <instanceId>` も付けます。
+  - 計測中の行を消す・移すよう頼まれたら、計測を止めてよいかを本人に確かめ、`tco stop running --json` で止めてから、`tco delete <taskId> --date <date> --json` か `tco move <taskId> --from <date> --date <移す先> --json` を打ちます（止めた後は `running` で指せません）。止めずに打つと、計測が残ったまま、行が一覧から消えることがあります。動いているのが複製なら、その行だけを消す・移すことは tco ではできないので、Obsidian でやってもらいます。
+  - `tco duplicate`・`tco restore`・`tco review` は、`running` で指しても今日の行が相手です。前の日の行には `--date <date>` を付けます。`tco review` の相手は、終えた実行だけです。
+  - `tco start running` は打ちません。複製だけが動いている時に、元の行で 2 つ目の計測が始まることがあります。
 - `title:<表示名>`：全部のタスクノートと対象日の一覧の行から、表示名（frontmatter の `title`、無ければファイル名）が完全に同じタスクを探します（`tco edit "title:議事録を書く" --estimate 30 --json`・`tco restore "title:朝のレビュー" --json` など）。同じタスクの複数の行は 1 つと数えます。当たるタスクが 2 つ以上あると、予定日が別の日でも、`tco show` でも、`ambiguous`（`candidates` 付き）で止まります（下の節）。0 件なら `not_found` です。対象日の月の実行ログが、あるのに読めない間は、どのコマンドでも `io_error` で止まります（上の「実行ログを読めない時」）。
 
 ```sh
