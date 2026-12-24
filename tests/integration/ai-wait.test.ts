@@ -142,26 +142,29 @@ describe('tco ai wait (LEV-483)', () => {
       expect((body.runs as Array<{ warnings: Array<{ code: string }> }>)[0].warnings.map(({ code }) => code)).toEqual(['not-in-ledger', 'ended-before-wait']);
     });
 
-    describe('a terminal run picked without --run, returned by its report', () => {
-      const terminalRun = {
+    describe.each([
+      ['terminal', 'its terminal stays open', 'its tab is closed'],
+      ['chat', 'its chat stays open', 'its chat is closed'],
+    ])('a %s run picked without --run, returned by its report', (mode, stays, closed) => {
+      const reportedRun = {
         ...openRun, outcome: 'succeeded', summary: '3 件を要約した',
       };
       const STILL_OPEN = {
         code: 'terminal-still-open',
-        message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+        message: `The run reported its work done while ${stays}, so its end, time and cost are not known yet: see tco ai logs once ${closed}.`,
       };
 
       const before = new Date(NOW.getTime() - 1000).toISOString();
 
       it('adds ended-before-wait when it reported before the wait began', async () => {
-        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode });
         await report(RUN, TASK, '3 件を要約した', before);
 
         expect((await wait([TASK])).body).toEqual({
           success: true,
           action: 'ai-wait',
           runs: [{
-            ...terminalRun,
+            ...reportedRun,
             done: true,
             warnings: [STILL_OPEN, {
               code: 'ended-before-wait',
@@ -172,18 +175,18 @@ describe('tco ai wait (LEV-483)', () => {
       });
 
       it('adds no ended-before-wait when it reported after the wait began', async () => {
-        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode });
         clock.when(2000, () => report(RUN, TASK, '3 件を要約した', new Date(NOW.getTime() + 2000).toISOString()));
 
-        expect((await wait([TASK])).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+        expect((await wait([TASK])).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...reportedRun, done: true, warnings: [STILL_OPEN] }] });
         expect(clock.sleeps).toEqual([1000, 1000]);
       });
 
       it('adds no ended-before-wait with --run, whenever it reported', async () => {
-        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+        ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode });
         await report(RUN, TASK, '3 件を要約した', before);
 
-        expect((await wait([TASK], { run: RUN })).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...terminalRun, done: true, warnings: [STILL_OPEN] }] });
+        expect((await wait([TASK], { run: RUN })).body).toEqual({ success: true, action: 'ai-wait', runs: [{ ...reportedRun, done: true, warnings: [STILL_OPEN] }] });
       });
     });
 
@@ -337,6 +340,29 @@ describe('tco ai wait (LEV-483)', () => {
 
       expect(exitCode).toBeUndefined();
       expect((body.runs as Array<{ runId: string; done: boolean }>).map(({ runId, done }) => [runId, done])).toEqual([[RUN, false], [NEWER, true]]);
+    });
+
+    it('returns with --any once one of two open chats reported, the other not done', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'chat' }, { ...ledgerRun(NEWER, OTHER, time('01:00:00')), mode: 'chat' });
+      clock.when(2000, () => report(NEWER, OTHER));
+
+      const { exitCode, body } = await wait([TASK, OTHER], { any: true });
+
+      expect(exitCode).toBeUndefined();
+      expect(body.runs).toMatchObject([{ runId: RUN, done: false }, { runId: NEWER, done: true, status: 'running', outcome: 'succeeded' }]);
+      expect(clock.sleeps).toHaveLength(2);
+    });
+
+    it('waits for the reports of all the open chats without --any', async () => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'chat' }, { ...ledgerRun(NEWER, OTHER, time('01:00:00')), mode: 'chat' });
+      await report(NEWER, OTHER);
+      clock.when(3000, () => report(RUN, TASK));
+
+      const { exitCode, body } = await wait([TASK, OTHER]);
+
+      expect(exitCode).toBeUndefined();
+      expect(body.runs).toMatchObject([{ runId: RUN, done: true }, { runId: NEWER, done: true }]);
+      expect(clock.sleeps).toHaveLength(3);
     });
 
     it('waits for all without --any', async () => {
@@ -843,14 +869,17 @@ describe('tco ai wait (LEV-483)', () => {
     const text = (options: { run?: string } = {}) =>
       box.text(services => aiWaitCommand(services, [TASK], { json: false, timeout: '1', ...options }, { clock, note: line => notes.push(line) }, NOW));
 
-    it('says a terminal run that reported is reported with its terminal still open, not ended', async () => {
-      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode: 'terminal' });
+    it.each([
+      ['terminal', 'its terminal stays open', 'its tab is closed'],
+      ['chat', 'its chat stays open', 'its chat is closed'],
+    ])('says a %s run that reported is reported and still open, not ended', async (mode, stays, closed) => {
+      ledger({ ...ledgerRun(RUN, TASK, time('01:00:00')), mode });
       await report(RUN, TASK);
 
       expect((await text({ run: RUN })).stdout).toBe([
-        `digest (${RUN}): reported, its terminal still open`,
+        `digest (${RUN}): reported, still open`,
         '  reported succeeded: 3 件を要約した',
-        '  Warning: The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+        `  Warning: The run reported its work done while ${stays}, so its end, time and cost are not known yet: see tco ai logs once ${closed}.`,
       ].join('\n'));
     });
 
