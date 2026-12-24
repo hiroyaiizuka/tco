@@ -1,7 +1,9 @@
+import { setTimeout as wait } from 'node:timers/promises';
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing } from '../utils/unreadable.js';
 import { withTimersLock } from './timersLock.js';
 
 /** Same shape check as the plugin's RunningTasksService.isRunningTaskRecord. */
@@ -22,6 +24,20 @@ export const TRIES = 10;
 
 /** How often takeBack reads the file again when another writer changed it in between. */
 const TAKE_BACK_TRIES = 3;
+
+/** How long until the file is read once more when it was empty or not whole JSON. */
+const REREAD_DELAY_MS = 300;
+
+/**
+ * The file is empty or not whole JSON: what a reader sees while Obsidian or a sync writes it over in place, for tco
+ * and the plugin leave at least `[]`. So it says nothing about which timers run, and may be whole a moment later.
+ */
+class UnsettledFileError extends TcoError {
+  constructor(problem: string) {
+    super('io_error', `${problem}. Another program may be writing it right now. Do not remove it: look again in a moment. ` +
+      'If it stays so, start a task in Obsidian, which writes the file anew.');
+  }
+}
 
 /** What a read of the file comes to: `entries` to write over it, if any, and the `result` once they are written. */
 interface Change<T> {
@@ -57,9 +73,12 @@ export class RunningTaskService {
     return `${this.pathService.getLogDataPath()}/running-task.json`;
   }
 
-  /** Records for one board date. A missing or broken file reads as none, as in the plugin's loadForDate. */
+  /**
+   * The records of a day's rows (TaskLoaderService.loadDay), as listForDate. The plugin's loadForDate reads a file it
+   * cannot read as none; tco would then take a running row for a done or an idle one, and write by that.
+   */
   async loadForDate(dateKey: string): Promise<RunningTaskRecord[]> {
-    return this.listForDate(dateKey).catch(() => []);
+    return this.listForDate(dateKey);
   }
 
   /** Records for one board date; throws when the file exists but is not a JSON array. */
@@ -78,8 +97,7 @@ export class RunningTaskService {
    */
   async add(record: RunningTaskRecord, findRunning: FindRunning): Promise<RunningTaskRecord | undefined> {
     return this.update(TRIES, `${this.dataPath} kept changing while tco was starting ${record.taskId}, so nothing was written: ` +
-      'no timer was started, and the note is as it was. Start the task again.', async read => {
-      const entries = read ? this.parseEntries(read.content) : [];
+      'no timer was started, and the note is as it was. Start the task again.', async (entries = []) => {
       const running = await findRunning(entries.filter(isRunningTaskRecord));
       return running ? { result: running } : { entries: [...entries, record], result: undefined };
     });
@@ -91,11 +109,8 @@ export class RunningTaskService {
    * Throws when it cannot tell whether the entry is there.
    */
   async takeBack(added: RunningTaskRecord, findRunning: FindRunning): Promise<TakenBack> {
-    return this.update<TakenBack>(TAKE_BACK_TRIES, `${this.dataPath} kept changing while tco was updating it`, async read => {
-      if (!read) return { result: 'gone' };
-      // tco and the plugin leave at least `[]`: an empty file is one that another program is writing right now.
-      if (read.content.trim().length === 0) throw new TcoError('io_error', `${this.dataPath} is empty`);
-      const entries = this.parseEntries(read.content);
+    return this.update<TakenBack>(TAKE_BACK_TRIES, `${this.dataPath} kept changing while tco was updating it`, async entries => {
+      if (!entries) return { result: 'gone' };
       const own = entries.findIndex(entry => isRunningTaskRecord(entry) &&
         entry.date === added.date && entry.startTime === added.startTime &&
         entry.instanceId === added.instanceId && entry.taskId === added.taskId);
@@ -112,8 +127,7 @@ export class RunningTaskService {
    */
   async removeRecords(records: RunningTaskRecord[], saved = ''): Promise<number> {
     const gaveUp = `${this.dataPath} kept changing, so tco took no timer out of it: the timer may still be running.${saved}`;
-    return this.update(TRIES, gaveUp, async read => {
-      const entries = read ? this.parseEntries(read.content) : [];
+    return this.update(TRIES, gaveUp, async (entries = []) => {
       const kept = entries.filter(entry => !(isRunningTaskRecord(entry) && records.some(record =>
         entry.date === record.date && entry.startTime === record.startTime &&
         entry.taskPath === record.taskPath && entry.instanceId === record.instanceId)));
@@ -130,23 +144,24 @@ export class RunningTaskService {
 
   /**
    * The one way tco writes the file, one tco at a time on this machine (timersLock.ts): read it, let `change` say what
-   * to write over it, and read it again when it is not as read any more. A `conflict` with `gaveUp` after `tries`.
+   * to write over the entries in it (undefined: no file), and read it again when it is not as read any more. A
+   * `conflict` with `gaveUp` after `tries`.
    */
-  private async update<T>(tries: number, gaveUp: string, change: (read: VaultFileSnapshot | null) => Promise<Change<T>>): Promise<T> {
+  private async update<T>(tries: number, gaveUp: string, change: (entries?: unknown[]) => Promise<Change<T>>): Promise<T> {
     return withTimersLock(this.vault, this.pathService.getLogDataPath(), async () => {
       for (let left = tries; left > 0; left -= 1) {
         const read = await this.readSnapshot();
-        const { entries, result } = await change(read);
-        if (!entries || await this.writeOver(read, entries)) return result;
+        const { entries, result } = await change(read?.entries);
+        if (!entries || await this.writeOver(read?.file ?? null, entries)) return result;
       }
       throw new TcoError('conflict', gaveUp);
     });
   }
 
   /** The file as it is now, or null when it is not there. Any other failure throws: timers tco cannot read are not none. */
-  private async readSnapshot(): Promise<VaultFileSnapshot | null> {
+  private async readSnapshot(): Promise<{ file: VaultFileSnapshot; entries: unknown[] } | null> {
     try {
-      return await this.vault.readFileWithSnapshot(this.dataPath);
+      return await this.readSettled(() => this.vault.readFileWithSnapshot(this.dataPath));
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
       throw err;
@@ -165,22 +180,36 @@ export class RunningTaskService {
   }
 
   /**
-   * Every entry in the file. Missing or empty is an empty array; anything that
-   * is not a JSON array throws, so a write never replaces a file tco cannot read.
+   * Every entry in the file, none when it is missing. Anything but a JSON array throws, an empty file too, so no
+   * command goes by timers tco could not read.
    */
   private async readEntries(): Promise<unknown[]> {
     if (!this.vault.fileExists(this.dataPath)) return [];
-    return this.parseEntries(await this.vault.readFile(this.dataPath));
+    return (await this.readSettled(async () => ({ content: await this.vault.readFile(this.dataPath) }))).entries;
+  }
+
+  /** Read the file, and once more after a moment when it was unsettled. Gone by then, it is as unsettled as it was. */
+  private async readSettled<F extends { content: string }>(read: () => Promise<F>): Promise<{ file: F; entries: unknown[] }> {
+    const first = await read();
+    try {
+      return { file: first, entries: this.parseEntries(first.content) };
+    } catch (err) {
+      if (!(err instanceof UnsettledFileError)) throw err;
+      await wait(REREAD_DELAY_MS);
+      const second = await read().catch((again: unknown) => {
+        throw isMissing(again) ? err : again;
+      });
+      return { file: second, entries: this.parseEntries(second.content) };
+    }
   }
 
   private parseEntries(raw: string): unknown[] {
-    if (raw.trim().length === 0) return [];
+    if (raw.trim().length === 0) throw new UnsettledFileError(`${this.dataPath} is empty`);
     let parsed: unknown;
     try {
       parsed = JSON.parse(raw);
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      throw new TcoError('io_error', `Failed to parse ${this.dataPath}: ${reason}. Fix or remove the file, then retry.`);
+      throw new UnsettledFileError(`Failed to parse ${this.dataPath}: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (!Array.isArray(parsed)) {
       throw new TcoError('io_error', `${this.dataPath} must contain a JSON array.`);

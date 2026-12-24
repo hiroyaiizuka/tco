@@ -247,11 +247,10 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 実行中のタイマーは、ファイル `running-task.json` にあります。このファイルのエラーは `code` だけでは見分けられません（`conflict` は、実行中でないタスクの `tco stop` などでも出ます）。打ったコマンドと `error` の文で見分け、A から順に見て、最初に当てはまった所に従います。
 
-どの場合も、次の 3 つを守ります。
+どの場合も、次の 2 つを守ります。
 
-- このファイルを消しません。`error` に `Fix or remove the file` とあっても同じです。ほかの書き手の書きかけを読んだだけのことがあるので、少し待って `tco today --json` を打ちます。exit 1 を返す間は、読めていないものとして扱います。待っても exit 1 のままなら、消さずに本人に聞きます。
-- 計測が動いているかは、`tco today --json` の `runningTasks` で見ます。全部の日のタイマーが出ます（`date` はタイマーの日付、`startTime` は計測を始めた日時の UTC で、現地時刻に直して見ます）。対象の `taskId`・`instanceId`・`startTime` の物があれば、まだ動いています。`tco list` には、実行中と出ないことがあります（ファイルを読めない間や、その日に非表示の行など）。
-- `runningTasks` に無くても、書いている途中の空のファイルを読んだだけのことがあります。ほかの書き手（別の tco・Obsidian・同期）が終わったと分かるまで、動いていないとは決めません。
+- このファイルを消しません。`error` に `is empty` か `Failed to parse` とある時は、ほかの書き手（Obsidian・同期）の書きかけを読んだだけのことがあります（tco は 0.3 秒待って 1 回だけ読み直してから止めます）。少し待って `tco today --json` を打ちます。exit 1 を返す間は、読めていないものとして扱います。待っても exit 1 のままなら、消さずに本人に伝えます。空のまま残っている時は、本人が Obsidian でタスクを 1 つ開始すると、プラグインがファイルを書き直します。途中で切れたまま残っている時も書き直しますが、切れたファイルに見えているほかの日のタイマーは無くなるので、先に中身を見てもらいます。
+- 計測が動いているかは、`tco today --json` の `runningTasks` で見ます。全部の日のタイマーが出ます（`date` はタイマーの日付、`startTime` は計測を始めた日時の UTC で、現地時刻に直して見ます）。対象の `taskId`・`instanceId`・`startTime` の物があれば、まだ動いています。`tco list` には、実行中と出ないことがあります（その日に非表示の行など）。
 
 **A. `tco start` で、`code` が `conflict`、`error` に `running-task.json kept changing` とある時**
 
@@ -276,7 +275,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 
 **D. A〜C のどれでもない時**
 
-- このファイルを読めなくて失敗した時（`error` に `Fix or remove the file` か `must contain a JSON array`）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
+- このファイルを読めなくて失敗した時（`error` に `is empty`・`Failed to parse`・`must contain a JSON array` のどれか）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
 - ほかの文（ファイルの権限など）なら、文に次の手があればそれに従い、無ければ `error` をそのまま本人に見せます。
 
 設定ファイル `~/.tcorc` の `is not valid JSON`・`must contain a JSON object`・`Invalid deviceId in` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。消さず、`tco init` で直そうともしません（`deviceId` を失うことがあります。上の「実行ログを読めない時」と同じ）。

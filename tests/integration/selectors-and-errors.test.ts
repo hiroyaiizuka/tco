@@ -433,6 +433,7 @@ describe('task selectors (running, title:) and error codes (LEV-475)', () => {
       expect((await cli('stop', DAILY, '--date', DAY)).body).toMatchObject({ success: false, code: 'io_error' });
 
       // 9. internal_error (read-only command attempts a write under --dry-run)
+      await box.write(RUNNING, '[]');
       const spy = jest.spyOn(PlannedVaultService.prototype, 'listMarkdownFiles').mockImplementationOnce(async function (this: VaultService) {
         await this.writeFile('TaskChute/Task/leak.md', 'x');
         return [];
