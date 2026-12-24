@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import type { RoutineType } from '../types/index.js';
+import type { RoutineRule, RoutineType } from '../types/index.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { formatOutput } from '../utils/output.js';
@@ -47,7 +47,7 @@ function parseMonthdays(value: string): Array<number | 'last'> {
 }
 
 interface RoutinizeWarning {
-  code: 'planned-day-not-due' | 'routine-without-start';
+  code: 'planned-day-not-due' | 'earlier-days-due' | 'no-due-day';
   path: string;
   message: string;
 }
@@ -80,8 +80,20 @@ function dateUpdates(frontmatter: Record<string, unknown>, options: RoutinizeOpt
   return updates;
 }
 
-/** What taking target_date off the note `before` changes on the lists that the new rule in `after` does not say. */
-function plannedDayWarnings(path: string, before: Record<string, unknown>, after: Record<string, unknown>): RoutinizeWarning[] {
+/** The first day of the rule from `from` to `to`: undefined when there is none, null when tco stopped looking after a year. */
+function firstDueDay(rule: RoutineRule | null, from: string, to: string): string | null | undefined {
+  const date = parseDate(from);
+  for (let looked = 0; date && looked <= 366; looked += 1) {
+    const day = formatDate(date);
+    if (day > to) return undefined;
+    if (RoutineService.isDue(day, rule)) return day;
+    date.setDate(date.getDate() + 1);
+  }
+  return null;
+}
+
+/** How the days the task comes up on change with target_date gone from the note `before`, and the new rule in `after`. */
+function plannedDayWarnings(path: string, before: Record<string, unknown>, after: Record<string, unknown>, today: string): RoutinizeWarning[] {
   const planned = frontmatterDate(before.target_date);
   if (!planned) return [];
   const warnings: RoutinizeWarning[] = [];
@@ -89,19 +101,30 @@ function plannedDayWarnings(path: string, before: Record<string, unknown>, after
   const newRule = RoutineService.parseFrontmatter(after);
   // A target_date equal to routine_start is no move: the rule alone decided that day.
   const wasListed = !oldRule?.enabled || planned !== oldRule.start || RoutineService.isDue(planned, oldRule);
-  if (wasListed && !RoutineService.isDue(planned, newRule)) {
+  if (planned >= today && wasListed && !RoutineService.isDue(planned, newRule)) {
     warnings.push({
       code: 'planned-day-not-due',
       path,
       message: `The task was planned for (or moved to) ${planned}, which is not a day of the new routine, so it no longer comes up there as a task to do.`,
     });
   }
-  if (!newRule?.start) {
+  // The target_date of a routine kept it off the days before; a task that becomes one starts on that day.
+  const earlier = before.isRoutine === true ? firstDueDay(newRule, today, planned) : undefined;
+  if (earlier && earlier < planned) {
     warnings.push({
-      code: 'routine-without-start',
+      code: 'earlier-days-due',
       path,
-      message: `The routine has no start date, so it also comes up on the days of its rule before ${planned}. ` +
-        'To give it one, run the same command again with --start <YYYY-MM-DD>.',
+      message: `The routine also comes up on its days before ${planned}, from ${earlier} on. ` +
+        `To have it start later, run the same command again with a start date, such as --start ${planned}.`,
+    });
+  }
+  // Without a start date, the rule always has a day before its end.
+  if (newRule?.start && newRule.end && firstDueDay(newRule, newRule.start, newRule.end) === undefined) {
+    warnings.push({
+      code: 'no-due-day',
+      path,
+      message: `The routine has no day to come up on from its start date ${newRule.start} to its end date ${newRule.end}. ` +
+        'Run the same command again with a later --end or an earlier --start.',
     });
   }
   return warnings;
@@ -261,7 +284,7 @@ export async function routinizeCommand(
     }
 
     Object.assign(updates, dateUpdates(task.frontmatter, options));
-    const warnings = plannedDayWarnings(task.filePath, task.frontmatter, { ...task.frontmatter, ...updates });
+    const warnings = plannedDayWarnings(task.filePath, task.frontmatter, { ...task.frontmatter, ...updates }, formatDate(now));
 
     await services.frontmatterService.updateFrontmatter(task.filePath, updates, task.read);
 
