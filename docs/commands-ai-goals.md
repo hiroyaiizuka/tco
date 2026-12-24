@@ -515,15 +515,15 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
 | `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
 | `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
-| 台帳に `cliEndedAt` がある（台帳の書き出しは未配布。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable`。ほかのプログラムが開いていて読めなかったログがあれば、上と同じく次の回まで待つ |
+| 台帳に `cliEndedAt` がある（台帳の書き出しは未配布。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable`（複数のタスクを待つ時は、返す直前にもう 1 回見る。下）。ほかのプログラムが開いていて読めなかったログがあれば、上と同じく次の回まで待つ |
 | 端末（`mode: "terminal"`）かチャット（`mode: "chat"`）で、開いたまま、その実行の報告が届いた（`endsWithProcess: true` の回は除く） | `true` | `status` は台帳のまま（ふつうは `"running"`）、`endedAt`・`durationSec`・`costUsd`・`exitCode` は `null`。注意 `terminal-still-open` |
 | まだ終わっていない。`startedAt` が無い | `false` | `queued: true` |
 | まだ終わっていない | `false` | 待つ。報告があれば `outcome` などは入る |
 
 - 端末とチャットの AI は、仕事の後も開いたまま残り、人が閉じるまで台帳は `running` のままです。報告で返るのは、レシピか依頼文が最後に `tco ai report` を打つよう書いている時だけです。書いていなければ、タブやチャットを閉じるまで待つので、たいてい時間切れになります。返った時の `status: "running"` は、仕事の成否ではありません（成否は `outcome`）。費用と時間は、閉じた後に `tco ai logs` で見ます。
-- 複数のタスクを待つ時は、返す直前に、先に報告で決まった端末とチャットの回をもう 1 回だけ見ます。待つ間に閉じられてログも保存されていれば、終わりの時刻と費用が入り、`terminal-still-open` は付きません。まだ開いている時と、この見直しで台帳やログが読めない・ログを保存中の時は、報告で決まった答えのまま返します。時間切れ（`wait_timed_out`）と置き換わり（`run_replaced`）の `runs` は見直さないので、`tco ai logs` で確かめます。
+- 複数のタスクを待つ時は、返す直前に、先に報告で決まった端末とチャットの回と、ログがまだ無いまま決まった回（`cliEndedAt` や、`log` が `none`）を、もう 1 回だけ見ます。待つ間に閉じられてログも保存されていれば、終わりの時刻と費用が入り、`terminal-still-open` と「ログがまだ無い」の `log-unavailable` は付きません。まだ開いている・ログがまだ無い時と、この見直しで台帳やログが読めない・ログを保存中の時は、先に決まった答えのまま返します。時間切れ（`wait_timed_out`）と置き換わり（`run_replaced`）の `runs` は見直さないので、`tco ai logs` で確かめます。
 - チャットの `activity`（返事中・人を待っている・待機中）と `activityAt` は、待ち終わりの判定に使いません。返事が終わって待機中になっただけでは返りません。
-- チャットが途中で切れた時（AI 機能を切った・Obsidian が閉じたなど）、台帳の `log` は `none` から `saving` を経て `saved` か `failed` に変わることがあります。`none` の間に待つと費用が `null` のまま返るので、後で `tco ai logs` で見ます。`saving` のまま Obsidian が閉じると、次に開くまで変わらないので、時間切れになります。
+- チャットが途中で切れた時（AI 機能を切った・Obsidian が閉じたなど）、台帳の `log` は `none` から `saving` を経て `saved` か `failed` に変わることがあります。`none` の間に返ると費用は `null` なので、後で `tco ai logs` で見ます（複数のタスクを待つ間に `saved` になれば、返す直前の見直しで費用が入ります）。`saving` のまま Obsidian が閉じると、次に開くまで変わらないので、時間切れになります。
 - `endsWithProcess: true` の回（AI と話すこと自体が仕事の、端末の回）は、報告では返らず、プロセスの終わり（`cliEndedAt`）で返ります。チャットの回には、台帳にこの印が付きません。
 - `status: "interrupted"` は、AI が止まった証拠ではありません（Obsidian が落ちた・読み込み直した後も、AI が動き続けていることがあります）。注意 `may-still-run` が付きます。自動でやり直さず、終わったと確かめて（人に聞くなど）からにしてください。
 - 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。
@@ -573,7 +573,7 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
 | `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
 
-人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末やチャットの回は `reported, end not known`（まだ開いているか、分からないかは、下の注意に出ます）、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末やチャットの回は `reported, end not known`（報告した時に開いていたか、分からないかは、下の注意に出ます）、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
 
 ### 終了コード
 

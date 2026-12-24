@@ -180,8 +180,8 @@ export class AiWaitService {
     // By target: two tasks may come to one run, from one log named after both.
     const runs = new Map<WaitTarget, WaitRun>();
     const settled = new Map<WaitTarget, WaitRun>();
-    // Of the runs settled by their report while their terminal or chat stays open: that report, as a run has one alone.
-    const openReports = new Map<WaitTarget, ReportLook>();
+    // Of the runs settled while their terminal or chat was open, or with no log yet: the report they were settled with.
+    const unfinished = new Map<WaitTarget, ReportLook>();
     const quietSince = (ledger: LedgerLook): string | null =>
       (ledger.kind === 'read' && isQuiet(ledger.updatedAt, new Date(request.begunAt.getTime() + (this.clock.now() - startedAt))) ? ledger.updatedAt : null);
     let noted = startedAt;
@@ -205,17 +205,17 @@ export class AiWaitService {
         runs.set(target, state.run);
         if (state.kind !== 'done') continue;
         settled.set(target, state.run);
-        if (isReturnedOpen(state.run)) openReports.set(target, look.report);
+        if (isReturnedOpen(state.run) || look.logs.every(({ owner }) => owner === 'other')) unfinished.set(target, look.report);
       }
       const shown = targets.map(target => settled.get(target) ?? runs.get(target) ?? blankRun(target));
       const replaced = shown.filter(run => !run.done && run.newRunId !== null);
       const ended = shown.filter(run => run.done);
       if (request.any ? ended.length > 0 : ended.length === shown.length) {
-        // One settled so in an earlier look may have been closed since: it is looked at once more.
-        const earlier = new Map([...notes].filter(([target]) => openReports.has(target) && !waiting.has(target)));
+        // One settled so in an earlier look may have been closed or logged since: it is looked at once more.
+        const earlier = new Map([...notes].filter(([target]) => unfinished.has(target) && !waiting.has(target)));
         const again = await this.lookAt(earlier, ledgerRead);
         const latest = targets.map((target, i) => {
-          const [look, report] = [again?.get(target), openReports.get(target)];
+          const [look, report] = [again?.get(target), unfinished.get(target)];
           return (look && report && settleAgain(target, { ...look, report, quietLedgerSince: quietSince(look.ledger) })) ?? shown[i];
         });
         return { kind: 'done', runs: latest };
