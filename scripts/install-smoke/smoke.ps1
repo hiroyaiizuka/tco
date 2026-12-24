@@ -185,10 +185,16 @@ Write-Host "with `$OutputEncoding as it starts ($($OutputEncoding.WebName)), tco
 $line = '$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()'
 Check 'README.md gives the line typed next' { (Utf8 (Join-Path $PSScriptRoot '..\..\README.md')).Contains("`n$line`n") }
 $startEncoding = $OutputEncoding
+# Asked of Windows: [Console] answers with the encoding it was last given.
+Add-Type -Namespace Smoke -Name Console -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern uint GetConsoleCP();
+[DllImport("kernel32.dll")] public static extern uint GetConsoleOutputCP();
+'@
 # 932 is the console of Japanese Windows; in 65001 Windows PowerShell puts a BOM of its own in the pipe.
 foreach ($codePage in 932, 65001) {
   $OutputEncoding = $startEncoding
   [Console]::InputEncoding = [Console]::OutputEncoding = [Text.Encoding]::GetEncoding($codePage)
+  Check "the console is in $codePage" { [Smoke.Console]::GetConsoleCP() -eq $codePage -and [Smoke.Console]::GetConsoleOutputCP() -eq $codePage }
   . ([scriptblock]::Create($line))
   foreach ($command in 'tco', 'tco.cmd') {
     ResetBody
@@ -218,6 +224,11 @@ Check 'a file from Set-Content -Encoding UTF8 is written as it is by --body-file
 }
 $env:SMOKE_BODY = $bodyFile
 $env:SMOKE_TASK = $pipeId
+Check 'the Command Prompt hands over that file by its path' {
+  ResetBody
+  InCmd 'tco edit "%SMOKE_TASK%" --body-file "%SMOKE_BODY%" --json' | Out-Null
+  BodyArrived
+}
 Check 'the Command Prompt pipes that file as it is' {
   ResetBody
   InCmd 'type "%SMOKE_BODY%" | tco edit "%SMOKE_TASK%" --body-file - --json' | Out-Null

@@ -50,9 +50,9 @@ echo 'export PATH="$HOME/.npm-global/bin:$PATH"' >> ~/.zprofile
 
 ### Windows で PowerShell を使う人へ
 
-コマンドプロンプトで打てば、次の 3 つはどれも起きません。PowerShell で打つ人だけ読んでください。
+PowerShell で打つ人だけ読んでください。コマンドプロンプトなら 1 と 3 は起きず、2 も、UTF-8 のファイルをパス（`--body-file notes.md`）か `type notes.md | tco …` で渡すなら起きません。
 
-**1. `npm`・`tco` が止まる。** `npm` や `tco` が「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）で止まる時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、署名の無いスクリプトも動かせるようにします（`npm.ps1`・`tco.ps1` はこれで動きます）。ブラウザやメールで受け取ったスクリプトは、署名が無ければ止まったままです。
+**1. `npm` や `tco` が止まる。** 「このシステムではスクリプトの実行が無効になっているため、ファイル …\npm.ps1 を読み込むことができません」（`tco` なら `tco.ps1`）と出た時は、`npm.cmd`・`tco.cmd` と、後ろに `.cmd` を付けて打ちます。毎回そう打ちたくない時は、次の 1 行を 1 回だけ打ちます。今の Windows のユーザーだけ、署名の無いスクリプトも動かせるようにします（`npm.ps1`・`tco.ps1` はこれで動きます）。ブラウザやメールで受け取ったスクリプトは、署名が無ければ止まったままです。
 
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
@@ -60,17 +60,18 @@ Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 
 「実行ポリシーを変更しますか?」と聞かれたら、`Y` を打って Enter を押します（Enter だけでは「いいえ」になり、変わりません）。会社の PC などでこの 1 行がエラーになる時や、打った後も止まる時は、`npm.cmd`・`tco.cmd` と打ち続けます。元に戻す時は `Set-ExecutionPolicy -Scope CurrentUser Undefined` を打ちます。
 
-**2. tco にパイプで渡した日本語が、`?` に変わってノートに書かれる。** `"日本語の本文" | tco edit <taskId> --body-file -` のように渡した時です（`--prompt-file -`・`--instructions-file -` も同じ）。Windows に初めから入っている Windows PowerShell 5.1 で起き、PowerShell 7 では起きません。エラーは出ず、`?` になったノートから元の文は戻せません。
+**2. tco にパイプで渡した日本語が、化けたままノートに書かれる。** Windows に初めから入っている Windows PowerShell 5.1 で起き、エラーは出ません。
 
-**3. tco の出力を PowerShell が受け取ると、日本語が化ける。** `tco list --json | Out-String | ConvertFrom-Json` のように使う時です。ノートは壊れません。画面にそのまま出す時は化けません。
+- `"日本語の本文" | tco edit <taskId> --body-file -` のように文を渡すと、`?` に変わります。元の文には戻せません。下の 1 行を先に打てば防げます。
+- ファイルの中身は `cat` で渡さず、`tco edit <taskId> --body-file notes.md` のようにパスで渡します。`cat` で渡すと、下の 1 行を打っても化けることがあります。
 
-2 と 3 は、先に次の 1 行を打てばどちらも防げます。そのウィンドウを閉じるまで効きます。
+**3. tco の出力を PowerShell が受け取ると、日本語が化ける。** `tco list --json | Out-String | ConvertFrom-Json` のように使う時です。画面にそのまま出す時は化けません。これも下の 1 行で防げます。
 
 ```powershell
 $OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 ```
 
-長い本文は、UTF-8 のファイルに保存して `tco edit <taskId> --body-file body.md` とパスで渡せば、この 1 行が無くても 2 は起きません。そのファイルを Windows PowerShell で作る時は、`Out-File -Encoding UTF8 body.md` のように `-Encoding UTF8` を付けます（`Set-Content` も同じ）。付けない時や `>` で作った時は UTF-8 にならず、tco が `is not UTF-8 text` で断るか、ファイルの中でもう `?` に変わっています。
+この 1 行は、そのウィンドウを閉じるまで効きます。渡すファイルは UTF-8 で保存します。PowerShell で作る時は、`"日本語の本文" | Out-File -Encoding UTF8 body.md` のように `-Encoding UTF8` を付けます。
 
 ## Vault を指定する
 

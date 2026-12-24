@@ -1085,9 +1085,9 @@ tco project edit "Launch" --status in-progress --goal "新機能公開" --json
 # ゴールを外す
 tco project edit "Launch" --no-goal --json
 
-# AI への指示を書く・ファイルや stdin から読む・消す
+# AI への指示を書く・ファイルから読む・消す
 tco project edit "Launch" --instructions "日本語で答える。" --json
-cat instructions.md | tco project edit "Launch" --instructions-file - --json
+tco project edit "Launch" --instructions-file instructions.md --json
 tco project edit "Launch" --instructions '' --json
 
 # 何を書くかだけ見る
@@ -1097,7 +1097,7 @@ tco project edit "Launch" --status done --dry-run --json
 - `<プロジェクト>` は `tco project show` と同じく Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名で探します（`taskchute_kind: project-instructions` の旧指示ノートは対象外）。0 件または 2 件以上一致（`candidates` 付き）なら exit 1 で何も書きません。
 - `--status <status>` は `todo`・`in-progress`・`done` のいずれか。既に同じ文字列なら書き換えません。
 - `--goal <goal>` / `--no-goal` は `tco edit` と同じ規則で、`goal: "[[<linktext>]]"` を書く／`goal` 行を消します。ゴール機能がオフ・ゴールが見つからない・2 件以上合う（`candidates`）・`--goal` と `--no-goal` の同時指定は exit 1 で何も書きません。既に同じゴールに解けるリンクがある時は表記が違っても書き換えません。
-- `--instructions <text>` / `--instructions-file <path|->` はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
+- `--instructions <text>` / `--instructions-file <path|->`（`-` は stdin。Windows PowerShell 5.1 では使わず、パスで渡します）はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
   - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
   - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を用意し、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
   - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ AI の部屋を用意して `ai_instructions` を足します。

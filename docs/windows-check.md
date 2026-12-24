@@ -191,10 +191,10 @@ tco list --json | Out-String | ConvertFrom-Json | Select-Object -ExpandProperty 
 確かめる所：
 
 - `朝のメール`・`資料を読む` が化けずに出る。
-- PowerShell の最後の 1 行で名前が化けた時や、エラーになった時は、その様子を写してから、次の 1 行を打ってもう一度最後の 1 行を打ち、直るかを書きます。
+- PowerShell の最後の 1 行で名前が化けた時や、エラーになった時は、その様子を写してから、次の 1 行（README の「Windows で PowerShell を使う人へ」と同じ）を打ってもう一度最後の 1 行を打ち、直るかを書きます。この 1 行は、tco の出力を受け取る時と、tco にパイプで文を渡す時の両方に、そのウィンドウを閉じるまで効きます。
 
 ```powershell
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
 ```
 
 ## 手順 6. `tco add`（5 分）
@@ -355,7 +355,7 @@ Remove-Item "$HOME\.tcorc"
 
 実機の前に、GitHub Actions の `windows-latest`（英語の Windows Server）で、この台本の人の要らない所を毎回流しています（`.github/workflows/check.yml` の `install-smoke`、中身は `scripts/install-smoke/`）。npm pack した tgz を、一時フォルダの HOME と新しい Vault（名前に日本語と空白）に入れ、Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで、手順 2・4・5・6・7・CRLF のノート・30 件の長い出力を打ちます。Git Bash では `/tmp/...`・`/c/...`・`C:/...` の 3 つの形で `tco init` します。PowerShell からは、コマンドプロンプト（`cmd.exe`）でも `tco init`・`tco doctor`・`tco add`・`tco list` を日本語の名前で打ちます。実行ポリシーは、PowerShell の中だけ Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることを見ます。CI が入れるのは、そのコミットから npm pack した tgz で、npm に出た物そのものではありません（npm から入れて動くかは、実機の手順 2 で見ます）。CI のログには、作った tgz の SHA-256 も出るので、まだ npm に出していない版を tgz で実機に渡す時は、同じ物かを見比べられます。
 
-CI の PowerShell は、出力を UTF-8 で受け取る設定で動いています。日本語の Windows と同じ Shift_JIS（コードページ 932）に切り替えて `tco list --json` を受け取ると、Windows PowerShell 5.1 でも PowerShell 7 でも日本語の名前が化けました（2026-12-18 の CI。CI はこれを落ちとせず、記録だけします）。実機の手順 5 の最後の 1 行と、手順 9 の PowerShell ツールで、同じことが起きるかを見てください。Windows PowerShell 5.1 から日本語の本文をパイプで tco に渡すと `?` に変わって書かれることと、README の「Windows で PowerShell を使う人へ」の 1 行を先に打てばそのまま書かれることも、CI で毎回見ています。
+CI の PowerShell は、出力を UTF-8 で受け取る設定で動いています。日本語の Windows と同じ Shift_JIS（コードページ 932）に切り替えて `tco list --json` を受け取ると、Windows PowerShell 5.1 でも PowerShell 7 でも日本語の名前が化けました（2026-12-18 の CI。CI はこれを落ちとせず、記録だけします）。実機の手順 5 の最後の 1 行と、手順 9 の PowerShell ツールで、同じことが起きるかを見てください。日本語の本文をパイプで tco に渡す形も毎回打ちます。README の「Windows で PowerShell を使う人へ」の 1 行を先に打てばそのまま書かれることは、違えば落とします。何も打たずに渡した時（Windows PowerShell 5.1 では `?` に変わりました。2026-12-24 の CI）は、本文がそのまま書かれたかを記録するだけです。
 
 CI では見られないのは、日本語の Windows そのもの、Obsidian の画面、Claude Code、OneDrive、ウイルス対策です。実機ではここを中心に見てください。
 
