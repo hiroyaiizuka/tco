@@ -1,0 +1,58 @@
+name: TCO write order
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/tco-write-order.yml'
+      - '.agents/skills/tco-write-order/**'
+      - 'scripts/tco-write-order/**'
+      - 'src/**'
+      - 'tests/fixtures/vault/**'
+      - 'package.json'
+      - 'package-lock.json'
+  pull_request:
+    paths:
+      - '.github/workflows/tco-write-order.yml'
+      - '.agents/skills/tco-write-order/**'
+      - 'scripts/tco-write-order/**'
+      - 'src/**'
+      - 'tests/fixtures/vault/**'
+      - 'package.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22.23.4
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Replay saved records and compare TLA-ts with TLC
+        run: |
+          repo="$RUNNER_TEMP/plugin"
+          git init -q "$repo"
+          mkdir -p artifacts/tco-write-order
+          missing=0
+          for ref in 0edb7751a54a7ed994716b9c9e2fc229692d8968 a929e6f137242f56aa3a87bfef2b995879132eec; do
+            git -C "$repo" fetch --no-tags --depth=1 https://github.com/hiroyaiizuka/taskchute-for-obsidian.git "$ref" || missing=2
+          done
+          result=0
+          bash scripts/tco-write-order/run.sh "$repo" compare artifacts/tco-write-order || result=$?
+          if (( missing )); then exit 2; fi
+          exit "$result"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: tco-write-order
+          path: artifacts/tco-write-order/
+          if-no-files-found: error
