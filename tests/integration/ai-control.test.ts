@@ -582,6 +582,9 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(ops).toEqual(['ai-status', 'stop-run-timer']);
         expect(exitCode).toBe(1);
         expect(body).toMatchObject({ success: false, code: 'io_error', ...(answer === null ? { reason: 'timeout' } : {}) });
+        if (answer === null) {
+          expect(body.error).toContain('The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.');
+        }
       });
     });
 
