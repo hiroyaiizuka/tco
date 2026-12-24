@@ -534,6 +534,11 @@ describe('tco ai wait (LEV-483)', () => {
     const cutOff = (logState: string): LedgerRun => ({ ...closed(TASK, logState), status: 'interrupted' });
     const unreported = { outcome: null, summary: null };
     const MAY_STILL_RUN = { code: 'may-still-run', message: expect.any(String) as string };
+    const NO_LOG_YET = {
+      code: 'log-unavailable',
+      message: `The CLI of this run ended, yet no log in the vault has run_id ${RUN} so far: its cost and exit code are not known. See tco ai logs in a moment.`,
+    };
+    const unlogged = { ...doneRun, status: 'running', costUsd: null, exitCode: null, warnings: [NO_LOG_YET] };
 
     it('gives the cost of a run returned as its CLI ended once its log is there, with no log-unavailable', async () => {
       expect(await endedWithNoLog(cliEnded, () => log('a', RUN, TASK))).toEqual({ ...doneRun, ...unreported });
@@ -547,18 +552,68 @@ describe('tco ai wait (LEV-483)', () => {
     });
 
     it('gives a run returned as its CLI ended as before while it still has no log', async () => {
-      expect(await endedWithNoLog(cliEnded, () => {})).toEqual({
-        ...doneRun, ...unreported, status: 'running', costUsd: null, exitCode: null,
-        warnings: [{
-          code: 'log-unavailable',
-          message: `The CLI of this run ended, yet no log in the vault has run_id ${RUN} so far: its cost and exit code are not known. See tco ai logs in a moment.`,
-        }],
-      });
+      expect(await endedWithNoLog(cliEnded, () => {})).toEqual({ ...unlogged, ...unreported });
     });
 
     it('gives a run cut off with no log as before while that is being saved', async () => {
       expect(await endedWithNoLog(cutOff('none'), () => ledger(cutOff('saving'), B)))
         .toEqual({ ...doneRun, ...unreported, status: 'interrupted', costUsd: null, exitCode: null, warnings: [MAY_STILL_RUN] });
+    });
+
+    it('gives what a run returned as its CLI ended reported after that, with the cost its log tells', async () => {
+      expect(await endedWithNoLog(cliEnded, async () => {
+        await log('a', RUN, TASK);
+        await report(RUN, TASK);
+      })).toEqual(doneRun);
+    });
+
+    it('gives what a run returned as its CLI ended reported after that, while it still has no log', async () => {
+      expect(await endedWithNoLog(cliEnded, () => report(RUN, TASK))).toEqual(unlogged);
+    });
+
+    it('gives the report that could not be read when its CLI ended, with no report-unreadable', async () => {
+      await box.write(`${LOGS}/${RUN}.report.json`, '{');
+
+      expect(await endedWithNoLog(cliEnded, async () => {
+        await log('a', RUN, TASK);
+        await report(RUN, TASK);
+      })).toEqual(doneRun);
+    });
+
+    it('says the report of a cut off chat, read later, was made before the wait began', async () => {
+      const before = new Date(NOW.getTime() - 1000).toISOString();
+      await box.write(`${LOGS}/${RUN}.report.json`, '{');
+
+      expect(await endedWithNoLog(cutOff('none'), () => report(RUN, TASK, '3 件を要約した', before))).toEqual({
+        ...doneRun, status: 'interrupted', costUsd: null, exitCode: null, warnings: [MAY_STILL_RUN, reportedBefore(before, 'chat')],
+      });
+    });
+
+    it('says the report could not be read when that is all the later look tells of it', async () => {
+      expect(await endedWithNoLog(cliEnded, () => box.write(`${LOGS}/${RUN}.report.json`, '{')))
+        .toEqual({ ...unlogged, ...unreported, warnings: [expect.objectContaining({ code: 'report-unreadable' }), NO_LOG_YET] });
+    });
+
+    describe.each(['stopped', 'interrupted'])('its log not saved, its tab closed later (%s)', status => {
+      const tabClosed: LedgerRun = { ...cliEnded, status, endedAt: time('01:40:00'), log: 'failed' };
+
+      it('keeps the end of its CLI', async () => {
+        expect(await endedWithNoLog(cliEnded, () => ledger(tabClosed, B))).toEqual({ ...unlogged, ...unreported });
+      });
+
+      it('keeps the end of its CLI with a report read since', async () => {
+        expect(await endedWithNoLog(cliEnded, async () => {
+          await report(RUN, TASK);
+          ledger(tabClosed, B);
+        })).toEqual(unlogged);
+      });
+
+      it('keeps the end of its CLI when the ledger says so of a log that is there', async () => {
+        expect(await endedWithNoLog(cliEnded, async () => {
+          await log('a', RUN, TASK);
+          ledger(tabClosed, B);
+        })).toEqual({ ...unlogged, ...unreported });
+      });
     });
 
     it('gives it as before when another program holds its log', async () => {
