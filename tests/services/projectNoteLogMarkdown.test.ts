@@ -327,6 +327,52 @@ describe('projectNoteLogMarkdown', () => {
       ].join('\n'));
     });
 
+    it('says when the note does not have the comment it is given again, whichever task of that day has it', () => {
+      const again = (body: string) => setExecutionCommentEntry(body, '2026-02-26', '登壇発表', '感想\n続き', '感想\n続き');
+      const day = (date: string, title: string, ...lines: string[]) => ['', `- [[${date}]]`, `    - ${title}`, ...lines, ''].join('\n');
+      const entry = ['        - ✓ 感想', '            - 続き'];
+
+      for (const body of [day('2026-02-26', '登壇発表', ...entry), day('2026-02-26', '前の題', ...entry), day('2026-02-26', '登壇発表', '\t\t- ✓ 感想', '\t\t\t- 続き')]) {
+        expect(again(body)).toEqual({ body, changed: false });
+      }
+      for (const body of ['\n', day('2026-02-25', '登壇発表', ...entry), day('2026-02-26', '登壇発表', entry[0]), day('2026-02-26', '登壇発表', '        - 10:00 感想', entry[1])]) {
+        expect(again(body)).toEqual({ body, changed: false, absent: true });
+      }
+      for (const body of [
+        day('2026-02-26', '登壇発表', ...entry, '            - 後から足した行'),
+        ['', '- [[2026-02-26]]', '  - 登壇発表', '    - ✓ 感想', '      - 続き', ''].join('\n'),
+        ['', '- [[2026-02-26]]', '  - 登壇発表', '    - 10:00 途中', '', '    - ✓ 感想', '      - 続き', '      - 後から足した行', '    - ほかのタスク', '        - ✓ 別の感想', ''].join('\n'),
+      ]) {
+        expect(again(body)).toEqual({ body, changed: false });
+      }
+      const mixed = ['', '- [[2026-02-26]]', '  - ほかのタスク', '    - ✓ 別の感想', '    - 登壇発表', ...entry, ''].join('\n');
+      expect(again(mixed)).toEqual({ body: mixed, changed: false });
+      const titled = day('2026-02-26', '旧コメント', '        - 10:00 途中');
+      expect(setExecutionCommentEntry(titled, '2026-02-26', '旧コメント', '旧コメント', '旧コメント')).toEqual({ body: titled, changed: false, absent: true });
+      const unmarked = day('2026-02-26', '登壇発表', '        - 旧コメント');
+      expect(setExecutionCommentEntry(unmarked, '2026-02-26', '登壇発表', '旧コメント', '旧コメント')).toEqual({ body: unmarked, changed: false });
+    });
+
+    it.each([
+      ['a line below another comment', 'done', ['    - 登壇発表', '        - ✓ 別の感想', '            - done']],
+      ['a line below a comment of the run', 'done', ['    - 登壇発表', '        - 10:00 途中', '            - done']],
+      ['a line below another comment, two spaces a step', 'done', ['  - 登壇発表', '    - ✓ 別の感想', '      - done']],
+      ['the title of a task, above a paragraph without indent', 'Other', ['    - 登壇発表', '        - 10:00 途中', '    - Other', '', '字下げの無い段落']],
+      ['a comment and the title of the next task', '感想\nDeploy', ['    - 登壇発表', '        - ✓ 感想', '    - Deploy']],
+      ['a comment and the one after it', '感想\nDeploy', ['    - 登壇発表', '        - ✓ 感想', '        - Deploy']],
+      ['the title of a task, below such a paragraph', 'Other', ['    - 登壇発表', '', '字下げの無い段落', '    - Other']],
+    ])('does not take %s for the comment', (_what, comment, lines) => {
+      const again = (...more: string[]) => {
+        const body = ['', '- [[2026-02-26]]', ...lines, ...more, ''].join('\n');
+        const { body: after, ...result } = setExecutionCommentEntry(body, '2026-02-26', '登壇発表', comment, comment);
+        expect(after).toBe(body);
+        return result;
+      };
+
+      expect(again()).toEqual({ changed: false, absent: true });
+      expect(again('    - 後のタスク', `        - ✓ ${comment.replace('\n', '\n            - ')}`)).toEqual({ changed: false });
+    });
+
     it('cleans up empty task and date block when execution comment was the only entry, and no-ops when already empty', () => {
       const added = setExecutionCommentEntry('\n', '2026-02-26', '単体タスク', undefined, '終わった');
       expect(added).toEqual({
