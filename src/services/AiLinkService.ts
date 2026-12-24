@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { noteChanged, type NoteRead, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import { normalizeReminderTime } from './FrontmatterService.js';
+import { rewriteTaskNote, type TargetDateWarning } from './taskCreatedDay.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { readAiTaskLink, type AiTaskLink } from '../utils/aiTaskRead.js';
 import { text } from '../utils/logKeys.js';
@@ -29,6 +30,8 @@ export interface AiLinkResult {
   /** The note was rewritten. */
   changed: boolean;
   warnings: string[];
+  /** The target_date written to keep the task on its day. */
+  dayWritten?: TargetDateWarning;
 }
 
 /** A note in the task folder as the plugin reads it: frontmatter as written (an unquoted date stays a string). */
@@ -170,26 +173,28 @@ export class AiLinkService {
       .filter(other => other.isTask && !isAiTask(other.frontmatter) && matchesLinkTitle(other.title, requested))
       .map(other => ({ taskId: text(other.frontmatter.taskId) ?? null, title: other.title }));
 
-    const { changed, linked } = await this.write(note, requested);
+    const { changed, linked, dayWritten } = await this.write(note, requested);
     const warnings = [
       changed ? replacedWarning(note, requested) : undefined,
       runWarning(note),
       matchWarning(note, requested, matchedHumanTasks),
       rivalWarning(others, requested, matchedHumanTasks),
     ].filter((warning): warning is string => warning !== undefined);
-    return { title: note.title, linked, matchedHumanTasks, changed, warnings };
+    return { title: note.title, linked, matchedHumanTasks, changed, warnings, dayWritten };
   }
 
   /**
    * Removes the whole `obsidian_sync` entry, whatever it holds; a note without one is left as it is.
    * `previous` is the link the plugin read from it before, if any.
    */
-  async unlink(taskId: string, chosen?: NoteRead): Promise<{ title: string; changed: boolean; previous: AiTaskLink | null; warnings: string[] }> {
+  async unlink(
+    taskId: string, chosen?: NoteRead,
+  ): Promise<Pick<AiLinkResult, 'title' | 'changed' | 'warnings' | 'dayWritten'> & { previous: AiTaskLink | null }> {
     const { note } = await this.aiNote(taskId, { chosen, untilFound: true });
-    const { changed } = await this.write(note, undefined);
+    const { changed, dayWritten } = await this.write(note, undefined);
     const previous = readAiTaskLink(note.frontmatter);
     const warning = changed && previous?.enabled ? unlinkWarning(note) : undefined;
-    return { title: note.title, changed, previous, warnings: warning ? [warning] : [] };
+    return { title: note.title, changed, previous, warnings: warning ? [warning] : [], dayWritten };
   }
 
   /**
@@ -197,7 +202,7 @@ export class AiLinkService {
    * (editKeys checks the YAML then holds exactly that and every other key is unchanged); the link is
    * read back as the plugin reads it (readAiTaskLink), so one the plugin would not take is never written.
    */
-  private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<{ changed: boolean; linked: AiTaskLink | null }> {
+  private async write(note: TaskNote, value: AiTaskLink | undefined): Promise<Pick<AiLinkResult, 'changed' | 'linked' | 'dayWritten'>> {
     const { read } = note;
     const parts = splitNote(read.content);
     const { lines, after } = editKeys(parts.lines, note.frontmatter, [[SYNC_KEY, value]], parts.eol);
@@ -206,8 +211,8 @@ export class AiLinkService {
       throw new TcoError('io_error', `tco could not write ${SYNC_KEY} so that the plugin reads it back as given; nothing was written.`);
     }
     const next = joinNote({ ...parts, lines });
-    await this.vault.writeFileIfUnchanged(note.filePath, next, read);
-    return { changed: next !== read.content, linked };
+    const dayWritten = await rewriteTaskNote(this.vault, note.filePath, next, read);
+    return { changed: next !== read.content, linked, dayWritten };
   }
 
   /**

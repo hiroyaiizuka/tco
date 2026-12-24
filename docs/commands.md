@@ -324,7 +324,7 @@ tco today --json
   - 前日の一覧に、複製だけが未完了で残っているタスク。`tco list <前日>` には出ますが、`yesterdayUnfinished` には出ません。
 - 終えた後に一覧から完了の行を消したタスクも、`yesterdayUnfinished` には出ません（`tco delete` は完了ログを残すためです）。今日終えて今日の行を消したタスクは、ノート自身の日（`target_date`、無ければ作った日）が前日のままなら、前日の一覧には `idle` で出ています。
 - 終えたかどうかは、完了ログ 1 件ごとに、どのノートの物かを 1 つに決めて見ます。ログのパスにあるノートです。ただし、ログの `taskId` を持つノートが別の場所にだけある時（移動・改名の後など）は、そのノートです。表示名では探しません。`tco list` は、終えた後にノートを改名すると、終えた行をそのノートに付けられず、未実行の行も出します（[LEV-517](https://linear.app/leversco/issue/LEV-517)）。`taskId` も場所も無い古い記録は名前で付けます。この 2 つの時は `yesterdayUnfinished` と答えが違います。
-- 完了ログは前日と今日の分だけを見ます。もっと前に終えた `target_date` の無いタスクでも、ノートの作成時刻が前日に変わると（前日に Linux か Windows で `tco edit` をした時など。「`tco list`」の節）、`tco list <前日>` に `idle` で出て、`yesterdayUnfinished` にも入ります。
+- 完了ログは前日と今日の分だけを見ます。もっと前に終えた `target_date` の無いタスクでも、ノートの作成時刻が前日に変わると（tco の外で写した時など。「`tco list`」の節）、`tco list <前日>` に `idle` で出て、`yesterdayUnfinished` にも入ります。
 - `yesterdayUnfinished` の `targetDate` は、やり残した日です。いつも `yesterdayDate` と同じ日付が入ります。ノートに `target_date` が無いタスクにも入るので、ノートに予定日がある印にはなりません。ノートの予定日は `tco show <taskId> --json` の `targetDate`（無ければ `null`）で確かめます。
 - 今日の月の実行ログ（`YYYY-MM-tasks.json` か自分の inbox）か、前日のやり残しの候補がある時の前日の月の実行ログが、あるのに読めない・壊れている時は、終えたタスクを `idle` と出さずに exit 1（`code: "io_error"`）で終わります（[実行ログを読めない時](#実行ログを読めない時)）。
 
@@ -433,14 +433,25 @@ tco today --json
 
 タスクが出る日は、プラグインの画面と同じ決め方で決めます。ルーチンは規則で出る日、ほかのタスクは `target_date` の日に出ます。`target_date` の無いタスク（プラグインの「Clear destination」で予定日を消したタスクなど。値が空・`null`・`false`・`0` の時も）は、ノートのファイルを作った日に出ます。`target_date` が日付でない値（`someday` など）のタスクは、どの日にも出ません（プラグインと同じです。`createdMillis` があればその日に出ます）。作った日は、Obsidian が `ctime` として返すファイルの作成時刻（`birthtime`）の、tco を動かす機械のローカルの日付です。frontmatter に `createdMillis`（数）があるノートは、今までどおりその日に出ます（プラグインは `createdMillis` を読まないので、日が違うことがあります。`createdMillis: 0` なら時刻 0 の日です）。ただし、プラグインがタスクと見ないノート（本文に `#task` が無く、`tags` に `task` が無く、`estimatedMinutes` も無いノート）は、作った日には出ません（プラグインはこのノートを一覧に出しません。tco は今までどおり、`target_date` があればその日に出します）。作成時刻を読めないノートは、どの日にも出ません（プラグインと同じです）。作成時刻は機械ごとのファイルの値です。同期した別の機械では日が違うことがあります。
 
-`target_date` の無いタスクのノートを、tco が日を変えずに書き直した後（`tco edit`・`tco remind`・`tco ai link`・`tco ai unlink`）の日は、OS で違います。tco は新しいファイルに書いてから置き換えるためです（Obsidian の書き込みはその場で書くので、作成時刻は変わりません）。
+`target_date` の無いタスクのノートを、tco が日を変えずに書き直しても（`tco edit`・`tco remind`・`tco ai link`・`tco ai unlink`）、タスクは元の日のままです。日を保つ方法は OS で違います。tco は新しいファイルに書いてから置き換えるためです（Obsidian の書き込みはその場で書くので、作成時刻は変わりません）。
 
-- macOS（APFS・HFS+ のディスク）では、元の作成時刻を引き継ぐので、元の日のままです。次の時は引き継がずに書くので、Linux・Windows と同じになります。
+- macOS（APFS・HFS+ のディスク）では、元の作成時刻を引き継ぐので、元の日のままです。次の時は引き継がずに書くので、書き直した日に移ります。
   - ディスクが exFAT か FAT の時（ネットワークのドライブでどうなるかは、確かめていません）。
   - 元の作成時刻が今より後の時（時計がずれていた時など）。
   - 書いた直後に時刻を読めない時と、時刻の設定を断られ、更新時刻が古くなっていないと確かめられた時。
 - macOS で、書いたファイルの更新時刻を元に戻せない時と、古くなっていないかを確かめられない時は、そのファイルを置き換えず、exit 1 にします。`tco edit`・`tco remind`・`tco ai link`・`tco ai unlink` なら、そのノートは書く前のままで、日も移っていません。複数のファイルを書くコマンド（`tco start`・`tco comment` など）では、先に書いた分が残ることがあります。
-- Linux と Windows では、作成時刻が書き直した時刻になり、プラグインでも tco でも書き直した日に移ります。移った先の日に同じ目印のタスクがあれば、同じ日に 2 件並びます。元の日に取り込み直すと、もう 1 つできます（[LEV-534](https://linear.app/leversco/issue/LEV-534) で扱います）。
+- Linux と Windows では、作成時刻を引き継げません。そのままだと書き直した日に移るので、tco は、書き直す直前に一覧に出ていた日を `target_date` としてノートに書きます（[LEV-534](https://linear.app/leversco/issue/LEV-534)）。
+  - **消した予定日が、ノートを作った日の日付でまた付きます。** プラグインの「Clear destination」や、ゴールの画面で予定日を消したタスクも同じです。出る日は変わりません。もう一度予定日を消すと、書き直した日に移ります。
+  - 書いた時は、`--json` の `warnings` に次の 1 件が付き、人向けの出力には同じ `message` が `Warning:` で出ます。`--dry-run` でも出ます（`message` は `tco would write …` になります）。書かなかった時は付きません。
+
+    ```json
+    { "code": "target-date-written", "path": "TaskChute/Task/下書き.md", "message": "tco wrote target_date 2026-12-23 into TaskChute/Task/下書き.md, so that the task's day stays 2026-12-23. …", "targetDate": "2026-12-23" }
+    ```
+
+  - 書くのは、書き直すと出る日が変わる時だけです。今日作ったタスク、予定日のあるタスク、ルーチン、値が同じで書き直さない時には書きません。
+  - 作成時刻を読めない時（ディスクが作成時刻を持たない時も）は、日を推測せずに、`target_date` を書かないで書き直します。
+  - frontmatter が特殊な書き方（全体が 1 行の `{ … }`、キーが全部字下げ、途中に `---` で始まる行があるなど）で、`target_date` を正しく足せないノートでは、頼まれた変更だけを書くので、書き直した日に移ります。
+  - `createdMillis`（数）のあるノートには書きません。tco の一覧では元の日のままですが、プラグインは `createdMillis` を読まないので、プラグインの画面では書き直した日に移ります。
 - 日を変える操作（`tco move --date`、過去の日からの `tco start`、ルーチンでないタスクの `tco ai schedule`）は、どの OS でも `target_date` を書くので、その日に移ります。過去の日からの `tco start` は、タイマーを保存できなければノートに触れないので、失敗しても元の日のままです。
 - tco の外で作成時刻が変わると、macOS でも日が移ります（macOS で、`cp`・`rsync -a` で複製したノートと、`git switch` で中身が変わったノートの作成時刻が、その時の時刻になりました）。
 - すでに移ったノートは、元の日に戻りません（元の作成時刻はノートに残っていません）。元の日が分かれば、`tco move <taskId> --from <今出ている日> --date <元の日>` で戻せます。ノートに `target_date` が付きます。
@@ -853,12 +864,12 @@ cat notes.md | tco edit tc-task-abc12345 --body-file -
 }
 ```
 
-- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`・`parent_task`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`、`task_actions`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。
+- `changed` は値が変わった frontmatter のキー（`title`・`scheduled_time`・`開始時刻`・`estimatedMinutes`・`project`・`project_path`・`goal`・`parent_task`、AI のキー `ai_task`・`ai_task_host`・`ai_task_args`・`ai_task_cwd`・`obsidian_sync`、`task_actions`）と、本文が変わったら `body`（`--body` でも、プロンプトや Prompt 節を書いた時でも）。Linux と Windows で、タスクを元の日に保つために `target_date` を書いた時は、最後に `target_date` が入ります（「[`tco list`](#tco-list---タスク一覧)」の節）。
 - `before` / `after` の `parentTask` は編集前後の生の `parent_task` 文字列（無ければ `null`）。`--parent` / `--no-parent` を付けた時は、トップレベルにも `parent`（`{ taskId, title, filePath } | null`）が足されます。
 - `before` / `after` の `actions` は編集前後の開始時アクション配列（`[]` 含む）。`--action-url` / `--action-ai` / `--no-action` を付けた時は、トップレベルにも編集後の `actions` が足されます。
 - `before` / `after` の `bodyLength` は本文の文字数（`tco show` の `body` と同じ数え方）、`bodyHead` は先頭の空行を飛ばした最初の 3 行、`promptLength` はプラグインが読むプロンプトの文字数（無ければ 0）。人向けの表示は `title: 旧 → 新`、本文は `body: 12 chars → 40 chars`。
 - `ai` は直した後の AI タスクの設定 `{ host, args, cwd, recipe, promptLength }`。人間タスクなら `null`。
-- `before` / `after` の `goal` はタスク自身の `goal` の書かれたままの値（無ければ `null`。プロジェクトから受け継ぐゴールは入らない）。`--goal` / `--no-goal` を付けた時だけ、`goal`（`--goal` のゴールの `{ path, name }`、`--no-goal` なら `null`）と `warnings`（`[{ code, path, message }]`）が足されます。
+- `before` / `after` の `goal` はタスク自身の `goal` の書かれたままの値（無ければ `null`。プロジェクトから受け継ぐゴールは入らない）。`--goal` / `--no-goal` を付けた時だけ、`goal`（`--goal` のゴールの `{ path, name }`、`--no-goal` なら `null`）と `warnings`（`[{ code, path, message }]`）が足されます。`target_date` を書いた時は、`--goal` が無くても `warnings` が付きます（`--goal` の警告があれば、その後ろに足します）。
 
 **AI タスクの設定を直す：** プラグインの「AI タスクの設定を編集」「タスクの種類を変更」と同じ規則で、AI のキーの行とプロンプトのマーカーの間だけを書き換えます。tco は書くだけで、AI は起動しません。
 
@@ -981,6 +992,8 @@ tco remind tc-task-abc12345 --time 09:00
 # リマインダーを解除
 tco remind tc-task-abc12345 --clear
 ```
+
+Linux と Windows で、予定日の無いタスクを元の日に保つために `target_date` を書いた時は、`warnings` が付きます（「[`tco list`](#tco-list---タスク一覧)」の節）。
 
 ---
 

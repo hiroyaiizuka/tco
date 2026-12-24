@@ -290,6 +290,8 @@ obsidian_sync:
 
 `tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。予定時刻のあるノートの連動を外すと、プラグインの自動実行の対象に戻る（その時刻を過ぎていれば 60 秒以内に始まりうる）ので、`warning` が付きます。
 
+Linux と Windows で、予定日の無いタスクを元の日に保つために `target_date` を書いた時は、どちらも `warning` とは別に `warnings` が付きます（[`tco list` の節](commands.md#tco-list---タスク一覧)）。
+
 ---
 
 ## `tco ai logs` - AI の実行ログを一覧する
