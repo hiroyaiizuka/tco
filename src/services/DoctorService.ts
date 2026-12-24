@@ -1,5 +1,5 @@
 import { resolve } from 'node:path';
-import { ConfigService, KEEP_BROKEN_TCORC, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
+import { ConfigService, NAME_VAULT_MEANWHILE, VAULT_NOT_CONFIGURED, vaultPathProblem, type VaultPathSource } from './ConfigService.js';
 import type { VaultService } from './VaultService.js';
 import { PlannedVaultService } from './PlannedVaultService.js';
 import { PLANNED_DEVICE_ID, WritePlan, displayPlannedPath } from '../utils/writePlan.js';
@@ -121,7 +121,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
       : `No deviceId in ${configService.configPath} yet; the first start/stop/comment/reset creates one`);
   } catch (err) {
     configError = errorMessage(err);
-    check('device-id', false, `${configError} ${KEEP_BROKEN_TCORC}`);
+    check('device-id', false, configError);
   }
   const readonlyValue = options.readonlyEnv;
   const readonly = isReadonlyEnv({ TCO_READONLY: readonlyValue });
@@ -139,10 +139,8 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
   };
 
   if (!vaultPath) {
-    // tco init would rewrite a broken ~/.tcorc without its deviceId; point at the file instead.
-    check('vault-exists', false, configError
-      ? `${configError} It may hold your deviceId: fix it rather than running tco init, or pass --vault.`
-      : VAULT_NOT_CONFIGURED);
+    // tco init may stop at a broken ~/.tcorc, or start a new inbox; point at the file instead.
+    check('vault-exists', false, configError ? `${configError} ${NAME_VAULT_MEANWHILE}` : VAULT_NOT_CONFIGURED);
     return report;
   }
   const problem = vaultPathProblem(vaultPath);
