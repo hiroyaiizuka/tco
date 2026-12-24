@@ -115,7 +115,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - run: npm ci --no-audit --no-fund
       - run: npm run test:combos
 
   # docs/windows-check.md の手順のうち人の要らない所（入れる・init・doctor・list・add・start・stop）を、

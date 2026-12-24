@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
+import { boardOf } from './board';
 import { LOG, TASKS, type Box, type Days, type Json } from './box';
 
 /** Who a state is about: its tasks and duplicates, by the name the table gives them. `own` is the one the commands act on. */
@@ -25,6 +26,8 @@ export interface World {
   rows: Record<keyof Days, Row[]>;
   runs: Record<keyof Days, Run[]>;
   timers: Json[];
+  /** Whether the board in Obsidian leaves out that row of the day. */
+  isOffBoard: Record<keyof Days, (row: Row) => boolean>;
   /** `tco show own`, null when it finds no such task. */
   shown: (Json & { instances: Row[] }) | null;
   /** Where the answers of tco and the files say different things. */
@@ -171,16 +174,17 @@ const same = (a: string[], b: string[]): boolean => JSON.stringify([...a].sort()
 export async function worldOf(box: Box, cast: Cast): Promise<World> {
   const names = new Names(cast, box);
   const dayName = (date: string): string => DAY_NAMES.find(name => box.days[name] === date) ?? date;
-  const [lists, logs, show] = await Promise.all([
-    Promise.all(DAY_NAMES.map(day => box.look('list', box.days[day]))),
-    Promise.all((['yesterday', 'today'] as const).map(day => box.look('log', box.days[day]))),
-    box.look('show', cast.tasks.own),
+  const { yesterday, today, tomorrow } = box.days;
+  const [show, ...told] = await box.readAll([
+    ['show', cast.tasks.own], ['list', yesterday], ['list', today], ['list', tomorrow], ['log', yesterday], ['log', today],
   ]);
+  const [lists, logs] = [told.slice(0, 3), told.slice(3)];
   const facts: Facts = new Map();
   const disagreements: string[] = [];
   const rows = { yesterday: [], today: [], tomorrow: [] } as World['rows'];
   const runs = { yesterday: [], today: [], tomorrow: [] } as World['runs'];
   const timers = box.json<Json[]>(`${LOG}/running-task.json`, []);
+  const isOffBoard = Object.fromEntries(DAY_NAMES.map(day => [day, boardOf(box, box.days[day])])) as World['isOffBoard'];
 
   addStateFacts(facts, box, names, dayName);
   addFileFacts(facts, box, names);
@@ -200,6 +204,7 @@ export async function worldOf(box: Box, cast: Cast): Promise<World> {
     for (const run of runs[day]) add(facts, `run ${day} ${names.row(run.instanceId, run.taskId, run.taskPath)}`, pick(run, RUN_KEYS));
     facts.set(`order ${day}`, rows[day].filter(row => row.taskId !== cast.tasks.own).map(row => names.row(row.instanceId, row.taskId)).join(', '));
 
+    for (const row of rows[day].filter(isOffBoard[day])) disagreements.push(`the board of ${day} does not have the ${names.row(row.instanceId, row.taskId)} the list has`);
     // A row that ran is one of the runs, with its times and comment; a running row is one of the timers.
     const listed = rows[day].filter(row => row.state === 'done');
     for (const row of listed) {
@@ -226,11 +231,11 @@ export async function worldOf(box: Box, cast: Cast): Promise<World> {
 
   const shown = show.status === 0 ? parse<NonNullable<World['shown']>>(show.stdout) : null;
   const listed = rows.today.filter(row => row.taskId === cast.tasks.own).map(row => JSON.stringify(row));
-  const told = shown?.instances.map(row => JSON.stringify(row)) ?? [];
+  const inShow = shown?.instances.map(row => JSON.stringify(row)) ?? [];
   // Of two notes with one taskId, show has the first only (docs/commands.md).
   const isOneNote = notesOf(box).filter(path => idOf(box.read(path)) === cast.tasks.own).length < 2;
-  if (shown && !(isOneNote ? same(told, listed) : told.every(row => listed.includes(row)))) {
+  if (shown && !(isOneNote ? same(inShow, listed) : inShow.every(row => listed.includes(row)))) {
     disagreements.push('show and list differ on the rows of own today');
   }
-  return { facts, rows, runs, timers, shown, disagreements };
+  return { facts, rows, runs, timers, isOffBoard, shown, disagreements };
 }

@@ -122,14 +122,15 @@ const moveTo = (to: Day, from: Day = 'today'): Command => ({
   ],
 });
 
-const deleted: Claims = (_answer, after, built) => [
-  unless(ownRows(after, 'today', built).length === 0, 'the row is still on the list'),
-  unless((after.shown?.instances ?? []).every(row => row.isDuplicate === true), 'show still has the row'),
+const deleted = (day: Day): Claims => (_answer, after, built) => [
+  unless(ownRows(after, day, built).length === 0, 'the row is still on the list'),
+  unless(ownRows(built.world, day, built).every(after.isOffBoard[day]), 'the row is still on the board'),
+  unless(day !== 'today' || (after.shown?.instances ?? []).every(row => row.isDuplicate === true), 'show still has the row'),
 ];
 const remove = (day: Day = 'today', selector = own): Command => ({
   args: built => ['delete', selector(built), ...on(day, built)],
   may: [`-row ${day} own`, `mark ${day} deleted own`],
-  claims: day === 'today' ? deleted : undefined,
+  claims: deleted(day),
 });
 
 const edit = (args: string[], field: string, value: unknown): Command => ({

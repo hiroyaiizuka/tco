@@ -207,6 +207,11 @@ export const TABLE: Record<StateName, Cells> = {
     ...READS, 'start': no('ai_task'), 'start copy': no('ai_task'), 'ai schedule': ok('~row today copy'), 'move to tomorrow': ok(...WITH_THE_COPY), 'delete': ok(),
   },
 
+  // The plugin would not start it (#109). No 'list' here: the list has a row the board does not (docs/commands.md, tco delete).
+  'an AI task at the place of a deleted task': {
+    'today': ok(), 'show': ok(), 'log': ok(), 'ai schedule': no('conflict'), 'move to tomorrow': ok(),
+  },
+
   'running in a project with a goal': {
     ...READS, 'context': ok(),
     'stop': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(), 'move to tomorrow': MOVES_THE_TIMER(), 'edit --title': ok(),

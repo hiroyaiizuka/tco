@@ -305,6 +305,16 @@ export const STATES = {
     },
   },
 
+  // The user moved the deleted task's note away and wrote another at its place. tco lists that one; the board goes by the place.
+  'an AI task at the place of a deleted task': {
+    make: async box => {
+      const gone = await added(box);
+      await box.tco('delete', gone.taskId);
+      written(box, box.days.today, ...AI);
+      return made(ID, { today: 'own idle' }, undefined, { gone: gone.taskId });
+    },
+  },
+
   'running in a project with a goal': {
     make: async box => {
       const own = await inProject(box);

@@ -1,7 +1,7 @@
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { runTcoAsync, type RunResult, type TcoTarget } from '../tco';
+import { CLI, runTcoAsync, type RunResult, type TcoTarget } from '../tco';
 
 export type Json = Record<string, unknown>;
 
@@ -29,6 +29,32 @@ globalThis.Date = class Date extends RealDate {
 };
 `;
 
+/**
+ * dist/tco.js run once for each of several command lines, in one process: what the check reads back after a command, six
+ * readings of it, would otherwise be most of the time of the table. The commands of the table have a process each.
+ */
+const READER = `
+const { runCli } = require(process.env.COMBO_CLI);
+const [commands, ...rest] = process.argv.slice(2);
+const print = process.stdout.write.bind(process.stdout);
+let stdout = '';
+process.stdout.write = (text, ...more) => { stdout += text; more.find(each => typeof each === 'function')?.(); return true; };
+class Exit extends Error { constructor(status) { super('exit'); this.status = status; } }
+process.exit = status => { throw new Exit(status); };
+(async () => {
+  const results = [];
+  for (const args of JSON.parse(commands)) {
+    stdout = '';
+    const status = await runCli([...process.argv.slice(0, 2), ...args, ...rest]).then(() => 0, error => {
+      if (error instanceof Exit) return error.status;
+      throw error;
+    });
+    results.push({ status, stdout, stderr: '' });
+  }
+  print(JSON.stringify(results));
+})();
+`;
+
 /** How many tcos run at once, over all combinations: as many as the machine has cores, or TCO_COMBOS_JOBS. */
 let free = Number(process.env.TCO_COMBOS_JOBS ?? availableParallelism());
 const waiting: Array<() => void> = [];
@@ -48,12 +74,14 @@ async function inTurn<T>(run: () => Promise<T>): Promise<T> {
 export class Workshop {
   readonly root = mkdtempSync(join(tmpdir(), 'tco-combos-'));
   readonly clock = join(this.root, 'clock.cjs');
+  readonly reader = join(this.root, 'reader.cjs');
   /** Node keeps tco compiled here: a sixth off each of the thousands of runs. */
   readonly compiled = join(this.root, 'compiled');
   private made = 0;
 
   constructor() {
     writeFileSync(this.clock, CLOCK);
+    writeFileSync(this.reader, READER);
   }
 
   folder(): string {
@@ -99,8 +127,19 @@ export class Box implements TcoTarget {
 
   /** `tco <args> --json` with the clock left where it is: for a command that reads. */
   look(...args: string[]): Promise<RunResult> {
-    const env = { NODE_OPTIONS: `--require ${this.shop.clock}`, COMBO_NOW: String(this.now), NODE_COMPILE_CACHE: this.shop.compiled };
-    return inTurn(() => runTcoAsync(this, [...args, '--json'], env));
+    return inTurn(() => runTcoAsync(this, [...args, '--json'], this.env));
+  }
+
+  /** Several commands that read, with the clock left where it is. */
+  async readAll(commands: string[][]): Promise<RunResult[]> {
+    const lines = JSON.stringify(commands.map(args => [...args, '--json']));
+    const { status, stdout, stderr } = await inTurn(() => runTcoAsync(this, [lines], { ...this.env, COMBO_CLI: CLI }, this.shop.reader));
+    if (status !== 0) throw new Error(`tco cannot be read: ${lines} → ${status} ${stdout}${stderr}`);
+    return JSON.parse(stdout) as RunResult[];
+  }
+
+  private get env(): Record<string, string> {
+    return { NODE_OPTIONS: `--require ${this.shop.clock}`, COMBO_NOW: String(this.now), NODE_COMPILE_CACHE: this.shop.compiled };
   }
 
   /** A step of a state: it has to succeed. */
