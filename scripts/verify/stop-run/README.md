@@ -7,10 +7,10 @@ Actions の **Stop run and timer** で比較する。専用枝への push で実
 | run.sh の名前 | 中身 |
 | --- | --- |
 | `base` | `--run` の停止を直す前の tco（`bbdc6263`。#80 の固定版と `src/` が同じ） |
-| `main` | この変更に取り込んだ main の tco（`5cc385bc`。公開版の受け口が返す拒否を読める） |
+| `main` | この変更に取り込んだ main の tco（`79b57d08`。公開版の受け口が返す拒否を読める） |
 | `old` | TaskChute 3.1.10 |
 | `public` | TaskChute 3.1.12（公開版。`stop-run-timer` を知らない） |
-| `fixed` | TaskChute PR #494 の `a4371841`（3.2.0 向け、未公開。`stop-run-timer` を知る） |
+| `fixed` | TaskChute の release/3.2.0 の `30e4959d`（PR #494 が入った先端。未公開。`stop-run-timer` を知る） |
 
 | artifact `stop-run` のログ | tco | プラグイン |
 | --- | --- | --- |

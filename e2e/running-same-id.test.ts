@@ -20,7 +20,8 @@ const AI = ['ai_task: true', 'ai_task_host: claude'];
 const LINKED = [...AI, 'obsidian_sync:', '  enabled: true', '  taskTitle: 朝会', '  matchType: exact'];
 
 const PRESS_START = ' Press ▶ on the note you mean in Obsidian.';
-const STOP_BY_RUN = ' If you know the runId, "tco ai stop --run <runId>" stops that AI run alone. Leave out --timer when notes share a taskId. ' +
+const STOP_BY_RUN = ' If you know the runId, "tco ai stop --run <runId>" stops that AI run alone, but in a goal or project session it also ends every timer of its note. ' +
+  'Leave out --timer when notes share a taskId. ' +
   'If you do not know the runId, stop it in Obsidian.';
 const CLOSE_BY_RUN = ' If you know the runId, "tco ai close --run <runId>" closes that tab alone. If you do not, close it in Obsidian.';
 

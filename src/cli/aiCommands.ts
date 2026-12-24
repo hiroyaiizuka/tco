@@ -99,7 +99,7 @@ export function registerAiCommands(
   // tco ai stop [taskId] [--run <runId>] [--timer]
   const aiStop = ai
     .command('stop')
-    .description('Stop a running AI task in Obsidian (AI process only by default; pass --timer to also stop the TaskChute timer)')
+    .description('Stop a running AI task in Obsidian (AI process only by default, but a goal or project session also ends every timer of its note; pass --timer to also stop the TaskChute timer)')
     .argument('[taskId]', 'AI task selector: tc-task-<id>, "running", or "title:<name>" (mutually exclusive with --run)')
     .option('--run <runId>', 'Specific AI runId to stop (mutually exclusive with <taskId>)')
     .option('--timer', 'Also stop the TaskChute timer (with --run, needs TaskChute 3.2.0 or later)', false);

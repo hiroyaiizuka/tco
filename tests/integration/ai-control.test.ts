@@ -492,12 +492,14 @@ describe('tco ai start / stop / close (integration)', () => {
 
       it.each([
         ['no timer', { timers: [] },
-          `TaskChute reported no timer of the task (${AI_TASK_ID}). Leaving out --timer stops the AI of run ai-run-A, but ` +
+          `TaskChute reported no timer of the task (${AI_TASK_ID}). Look at runningTasks in "tco today --json": one may still be running. ` +
+          `Leaving out --timer stops the AI of run ai-run-A, but ` +
           'in a goal or project session it also ends every timer of the task. No stop request was sent.'],
         ['two timers', { timers: [timer, restarted] },
           `2 timers of the same task (${AI_TASK_ID}) are running, and tco cannot tell which one is of run ai-run-A. ` +
           'Leaving out --timer stops its AI, but in a goal or project session it also ends every timer of the task. ' +
-          'In Obsidian, ■ stops only the timer of its row, not the AI, while another row of the task is running on the same day. No stop request was sent.'],
+          'With ■ in Obsidian, the AI goes on while another row of that day, or the row that started it, is running. ' +
+          'To stop the AI too, stop the timers of the other rows first: once ■ has stopped the last one, the AI has stopped as well. No stop request was sent.'],
         ['another run and two timers', { runs: [a, b], timers: [timer, restarted] },
           `Another run is at work on the same task (${AI_TASK_ID}). Leaving out --timer stops the AI of run ai-run-A, but ` +
           'in a goal or project session it also ends every timer of the task and can stop the other run. ' +
@@ -946,7 +948,13 @@ describe('tco ai start / stop / close (integration)', () => {
         [
           'a reopened session timer runs beside the one left from before its CLI ended',
           [olderTimer, newerTimer],
-          'a newer run is timing the same task (tc-task-goal-001), so nothing was stopped. Stop the older timer in Obsidian after the newer run ends.',
+          'a newer run is timing the same task (tc-task-goal-001), so nothing was stopped. After the newer run ends, stop the older timer in Obsidian if it is still running.',
+        ],
+        [
+          'the reopened session is at work beside the timer',
+          [olderTimer],
+          'stopping the timer could stop another run on the same task (tc-task-goal-001), so nothing was stopped. ' +
+          'After the other run ends, stop the timer in Obsidian if it is still running.',
         ],
         [
           'a timer start time cannot be read',
