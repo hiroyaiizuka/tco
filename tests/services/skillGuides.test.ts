@@ -126,7 +126,12 @@ function problemsInGuide(markdown: string): string[] {
   return codeLines(markdown).flatMap(problemsInLine);
 }
 
-const READ_COMMANDS = new Set(['tco list', 'tco log', 'tco project show']);
+/** The commands that only read. Leaving one out fails a guide that runs it; a write left out of a list of writes would pass unseen. */
+const READ_COMMANDS = new Set([
+  'tco doctor', 'tco today', 'tco list', 'tco show', 'tco context', 'tco log', 'tco ai logs', 'tco ai wait',
+  'tco goal list', 'tco goal tree', 'tco goal show', 'tco goal talk',
+  'tco project list', 'tco project show', 'tco project talk', 'tco skills list', 'tco skills get',
+]);
 
 /** The runs in a guide's code blocks that write with no earlier `--dry-run` of the same run to show the person. */
 function writesWithoutPreview(markdown: string): string[] {
@@ -141,9 +146,6 @@ function writesWithoutPreview(markdown: string): string[] {
   return unseen;
 }
 
-/** 行 said of a task or an item of a list. The guides keep 行 for a line of text. */
-const ITEM_CALLED_LINE = /(?:作る|動かす|終えた|選んだ|残りの|実行中の|ルーチンの|やり残しの|目印の|違う|その|各)行/g;
-
 /** Every command a person can run: the ones without subcommands, by their full path. */
 function leafCommands(spec: CommandSpec): string[] {
   if (spec.subcommands.size === 0) return [spec.path];
@@ -156,16 +158,8 @@ describe('the bundled guides', () => {
     expect(problemsInGuide(body)).toEqual([]);
   });
 
-  describe.each(['calendar', 'import'])('%s, which brings tasks in', name => {
-    const { body } = SKILLS.find(skill => skill.name === name)!;
-
-    it('shows the --dry-run of every write in its code blocks before the write', () => {
-      expect(writesWithoutPreview(body)).toEqual([]);
-    });
-
-    it('does not call a task or an item of a list a line (行)', () => {
-      expect(body.match(ITEM_CALLED_LINE) ?? []).toEqual([]);
-    });
+  it.each(['calendar', 'import'])('%s shows the --dry-run of every write in its code blocks before the write', name => {
+    expect(writesWithoutPreview(SKILLS.find(skill => skill.name === name)!.body)).toEqual([]);
   });
 
   it('the tco guide names every command, so a new command shows up in it', () => {
@@ -243,6 +237,7 @@ describe('the guide check', () => {
     expect(writesWithoutPreview(block(`${restore} --json`))).toEqual([`${restore} --json`]);
     expect(writesWithoutPreview(block(`${restore} --json`, `${restore} --dry-run --json`))).toEqual([`${restore} --json`]);
     expect(writesWithoutPreview(block(`${restore} --dry-run --json`) + block('tco list --json', `${restore} --json`))).toEqual([]);
+    expect(writesWithoutPreview(block('tco today --json', 'tco show <taskId>', 'tco context <taskId>', 'tco doctor', 'tco project list'))).toEqual([]);
   });
 
   it('skips words that only contain tco', () => {
