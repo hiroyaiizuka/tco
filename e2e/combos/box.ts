@@ -1,0 +1,137 @@
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { runTcoAsync, type RunResult, type TcoTarget } from '../tco';
+
+export type Json = Record<string, unknown>;
+
+const FIXTURE_VAULT = resolve(__dirname, '..', '..', 'tests', 'fixtures', 'vault');
+export const LOG = 'TaskChute/Log';
+export const TASKS = 'TaskChute/Task';
+
+/** The three days a combination is looked at, by the name the table gives them. */
+export interface Days { yesterday: string; today: string; tomorrow: string }
+
+/** A Wednesday in the middle of a month, and the first day of that month. */
+export const MID_MONTH: Days = { yesterday: '2026-03-10', today: '2026-03-11', tomorrow: '2026-03-12' };
+export const MONTH_START: Days = { yesterday: '2026-02-28', today: '2026-03-01', tomorrow: '2026-03-02' };
+
+/**
+ * Loaded into tco before dist/tco.js: its clock starts at COMBO_NOW and runs on from there. So a run of the table is
+ * the same whatever the time is, midnight too (LEV-741), and a timer runs for minutes without a wait.
+ */
+const CLOCK = `
+const RealDate = Date;
+const shift = Number(process.env.COMBO_NOW) - RealDate.now();
+globalThis.Date = class Date extends RealDate {
+  constructor(...args) { if (args.length === 0) super(RealDate.now() + shift); else super(...args); }
+  static now() { return RealDate.now() + shift; }
+};
+`;
+
+/** How many tcos run at once, over all combinations: as many as the machine has cores, or TCO_COMBOS_JOBS. */
+let free = Number(process.env.TCO_COMBOS_JOBS ?? availableParallelism());
+const waiting: Array<() => void> = [];
+async function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  if (free > 0) free -= 1;
+  else await new Promise<void>(resolve => waiting.push(resolve));
+  try {
+    return await run();
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else free += 1;
+  }
+}
+
+/** Everything one run of the table writes, in one throwaway folder. */
+export class Workshop {
+  readonly root = mkdtempSync(join(tmpdir(), 'tco-combos-'));
+  readonly clock = join(this.root, 'clock.cjs');
+  private made = 0;
+
+  constructor() {
+    writeFileSync(this.clock, CLOCK);
+  }
+
+  folder(): string {
+    this.made += 1;
+    return join(this.root, String(this.made));
+  }
+
+  dispose(): void {
+    rmSync(this.root, { recursive: true, force: true });
+  }
+}
+
+/** A vault and a home folder, a clock that stands at `now` between runs, and the tco that works on them. */
+export class Box implements TcoTarget {
+  private constructor(private readonly shop: Workshop, readonly root: string, readonly days: Days, public now: number) {}
+
+  static fresh(shop: Workshop, days: Days): Box {
+    const box = new Box(shop, shop.folder(), days, Date.parse(`${days.today}T09:00:00+09:00`));
+    cpSync(FIXTURE_VAULT, box.vault, { recursive: true });
+    mkdirSync(box.home);
+    return box;
+  }
+
+  copy(): Box {
+    const box = new Box(this.shop, this.shop.folder(), this.days, this.now);
+    cpSync(this.root, box.root, { recursive: true });
+    return box;
+  }
+
+  get vault(): string {
+    return join(this.root, 'vault');
+  }
+
+  get home(): string {
+    return join(this.root, 'home');
+  }
+
+  /** `tco <args> --json`, five minutes after the last one. */
+  run(...args: string[]): Promise<RunResult> {
+    this.now += 5 * 60_000;
+    return this.look(...args);
+  }
+
+  /** `tco <args> --json` with the clock left where it is: for a command that reads. */
+  look(...args: string[]): Promise<RunResult> {
+    const env = { NODE_OPTIONS: `--require ${this.shop.clock}`, COMBO_NOW: String(this.now) };
+    return inTurn(() => runTcoAsync(this, [...args, '--json'], env));
+  }
+
+  /** A step of a state: it has to succeed. */
+  async tco<T = Json>(...args: string[]): Promise<T> {
+    const { status, stdout, stderr } = await this.run(...args);
+    if (status !== 0) throw new Error(`The state cannot be made: tco ${args.join(' ')} → ${status} ${stdout}${stderr}`);
+    return JSON.parse(stdout) as T;
+  }
+
+  path(relative: string): string {
+    return join(this.vault, relative);
+  }
+
+  has(relative: string): boolean {
+    return existsSync(this.path(relative));
+  }
+
+  read(relative: string): string {
+    return readFileSync(this.path(relative), 'utf8');
+  }
+
+  write(relative: string, text: string): void {
+    mkdirSync(dirname(this.path(relative)), { recursive: true });
+    writeFileSync(this.path(relative), text);
+  }
+
+  json<T>(relative: string, missing: T): T {
+    return this.has(relative) ? JSON.parse(this.read(relative)) as T : missing;
+  }
+
+  /** The note's file under another name, as by a rename where no TaskChute board is open: nothing else follows it. */
+  rename(from: string, to: string): void {
+    mkdirSync(dirname(this.path(to)), { recursive: true });
+    renameSync(this.path(from), this.path(to));
+  }
+}

@@ -101,6 +101,23 @@ jobs:
         env:
           TCO_E2E_SET_CLOCK: '1'
 
+  # タスクの状態 × コマンドの表（LEV-748、e2e/combos/）。1 組で tco を何度も起動するので、Linux だけで、ほかの e2e と分けて回す。
+  # ジョブの始めから終わりまで 3 分以内に保つ（docs/harness.md）。
+  combos:
+    name: combos (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run test:combos
+
   # docs/windows-check.md の手順のうち人の要らない所（入れる・init・doctor・list・add・start・stop）を、
   # 受講生と同じく PowerShell（5.1 と 7）と Git Bash で打つ。入れる物は npm pack の tgz（npm に出す物と同じ）。
   # 1 つのシェルが落ちても残りのシェルの結果を見たいので、各ステップは前が落ちても回す。
