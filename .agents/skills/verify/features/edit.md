@@ -44,7 +44,7 @@ tco delete {id} --permanent --date 2027-03-11
   json deletionType permanent
   gone TaskChute/Task/資料.md
   file .trash/資料.md 見直し
-  file TaskChute/Log/2027-03-state.json {id}
+  file TaskChute/Log/2027-03-state.json "deletionType": "permanent"
 ```
 
 ## Gotchas

@@ -69,12 +69,10 @@ function checkFile(name, text) {
     from = text.indexOf(heading, from);
     assert.notEqual(from, -1, `${name}: no "${heading.trim()}" in its place`);
   }
-  const topLevel = program.commands.map(command => command.name());
   const prose = text.replace(BLOCK, '');
   assert.doesNotMatch(prose, /^\s*```/m, `${name}: a block that does not open with \`\`\`tco alone`);
   for (const [, span] of prose.matchAll(/`([^`\n]+)`/g)) {
-    const line = span.replace(/^tco /, '');
-    if (span !== line || (line.includes(' ') && topLevel.includes(words(line)[0]))) commandOf(line);
+    if (/^(?!npm )[a-z]+ /.test(span)) commandOf(span.replace(/^tco /, ''));
   }
   const commands = stepsOf(name, text).filter(({ line }) => line.startsWith('tco '));
   assert.ok(commands.length, `${name}: no command is run`);
@@ -90,6 +88,9 @@ function checkFile(name, text) {
 function checkMap(readme, files) {
   const linked = [...readme.matchAll(/\]\(([a-z-]+\.md)\)/g)].map(match => match[1]);
   assert.deepEqual(linked.sort(), [...files.keys()].sort(), 'README.md and the files differ');
+  for (const [, cell] of readme.matchAll(/^\| \[[^|]*\|([^|]*)\|/gm)) {
+    for (const [, span] of cell.matchAll(/`([^`]+)`/g)) commandOf(span);
+  }
   const driven = new Set([...files].flatMap(([name, text]) => checkFile(name, text)));
   assert.deepEqual(leaves().filter(command => !driven.has(command)), [], 'Commands no file drives');
 }
@@ -122,14 +123,14 @@ function run(name, text) {
     return typeof actual === 'string' && !isJson(actual) ? actual : JSON.stringify(actual);
   }
 
-  /** The changed path that `target` names, once what it holds now is as the check says. */
+  /** The changed path that `target` names, once what it holds now is as the check says: with no text in the check, nothing. */
   function checkFileOnDisk(kind, target, rest, changed, after, told) {
     const path = changed.find(key => matches(key, place(fill(target))));
     assert.ok(path, `Not written: ${target}\n${told}`);
     assert.equal(after.has(path), kind === 'file', told);
     if (kind === 'file' && !path.endsWith('/')) {
       const saved = readFileSync(join(box.root, path), 'utf8');
-      assert.ok(saved.includes(fill(rest)), `${told}\n${saved}`);
+      assert.ok(rest ? saved.includes(fill(rest)) : saved.trim() === '', `${told}\n${saved}`);
     }
     return path;
   }
@@ -188,7 +189,10 @@ function controls() {
   refuse('tco show x\n  exit 1', /any failure would do/, checkFile);
   assert.throws(() => checkFile('control', page('tco list\n  json count 0').replace('```tco', '```tco ')), /does not open with/);
   assert.throws(() => checkFile('control', page('tco list\n  json count 0') + '`edit <taskId> --nope`'), /No such option/);
+  assert.throws(() => checkFile('control', page('tco list\n  json count 0') + '`reminds <taskId> --clear`'), /No such command/);
+  refuse('tco comment x -- -a\n  exit 1\n  json code x', /no way to put --json/, checkFile);
   assert.throws(() => checkMap('[x](missing.md)', new Map()), /README.md and the files differ/);
+  assert.throws(() => checkMap('| [x](x.md) | `nope` |', new Map([['x.md', '']])), /No such command: nope/);
   assert.throws(() => checkMap('[x](x.md)', new Map([['x.md', page('tco list\n  json count 0')]])), /Commands no file drives/);
   const add = 'tco add Control\n  file TaskChute/Task/Control.md ';
   run('control', page(add + 'taskId:'));
@@ -196,6 +200,8 @@ function controls() {
   refuse('tco add Control\n  json success true', /Unexpected writes/);
   refuse('tco list\n  json date {dat}', /nothing saved as \{dat\}/);
   refuse('tco list\n  json count "0"', /json count "0"/);
+  refuse('tco list\n  save count {n}\n  save count {n}', /Saved twice/);
+  refuse('tco add Control\n  file TaskChute/Task/Control.md', /taskId:/);
   refuse('tco add Control\n  json success false\n  file TaskChute/Task/Control.md', /json success false/);
   refuse('tco add Control --dry-run\n  file TaskChute/Task/Control.md', /Not written/);
   refuse('tco show missing\n  json success false', /show missing/);
@@ -208,9 +214,17 @@ controls();
 assert.ok(!only || files.has(only), `No such page: ${only}`);
 if (only) checkFile(only, files.get(only));
 else checkMap(read('README.md'), files);
+const failed = [];
 for (const [name, text] of files) {
   if (only && name !== only) continue;
-  run(name, text);
-  record({ passed: name });
-  console.log('passed', name);
+  try {
+    run(name, text);
+    record({ passed: name });
+    console.log('passed', name);
+  } catch (err) {
+    failed.push(name);
+    record({ failed: name, error: String(err) });
+    console.error(err);
+  }
 }
+assert.deepEqual(failed, [], 'Pages that are not as written');
