@@ -35,11 +35,11 @@ export function setExactMtime(path: string, millis: number): void {
   throw new Error(`${path} was written at ${statSync(path).mtimeMs}, not ${millis}`);
 }
 
-/** Linux makes a file on an earlier day only by the machine's clock: CI's keep-day job says so on a machine it throws away. */
-const maySetClock = process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.TCO_E2E_SET_CLOCK === '1';
+/** Linux makes a file on an earlier day only by the machine's clock: CI's keep-day job asks for that, on a machine it throws away. */
+const asksForClock = process.env.TCO_E2E_SET_CLOCK === '1';
 
-/** `describe` for files makeOlder makes. Skipped on Linux outside CI's keep-day job. */
-export const describeWithOlderFiles: jest.Describe = process.platform === 'linux' && !maySetClock ? describe.skip : describe;
+/** `describe` for files makeOlder makes. Skipped on Linux unless the clock is asked for; makeOlder then fails where it may not be set. */
+export const describeWithOlderFiles: jest.Describe = process.platform === 'linux' && !asksForClock ? describe.skip : describe;
 
 /** Windows sets a birth time as it is. The paths go by the environment, never into the command. */
 function setCreationTimes(paths: string[], millis: number): void {
@@ -52,7 +52,7 @@ function setCreationTimes(paths: string[], millis: number): void {
 
 /** Make the files again while the machine's clock is set back, then put the clock right. */
 function copyInThePast(paths: string[], millis: number): void {
-  if (!maySetClock) throw new Error('Only a throwaway machine may have its clock set.');
+  if (!asksForClock || process.env.RUNNER_ENVIRONMENT !== 'github-hosted') throw new Error('Only a throwaway machine may have its clock set.');
   const setClock = (to: number): unknown => execFileSync('sudo', ['-n', 'date', '-s', `@${(to / 1000).toFixed(3)}`]);
   const from = Date.now();
   const steady = process.hrtime.bigint();

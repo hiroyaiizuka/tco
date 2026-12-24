@@ -28,6 +28,13 @@ const REWRITES: Array<[what: string, keys: string[], run: (id: string) => string
   ['edit --title, after the goal view took the date out and marked it done', ['status: done'], id => ['edit', id, '--title', '別の名前']],
 ];
 
+/** Frontmatter tco reads but cannot add a line to. */
+const ODD_NOTES = new Map<string, (id: string) => string[]>([
+  ['a flow map', id => [`{taskId: ${id}, tags: [task]}`]],
+  ['keys all indented', id => [`  taskId: ${id}`, '  tags: [task]']],
+  ['"..." at its end', id => [`taskId: ${id}`, 'tags: [task]', '...']],
+]);
+
 /** LEV-534: the note is a new file after tco's rewrite, made today on Linux and Windows, by the disk's own birth time. */
 describeWithOlderFiles('the day of a task made yesterday, after tco rewrites its note', () => {
   let sandbox: Sandbox;
@@ -35,12 +42,13 @@ describeWithOlderFiles('the day of a task made yesterday, after tco rewrites its
   let today: string;
   const notes = new Map<string, Note>();
 
-  const put = (name: string, keys: string[]): void => {
+  const putNote = (name: string, frontmatter: (id: string) => string[]): void => {
     const taskId = `tc-task-keep-${notes.size}`;
     const path = sandbox.path('TaskChute', 'Task', `${taskId}.md`);
-    writeFileSync(path, ['---', ...keys, `taskId: ${taskId}`, 'tags:', '  - task', '---', '', `# ${taskId}`, ''].join('\n'));
+    writeFileSync(path, ['---', ...frontmatter(taskId), '---', '', `# ${taskId}`, ''].join('\n'));
     notes.set(name, { taskId, path });
   };
+  const put = (name: string, keys: string[]): void => putNote(name, id => [...keys, `taskId: ${id}`, 'tags:', '  - task']);
   const marker = (id: string): string[] => ['会議', '--source', 'gcal', '--source-id', id];
   /** Imported for yesterday, its target_date then cleared in Obsidian (in place). */
   const importYesterday = (id: string): void => {
@@ -61,6 +69,7 @@ describeWithOlderFiles('the day of a task made yesterday, after tco rewrites its
     put('dated', [`target_date: ${yesterday}`]);
     put('createdMillis', [`createdMillis: ${now - DAY_MS}`]);
     put('routine', ['isRoutine: true', 'routine_type: daily', 'routine_interval: 1', 'routine_enabled: true']);
+    for (const [name, frontmatter] of ODD_NOTES) putNote(name, frontmatter);
     importYesterday('both');
     importYesterday('only');
     makeOlder([...notes.values()].map(({ path }) => path), now - DAY_MS);
@@ -126,6 +135,18 @@ describeWithOlderFiles('the day of a task made yesterday, after tco rewrites its
     expect(body).not.toHaveProperty('warnings');
     expect(targetOf(note)).toBe(target);
     expect(daysOf(note)).toEqual(days);
+  }, 30_000);
+
+  it.each([...ODD_NOTES.keys()])('gets a new body, and moves as before, where target_date cannot be added: %s', name => {
+    const note = notes.get(name)!;
+    const frontmatter = readFileSync(note.path, 'utf8').split('\n---\n')[0];
+
+    const { body } = sandbox.json<Warned>('edit', note.taskId, '--body', '新しい本文 #task');
+
+    expect(body).toMatchObject({ success: true, changed: ['body'] });
+    expect(body).not.toHaveProperty('warnings');
+    expect(readFileSync(note.path, 'utf8')).toBe(`${frontmatter}\n---\n新しい本文 #task\n`);
+    expect(daysOf(note)).toEqual(WRITES_DAY ? [false, true] : [true, false]);
   }, 30_000);
 
   it('keeps one imported task a day, and a second import of yesterday makes none, when today has its own', () => {

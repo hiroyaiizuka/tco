@@ -442,14 +442,15 @@ tco today --json
 - macOS で、書いたファイルの更新時刻を元に戻せない時と、古くなっていないかを確かめられない時は、そのファイルを置き換えず、exit 1 にします。`tco edit`・`tco remind`・`tco ai link`・`tco ai unlink` なら、そのノートは書く前のままで、日も移っていません。複数のファイルを書くコマンド（`tco start`・`tco comment` など）では、先に書いた分が残ることがあります。
 - Linux と Windows では、作成時刻を引き継げません。そのままだと書き直した日に移るので、tco は、書き直す直前に一覧に出ていた日を `target_date` としてノートに書きます（[LEV-534](https://linear.app/leversco/issue/LEV-534)）。
   - **消した予定日が、ノートを作った日の日付でまた付きます。** プラグインの「Clear destination」や、ゴールの画面で予定日を消したタスクも同じです。出る日は変わりません。もう一度予定日を消すと、書き直した日に移ります。
-  - 書いた時は、`--json` の `warnings` に次の 1 件が付き、人向けの出力には同じ `message` が `Warning:` で出ます。`--dry-run` でも同じ物が出ます。書かなかった時は付きません。
+  - 書いた時は、`--json` の `warnings` に次の 1 件が付き、人向けの出力には同じ `message` が `Warning:` で出ます。`--dry-run` でも出ます（`message` は `tco would write …` になります）。書かなかった時は付きません。
 
     ```json
-    { "code": "target-date-written", "path": "TaskChute/Task/下書き.md", "message": "tco wrote target_date 2026-12-23 into …", "targetDate": "2026-12-23" }
+    { "code": "target-date-written", "path": "TaskChute/Task/下書き.md", "message": "tco wrote target_date 2026-12-23 into TaskChute/Task/下書き.md, so that the task's day stays 2026-12-23. …", "targetDate": "2026-12-23" }
     ```
 
   - 書くのは、書き直すと出る日が変わる時だけです。今日作ったタスク、予定日のあるタスク、ルーチン、値が同じで書き直さない時には書きません。
   - 作成時刻を読めない時（ディスクが作成時刻を持たない時も）は、日を推測せずに、`target_date` を書かないで書き直します。
+  - frontmatter が特殊な書き方（全体が 1 行の `{ … }`、キーが全部字下げ、途中に `---` で始まる行があるなど）で、`target_date` を正しく足せないノートでは、頼まれた変更だけを書くので、書き直した日に移ります。
   - `createdMillis`（数）のあるノートには書きません。tco の一覧では元の日のままですが、プラグインは `createdMillis` を読まないので、プラグインの画面では書き直した日に移ります。
 - 日を変える操作（`tco move --date`、過去の日からの `tco start`、ルーチンでないタスクの `tco ai schedule`）は、どの OS でも `target_date` を書くので、その日に移ります。過去の日からの `tco start` は、タイマーを保存できなければノートに触れないので、失敗しても元の日のままです。
 - tco の外で作成時刻が変わると、macOS でも日が移ります（macOS で、`cp`・`rsync -a` で複製したノートと、`git switch` で中身が変わったノートの作成時刻が、その時の時刻になりました）。

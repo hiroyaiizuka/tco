@@ -2,7 +2,7 @@ import type { FileCreated, TaskData } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import { formatDate } from '../utils/date.js';
 import { readGrayMatter } from '../utils/grayMatter.js';
-import { setFrontmatterKeys } from '../utils/noteText.js';
+import { loadFrontmatter, setFrontmatterKeys, splitNote } from '../utils/noteText.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
 import { isMissing, UnreadableError } from '../utils/unreadable.js';
 
@@ -63,34 +63,45 @@ export interface TargetDateWarning {
  * the day it was on goes into target_date with the same write, and what to tell the user of it is returned.
  */
 export async function rewriteTaskNote(
-  vault: Pick<VaultService, 'birthtimeMs' | 'writeFileIfUnchanged'>, filePath: string, next: string, read: VaultFileSnapshot,
+  vault: Pick<VaultService, 'birthtimeMs' | 'planned' | 'writeFileIfUnchanged'>, filePath: string, next: string, read: VaultFileSnapshot,
 ): Promise<TargetDateWarning | undefined> {
-  const targetDate = next === read.content ? undefined : await dayLostByRewrite(vault, filePath, read.content, next);
-  await vault.writeFileIfUnchanged(filePath, targetDate ? setFrontmatterKeys(next, [['target_date', targetDate]]) : next, read);
-  if (!targetDate) return undefined;
-  const message = `tco wrote target_date ${targetDate} into ${filePath}, so that the task stays on the list of ${targetDate}. ` +
-    'The note had no target_date, which puts a task on the day its file was made, and on this OS this change makes the file new: ' +
-    'the task would have moved to today\'s list.';
+  const dated = await withDayKept(vault, filePath, read.content, next);
+  await vault.writeFileIfUnchanged(filePath, dated?.text ?? next, read);
+  if (!dated) return undefined;
+  const { targetDate } = dated;
+  const message = `tco ${vault.planned ? 'would write' : 'wrote'} target_date ${targetDate} into ${filePath}, ` +
+    `so that the task's day stays ${targetDate}. A task without target_date is on the day its file was made, and on this OS ` +
+    'this change makes the file new: without target_date, the task\'s day would become today.';
   return { code: 'target-date-written', path: filePath, message, targetDate };
 }
 
 /**
- * The day a task is on by its file's birth time before the rewrite, when it is by the new file's after it and that is
+ * `next` with the day the task is on by its file's birth time, when it is by the new file's after the rewrite and that is
  * another day. macOS keeps the birth time (VaultService's carryBirthTime). None for a time tco cannot read (0: the disk
- * keeps none).
+ * keeps none), and none unless the lists' reading (gray-matter, which a line `---other: 1` ends) and the one tco writes
+ * by both find no day in `next`, and the lists' then finds this one.
  */
-async function dayLostByRewrite(
+async function withDayKept(
   vault: Pick<VaultService, 'birthtimeMs'>, filePath: string, before: string, next: string,
-): Promise<string | undefined> {
-  if (process.platform === 'darwin' || !isOnFileDay(dayFields(filePath, next), next)) return undefined;
-  const made = await readFileCreated(vault, dayFields(filePath, before), before, false);
-  if (!made || 'error' in made || made.birthtimeMs <= 0) return undefined;
-  const day = createdDay({ fileCreated: made });
-  // The disk's clock dates the new file, not the `now` a command was given.
-  return day === formatDate(new Date()) ? undefined : day;
+): Promise<{ text: string; targetDate: string } | undefined> {
+  if (process.platform === 'darwin' || next === before) return undefined;
+  try {
+    const readings = [readGrayMatter(next).data, loadFrontmatter(splitNote(next).lines)];
+    if (!readings.every(data => isOnFileDay(dayFields(filePath, data), next))) return undefined;
+    const made = await readFileCreated(vault, dayFields(filePath, readGrayMatter(before).data), before, false);
+    if (!made || 'error' in made || made.birthtimeMs <= 0) return undefined;
+    const targetDate = createdDay({ fileCreated: made });
+    // The disk's clock dates the new file, not the `now` a command was given.
+    if (!targetDate || targetDate === formatDate(new Date())) return undefined;
+    const text = setFrontmatterKeys(next, [['target_date', targetDate]]);
+    return dayFields(filePath, readGrayMatter(text).data).frontmatter.target_date === targetDate ? { text, targetDate } : undefined;
+  } catch {
+    // A frontmatter that takes no line (a flow map, keys all indented, `...` at its end), or that gray-matter cannot read.
+    return undefined;
+  }
 }
 
-function dayFields(filePath: string, raw: string): DayFields {
-  const frontmatter = readGrayMatter(raw).data as Record<string, unknown>;
+function dayFields(filePath: string, data: unknown): DayFields {
+  const frontmatter = data as Record<string, unknown>;
   return { filePath, frontmatter, isRoutine: frontmatter.isRoutine === true, createdMillis: frontmatter.createdMillis as number | undefined };
 }

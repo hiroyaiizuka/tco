@@ -276,7 +276,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 - 2026-12-24 Linux と Windows では、書き直すと日が移るタスクに、それまでの日を `target_date` として書く（LEV-534。開発マスターの決定）。作成時刻を引き継げるのは macOS だけ（下の LEV-520）なので、`target_date` の無いタスクは tco が書き直すと今日へ移っていた（CI の Linux と Windows で再現）。
   - `services/taskCreatedDay.ts` の `rewriteTaskNote` が、コマンドの変更と `target_date` を 1 つの文字列にして、`writeFileIfUnchanged` を 1 回だけ呼ぶ。書けなければ、どちらも残らない。
   - 書くのは、macOS 以外で、書き直す前も後もファイルの作成時刻で日が決まるノート（一覧と同じ `isOnFileDay`）の、作った日が今日でない時だけ。日は一覧と同じ `createdDay`。今日かどうかは、コマンドの `now` ではなく機械の時計で見る（新しいファイルの作成時刻は機械の時計で付くため）。作成時刻が読めない時と 0 以下の時は、推測せずに前と同じに書く。
-  - 書いた事は `warnings` の `target-date-written`（`code`・`path`・`message`・`targetDate`）で返す。`tco edit` は `changed` の最後にも `target_date` を入れる。
+  - 予定日が無いことは、一覧の読み方（gray-matter）と、tco が書く時の読み方（`splitNote`＋`loadFrontmatter`）の両方で見る。`---other: 1` のように `---` で始まる行があると、gray-matter はそこで frontmatter が終わったと読み、後ろの `target_date`・`isRoutine`・`createdMillis` を落とす。片方だけで見ると、利用者の予定日を上書きする。足した行が一覧の読み方で見えない時も書かない。
+  - 書いた事は `warnings` の `target-date-written`（`code`・`path`・`message`・`targetDate`）で返す。`message` は、`--dry-run` では `wrote` の代わりに `would write` と言う。一時の `delete` で外した行のタスクにも書く（書かないと、今日の一覧に現れるため）。なので `message` は「一覧に残る」ではなく「日が変わらない」と言う。`tco edit` は `changed` の最後にも `target_date` を入れる。
   - ノートを書き直す所と、対象かどうか：
 
     | 書き直す所 | コマンド | 対象 | 理由 |
@@ -298,8 +299,8 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
   - 選ばなかった形：Vault の低い層（`writeFileIfUnchanged`）で全部のファイルに一括で書く。ゴールや日誌も通り、日を自分で決めるコマンドと重なり、書いた事をコマンドの出力に返せない。`tco edit` の `before`・`after` と `plannedWrites` には項目を足していない（後から足せるため）。
   - `createdMillis` のあるノートには書かない（未決だった動きを変えない）。tco は `createdMillis` を、プラグインは作成時刻を見るので、どちらの日を書いても、もう片方の一覧でタスクが動く。書かなければ tco の日は動かず、プラグインの日は前と同じく書き直した日に移る。
-  - 崩れる条件・残る制約：利用者が消した予定日が、作った日の日付でまた付く。すでに移ったノートは戻らない。exFAT と FAT の macOS は書き直した日に移る。frontmatter の全体を 1 行の `{ … }` で書いたノートは、行を足せないので、`target_date` の要る `edit --body` が `io_error` になる（何も書かない。ほかの項目の変更は前から同じ）。日付が変わる瞬間に、今日のタスクを書き直すと、翌日に移ることがある。
-  - 確かめるテスト：`e2e/keep-day.test.ts`（3 つの OS で、ディスクの本物の作成時刻）、`tests/services/keepDay.test.ts`（書かない条件・作成時刻を読めない時・書き込みの失敗・ほかの書き手）、`tests/integration/goal-link.test.ts`（`--goal` の警告と並ぶ時）。
+  - 崩れる条件・残る制約：利用者が消した予定日が、作った日の日付でまた付く。すでに移ったノートは戻らない。exFAT と FAT の macOS は書き直した日に移る。次のノートには `target_date` を書かず、頼まれた変更だけを書くので、前と同じく書き直した日に移る（`warnings` も付かない）：frontmatter に行を足せない形（全体を 1 行の `{ … }` で書いた物、キーが全部字下げの物、`...` で終わる物）と、`---` で始まる行のために 2 つの読み方が食い違う形、gray-matter が読めない形。足せるかどうかは書き込みの前に文字列だけで決まるので、書き込みは 1 回のまま。行を足せない形では、`edit --body` のほかの変更（`--title`・`remind` など）は前から `io_error` で、今も同じ。日付が変わる瞬間に、今日のタスクを書き直すと、翌日に移ることがある。
+  - 確かめるテスト：`e2e/keep-day.test.ts`（3 つの OS で、ディスクの本物の作成時刻）、`tests/services/keepDay.test.ts`（書かない条件・作成時刻を読めない時・2 つの読み方の食い違い・行を足せない形・書き込みの失敗・ほかの書き手・`message` の全文）、`tests/integration/goal-link.test.ts`（`--goal` の警告と並ぶ時）。
 - 2026-12-16 書き直したノートの作成時刻を macOS で引き継ぐ（LEV-520。開発マスターの決定）。`target_date` の無いタスクは、プラグインも tco もファイルの作成時刻の日に出す（下の LEV-516）。`VaultService.writeFile`・`writeFileIfUnchanged` は一時ファイルを `rename` で置き換えるので、書き直しただけで今日へ移っていた。
   - 今は、権限をそろえた後の一時ファイルに `utimes` を 2 回かける（`carryBirthTime`）。1 回目で更新時刻を元のノートの作成時刻にすると、APFS と HFS+ では作成時刻も一緒に戻る。2 回目で更新時刻だけを書いた時の値に戻す（1 マイクロ秒ほどのずれは残る）。その後の、最後の確かめ → `rename` は前と同じで、間に何も入れない。作成時刻は、ノートの版を確かめた時の `stat` の物を使う。
   - `utimes` に渡す秒は、マイクロ秒に切り下げた値の真ん中にする。Node 18 と 22 はマイクロ秒より下を切り捨てるので、ミリ秒を 1000 で割っただけの値では、`….5` ms が `….499` ms になる。Obsidian はミリ秒に丸めた更新時刻と大きさで変化を見るので、丸めた値が前の版と同じになると、同じ大きさの変更を見落としうる。ミリ秒の整数には丸めない（`writeFileIfUnchanged` の版の確かめが粗くなるため）。
