@@ -1,4 +1,5 @@
-import { statSync, utimesSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, renameSync, statSync, utimesSync } from 'node:fs';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -32,6 +33,51 @@ export function setExactMtime(path: string, millis: number): void {
     if (statSync(path).mtimeMs === millis) return;
   }
   throw new Error(`${path} was written at ${statSync(path).mtimeMs}, not ${millis}`);
+}
+
+/** Linux makes a file on an earlier day only by the machine's clock: CI's keep-day job says so on a machine it throws away. */
+const maySetClock = process.env.RUNNER_ENVIRONMENT === 'github-hosted' && process.env.TCO_E2E_SET_CLOCK === '1';
+
+/** `describe` for files makeOlder makes. Skipped on Linux outside CI's keep-day job. */
+export const describeWithOlderFiles: jest.Describe = process.platform === 'linux' && !maySetClock ? describe.skip : describe;
+
+/** Windows sets a birth time as it is. The paths go by the environment, never into the command. */
+function setCreationTimes(paths: string[], millis: number): void {
+  const script = 'foreach ($path in ($env:PATHS | ConvertFrom-Json)) { ' +
+    '[IO.File]::SetCreationTimeUtc($path, [DateTimeOffset]::FromUnixTimeMilliseconds([long]$env:MILLIS).UtcDateTime) }';
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    env: { ...process.env, PATHS: JSON.stringify(paths), MILLIS: String(millis) },
+  });
+}
+
+/** Make the files again while the machine's clock is set back, then put the clock right. */
+function copyInThePast(paths: string[], millis: number): void {
+  if (!maySetClock) throw new Error('Only a throwaway machine may have its clock set.');
+  const setClock = (to: number): unknown => execFileSync('sudo', ['-n', 'date', '-s', `@${(to / 1000).toFixed(3)}`]);
+  const from = Date.now();
+  const steady = process.hrtime.bigint();
+  setClock(millis);
+  try {
+    for (const path of paths) {
+      copyFileSync(path, `${path}.older`);
+      renameSync(`${path}.older`, path);
+    }
+  } finally {
+    setClock(from + Number(process.hrtime.bigint() - steady) / 1e6);
+  }
+}
+
+/**
+ * Give files a birth time of an earlier day (to the minute) that is the disk's own, so nothing tco reads is stubbed.
+ * One call for all of a test file's notes: on Linux each call sets the machine's clock. Throws where it did not work.
+ */
+export function makeOlder(paths: string[], millis: number): void {
+  if (process.platform === 'win32') setCreationTimes(paths, millis);
+  else if (process.platform === 'linux') copyInThePast(paths, millis);
+  else for (const path of paths) setBirthTime(path, millis);
+  for (const path of paths) {
+    if (Math.abs(birthMs(path) - millis) > 60_000) throw new Error(`${path} was made at ${birthMs(path)}, not about ${millis}`);
+  }
 }
 
 /** The file itself, to the nanosecond: the same while nothing wrote, replaced or touched it. */
