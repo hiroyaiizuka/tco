@@ -240,7 +240,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    }
 
    # ここから下は変えない
-   D=~/tco OLD= T= SWAP=
+   D=~/tco OLD= WAS= T= SWAP=
    has() { # 一時の HOME と見本 Vault で打ち、出力に $1 の文があるかを見る
      local want=$1 out; shift
      out=$(HOME="$T" USERPROFILE="$T" TCO_VAULT_PATH="$T/v" TCO_DISABLE_LIVE_URI=1 "$@" 2>&1 </dev/null | LC_ALL=C tr -s ' \n' ' ')
@@ -248,6 +248,16 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    }
    git_alone() { # Ctrl-C と端末を閉じた知らせが届かない別のセッションで、git を最後まで動かす
      perl -MPOSIX -e 'setsid() or die "setsid: $!\n"; exec @ARGV or die "$ARGV[0]: $!\n"' git -C "$D" "$@"
+   }
+   at() { # ~/tco の HEAD が $1 で、git status（追っていないファイルは $2）が $3 と同じか
+     # $( ) の中には stop の trap が効かず、Ctrl-C で git が止まるので、ファイルに書いてから読む
+     git_alone rev-parse HEAD > "$T/head" && git_alone status --porcelain --untracked-files=$2 > "$T/status" &&
+       [ "$(<"$T/head")" = "$1" ] && [ "$(<"$T/status")" = "$3" ]
+   }
+   back() { # 前の版だけに打つと、新しい版だけのファイルが残るので、新しい版に揃えてから戻す。元のままなら触らない
+     at "$OLD" all "$WAS" && return
+     git_alone checkout -q -f --detach "$SHA"; git_alone checkout -q -f --detach "$OLD"
+     at "$OLD" all "$WAS"
    }
    tco_path() { # PATH の tco の実体。nodenv の shim なら、shim が選ぶ物の実体
      local p=$(whence -p tco)
@@ -259,14 +269,16 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
      echo
      if [ -n "$SWAP" ]; then
        if cp "$T/old.js" "$D/dist/tco.js" && cp "$T/old.js.map" "$D/dist/tco.js.map" &&
-         chmod +x "$D/dist/tco.js" && git_alone checkout -q --detach "$OLD"; then
+         chmod +x "$D/dist/tco.js" && back; then
          echo "前の版に戻しました。"
        else
          echo "前の版に戻せませんでした。この画面をそのまま見せてください。"
-         echo "前の版：$OLD、写し：$T/old.js と old.js.map、今の HEAD：$(git -C "$D" rev-parse HEAD)"; exit 1
+         git_alone rev-parse HEAD > "$T/head"
+         echo "前の版：$OLD、写し：$T/old.js と old.js.map、今の HEAD：$(<"$T/head")"; exit 1
        fi
      fi
      echo "止まりました：$1"
+     [ -z "$T" ] || echo "一時フォルダは残してあります：$T"
      [ -z "$OLD" ] || echo "tco は前の版（${OLD:0:8}）のまま使えます。"
      exit 1
    }
@@ -277,17 +289,20 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    [ "$(tco_path)" = "${D:A}/dist/tco.js" ] || stop "PATH の tco が ~/tco/dist/tco.js ではありません：$(tco_path)"
    OLD=$(git rev-parse HEAD) || stop "~/tco の今のコミットを読めません"
    [ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short --untracked-files=no; stop "~/tco のファイルに手を入れた跡があります"; }
+   WAS=$(git status --porcelain --untracked-files=all) || stop "~/tco の今の状態を読めません"
    git fetch origin && git cat-file -e "$SHA" || stop "GitHub から新しい版を取れません"
    T=$(mktemp -d) && mkdir "$T/new" && git archive -o "$T/new.tar" "$SHA" && tar -xf "$T/new.tar" -C "$T/new" &&
      cp -R "$T/new/tests/fixtures/vault" "$T/v" || stop "一時フォルダに新しい版を置けません"
    (cd "$T/new" && npm ci && npm run build && chmod +x dist/tco.js) || stop "新しい版を組み立てられません"
    check "$T/new/dist/tco.js" || stop "組み立てた版が、確認に通りません"
    cp dist/tco.js "$T/old.js" && cp dist/tco.js.map "$T/old.js.map" || stop "今の版のコピーを取れません"
+   at "$OLD" all "$WAS" || stop "~/tco が始めた時と違うか、状態を読めません"
    SWAP=1
-   git_alone checkout -q --detach "$SHA" && cp "$T/new/dist/tco.js" dist/tco.js && cp "$T/new/dist/tco.js.map" dist/tco.js.map &&
+   git_alone checkout -q --detach "$SHA" && at "$SHA" no "" && cp "$T/new/dist/tco.js" dist/tco.js && cp "$T/new/dist/tco.js.map" dist/tco.js.map &&
      chmod +x dist/tco.js || stop "新しい版に入れ替えられません"
    check tco || stop "入れ替えた後の tco が、確認に通りません"
-   echo; echo "できました：tco は ${SHA:0:8} になりました（前は ${OLD:0:8}）"
+   trap '' INT TERM HUP # ここからは、中断しても前の版に戻さない
+   echo; echo "できました：tco は ${SHA:0:8} になりました（前は $OLD）"
    echo "一時フォルダは残してあります：$T"
    ```
 
