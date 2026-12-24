@@ -15,7 +15,7 @@
 ```tco
 tco add Meeting --source gcal --source-id 010 --date 2027-03-10
   json alreadyExists false
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/Meeting.md external_id: '010'
 tco add Renamed --source gcal --source-id 010 --date 2027-03-10
   json alreadyExists true

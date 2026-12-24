@@ -14,16 +14,16 @@ AI に頼むタスクを、プロンプトつきで作る。今日の時刻に�
 
 ```tco
 tco add 朝のレビュー --date 2027-03-10
-  json taskId {human}
+  save taskId {human}
   file TaskChute/Task/朝のレビュー.md {human}
 tco add 受信箱の要約 --ai --prompt 未読を3行にまとめる --date 2027-03-10
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/受信箱の要約.md ai_task: true
   file TaskChute/Task/受信箱の要約.md 未読を3行にまとめる
 tco ai schedule {id} --at 00:00
-  json date {day}
+  json date {today}
   file TaskChute/Task/受信箱の要約.md scheduled_time: '00:00'
-  file TaskChute/Task/受信箱の要約.md target_date: '{day}'
+  file TaskChute/Task/受信箱の要約.md target_date: '{today}'
 tco routinize {id} --type daily
   file TaskChute/Task/受信箱の要約.md isRoutine: true
 tco ai schedule {id}
@@ -57,4 +57,4 @@ tco ai unlink {id}
 
 `ai schedule` は今日だけで、別の日に置いた AI タスクは今日へ移る。過ぎた時刻も断らず、プラグインは時刻を過ぎた物を次の見回りで始める。ルーチンは `--at` が必須で、その時刻は今日だけでなく毎回の時刻になる。つないだタスクは時刻では動かなくなり、`ai schedule` も断る。つなぐ相手が見つからなくても `ai link` は成功し、warning だけが出る。プラグインがつながりで始めるのは有効な AI ルーチンだけで、ルーチンでない AI タスクにも書けるが warning が出る。
 
-未確認：予約の時刻や人のタスクの開始で、AI が本当に動くか。動かすのは起動中の TaskChute（Pro が有効な時）で、tco は起動しない。実機の試験 `e2e-plugin/specs/ai-schedule.spec.ts` が見るのは、書いた時刻を Obsidian と画面が読む所まで。`ai link` の実機の試験は無い。
+未確認：予約の時刻や人のタスクの開始で、AI が本当に動くか。動かすのは起動中の TaskChute（Pro が有効な時）で、tco は起動しない。実機のテスト `e2e-plugin/specs/ai-schedule.spec.ts` が見るのは、書いた時刻を Obsidian と画面が読む所まで。`ai link` の実機のテストは無い。

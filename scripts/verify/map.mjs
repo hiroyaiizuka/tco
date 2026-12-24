@@ -14,6 +14,7 @@ assert.equal(homedir(), process.env.USERPROFILE);
 const [, , output, only] = process.argv;
 const FOLDER = '.agents/skills/verify/features';
 const HEADINGS = ['# ', '## Sub-features\n', '## How to get to it (user POV)\n', '## Driving it', '## Gotchas\n'];
+const BLOCK = /^```tco\n([\s\S]*?)^```$/gm;
 const program = createProgram();
 const record = value => appendFileSync(join(output, 'map.jsonl'), JSON.stringify(value) + '\n');
 const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: TCO_TZ }).format(Date.now() + offset * 86_400_000);
@@ -49,7 +50,7 @@ function commandOf(line) {
 /** The steps of a file's tco blocks: a `tco` or `given` line, and the indented lines under it. */
 function stepsOf(name, text) {
   const steps = [];
-  for (const [, block] of text.matchAll(/^```tco\n([\s\S]*?)^```$/gm)) {
+  for (const [, block] of text.matchAll(BLOCK)) {
     for (const line of block.split('\n').filter(Boolean)) {
       if (/^(tco|given) /.test(line)) steps.push({ line, checks: [] });
       else {
@@ -69,12 +70,19 @@ function checkFile(name, text) {
     assert.notEqual(from, -1, `${name}: no "${heading.trim()}" in its place`);
   }
   const topLevel = program.commands.map(command => command.name());
-  for (const [, span] of text.replace(/^```[\s\S]*?^```$/gm, '').matchAll(/`([^`\n]+)`/g)) {
+  const prose = text.replace(BLOCK, '');
+  assert.doesNotMatch(prose, /^\s*```/m, `${name}: a block that does not open with \`\`\`tco alone`);
+  for (const [, span] of prose.matchAll(/`([^`\n]+)`/g)) {
     const line = span.replace(/^tco /, '');
     if (span !== line || (line.includes(' ') && topLevel.includes(words(line)[0]))) commandOf(line);
   }
-  return stepsOf(name, text).filter(({ line }) => line.startsWith('tco ')).map(({ line, checks }) => {
+  const commands = stepsOf(name, text).filter(({ line }) => line.startsWith('tco '));
+  assert.ok(commands.length, `${name}: no command is run`);
+  return commands.map(({ line, checks }) => {
     assert.ok(checks.length, `${name}: nothing is checked after ${line}`);
+    assert.ok(!checks.some(check => /^exit [^0]/.test(check)) || checks.some(check => /^json (code|reason) /.test(check)),
+      `${name}: any failure would do for ${line}`);
+    assert.doesNotMatch(line, / -- /, `${name}: no way to put --json before the -- of ${line}`);
     return commandOf(line.slice(4));
   });
 }
@@ -92,18 +100,26 @@ function matches(path, pattern) {
   return new RegExp(`^${escaped.join('[^/]*')}$`).test(path);
 }
 
+function isJson(text) {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function run(name, text) {
   const box = new Sandbox();
   const values = { today: day(0), yesterday: day(-1), tomorrow: day(1), month: day(0).slice(0, 7), vault: box.vault };
-  const fill = line => line.replace(/\{(\w+)\}/g, (whole, key) => values[key] ?? whole);
+  const fill = line => line.replace(/\{(\w+)\}/g, (whole, key) => values[key] ?? assert.fail(`${name}: nothing saved as ${whole}: ${line}`));
   const place = path => path.startsWith('~/') ? 'home/' + path.slice(2) : 'vault/' + path;
 
-  function checkValue(stdout, target, rest, told) {
+  /** The value at `target` in what tco printed, as a page writes it: "1" in quotes for a string that reads as a number. */
+  function printed(stdout, target, told) {
     const actual = target.split('.').reduce((value, key) => value?.[key], JSON.parse(stdout));
     assert.notEqual(actual, undefined, told);
-    const unset = rest.match(/^\{(\w+)\}$/)?.[1];
-    if (unset && !(unset in values)) values[unset] = actual;
-    else assert.equal(typeof actual === 'string' ? actual : JSON.stringify(actual), fill(rest), told);
+    return typeof actual === 'string' && !isJson(actual) ? actual : JSON.stringify(actual);
   }
 
   /** The changed path that `target` names, once what it holds now is as the check says. */
@@ -140,7 +156,12 @@ function run(name, text) {
       const told = `${name}: ${line}\n  ${check}\n${result.stdout}${result.stderr}`;
       const [, kind, target, rest] = check.match(/^(\S+) (\S+) ?(.*)$/) ?? assert.fail(told);
       if (kind === 'text') assert.ok(result.stdout.includes(fill(check.slice(5))), told);
-      else if (kind === 'json') checkValue(result.stdout, target, rest, told);
+      else if (kind === 'json') assert.equal(printed(result.stdout, target, told), fill(rest), told);
+      else if (kind === 'save') {
+        const key = rest.match(/^\{(\w+)\}$/)?.[1];
+        assert.ok(key && !(key in values), `Saved twice, or not one name: ${told}`);
+        values[key] = printed(result.stdout, target, told);
+      }
       else if (kind === 'file' || kind === 'gone') expected.push(checkFileOnDisk(kind, target, rest, changed, after, told));
       else assert.equal(kind, 'exit', told);
     }
@@ -160,16 +181,21 @@ function run(name, text) {
 function controls() {
   const page = steps => HEADINGS.slice(0, 4).join('') + '\n```tco\n' + steps + '\n```\n## Gotchas\n';
   const refuse = (steps, message, check = run) => assert.throws(() => check('control', page(steps)), message);
-  refuse('tco nope\n  exit 1', /No such command/, checkFile);
-  refuse('tco list --nope\n  exit 1', /No such option/, checkFile);
+  refuse('tco nope\n  json code x', /No such command/, checkFile);
+  refuse('tco list --nope\n  json code x', /No such option/, checkFile);
   refuse('tco list', /nothing is checked/, checkFile);
-  assert.throws(() => checkFile('control', page('') + '`edit <taskId> --nope`'), /No such option/);
+  refuse('', /no command is run/, checkFile);
+  refuse('tco show x\n  exit 1', /any failure would do/, checkFile);
+  assert.throws(() => checkFile('control', page('tco list\n  json count 0').replace('```tco', '```tco ')), /does not open with/);
+  assert.throws(() => checkFile('control', page('tco list\n  json count 0') + '`edit <taskId> --nope`'), /No such option/);
   assert.throws(() => checkMap('[x](missing.md)', new Map()), /README.md and the files differ/);
   assert.throws(() => checkMap('[x](x.md)', new Map([['x.md', page('tco list\n  json count 0')]])), /Commands no file drives/);
   const add = 'tco add Control\n  file TaskChute/Task/Control.md ';
   run('control', page(add + 'taskId:'));
   refuse(add + 'no such text', /no such text/);
   refuse('tco add Control\n  json success true', /Unexpected writes/);
+  refuse('tco list\n  json date {dat}', /nothing saved as \{dat\}/);
+  refuse('tco list\n  json count "0"', /json count "0"/);
   refuse('tco add Control\n  json success false\n  file TaskChute/Task/Control.md', /json success false/);
   refuse('tco add Control --dry-run\n  file TaskChute/Task/Control.md', /Not written/);
   refuse('tco show missing\n  json success false', /show missing/);
@@ -177,8 +203,9 @@ function controls() {
 }
 
 const read = file => readFileSync(join(FOLDER, file), 'utf8');
-const files = new Map(readdirSync(FOLDER).filter(file => file !== 'README.md').map(file => [file, read(file)]));
+const files = new Map(readdirSync(FOLDER).filter(file => file.endsWith('.md') && file !== 'README.md').map(file => [file, read(file)]));
 controls();
+assert.ok(!only || files.has(only), `No such page: ${only}`);
 if (only) checkFile(only, files.get(only));
 else checkMap(read('README.md'), files);
 for (const [name, text] of files) {

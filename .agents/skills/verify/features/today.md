@@ -13,12 +13,12 @@
 `scripts/verify/check.sh map today`
 
 ```tco
-tco add 資料 --date 2027-03-10 --time 10:00 --estimate 30
-  json taskId {id}
+tco add 資料 --date {tomorrow} --time 10:00 --estimate 30
+  save taskId {id}
   file TaskChute/Task/資料.md scheduled_time: '10:00'
-tco list 2027-03-10 --human --slot 8:00-12:00
+tco list {tomorrow} --human --slot 8:00-12:00
   json tasks.1.taskId {id}
-tco show title:資料 --date 2027-03-10
+tco show title:資料 --date {tomorrow}
   json taskId {id}
   json estimatedMinutes 30
 tco show running
@@ -27,7 +27,7 @@ tco show running
 tco add 請求の確認 --date {today} --time 17:30
   file TaskChute/Task/請求の確認.md target_date: '{today}'
 tco add 見直し --date {yesterday} --time 17:00
-  json taskId {late}
+  save taskId {late}
   file TaskChute/Task/見直し.md target_date: '{yesterday}'
 tco today
   text 17:30  請求の確認  [idle]
@@ -50,7 +50,7 @@ tco show running --date {yesterday}
   json instances.0.state running
 tco edit {late} --title 資料
   file TaskChute/Task/見直し.md title: 資料
-tco show title:資料 --date 2027-03-10
+tco show title:資料 --date {tomorrow}
   exit 1
   json code ambiguous
 ```

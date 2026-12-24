@@ -14,10 +14,10 @@ AI タスクを今すぐ始める。動いている AI を止める。終わっ�
 
 ```tco
 tco add 資料の下書き --ai --prompt 下書きを作る
-  json taskId {ai}
+  save taskId {ai}
   file TaskChute/Task/資料の下書き.md ai_task: true
 tco add 請求の確認
-  json taskId {human}
+  save taskId {human}
   file TaskChute/Task/請求の確認.md {human}
 tco ai start {ai} --dry-run
   json plannedWrites.0.op uri
@@ -47,7 +47,7 @@ tco ai close {ai} --run ai-run-1 --dry-run
   json code invalid_argument
 ```
 
-未確認：`--dry-run` なしで、本当に始まる・止まる・閉じること。この道具は `TCO_DISABLE_LIVE_URI=1` を立て、Obsidian に依頼を渡さない。CI の `plugin-e2e` ジョブの `e2e-plugin/specs/ai-control.spec.ts` が見るのは `ai start` だけ。依頼を本物のプラグインに渡し、ライセンスが無いという返事（`unlicensed`）を tco が読んで exit 1 で終わり、返事のファイルを消すまで。AI が始まるところと、`ai stop`・`ai close` は、実機の試験が無い。
+未確認：`--dry-run` なしで、本当に始まる・止まる・閉じること。この検査は `TCO_DISABLE_LIVE_URI=1` を立て、Obsidian に依頼を渡さない。CI の `plugin-e2e` ジョブの `e2e-plugin/specs/ai-control.spec.ts` が見るのは `ai start` だけ。依頼を本物のプラグインに渡し、ライセンスが無いという返事（`unlicensed`）を tco が読んで exit 1 で終わり、返事のファイルを消すまで。AI が始まるところと、`ai stop`・`ai close` は、実機のテストが無い。
 
 ## Gotchas
 

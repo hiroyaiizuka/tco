@@ -14,18 +14,18 @@
 
 ```tco
 tco add 資料
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md {id}
 tco comment {id} Memo
   exit 1
-  json success false
+  json code conflict
 tco start {id}
   json alreadyRunning false
   file TaskChute/Log/running-task.json {id}
   file TaskChute/Log/{month}-state.json lastUpdated
 tco comment {id} Memo
   json comment.text Memo
-  json comment.id {comment}
+  save comment.id {comment}
   file TaskChute/Log/{month}-state.json "id": "{comment}"
 ```
 

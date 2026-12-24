@@ -9,7 +9,7 @@ description: tco CLI の出力・終了コードと実保存を照合する。�
 
 リポジトリ直下で Node 22 とロックファイルどおりの依存を使う。未導入なら隔離した開発環境で `npm ci`。手元は `scripts/verify/check.sh preview` か、変えた場面だけの `scripts/verify/check.sh map <名前>` で起動から片付けまで進む。ビルド失敗ならそこで止める。
 
-最初の `doctor --json` で exit 0、全項目 ok、Vault と設定の両方が新しい一時コピーを指すことを確認する。失敗した回は捨て、原因を直して最初から再実行する。実機は既存の Actions `plugin-e2e` だけを使う。
+`preview` と `save` では、最初の `doctor --json` で exit 0、全項目 ok、Vault と設定の両方が新しい一時コピーを指すことを確認する。`map` は `doctor` を最初に打たないので、`controls` と各ページの passed を見る。失敗した回は捨て、原因を直して最初から再実行する。実機は既存の Actions `plugin-e2e` だけを使う。
 
 ## 操作と合否
 

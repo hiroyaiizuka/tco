@@ -34,11 +34,11 @@ tco goal edit 受注 --parent 提案書
   exit 1
   json code conflict
 tco add 資料 --goal 提案書 --date 2027-03-10
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md goal: "[[Goal - 提案書]]"
 tco goal log 提案書 初稿ができた --task {id}
-  json date {date}
-  file TaskChute/Goals/Goal*提案書.md - {date} 初稿ができた（[[資料]]）
+  json date {today}
+  file TaskChute/Goals/Goal*提案書.md - {today} 初稿ができた（[[資料]]）
 tco goal list
   json goals.length 2
 tco goal tree

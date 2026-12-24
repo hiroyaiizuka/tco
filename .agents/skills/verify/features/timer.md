@@ -14,10 +14,10 @@
 
 ```tco
 tco add 資料
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md {id}
 tco start {id}
-  json startTime {started}
+  save startTime {started}
   file TaskChute/Log/running-task.json {id}::{today}
   file TaskChute/Log/{month}-state.json "metadata"
 tco start {id}

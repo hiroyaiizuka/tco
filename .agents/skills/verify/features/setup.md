@@ -21,9 +21,9 @@ tco doctor
   json vault.source --vault
   json plugin.taskFolder.path TaskChute/Task
   json plugin.logDataPath.path TaskChute/Log
-  json tco.version {version}
+  save tco.version {version}
 tco add 資料
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md {id}
 tco start {id}
   file TaskChute/Log/running-task.json {id}
@@ -34,7 +34,7 @@ tco stop {id}
   file TaskChute/Log/inbox/*/{month}.jsonl {id}
   file TaskChute/Log/{month}-state.json "metadata"
 tco doctor
-  json device.deviceId {device}
+  save device.deviceId {device}
 tco init {vault}
   file ~/.tcorc "vaultPath": "{vault}"
   file ~/.tcorc "deviceId": "{device}"
@@ -57,4 +57,4 @@ tco doctor
 
 ## Gotchas
 
-使う Vault は `--vault`、環境変数 `TCO_VAULT_PATH`、`~/.tcorc` の順に決まる。環境変数が残っていると、`init` し直しても使う Vault は変わらないので、`doctor` の `vault.source` で見分ける（上の囲みは道具が `--vault` を付けるので、いつも `--vault`）。`init` は `--vault` を見ず、引数のパスだけを受け取る。`deviceId` は自分の実行ログの置き場の名前で、`init` をやり直しても残る。`doctor` は手引きの版が古くても、プラグインが無くても exit 0 なので、`checks` の `ok` を見る。Vault が使えない時は exit 1。
+使う Vault は `--vault`、環境変数 `TCO_VAULT_PATH`、`~/.tcorc` の順に決まる。環境変数が残っていると、`init` し直しても使う Vault は変わらないので、`doctor` の `vault.source` で見分ける（上の囲みは検査が `--vault` を付けるので、いつも `--vault`）。`init` は `--vault` を見ず、パスを引数で受け取る（`--json` なしで省くと、入力を待って止まる）。`deviceId` は自分の実行ログの置き場の名前で、`init` をやり直しても残る。`doctor` は手引きの版が古くても、プラグインが無くても exit 0 なので、`checks` の `ok` を見る。Vault が使えない時は exit 1。

@@ -6,7 +6,7 @@
 
 ## How to get to it (user POV)
 
-`add <名前> --date <日> --time <HH:mm> --estimate <分>` で足す。返る taskId を使い、`edit <taskId>`・`duplicate <taskId>`・`delete <taskId>`・`restore <taskId>`・`move <taskId> --from <日> --date <日>`。`--date` を省くと今日。
+`add <名前> --date <日> --time <HH:mm> --estimate <分>` で足す。返る taskId を使い、`edit <taskId>`・`duplicate <taskId>`・`delete <taskId>`・`restore <taskId>`・`move <taskId> --from <日> --date <日>`。`duplicate`・`delete`・`restore` の `--date` と、`move` の `--from` は、省くと今日。`move` の行き先（`--date` か `--slot`）は省けない。
 
 ## Driving it with scripts/verify/check.sh
 
@@ -14,14 +14,14 @@
 
 ```tco
 tco add 資料 --date 2027-03-10 --time 10:00 --estimate 30
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md scheduled_time: '10:00'
 tco edit {id} --title 見直し --estimate 45
   json after.title 見直し
   file TaskChute/Task/資料.md estimatedMinutes: 45
 tco duplicate {id} --date 2027-03-10
   json sourceInstanceId {id}::2027-03-10
-  json instanceId {copy}
+  save instanceId {copy}
   file TaskChute/Log/2027-03-state.json "instanceId": "{copy}"
 tco list 2027-03-10
   json tasks.1.instanceId {copy}

@@ -14,7 +14,7 @@ AI の実行が終わるまで待ち、終わり方・要約・費用を受け�
 
 ```tco
 tco add 資料の要約 --ai --prompt 要約して --date 2027-03-10
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料の要約.md {id}
 tco ai wait {id} --timeout 0.02
   exit 1
@@ -24,7 +24,7 @@ tco ai wait {id} --run ai-run-1772067600000-1 --timeout 0.02
   json reason wait_timed_out
   json runs.0.done false
 tco ai report {id} --run ai-run-1772067600000-1 --outcome failed --summary 元の資料が無い
-  json reportedAt {reported}
+  save reportedAt {reported}
   file TaskChute/AI/Logs/ai-run-1772067600000-1.report.json "summary": "元の資料が無い"
 tco ai report {id} --run ai-run-1772067600000-1 --outcome failed --summary 元の資料が無い
   json changed false
@@ -57,4 +57,4 @@ tco ai logs --month 2026-02 --task {id}
 
 ## Gotchas
 
-`status` は AI のプロセスの終わり方、`outcome` は AI が報告した仕事の結果で、食い違うことがある。`ai wait` は仕事が `failed` でも、実行が終わっていれば exit 0 を返し、`ai logs` の合計も `status` で数える。exit 2 は「まだ終わっていない」で、報告だけ先に届いていても、ログが来るまで `ai logs` には出ない。同じ報告の打ち直しは何も書かずに成功し、違う内容は断られて最初の報告が残る。`--run` を省けるのは、プラグインの実行台帳がこの Mac にある時だけ。
+`status` は AI のプロセスの終わり方、`outcome` は AI が報告した仕事の結果で、食い違うことがある。`ai wait` は仕事が `failed` でも、実行が終わっていれば exit 0 を返し、`ai logs` の合計も `status` で数える。exit 2 は `reason` で見分ける。`wait_timed_out` はまだ終わっていないので待ち直す。`run_replaced` は新しい実行に替わっていて、同じ `--run` で待ち直しても終わらない。報告だけ先に届いていても、ログが来るまで `ai logs` には出ない。同じ報告の打ち直しは何も書かずに成功し、違う内容は断られて最初の報告が残る。`--run` を省けるのは、プラグインの実行台帳がこの Mac にある時だけ。

@@ -16,14 +16,14 @@
 
 ```tco
 tco project add 教材
-  json project.linkValue {link}
+  save project.linkValue {link}
   file TaskChute/Projects/Project*教材.md ai_instructions: "[[TaskChute/AI/Projects/Project - 教材/AGENTS]]"
   file TaskChute/AI/Projects/Project*教材/AGENTS.md
   file TaskChute/AI/Projects/Project*教材/CLAUDE.md @AGENTS.md
   file TaskChute/AI/Projects/Project*教材/MEMORY.md
   file TaskChute/AI/Projects/Project*教材/sources/
 tco add 構成を書く --date 2027-03-10
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/構成を書く.md {id}
 tco edit {id} --project 教材
   file TaskChute/Task/構成を書く.md project: 教材

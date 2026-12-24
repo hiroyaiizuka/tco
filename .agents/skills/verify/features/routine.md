@@ -14,7 +14,7 @@
 
 ```tco
 tco add 請求の確認 --date 2027-03-10 --time 07:00 --remind 15
-  json taskId {id}
+  save taskId {id}
   json reminderTime 06:45
   file TaskChute/Task/請求の確認.md reminder_time: '06:45'
 tco edit {id} --time 07:30

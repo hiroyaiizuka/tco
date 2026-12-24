@@ -14,10 +14,10 @@
 
 ```tco
 tco add 資料
-  json taskId {id}
+  save taskId {id}
   file TaskChute/Task/資料.md {id}
 tco start {id}
-  json instanceId {run}
+  save instanceId {run}
   file TaskChute/Log/running-task.json {run}
   file TaskChute/Log/{month}-state.json lastUpdated
 tco review {id} --focus 4
