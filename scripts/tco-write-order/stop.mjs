@@ -28,15 +28,19 @@ function failureReport({ order, first, initial, partial }) {
   const conflict = timers + ' kept changing, so tco took no timer out of it: the timer may still be running.' +
     ' The run is in the execution log already, with any comment.';
   const missing = ' The project note does not have the comment, for it kept changing while tco was copying it there.';
-  const expected = io ?? conflict + (blocked ? missing : '');
+  const left = io + '. It failed while copying the comment to the project note.' +
+    ' The run is saved in the execution log with any comment and levels, but tco did not stop its timer.' +
+    ` Once that is put right, run "tco stop ${task} --date ${day} --instance ${initial[0].instanceId}"` +
+    ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.';
+  const expected = io ? left : conflict + (blocked ? missing : '');
   if (first.error !== expected || first.code !== (io ? 'io_error' : 'conflict') ||
       first.exit !== 1 || first.success !== false) return { ok: false, reason: 'unexpected failure report' };
   return {
-    log: io ? 'unreported' : 'saved',
-    timer: io ? 'unreported' : 'not removed',
+    log: 'saved',
+    timer: 'not removed',
     project: blocked ? 'not copied' : 'unreported',
-    ok: Boolean(io) || (partial.logs.length === 1 && partial.logs[0].instanceId === initial[0].instanceId &&
-      equal(partial.timers, initial) && (!blocked || partial.copies === 0)),
+    ok: partial.logs.length === 1 && partial.logs[0].instanceId === initial[0].instanceId &&
+      equal(partial.timers, initial) && (!blocked || partial.copies === 0),
   };
 }
 
