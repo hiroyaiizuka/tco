@@ -34,8 +34,11 @@ export class TaskRestoreService {
     const day = await this.dayStateService.loadDay(dateKey);
     // Every deletion that keeps the task off the board (as `tco list` decides), and one without a taskId on its note (plugin: isSameDeletedEntry).
     const ownInstanceId = generateInstanceId(taskId, dateKey);
+    // One tco delete leaves a mark per row, `<taskId>::<date>` among them, all with its deletedAt (0: an older plugin's, with no time).
+    const deletions = new Set(day.deletedInstances.filter(entry => entry.instanceId === ownInstanceId).map(DayStateService.deletedAtOf).filter(Boolean));
     const isOwn = (entry: DeletedInstance) => DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
-      (!entry.taskId && !!task && entry.path === task.filePath);
+      (!entry.taskId && !!task && entry.path === task.filePath) ||
+      (entry.taskId === taskId && entry.deletionType === 'temporary' && deletions.has(DayStateService.deletedAtOf(entry)));
     const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 
@@ -54,12 +57,16 @@ export class TaskRestoreService {
     const paths = new Set(deleted.map(entry => entry.path).filter((path): path is string => !!path));
 
     const nowMs = now.getTime();
+    // The marks of one tco delete count as one deletion.
+    const undone = new Set<number | DeletedInstance>();
     await this.dayStateService.updateDay(dateKey, state => {
       for (const entry of state.deletedInstances) {
         if (!entry || !isOwn(entry) || !inForce(entry)) continue;
-        entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
-        restored.deletedInstances += 1;
+        const deletedAt = DayStateService.deletedAtOf(entry);
+        entry.restoredAt = DayStateService.restoredAtFor(deletedAt, entry.restoredAt, nowMs);
+        undone.add(deletions.has(deletedAt) ? deletedAt : entry);
       }
+      restored.deletedInstances = undone.size;
       for (const entry of state.hiddenRoutines) {
         if (!entry || typeof entry !== 'object' || entry.instanceId || !paths.has(entry.path)) continue;
         if (!DayStateService.isHidden(entry)) continue;

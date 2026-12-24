@@ -262,6 +262,11 @@ export class DayStateService {
     return DayStateService.isDeleted(entry) || DayStateService.isLegacyDeletion(entry);
   }
 
+  /** The plugin's instanceId for a note's row that has not run that day (TaskLoaderService.baseInstanceId). */
+  static pluginRowId(path: string, dateKey: string): string {
+    return `${path}_${dateKey}_base`;
+  }
+
   /**
    * Whether a deletion entry is about this instance: one naming the instance, or a
    * permanent deletion of the task or its note (plugin DayStateStoreService.isDeleted). A
@@ -277,7 +282,7 @@ export class DayStateService {
     taskId: string | undefined,
     dateKey?: string,
   ): boolean {
-    const pluginId = dateKey && instanceId === generateInstanceId(taskId || path, dateKey) ? `${path}_${dateKey}_base` : undefined;
+    const pluginId = dateKey && instanceId === generateInstanceId(taskId || path, dateKey) ? DayStateService.pluginRowId(path, dateKey) : undefined;
     if (entry.instanceId) {
       if (entry.instanceId === instanceId || entry.instanceId === pluginId) return true;
     } else if (entry.deletionType !== 'permanent') {

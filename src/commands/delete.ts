@@ -25,7 +25,7 @@ export async function deleteCommand(
       changesTask: true,
       now,
     });
-    await services.taskMutationService.deleteTask(resolvedTaskId, dateKey, options.permanent, chosen);
+    await services.taskMutationService.deleteTask(resolvedTaskId, dateKey, options.permanent, services.taskLoaderService, chosen);
 
     const deletionType = options.permanent ? 'permanent' : 'temporary';
 

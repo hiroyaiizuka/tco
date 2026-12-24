@@ -20,6 +20,9 @@ const onDisk = {
 };
 const movedTo = (date: string): string => `---\ntarget_date: '${date}'\n---\n`;
 
+/** A permanent deletion, or one refused for its taskId, reads no day's rows. */
+const noLoader = { loadDay: () => Promise.reject(new Error('read the day')) };
+
 describe('TaskMutationService', () => {
   beforeEach(() => onDisk.writeFileIfUnchanged.mockClear());
 
@@ -575,7 +578,7 @@ describe('TaskMutationService', () => {
         dayStateService as never,
       );
 
-      await expect(service.deleteTask(taskId, '2026-02-26', true)).rejects.toThrow('trash move failed');
+      await expect(service.deleteTask(taskId, '2026-02-26', true, noLoader)).rejects.toThrow('trash move failed');
       expect(dayStateService.updateDay).not.toHaveBeenCalled();
     });
 
@@ -608,7 +611,7 @@ describe('TaskMutationService', () => {
         dayStateService as never,
       );
 
-      await service.deleteTask(taskId, '2026-02-26', true);
+      await service.deleteTask(taskId, '2026-02-26', true, noLoader);
 
       expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath, READ);
       expect(dayStateService.updateDay).toHaveBeenCalledTimes(1);
@@ -648,7 +651,7 @@ describe('TaskMutationService', () => {
         dayStateService as never,
       );
 
-      await expect(service.deleteTask(taskId, '2026-02-26', true)).rejects.toThrow('daystate write failed');
+      await expect(service.deleteTask(taskId, '2026-02-26', true, noLoader)).rejects.toThrow('daystate write failed');
       expect(vault.moveToTrash).toHaveBeenCalledWith(taskPath, READ);
       expect(vault.restoreFromTrash).toHaveBeenCalledWith(trashedPath, taskPath);
       expect(dayStateService.updateDay.mock.invocationCallOrder[0]).toBeLessThan(
@@ -697,7 +700,7 @@ describe('TaskMutationService', () => {
         frontmatterService as never, dayStateService as never,
       );
 
-      await expect(service.deleteTask('constructor', '2026-02-26', false)).rejects.toThrow('Invalid taskId format');
+      await expect(service.deleteTask('constructor', '2026-02-26', false, noLoader)).rejects.toThrow('Invalid taskId format');
     });
 
     it('should reject invalid taskId in moveToSlot', async () => {
