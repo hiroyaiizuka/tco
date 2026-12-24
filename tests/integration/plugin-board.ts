@@ -56,7 +56,10 @@ export async function pluginBoard(box: ExecutionSandbox, day: string, base = '')
     const isOfNote = note && (!run.taskId || run.taskId === note.taskId);
     return isVisible(run.instanceId, isOfNote ? note.path : placeOf(run) || `${titleOf(run)}.md`, isOfNote ? note.taskId : run.taskId);
   });
-  const ranAt = new Set(done.filter(run => !isCopyRun(run)).map(run => noteOf(run)?.path));
+  // A group of runs with one shown takes the note's row off, unless each of them, shown or not, is a copy's.
+  const groupOf = (run: Run): string => JSON.stringify([placeOf(run), run.taskId, titleOf(run)]);
+  const groupsWithOwn = new Set(runs.filter(run => !isCopyRun(run)).map(groupOf));
+  const ranAt = new Set(done.filter(run => groupsWithOwn.has(groupOf(run))).map(run => noteOf(run)?.path));
   const idle = notes.filter(note => note.isDue && !ranAt.has(note.path) && isVisible(`${note.path}_${day}_base`, note.path, note.taskId));
   const copies = duplicatedInstances.filter(({ instanceId, originalPath = '', originalTaskId }) => !!instanceId && !!originalPath &&
     !done.some(run => run.instanceId === instanceId) &&
