@@ -210,7 +210,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
 
-1. main が最新で、CI の 8 ジョブ（`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`gh run list --branch main --limit 1`。`.github/workflows/check.yml` は main への push でも 8 ジョブを全部回す）。
+1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。
 2. 版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げ、`"version"` スクリプト（`scripts/sync-skill-version.mjs`）が `skills/SKILL.md` と `README.md` の `<!-- tco-skill <版> -->` を新しい版へ同期して `git add` した上でコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・同梱手引きの版の目印はビルドが `package.json` の版を埋め、`skills/SKILL.md` と `README.md` の同期漏れは `tests/services/skillGuides.test.ts` が検知する（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
 3. `npm ci` で `node_modules` を `package-lock.json` に揃えてから、`npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。束ねる依存（commander・gray-matter・js-yaml とその下）の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まる（CI が試していない版を `dist/tco.js` に入れて配らないため）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
 4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
@@ -224,24 +224,103 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    ```
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
-7. 6 で push した版のコミットで、CI の 8 ジョブが緑になるのを待つ（`gh run list --branch main --limit 1`。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
-8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone）を本人が更新する。開発用の `~/orca/tco` とは別の clone。`tco` コマンドは `npm link` ではなく、nodenv の 2 つの版に手で張ったシンボリックリンクで本番を指す（22.23.4 の `bin/tco` → `~/tco/dist/tco.js`、20.8.0 の `lib/node_modules/tco` → `~/tco`。最初の 1 行を打つまでは、2 本とも `~/Desktop/tco` を指している）。残りの 2 本、22.23.4 の `lib/node_modules/tco`（→ 20.8.0 の `lib/node_modules/tco`）と 20.8.0 の `bin/tco`（→ `../lib/node_modules/tco/dist/tco.js`）は、この 2 本をたどるので張り替えなくてよい（20.8.0 を消すと、22.23.4 の `lib/node_modules/tco` は切れる）。`<SHA>` を反映するコミットの SHA にして（`main` などのブランチの名前は、fetch で動かない手元のブランチを指すので使わない）、次の 1 行を打つ（`~/tco` が無ければ clone から始める。同じ 1 行を何度打っても壊れない）。
+7. 6 で push した版のコミットで、CI の 9 ジョブが緑になるのを待つ（1 と同じコマンドの `--commit` を、その版のコミットの `"$(git rev-parse HEAD)"` にして見る。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
+8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone で、開発用の `~/orca/tco` とは別）を本人が更新する。Evergreens の bot が `tco` を打たない時に打つ（入れ替えの一瞬、書きかけの `dist/tco.js` を読む事がある）。流している間は `~/tco` を触らない。エージェントは次のスクリプトを `~/tco` の外のファイルに置き、オーナーには `zsh <ファイル>` の 1 行だけを渡す（長い 1 行は、貼り付けで崩れたり読めなかったりする）。変えるのは `SHA` と `check` の中だけ。
 
-   ```sh
-   (D=~/tco SHA=<SHA> V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 && { [ -d "$D/.git" ] || git clone https://github.com/hiroyaiizuka/tco.git "$D"; } && cd "$D" && { [ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short --untracked-files=no; false; }; } && git fetch origin && git checkout --detach "$SHA" && npm ci && npm run build && chmod +x dist/tco.js && "$D/dist/tco.js" --version && ln -sfn "$D/dist/tco.js" "$V22/bin/tco" && ln -sfn "$D" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && "$V22/bin/tco" --version && "$V20/bin/tco" --version && tco --version)
+   ```zsh
+   SHA=<SHA>
+   check() { # $1 は確かめる tco、$T/v は一時フォルダの見本 Vault
+     has 'that no note links to' "$1" project add --help &&
+     has 'and its memory' "$1" project show --help &&
+     printf '{"taskExecutions":' > "$T/v/TaskChute/Log/$(date +%Y-%m)-tasks.json" &&
+     has 'Execution log snapshot is broken' "$1" list --vault "$T/v" --json &&
+     has 'Wait until the AI runs of tasks end' "$1" ai wait --help &&
+     has 'Leave one question for a person' "$1" ask --help &&
+     has 'tco-skill import' "$1" skills get import
+   }
+
+   # ここから下は変えない
+   D=~/tco OLD= WAS= T= SWAP=
+   has() { # 一時の HOME と見本 Vault で打ち、出力に $1 の文があるかを見る
+     local want=$1 out; shift
+     out=$(HOME="$T" USERPROFILE="$T" TCO_VAULT_PATH="$T/v" TCO_DISABLE_LIVE_URI=1 "$@" 2>&1 </dev/null | LC_ALL=C tr -s ' \n' ' ')
+     [[ $out == *"$want"* ]] || { echo "見つからない：$want"; return 1; }
+   }
+   git_alone() { # Ctrl-C と端末を閉じた知らせが届かない別のセッションで、git を最後まで動かす
+     perl -MPOSIX -e 'setsid() or die "setsid: $!\n"; exec @ARGV or die "$ARGV[0]: $!\n"' git -C "$D" "$@"
+   }
+   at() { # ~/tco の HEAD が $1 で、git status（追っていないファイルは $2）が $3 と同じか
+     # 中断を無視にしてから呼ぶ。$( ) の中には無視が効かないので、ファイルに書いてから読む
+     git_alone rev-parse HEAD > "$T/head" && git_alone status --porcelain --untracked-files=$2 > "$T/status" &&
+       [ "$(<"$T/head")" = "$1" ] && [ "$(<"$T/status")" = "$3" ]
+   }
+   tco_path() { # PATH の tco の実体。nodenv の shim なら、shim が選ぶ物の実体
+     local p=$(whence -p tco)
+     [[ $p != */shims/tco ]] || p=$(NODENV_ROOT=${p:h:h} nodenv which tco)
+     print -r -- ${p:A}
+   }
+   stop() {
+     trap '' INT TERM HUP # 戻している途中では止めない
+     echo
+     if [ -n "$SWAP" ]; then
+       if cp "$T/old.js" "$D/dist/tco.js" && cp "$T/old.js.map" "$D/dist/tco.js.map" &&
+         chmod +x "$D/dist/tco.js"; then
+         if at "$OLD" all "$WAS"; then
+           echo "前の版に戻しました。"
+         else
+           echo "tco は前の版に戻しました。~/tco の git のファイルは、始めた時と違うか、読めません（手元の変更は消していません）。"
+           echo "この画面をそのまま見せてください。今の HEAD：$(<"$T/head")"
+         fi
+       else
+         echo "前の版に戻せませんでした。この画面をそのまま見せてください。"
+         git_alone rev-parse HEAD > "$T/head"
+         echo "前の版：$OLD、写し：$T/old.js と old.js.map、今の HEAD：$(<"$T/head")"; exit 1
+       fi
+     fi
+     echo "止まりました：$1"
+     [ -z "$T" ] || echo "一時フォルダは残してあります：$T"
+     [ -z "$OLD" ] || echo "tco は前の版（${OLD:0:8}）のまま使えます。"
+     exit 1
+   }
+   trap 'stop "途中で中断されました"' INT TERM HUP
+
+   [[ $SHA =~ '^[0-9a-f]{40}$' ]] || stop "SHA が 40 桁ではありません：$SHA"
+   cd "$D" && [ -x dist/tco.js ] || stop "~/tco に、今の版の dist/tco.js がありません"
+   [ "$(tco_path)" = "${D:A}/dist/tco.js" ] || stop "PATH の tco が ~/tco/dist/tco.js ではありません：$(tco_path)"
+   OLD=$(git rev-parse HEAD) || stop "~/tco の今のコミットを読めません"
+   [ -z "$(git status --porcelain --untracked-files=no)" ] || { git status --short --untracked-files=no; stop "~/tco のファイルに手を入れた跡があります"; }
+   WAS=$(git status --porcelain --untracked-files=all) || stop "~/tco の今の状態を読めません"
+   git fetch origin || stop "GitHub から新しい版を取れません"
+   [ "$(git rev-parse "$SHA^{commit}")" = "$SHA" ] || stop "SHA が、GitHub にあるコミットの物ではありません（タグの ID は使えません）：$SHA"
+   T=$(mktemp -d) && mkdir "$T/new" && git archive -o "$T/new.tar" "$SHA" && tar -xf "$T/new.tar" -C "$T/new" &&
+     cp -R "$T/new/tests/fixtures/vault" "$T/v" || stop "一時フォルダに新しい版を置けません"
+   (cd "$T/new" && npm ci && npm run build && chmod +x dist/tco.js) || stop "新しい版を組み立てられません"
+   check "$T/new/dist/tco.js" || stop "組み立てた版が、確認に通りません"
+   cp dist/tco.js "$T/old.js" && cp dist/tco.js.map "$T/old.js.map" || stop "今の版のコピーを取れません"
+   SWAP=1
+   cp "$T/new/dist/tco.js" dist/tco.js && cp "$T/new/dist/tco.js.map" dist/tco.js.map && chmod +x dist/tco.js || stop "新しい版に入れ替えられません"
+   check tco || stop "入れ替えた後の tco が、確認に通りません"
+   trap '' INT TERM HUP # ここからは、中断されても最後まで進む
+   at "$OLD" all "$WAS" || stop "~/tco が始めた時と違うか、読めません"
+   git_alone checkout -q --detach "$SHA" && at "$SHA" no "" || stop "~/tco の git を新しい版にできません"
+   echo; echo "できました：tco は ${SHA:0:8} になりました（前は $OLD）"
+   echo "一時フォルダは残してあります：$T"
    ```
 
-   - 順番：clone（あれば飛ばす）→ git が追うファイルに手元の変更が無いかを見る → fetch → 決めたコミットに detach → `npm ci`（`node_modules` を `package-lock.json` に揃える。違うとビルドが `run npm ci` で止まる）→ build → 実行の権限 → 新しい `dist/tco.js` が動くかを見る → リンク 2 本のつなぎ直し → リンクの行き先を出す → 両方の版のリンクの道で動かす（どちらも PATH の `node` で動く。20.8.0 の Node で動くかまでは見ない）→ PATH の `tco` を動かす。全体を `( )` で囲むので、止まっても打ったシェルは `~/tco` に残らない。その回で増えたコマンドを確かめるなら、`"$D/dist/tco.js" --version` の後と最後の `tco --version` の後に足す。足すのは、読むだけのコマンドか `--dry-run` を付けた物（オーナーのシェルでは本物の Vault に対して動くため）。
-   - 新しく clone して build した `dist/tco.js` には実行の権限が無い（`-rw-r--r--`）。`chmod +x` を抜くと、リンクを張り替えた `tco` が `permission denied`（exit 126）で動かない。一度付ければ、次の build でも消えない。
-   - つなぎ直しは `ln -sfn` で 2 本を張り替える（`-n` は BSD の `ln` でも GNU の `ln` でも、指す先のフォルダーの中ではなくリンクそのものを張り替える）。`npm link` は既にある `bin/tco` に当たって `EEXIST` で止まる（2026-12-18 に一時フォルダで、今と同じリンクの形を作って確かめた）。nodenv に Node の版を足してそこにも `tco` を張っていたら、その版のリンクも張り替える。
-   - 途中で失敗したら `&&` でそこで止まる。`<SHA>` を差し替え忘れた時も、最初の代入で止まる。`~/tco` が git でない、空でないフォルダーなら clone が止まる。git が追うファイルに変更が残っていれば、`git status --porcelain --untracked-files=no` の確かめが、変わったファイルを `git status --short --untracked-files=no` で出して止める。git が追っていないファイル（`.claude/settings.local.json` など）や `dist/`・`node_modules/` では止めない。追っていないファイルが checkout で入ってくるファイルとぶつかる時は、`git checkout` が自分で止める（リンクにはまだ触っていない）。1 行には `rm`・`mv` を入れない（古い置き場も消さない）。
-   - 失敗しても今までの `tco` が動き続けるのは、`~/Desktop/tco` から移す最初の 1 回だけ（リンクに触るのは新しい `dist/tco.js` が `--version` で動いた後だけなので）。2 回目からはリンクが既に `~/tco` を指しているので、checkout・`npm ci`・build が動いている本番の中を書き換える。build の後で止まると `tco` は新しい（動かない）版のままになり、build の途中で `tco` を打つと書きかけの `dist/tco.js` を読んで落ちることがある。`ln -sfn` も古いリンクを消してから張るので、張り替える一瞬は `tco` が無い。Evergreens の bot が `tco` を打たない時に打ち、止まったら前の `<SHA>` で同じ 1 行を打って戻す。
-   - 前のコミットに戻す時は、同じ 1 行を前の `<SHA>` で打つ。前の SHA は `git -C ~/tco reflog -3` で見られる。`~/Desktop/tco` から移した直後に古い置き場へ戻す時は、次の 1 行（`~/Desktop/tco` を消すまで使える）。
+   - 一時フォルダで build と確認を済ませ、`dist/` の 2 ファイルを入れ替え、PATH の `tco` で同じ確認をしてから、最後に `~/tco` のコミットを替える。コミットを替える前に失敗するか Ctrl-C で止めると、前の版のまま、または `dist/` を写しから戻して「止まりました」と出る（戻せなかった時だけ「前の版に戻せませんでした」と出る）。コミットを替える間の Ctrl-C は効かず、最後まで進む。
+   - `~/tco` の git は、始めた時のままの時だけ、`-f` なしの checkout で替える。流している間に手が入っていたら、触らずに止まる。その checkout が途中で失敗した時は、`tco` は前の版で動き、git のファイルは混ざったまま残る（画面に「始めた時と違うか、読めません」と今の HEAD が出る）。人が見て直す。リンクと `~/tco/node_modules` は触らない（`dist/tco.js` は依存を束ねてあるので使わない）。
+   - `SHA` は反映するコミットの 40 桁（ブランチの名前は、fetch で動かない手元のブランチを指すので使わない。注釈付きタグの ID も 40 桁だが、コミットではないので止まる）。`check` は前の回の確認（上は 2026-12-24 の反映の物）を残し、その回で増えた動きを足す。足すのは、読むだけの物か `$T/v` に向けた物だけ。
+   - 戻すためのファイルも一緒に作っておく。同じスクリプトの `SHA` を前のコミット（反映の前の `git -C ~/tco rev-parse HEAD`）にし、`check` から前の版に無い確認を外した物。
+   - 渡す前に、一時の HOME に本番と同じ形（前の版を build した clone と、下の 4 本のリンク）を作り、成功・もう一度・戻す・途中の失敗（build、`dist/` の入れ替えの途中、入れ替えた後の確認、最後の `git checkout`）・それぞれの間の Ctrl-C・確認の間の `~/tco` の編集を流す。
+   - `~/tco` には何も置かない。移す前の置き場 `~/Desktop/tco` は 2026-12-24 の時点でもう無い（作り直さない）。npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）への切り替えは確かめていない。
+   - `~/tco` もリンクも無い所に初めて置く時だけ、次を打つ。clone の後で失敗したら、そのまま打ち直しても clone で止まるので、できかけの `~/tco` を消してから打つ。新しく build した `dist/tco.js` には実行の権限が無いので、`chmod +x` が要る。`npm link` は、`bin/tco` が既にあると `EEXIST` で止まるので使わない。`~/tco` を直に指すリンクは 22.23.4 の `bin/tco` と 20.8.0 の `lib/node_modules/tco` の 2 本で、残りの 2 本は後者をたどる。
 
-     ```sh
-     (OLD=~/Desktop/tco V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 && "$OLD/dist/tco.js" --version && ln -sfn "$OLD/dist/tco.js" "$V22/bin/tco" && ln -sfn "$OLD" "$V20/lib/node_modules/tco" && readlink "$V22/bin/tco" "$V20/lib/node_modules/tco" && "$V22/bin/tco" --version && "$V20/bin/tco" --version && tco --version)
+     ```zsh
+     (SHA=<SHA> V22=~/.nodenv/versions/22.23.4 V20=~/.nodenv/versions/20.8.0 &&
+       git clone https://github.com/hiroyaiizuka/tco.git ~/tco && cd ~/tco && git checkout --detach "$SHA" &&
+       npm ci && npm run build && chmod +x dist/tco.js && dist/tco.js --version &&
+       ln -sfn ~/tco/dist/tco.js "$V22/bin/tco" && ln -sfn ~/tco "$V20/lib/node_modules/tco" &&
+       ln -sfn "$V20/lib/node_modules/tco" "$V22/lib/node_modules/tco" && ln -sfn ../lib/node_modules/tco/dist/tco.js "$V20/bin/tco" &&
+       "$V22/bin/tco" --version && "$V20/bin/tco" --version && nodenv rehash && tco --version)
      ```
-
-   - 古い `~/Desktop/tco` は、`~/tco` で動くのを確かめた後にオーナーが別に消す。それまでは本番と同じに触らない。`~/tco` には何も置かない（古い置き場の `.claude/`・`.codex/` を写さない）。
-   - npm で入れる形（`npm install -g @hiroyaiizuka/tco@<版>`）に切り替える手順は、手で張ったリンクがある今の形では確かめていない（`bin/tco` が既にあると `EEXIST` で止まる）。切り替える時は、別に手順を決めて一時フォルダで確かめてから打つ。
 9. 公開後：`npm view @hiroyaiizuka/tco version` が上げた版。npm の staged publishing では、仮の版 `0.0.0-stage` も `npm view @hiroyaiizuka/tco versions` の一覧に残るが、`latest`（`npm view @hiroyaiizuka/tco dist-tags`）は出した版になり、`npm install -g @hiroyaiizuka/tco` はその版を入れる（2026-12-19 に 0.1.0 を出した時に確かめた）。
