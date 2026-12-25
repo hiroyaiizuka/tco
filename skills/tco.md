@@ -86,9 +86,14 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### `~/.tcorc` に書き込めない時（`error` が `~/.tcorc` のパスで始まり、`could not be written` とある `io_error`）
 
-何も書かずに止まっていて、`~/.tcorc` は前のままなので、消さず、中身も直さず、`error` の括弧の中の原因（空き容量の不足など）を本人に直してもらいます。`tco init` は、その後でそのまま打ち直します。
+計測と実行ログには何も書かずに止まっています。`~/.tcorc` は消さず、`error` の括弧の中の原因（空き容量の不足や、ファイルとフォルダの権限など）を本人に直してもらいます。`~/.tcorc` の中身を直すかは、`error` の文で決まります。
 
-- `tco stop` は、どう指した時も（`running`・`title:` でも）、エラーの直後と打ち直す前に `tco today --json` の `runningTasks` を見て、止める計測の `instanceId` と `startTime` が同じ時だけ打ち直し、終わりの時刻が打ち直した時まで後ろにずれることを本人に伝えます。相手が変わった・比べられない時と、`--date` を付けずに打つか、`today`・`yesterday`・`tomorrow` で渡していて、待つ間に日付が変わった時は、指す日が変わるので、打ち直さずに本人に聞きます。
+- `It is unchanged` か `Nothing was written` とある時：`~/.tcorc` は前のままです。中身は直しません。
+- `It may be empty or cut short now` とある時だけ：空か途中までになっていることがあるので、中身を直します。原因を直した後、ほかの `tco` を打つ前に、`~/.tcorc` の中身を全部、`error` の `replace everything in ~/.tcorc with` の後に出る JSON（`{` から `}` まで）のとおりに、本人に直してもらいます。JSON は 1 文字も変えずに渡します（`deviceId` が入っています。`--json` の出力をそのまま見ると `"` が `\"` になっているので、`error` を JSON として読んだ後の文から写します）。直す前に `tco init` を打つと、成功と返っても `deviceId` が消えていることがあります。
+
+ここまで済んだら、`tco init` はそのまま打ち直します。
+
+- `tco stop` は、どう指した時も（`running`・`title:` でも）、エラーの直後（`~/.tcorc` の中身を直す時は、直した直後）と打ち直す前に `tco today --json` の `runningTasks` を見て、止める計測の `instanceId` と `startTime` が同じ時だけ打ち直し、終わりの時刻が打ち直した時まで後ろにずれることを本人に伝えます。相手が変わった・比べられない時と、`--date` を付けずに打つか、`today`・`yesterday`・`tomorrow` で渡していて、待つ間に日付が変わった時は、指す日が変わるので、打ち直さずに本人に聞きます。
 
 ### 日の状態ファイルを読めない・形が違う時（`error` に `Day state file` / `day state file`（大文字小文字を問わない）とある `io_error`）
 
@@ -323,7 +328,7 @@ tco stop <taskId> --comment "見積もりより 10 分長かった" --focus 4 --
 - このファイルを読めなくて失敗した時（`error` に `is empty`・`Failed to parse`・`must contain a JSON array` のどれか）：読むだけのコマンドは、読めるようになってから打ち直します。書くコマンドは、自分では打ち直さず、本人に伝えて聞きます。
 - ほかの文（ファイルの権限など）なら、文に次の手があればそれに従い、無ければ `error` をそのまま本人に見せます。
 
-設定ファイル `~/.tcorc` の `is not valid JSON`・`must contain a JSON object`・`Invalid deviceId in` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。消さず、`tco init` で直そうともしません（`deviceId` を失うことがあります。上の「実行ログを読めない時」と同じ）。
+設定ファイル `~/.tcorc` の `is not valid JSON`・`must contain a JSON object`・`Invalid deviceId in` は別のエラーで、この手順では扱いません。本人に `~/.tcorc` を直してもらいます。消さず、`tco init` で直そうともしません（`deviceId` を失うことがあります。上の「実行ログを読めない時」と同じ）。直前に `It may be empty or cut short now` のエラーが出ていたら、そこに出た JSON に直します（上の「`~/.tcorc` に書き込めない時」）。
 
 ### 人に質問する（`tco ask`）
 

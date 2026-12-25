@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { ConfigService } from '../../src/services/ConfigService';
 import { WritePlan } from '../../src/utils/writePlan';
-import { ISSUED_ID } from '../brokenTcorc';
+import { afterPutting, AGAIN, IF_THERE, ISSUED_ID, LOOK_FIRST, toPutBack } from '../brokenTcorc';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const OLD = { vaultPath: '/old', deviceId: ISSUED_ID, other: 1 };
@@ -76,8 +76,7 @@ describe('writing ~/.tcorc (LEV-688)', () => {
 
     expect(err).toMatchObject({
       code: 'io_error', exitCode: 1,
-      message: `${rc} could not be written (${failure.message}). It is unchanged and may hold the deviceId of tco's inbox, so do not remove it. ` +
-        'Next: fix the cause (a full disk, for example), then run the command again.',
+      message: `${rc} could not be written (${failure.message}). It is unchanged. ${IF_THERE} ${AGAIN}`,
     });
     expect(err?.cause).toBe(failure);
     expect(fs.readFileSync(rc, 'utf-8')).toBe(JSON.stringify(OLD));
@@ -92,22 +91,63 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     await expectStoppedWithTheOldFile(failure);
   });
 
-  it('does not call the file unchanged when a write in place fails, which has emptied it', async () => {
-    put();
-    const failure = errno('ENOSPC');
-    jest.spyOn(fsp, 'rename').mockRejectedValue(errno('EPERM'));
-    failHalfway(failure, path => path === rc);
+  /** tco init, and what the first tco stop, tco review or tco reset asks for: what each says to do next. */
+  const WRITERS: Array<[string, () => Promise<unknown>, string]> = [
+    ['tco init', () => init(), AGAIN],
+    ['the first deviceId', () => new ConfigService().getOrCreateDeviceId(), LOOK_FIRST],
+  ];
 
-    await expect(init()).rejects.toBe(failure);
+  describe.each(WRITERS)('%s', (_name, write, next) => {
+    /** The error of a write that failed halfway, and the text it says to put in the file. */
+    const cutShort = async (failure: Error): Promise<unknown> => {
+      const err = await write().then(() => undefined, (error: unknown) => error as Error);
+      const json = toPutBack(err?.message ?? '') ?? 'nothing';
+      expect(err).toMatchObject({
+        code: 'io_error', cause: failure,
+        message: `${rc} could not be written (${failure.message}). It may be empty or cut short now. ${IF_THERE} ${afterPutting(json, next)}`,
+      });
+      return JSON.parse(json);
+    };
+    const written = (old: object): object => next === AGAIN ? { ...old, vaultPath: '/new' } : { ...old, deviceId: expect.stringMatching(/^tc-dev-tco-/) as unknown };
 
-    expect(fs.readFileSync(rc, 'utf-8')).toHaveLength(10);
-  });
+    it('says that the file may be cut short, and what to put in it, when a write in place fails halfway', async () => {
+      fs.writeFileSync(rc, JSON.stringify({ vaultPath: '/old', other: 1 }));
+      const failure = errno('ENOSPC');
+      jest.spyOn(fsp, 'rename').mockRejectedValue(errno('EPERM'));
+      failHalfway(failure, path => path === rc);
 
-  it('does not speak of an old file when there was none', async () => {
-    const failure = errno('ENOSPC');
-    failHalfway(failure);
+      expect(await cutShort(failure)).toEqual(written({ vaultPath: '/old', other: 1 }));
 
-    await expect(init()).rejects.toBe(failure);
+      expect(fs.readFileSync(rc, 'utf-8')).toHaveLength(10);
+    });
+
+    it('says the same when there was no file', async () => {
+      const failure = errno('ENOSPC');
+      failHalfway(failure);
+
+      expect(await cutShort(failure)).toEqual(written({}));
+    });
+
+    /** Windows says it in other words (EEXIST), as it does the rest: the file is not there. */
+    it('does not say that there is a file where the home folder is under a file', async () => {
+      fs.writeFileSync(join(home, 'file'), '');
+      process.env.HOME = join(home, 'file', 'home');
+
+      const message = await write().then(() => 'written', (error: Error) => error.message);
+
+      expect(message).toMatch(/ could not be written \(.+\)\. (?:It is unchanged|Nothing was written)\. If it is there, do not remove it: /);
+      expect(message.endsWith(`${IF_THERE} ${next}`)).toBe(true);
+    });
+
+    itWithPosixPermissions('says that nothing was written where it may not make the home folder', async () => {
+      process.env.HOME = join(home, 'missing');
+      fs.chmodSync(home, 0o555);
+
+      await expect(write()).rejects.toMatchObject({
+        code: 'io_error',
+        message: `${join(home, 'missing', '.tcorc')} could not be written (EACCES: permission denied, mkdir '${join(home, 'missing')}'). Nothing was written. ${IF_THERE} ${next}`,
+      });
+    });
   });
 
   it('makes the file when there is none', async () => {
@@ -182,9 +222,12 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     expect(fs.readdirSync(home)).toEqual(['.tcorc']);
   });
 
-  /** What --dry-run and the real write make of the same place: written, or the code of the error. */
+  /** What the user is told where tco may not write, but for the system's own words. */
+  const DENIED = expect.stringMatching(/\.tcorc could not be written \((?:EACCES|EPERM): [^)]+\)\. Nothing was written\. If it is there, .* then run the command again\.$/) as unknown;
+
+  /** What --dry-run and the real write make of the same place: written, or the error. */
   const both = async (): Promise<{ dryRun: unknown; real: unknown }> => {
-    const outcome = (run: Promise<unknown>): Promise<unknown> => run.then(() => 'written', (err: NodeJS.ErrnoException) => err.code);
+    const outcome = (run: Promise<unknown>): Promise<unknown> => run.then(() => 'written', (err: Error) => err.message);
     const dryRun = await outcome(init(new WritePlan(true)));
     return { dryRun, real: await outcome(init()) };
   };
@@ -262,7 +305,7 @@ describe('writing ~/.tcorc (LEV-688)', () => {
     put();
     fs.chmodSync(rc, 0o444);
 
-    expect(await both()).toEqual({ dryRun: 'EACCES', real: process.platform === 'win32' ? 'EPERM' : 'EACCES' });
+    expect(await both()).toEqual({ dryRun: DENIED, real: DENIED });
 
     expect(read()).toEqual(OLD);
     expect(fs.readdirSync(home)).toEqual(['.tcorc']);
@@ -281,6 +324,6 @@ describe('writing ~/.tcorc (LEV-688)', () => {
   itWithPosixPermissions('makes no file in a home folder it may not write to, as --dry-run says', async () => {
     fs.chmodSync(home, 0o555);
 
-    expect(await both()).toEqual({ dryRun: 'EACCES', real: 'EACCES' });
+    expect(await both()).toEqual({ dryRun: DENIED, real: DENIED });
   });
 });

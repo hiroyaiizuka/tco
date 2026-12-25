@@ -57,4 +57,4 @@ tco doctor
 
 ## Gotchas
 
-使う Vault は `--vault`、環境変数 `TCO_VAULT_PATH`、`~/.tcorc` の順に決まる。環境変数が残っていると、`init` し直しても使う Vault は変わらないので、`doctor` の `vault.source` で見分ける（上の囲みは検査が `--vault` を付けるので、いつも `--vault`）。`init` は `--vault` を見ず、パスを引数で受け取る（`--json` なしで省くと、入力を待って止まる）。`deviceId` は自分の実行ログの置き場の名前で、`init` をやり直しても残る。`doctor` は手引きの版が古くても、プラグインが無くても exit 0 なので、`checks` の `ok` を見る。Vault が使えない時は exit 1。
+使う Vault は `--vault`、環境変数 `TCO_VAULT_PATH`、`~/.tcorc` の順に決まる。環境変数が残っていると、`init` し直しても使う Vault は変わらないので、`doctor` の `vault.source` で見分ける（上の囲みは検査が `--vault` を付けるので、いつも `--vault`）。`init` は `--vault` を見ず、パスを引数で受け取る（`--json` なしで省くと、入力を待って止まる）。`deviceId` は自分の実行ログの置き場の名前で、`init` をやり直しても残る。`doctor` は手引きの版が古くても、プラグインが無くても exit 0 なので、`checks` の `ok` を見る。Vault が使えない時は exit 1。 `~/.tcorc` に書けない時は exit 1（`io_error`）で、原因と次にする事を言う。`init` は原因を直して打ち直し、`stop`・`review`・`reset` は今の状態を見て決め直す。上の囲みではホームの権限を変えられないので、`e2e/tcorc-denied.test.ts` で見る。
