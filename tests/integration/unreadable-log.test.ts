@@ -78,6 +78,19 @@ describe('a command that would choose by an execution log it cannot read (LEV-55
   });
 
   it.each([
+    ['delete', () => box.delete(DAILY, DAY)],
+    ['delete --permanent', () => box.delete(DAILY, NEXT, true)],
+    ['move', () => box.move(DAILY, DAY, NEXT, NOW)],
+  ])('tco %s does not name tco stop for a running task: the log may have another run it would write over', async (_name, command) => {
+    await box.start(DAILY, at(DAY, '10:00:00'));
+
+    expect(await whileCut(DAY, [], command)).toEqual(refused(DAY));
+    const readable = await command();
+    expect(readable).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    expect(readable.body.error).toContain('"tco stop ');
+  });
+
+  it.each([
     ['the executions are not by day', { taskExecutions: [run({ executionComment: 'NEW' })] }],
     ['the executions of the day are not a list', { taskExecutions: { [DAY]: { 0: run({ executionComment: 'NEW' }) } } }],
   ])('does not review by its own older line when %s', async (_case, content) => {

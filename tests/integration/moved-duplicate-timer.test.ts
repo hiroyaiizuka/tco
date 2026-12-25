@@ -253,6 +253,8 @@ describe('a duplicate that runs while its task is moved, with no other timer (LE
     describe.each([
       { whose: 'the task\'s, by tco', idOf: (day: string) => `${T}::${day}`, kind: 'own' },
       { whose: 'the task\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_base`, kind: 'own' },
+      { whose: 'the task\'s, by Obsidian while a run has that id', idOf: (day: string) => `${PATH}_${day}_base2`, kind: 'own' },
+      { whose: 'the same, while two have', idOf: (day: string) => `${PATH}_${day}_base22`, kind: 'own' },
       { whose: 'a duplicate\'s, by tco', idOf: (day: string) => `${T}_${day}_dup-mm2n0bk0-4c15d13b`, kind: 'duplicate' },
       { whose: 'a duplicate\'s, by Obsidian', idOf: (day: string) => `${PATH}_${day}_1772064000000_abc123def`, kind: 'duplicate' },
       { whose: 'a reused note\'s duplicate\'s, by Obsidian', idOf: () => '3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b', kind: 'duplicate' },
