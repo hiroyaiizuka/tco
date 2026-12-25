@@ -426,6 +426,8 @@ describe('tco move of a row that is running or done', () => {
 
     describe.each([['a routine', ROUTINE], ['a one-off task', ONE_OFF]])('running --date, to the day of the timer, of %s (LEV-708)', (_name, taskId) => {
       const idle = async (day: string) => (await rows(taskId, day)).filter(row => row.startsWith('idle ') && !row.endsWith(' copy'));
+      const REFUSED = `running names a timer of ${DAY}, whose row is on that day already, so tco moved nothing. ` +
+        `Only if "tco list ${NEXT}" has a row of ${taskId} that is not a duplicate, move that one: give ${taskId} in the place of running and --from ${NEXT}.`;
 
       it.each([
         ['its own timer', undefined, [] as string[]],
@@ -450,13 +452,25 @@ describe('tco move of a row that is running or done', () => {
 
         const [error] = errors;
         expect(errors.size).toBe(1);
-        expect(error).toContain(`a timer of ${DAY}`);
-        expect(error).not.toContain('tco stop');
+        expect(error).toBe(REFUSED);
         const [, again, from] = /give (\S+) in the place of running and --from (\S+)\.$/u.exec(error) ?? [];
         expect([again, from]).toEqual([taskId, NEXT]);
         expect(await idle(NEXT)).toHaveLength(1);
         expect((await box.move(again, from, DAY, PAST_MIDNIGHT, slot)).body).toMatchObject({ success: true, taskId });
         expect(await idle(NEXT)).toEqual([]);
+      });
+
+      it.each([
+        ['its own timer', undefined, false],
+        ['its own timer, with --slot', EVENING, false],
+        ['its duplicate\'s alone', undefined, true],
+      ])('says on what condition the row of today moves, when the list of today has none: %s', async (_timers, slot, copyAlone) => {
+        const instanceId = copyAlone ? await duplicated(taskId) : baseOf(taskId);
+        if (taskId === ROUTINE) expect((await box.move(taskId, NEXT, LATER, PAST_MIDNIGHT)).body.success).toBe(true);
+        await writeTimers(timer(taskId, instanceId));
+        expect(await rows(taskId, NEXT)).toEqual([]);
+
+        expect(await refused(() => box.move('running', undefined, DAY, PAST_MIDNIGHT, slot))).toBe(REFUSED);
       });
 
       it.each([

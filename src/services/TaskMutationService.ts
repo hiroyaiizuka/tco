@@ -341,7 +341,7 @@ export class TaskMutationService {
 
   /** Refuse to move a row of the task that no timer `running` named is of: the task's own is of the day the row would go to, or duplicates alone run. */
   async refuseOtherRow(task: FoundTask, named: readonly RunningTaskRecord[], fromDate: string, toDate: string, services: RowServices): Promise<void> {
-    if (fromDate !== toDate && isNamedDay(named, toDate) && !await this.timerOf(task, date => date === fromDate, false, services)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. To move the row of ${fromDate}, give ${task.taskId} in the place of running and --from ${fromDate}.`);
+    if (fromDate !== toDate && isNamedDay(named, toDate) && !await this.timerOf(task, date => date === fromDate, false, services)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. Only if "tco list ${fromDate}" has a row of ${task.taskId} that is not a duplicate, move that one: give ${task.taskId} in the place of running and --from ${fromDate}.`);
     if (await this.areDuplicates(named)) await this.refuseRunning('move', task, named[0], services, named);
   }
 
