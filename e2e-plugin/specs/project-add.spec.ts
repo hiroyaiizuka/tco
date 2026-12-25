@@ -171,12 +171,13 @@ test('tco project add makes the note and the AI room the plugin makes; the plugi
     expect(plain.template).toBeNull();
     expect(read(plain.project.path)).toBe(withTcoRoom(pluginPlain, plain));
 
-    // The room: CLAUDE.md and sources/ as the plugin's; AGENTS.md empty as the plugin's emptied one; MEMORY.md is tco's.
+    // The room: CLAUDE.md, an empty MEMORY.md and sources/ as the plugin's; AGENTS.md empty as the plugin's emptied one.
     const pluginRoom = roomOf(pluginPlain.agents);
-    expect(fs.readdirSync(path.join(vaultDir, pluginRoom)).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'sources']);
+    expect(fs.readdirSync(path.join(vaultDir, pluginRoom)).sort()).toEqual(['AGENTS.md', 'CLAUDE.md', 'MEMORY.md', 'sources']);
+    expect(fs.readdirSync(path.join(vaultDir, plain.room.path)).sort()).toEqual(fs.readdirSync(path.join(vaultDir, pluginRoom)).sort());
     expect(read(plain.room.claude)).toBe(read(`${pluginRoom}/CLAUDE.md`));
     expect([fs.readdirSync(path.join(vaultDir, plain.room.sources)), fs.readdirSync(path.join(vaultDir, pluginRoom, 'sources'))]).toEqual([[], []]);
-    expect([read(pluginPlain.agents), read(pluginEmptied.agents), read(plain.room.agents), read(plain.room.memory)]).toEqual(['x\n', '', '', '']);
+    expect([read(pluginPlain.agents), read(pluginEmptied.agents), read(plain.room.agents), read(`${pluginRoom}/MEMORY.md`), read(plain.room.memory)]).toEqual(['x\n', '', '', '', '']);
 
     // The configured template: its title, order and created dropped, its status replaced, its own key and body kept.
     await setProjectTemplate(page, TEMPLATE);

@@ -1,4 +1,5 @@
-import type { Page } from '@playwright/test';
+import path from 'node:path';
+import type { Locator, Page } from '@playwright/test';
 import { expect } from '../fixtures';
 import { PLUGIN_ID } from '../obsidian/paths';
 
@@ -25,6 +26,14 @@ export async function waitForIndexed(page: Page, filePath: string): Promise<void
   }, filePath);
 }
 
+/** Picks the goal at `parentPath` in the dialog's parent goal row: a search box that lists every goal once focused. */
+async function pickParentGoal(page: Page, modal: Locator, parentPath: string): Promise<void> {
+  const input = modal.locator('.goal-form-parent .ai-task-link-row__input');
+  await input.click();
+  await page.locator(`.suggestion-container .ai-task-link-suggest__item[data-id=${JSON.stringify(parentPath)}]`).click();
+  await expect(input).toHaveValue(path.posix.basename(parentPath, '.md').replace(/^Goal - /, ''));
+}
+
 /** A goal made with the plugin's "Create goal" command and modal; returns its note's path. */
 export async function createGoalViaModal(
   page: Page,
@@ -35,7 +44,7 @@ export async function createGoalViaModal(
   await expect(modal).toBeVisible();
   await modal.locator('.goal-form-name').fill(input.name);
   if (input.parentPath) {
-    await modal.locator('.goal-form-parent').selectOption(input.parentPath);
+    await pickParentGoal(page, modal, input.parentPath);
   }
   if (input.due) {
     await modal.locator('.goal-form-due').fill(input.due);

@@ -2,7 +2,7 @@ import { expect, test } from '../fixtures';
 import { ensureFolders } from '../helpers/folders';
 import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
 
-// LEV-464: goals created by the real TaskChute plugin (3.1.1) via its Create Goal modal
+// LEV-464: goals created by the real TaskChute plugin via its Create Goal modal
 // must be read by `tco goal list` and `tco goal tree` with the exact same tree shape,
 // sibling ordering (compareGoals), display names, due dates, project counts, and
 // effective task counts as the plugin's GoalTreeView.

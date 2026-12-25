@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import { openTaskChute, reopenTaskChute, rowState, taskRow, todayKey } from '../helpers/taskchute';
 
-// LEV-477: tco add / edit task_actions (⚡) on real Obsidian + TaskChute 3.1.3.
+// LEV-477: tco add / edit task_actions (⚡) on real Obsidian + the TaskChute plugin.
 // Both window.open and electron.shell.openExternal are stubbed before clicking ▶
 // so no browser is ever launched on the runner.
 
