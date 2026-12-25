@@ -1,6 +1,6 @@
 import { MONTH_START } from './box';
 import { FAR_STATE, NAME } from './commands';
-import { ID, PATH, REVIEWED, made, added, written, ran, withCopy, lastEvening, yesterday, overnight, type State, type Added } from './making';
+import { ID, PATH, REVIEWED, made, added, written, ran, withCopy, inAnotherSlot, lastEvening, yesterday, overnight, type State, type Added } from './making';
 import { duplicate, finishedRun, note, ownRow, pathOf, pressStart } from './obsidian';
 
 /** A task done once: where it was started, its duplicate, its day, its name. */
@@ -44,6 +44,14 @@ export const ONE_OFF_STATES = {
       return made(taskId, { today: 'own done' });
     },
   },
+  'in another slot': { make: async box => made(await inAnotherSlot(box), { today: 'own idle' }) },
+  'deleted from another slot': {
+    make: async box => {
+      const own = await inAnotherSlot(box);
+      await box.tco('delete', own);
+      return made(own, {});
+    },
+  },
   'moved to tomorrow': {
     make: async box => {
       const { taskId } = await added(box);
@@ -63,6 +71,15 @@ export const ONE_OFF_STATES = {
       const { own, copies, onCopy } = await withCopy(box);
       await box.tco('start', own, ...onCopy);
       return made(own, { today: 'copy running, own idle' }, copies);
+    },
+  },
+  // Each timer has a start of its own, the duplicate's a STEP later (LEV-766).
+  'both started': {
+    make: async box => {
+      const { own, copies, onCopy } = await withCopy(box);
+      await box.tco('start', own);
+      await box.tco('start', own, ...onCopy);
+      return made(own, { today: 'copy running, own running' }, copies);
     },
   },
   'only the duplicate done': {
@@ -101,6 +118,16 @@ export const ONE_OFF_STATES = {
       const copy = duplicate(box, ID, PATH, box.days.today);
       pressStart(box, ID, PATH, box.days.today, copy);
       return made(ID, { today: 'copy running, own idle' }, { copy });
+    },
+  },
+  // Here the ID of the task's own row does not name the task: only the day's list of duplicates tells the two timers apart.
+  'both started in Obsidian': {
+    make: async box => {
+      written(box, box.days.today);
+      const copy = duplicate(box, ID, PATH, box.days.today);
+      pressStart(box, ID, PATH, box.days.today, ownRow(PATH, box.days.today), box.now - 13 * 60_000);
+      pressStart(box, ID, PATH, box.days.today, copy);
+      return made(ID, { today: 'copy running, own running' }, { copy });
     },
   },
 

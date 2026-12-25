@@ -75,6 +75,8 @@ const moveTo = (to: Day, from: Day = 'today'): Command => ({
   may: [`-row ${from} own`, `+row ${to} own`, '~note own target_date'],
   claims: moved(to, from),
 });
+/** The slot the commands move a row to. */
+const EVENING = '16:00-0:00';
 
 const remove = (day: Day = 'today', selector = own): Command => ({
   args: built => ['delete', selector(built), ...on(day, built)],
@@ -129,11 +131,16 @@ export const COMMANDS = {
   'reset running, the duplicate': { ...reset('copy', 'today', running), args: () => ['reset', 'running'] },
   'duplicate': duplicate(),
   'move to tomorrow': moveTo('tomorrow'),
+  'move to tomorrow --slot': {
+    args: built => [...moveTo('tomorrow').args(built), '--slot', EVENING],
+    may: [...moveTo('tomorrow').may!, '+slot tomorrow own'],
+    claims: moved('tomorrow', 'today', EVENING),
+  },
   'move yesterday to today': moveTo('today', 'yesterday'),
   'move --slot': {
-    args: built => ['move', own(built), '--slot', '16:00-0:00'],
+    args: built => ['move', own(built), '--slot', EVENING],
     may: ['~row today own slotKey', '+slot today own'],
-    claims: inSlot('16:00-0:00'),
+    claims: inSlot(EVENING),
   },
   'delete': remove(),
   'delete yesterday': remove('yesterday'),

@@ -38,8 +38,15 @@ export async function withCopy(box: Box): Promise<{ own: string; path: string; c
   return { own: taskId, path: filePath, copies: { copy: instanceId }, onCopy: ['--instance', instanceId] };
 }
 
+/** The task, moved to a slot of the afternoon: not the one it is started in, nor the one the commands move it to. */
+export async function inAnotherSlot(box: Box): Promise<string> {
+  const { taskId } = await added(box);
+  await box.tco('move', taskId, '--slot', '12:00-16:00');
+  return taskId;
+}
+
 /** A timer pressed in Obsidian late the evening before `today`. */
-export const lastEvening = (box: Box): number => Date.parse(`${box.days.yesterday}T23:30:00+09:00`);
+export const lastEvening = (box: Box): number => Date.parse(`${box.days.yesterday}T23:30:17.900+09:00`);
 
 /** What is done with the task on the evening before: the clock goes back for it, and on to where it was. */
 export async function yesterday<T>(box: Box, steps: () => Promise<T>): Promise<T> {

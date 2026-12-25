@@ -23,7 +23,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 
 ## 3 つの OS（CI）
 
-- CI の `check` と `e2e` は `ubuntu-latest`・`windows-latest`・`macos-latest` で回る（`fail-fast: false`。1 つの OS が落ちても、ほかの OS の結果が出る）。`plugin-e2e` は Obsidian の AppImage を使うので、`combos` は OS で変わらない規則を見るので、ubuntu だけ。
+- CI の `check` と `e2e` は `ubuntu-latest`・`windows-latest`・`macos-latest` で回る（`fail-fast: false`。1 つの OS が落ちても、ほかの OS の結果が出る）。`plugin-e2e` と `combos` は ubuntu だけで回る。`plugin-e2e` は Obsidian の AppImage を使い、`combos` は OS で変わらない規則を見るため。
 - CI の `install-smoke` は windows-latest で、`npm pack` の tgz を一時フォルダの HOME・npm の prefix と新しい Vault（名前に日本語と空白）に入れ、受講生と同じく Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで `--version`・`init`・`doctor`・`list`・`add`・`start`・`stop`・CRLF のノート・30 件の `list --json` を打つ（`scripts/install-smoke/`。台本 `docs/windows-check.md` の人の要らない所）。PowerShell からは、README が受講生に案内するコマンドプロンプト（`cmd.exe` → `tco.cmd`）でも、日本語の Vault と名前で `init`・`doctor`・`add`・`list` を打つ（日本語は環境変数で渡し、バッチは ASCII のまま）。PowerShell の中だけ実行ポリシーを Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることも見る。日本語の本文のパイプ・UTF-8 のファイル（パスと、コマンドプロンプトの `type`）・`--source-id` の引用・`-` で始まる文（`tco` は `'--'`、`tco.cmd` は `--` の後ろ）も見る。PowerShell からのパイプは、README の「Windows で PowerShell を使う人へ」の 1 行を打った後だけを判定し、何も打たずに渡した時は記録だけする。README のその 1 行の文面を変えると落ちるので、`smoke.ps1` の `$line` と、`docs/windows-check.md` の手順 5 の同じ 1 行も一緒に変える（台本の方は、違っていても落ちない）。pack のステップは tgz の SHA-256 を出す（まだ npm に出していない版を tgz で実機に渡す時に見比べる）。`smoke.ps1` は BOM 付きの UTF-8（無いと Windows PowerShell 5.1 が日本語を ANSI で読む）。`smoke.sh` は手元の Mac でも回せる（`scripts/install-smoke/smoke.sh <tgz> <版>`。HOME も一時フォルダにし、`os.homedir()` が一時フォルダでなければ入れる前に止まる）。
 - Windows の結果は CI でしか見られない（手元は Mac）。push して `gh run view <id> --log-failed` で読む。macOS の結果は手元の `npm run check`・`npm run test:e2e` で先に分かる。
 - `.gitattributes` の `* text=auto eol=lf` で、Windows の checkout でも見本 Vault・期待値・手引きは LF のまま。CRLF を試すテストは、CRLF を文字列で組む。
@@ -159,7 +159,7 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 流し方：`npm run test:combos`（build から）。同時に動かす tco の数は `TCO_COMBOS_JOBS`（既定は CPU の数。1 以上の整数でなければ始めに止まる）。1 組だけ見る時は、build の後に `npx jest -c jest.e2e.config.ts --testMatch '**/e2e/combos/*.spec.ts' -t '^only the duplicate done start$'`。
 - 決まり（`judge.ts`）。落ちた時は、反した番号と中身が出る。
   1. ① 成功と返ったら、`list`・`show`・`log` と Vault のファイルが答えと合い、期待どおりに変わっている（`claims.ts`）。期待は、打つ前の Vault と固定の時計から作る（答えと記録を互いに比べるだけだと、両方が同じだけずれた時に通る）。`list` に出る行は、画面にも出る（`board.ts`。規則は `tests/integration/plugin-board.ts` を使う）。
-  2. ② 計測・終えた記録・時刻・コメントが、頼んでいないのに消えない・変わらない。
+  2. ② 計測・終えた記録・時刻・コメントが、頼んでいないのに消えない・変わらない。元の行と複製の両方が計測中の状態（`both started`・`both started in Obsidian`）では、片方を止めても・取り消しても、もう片方の計測が、始めた時刻も含めて同じまま（LEV-766）。
   3. ③ ほかのタスク・日・行と、プラグインだけが使う項目が変わらない。
   4. ④ 失敗したら何も書いていない。書いてから断る組（`says`）は、書いた事と、エラーの文に出る事の両方を求める。
   5. ⑤ もう一度打っても、二重にも消えもせず、答えの `code` も決まっている（成功でない時は `again`）。
@@ -168,7 +168,9 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 状態の足し方：`oneOffStates.ts` か `otherStates.ts` に、作り方と、一覧に出るはずの行を書く。Obsidian が残す記録は `obsidian.ts` の関数で作る（形の取り元のクラス名を注釈に書く）。
 - 今ある不具合に当たる組は、`stillFails('LEV-…', 直った後の期待, 出る文…)` で入れる。出る文が 1 つでも違うと落ち、直った時も、印を外すまで落ちる。直す PR で `ok()` か `no(…)` に書き換える。
 - **「まだ落ちる」組の不具合を直したら、印を外して手元で流す**（`npm run check` と `npm run test:e2e` では流れないので、push するまで気付けない）。当たる組は `grep -n 'LEV-…' e2e/combos/table.ts` で探し、書き換えた後に `npm run test:combos`。
-- 時計は決まった日時に差し替えて動かす（`box.ts` の `CLOCK`）。いつ流しても同じ日になり、0 時をまたいでも落ちない。
+- 時計は、tco を 1 回起動するごとに、決まった日時で止める（`box.ts` の `CLOCK`）。いつ流しても同じ日になり、0 時をまたいでも落ちない。tco が書く時刻は前もってミリ秒まで決まるので、`claims.ts` は幅を持たせずに比べる。遅い実行機でも同じ結果になる（LEV-766。前は時計が進み、60 秒までのずれを通していた）。日時には 0 でない秒とミリ秒を入れてあり、秒を切り捨てる壊れ方も落ちる。1 回の起動の中で時計を 2 度読み、その間に進んだ分だけずれる壊れ方は、この表では見えない。
+- `tco today` の `yesterdayUnfinished` は、打つ前の Vault の昨日の一覧・記録・計測から作った期待と比べる（`claims.ts` の `leftFromYesterday`）。昨日の未着手がある状態は `left from yesterday`。
+- `tco move --date` は、別の時間帯へ動かしてあった行（`in another slot`）で、時間帯の上書きが行き先の日に付いてきて、元の日に残らない事も見る。
 - `combos` ジョブは、始めから終わりまで 3 分以内に保つ。
 
 ## 実機 E2E（plugin-e2e）

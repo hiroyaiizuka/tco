@@ -18,15 +18,16 @@ export const MID_MONTH: Days = { yesterday: '2026-03-10', today: '2026-03-11', t
 export const MONTH_START: Days = { yesterday: '2026-02-28', today: '2026-03-01', tomorrow: '2026-03-02' };
 
 /**
- * Loaded into tco before dist/tco.js: its clock starts at COMBO_NOW and runs on from there. So a run of the table is
- * the same whatever the time is, midnight too (LEV-741), and a timer runs for minutes without a wait.
+ * Loaded into tco before dist/tco.js: its clock stands at COMBO_NOW for as long as it runs. So a run of the table is the
+ * same whatever the time is, midnight too (LEV-741), a timer runs for minutes without a wait, and every time tco writes is
+ * known to the millisecond, however slow the machine is (LEV-766). tco waits for a lock by performance.now, which runs on.
  */
 const CLOCK = `
 const RealDate = Date;
-const shift = Number(process.env.COMBO_NOW) - RealDate.now();
+const now = Number(process.env.COMBO_NOW);
 globalThis.Date = class Date extends RealDate {
-  constructor(...args) { if (args.length === 0) super(RealDate.now() + shift); else super(...args); }
-  static now() { return RealDate.now() + shift; }
+  constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+  static now() { return now; }
 };
 `;
 
@@ -96,15 +97,15 @@ export class Workshop {
   }
 }
 
-/** The time between two commands. */
-export const STEP = 5 * 60_000;
+/** The time between two commands. Not a whole number of minutes, so that a time cut to the minute shows. */
+export const STEP = 5 * 60_000 + 7_000;
 
 /** A vault and a home folder, a clock that stands at `now` between runs, and the tco that works on them. */
 export class Box implements TcoTarget {
   private constructor(private readonly shop: Workshop, readonly root: string, readonly days: Days, public now: number) {}
 
   static fresh(shop: Workshop, days: Days): Box {
-    const box = new Box(shop, shop.folder(), days, Date.parse(`${days.today}T09:00:00+09:00`));
+    const box = new Box(shop, shop.folder(), days, Date.parse(`${days.today}T09:00:37.250+09:00`));
     cpSync(FIXTURE_VAULT, box.vault, { recursive: true });
     mkdirSync(box.home);
     return box;
@@ -124,7 +125,7 @@ export class Box implements TcoTarget {
     return join(this.root, 'home');
   }
 
-  /** `tco <args> --json`, five minutes after the last one. */
+  /** `tco <args> --json`, a STEP after the last one. */
   run(...args: string[]): Promise<RunResult> {
     this.now += STEP;
     return this.look(...args);
