@@ -458,6 +458,57 @@ describe('tco reset', () => {
       expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'idle' })]);
     });
 
+    it('refuses it named by running, without an instanceId, and does not send back to the timer the stop takes away', async () => {
+      await box.writeJson(RUNNING, [timer({ instanceId: undefined })]);
+
+      const error = await refused('running');
+
+      expect(error).toContain('to keep the run in the log, then nothing is left to reset as "running".');
+      await follow(error);
+      expect((await box.reset('running', NOW)).body).toMatchObject({ success: false, code: 'not_found' });
+      expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'idle' })]);
+    });
+
+    it.each([
+      ['a done run of the task', [execution({ instanceId: TIMER_ID })], [timer()]],
+      ['a timer of the task, saved before it', [], [timer({ taskId: DAILY }), timer()]],
+      ['a timer of the task, saved after it', [], [timer(), timer({ taskId: DAILY })]],
+    ])('names no command while %s has the same instanceId: a stop would write over one of the two', async (_name, runs, timers) => {
+      await box.writeJson(SNAPSHOT, snapshot(runs));
+      await box.writeJson(RUNNING, timers);
+
+      const error = await refused();
+
+      expect(error).toContain(`"tco log ${DAY}" and "tco today"`);
+      expect(error).toContain('in Obsidian');
+      expect(error).not.toMatch(/"tco (stop|reset) /u);
+    });
+
+    describe('whose own run is logged already under its instanceId, by a stop that did not drop it', () => {
+      const OLD_PATH = 'TaskChute/Task/old name.md';
+      beforeEach(async () => {
+        await box.writeJson(SNAPSHOT, snapshot([execution({ taskId: GONE, taskTitle: 'old name', taskPath: OLD_PATH, instanceId: TIMER_ID, executionComment: 'kept' })]));
+        await box.writeJson(RUNNING, [timer()]);
+      });
+
+      it('is on the row of that run, so the task has nothing to reset', async () => {
+        expect((await box.reset(DAILY, NOW)).body).toMatchObject({ success: true, was: 'idle' });
+        expect(await box.readJson(RUNNING)).toEqual([timer()]);
+      });
+
+      it('names the stop when that row is off the list', async () => {
+        const state = await box.readJson<{ days: Record<string, { deletedInstances: unknown[] }> }>(STATE);
+        state.days[DAY].deletedInstances.push({ path: OLD_PATH, deletionType: 'permanent', deletedAt: 5, taskId: GONE });
+        await box.writeJson(STATE, state);
+
+        await follow(await refused());
+
+        expect((await box.reset(DAILY, NOW)).body).toMatchObject({ success: true, was: 'idle' });
+        expect((await box.log(DAY, NOW)).body.executions)
+          .toEqual([expect.objectContaining({ taskId: GONE, instanceId: TIMER_ID, startTime: '10:00:00', executionComment: 'kept' })]);
+      });
+    });
+
     it('beside a done run of the task: refuses both, and --instance takes back the done one alone', async () => {
       await box.writeJson(SNAPSHOT, snapshot([execution()]));
       await box.writeJson(RUNNING, [timer()]);

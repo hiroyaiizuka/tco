@@ -325,7 +325,10 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       `${PATHS[ONE_OFF]}_${DAY_BEFORE}_base`,
       `TaskChute/Task/old name.md_${DAY_BEFORE}_base`,
       `${ONE_OFF}::${DAY_BEFORE}`,
-    ])('deletes and restores one whose run has its own id of the day before: %s', async id => {
+      // Obsidian adds a 2 as often as the id is taken.
+      `${PATHS[ONE_OFF]}_${DAY_BEFORE}_base2`,
+      `${PATHS[ONE_OFF]}_${DAY}_base22`,
+    ])('deletes and restores one whose run has an id only its own row can have: %s', async id => {
       await writeRuns(run(id, '09'));
       const before = await rows();
       expect(before).toEqual([`done ${id}`]);

@@ -191,6 +191,44 @@ describe('tco delete of a running row (LEV-736)', () => {
     expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
   });
 
+  describe('while a run of another task has the instanceId of the timer (LEV-745)', () => {
+    const OTHER = 'tc-task-before-1';
+    const saved = (taskId: string): Json => ({
+      taskTitle: 'daily-task', taskPath: PATHS[ONE_OFF], taskId, instanceId: baseOf(ONE_OFF),
+      startTime: '07:00:00', stopTime: '07:10:00', durationSec: 600, executionComment: 'kept',
+    });
+    const own = timer(ONE_OFF, baseOf(ONE_OFF));
+    const others = timer(ONE_OFF, baseOf(ONE_OFF), { taskId: OTHER });
+
+    it.each([
+      ['the task\'s timer, a done run of another', [saved(OTHER)], [own]],
+      ['another\'s timer, a done run of the task', [saved(ONE_OFF)], [others]],
+      ['two timers, the task\'s first', [], [own, others]],
+      ['two timers, the task\'s last', [], [others, own]],
+      ['the timer of a taskId tco does not take, a done run of the task', [saved(ONE_OFF)], [{ ...others, taskId: 'not an id' }]],
+    ])('names no command, for a stop would write over one of the two: %s', async (_name, runs, timers) => {
+      await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: runs }, dailySummary: {} });
+      await writeTimers(...timers);
+
+      const error = await refused(ONE_OFF);
+
+      expect(error).toContain(`"tco log ${DAY}" and "tco today"`);
+      expect(error).toContain('in Obsidian');
+      expect(error).not.toMatch(/"tco (stop|reset) /u);
+      const moved = await box.move(ONE_OFF, DAY, NEXT, NOW);
+      expect(moved.body).toMatchObject({ success: false, code: 'conflict', error: expect.stringContaining('has the same instanceId') });
+    });
+
+    it('names the stop for another\'s timer whose own run is logged already', async () => {
+      await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: [saved(OTHER)] }, dailySummary: {} });
+      await writeTimers(others);
+
+      expect((await follow(await refused(ONE_OFF), 'stop')).body).toMatchObject({ success: true, taskId: OTHER });
+
+      expect(await timersLeft()).toEqual([]);
+    });
+  });
+
   describe('tco delete running, past midnight', () => {
     const deleteRunning = async (date?: string) => {
       await deleteCommand(await box.services(), 'running', { json: true, permanent: false, date }, at(NEXT, '00:10:00'));
