@@ -180,6 +180,20 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     expect(read(RUNNING)).toBe('[]');
   });
 
+  it.each(['running', ID])('comment %s is refused when it would be copied to the project of the first note (LEV-708)', selector => {
+    twoNotes(['project: "[[Project - 発表準備]]"']);
+    write(SECOND, note('SECOND'));
+    timerOn(SECOND);
+    // The timer has the ID tco gives, which both notes' rows have.
+    write(RUNNING, read(RUNNING).replace(`${ID}_timer_0`, `${ID}::${TODAY}`));
+    const before = files();
+
+    for (const run of MODES) {
+      expect(answer(run(['comment', selector, 'メモ', '--date', TODAY]))).toEqual(refused());
+      expect(files()).toEqual(before);
+    }
+  });
+
   it('shows, comments and stops as before', () => {
     twoNotes(HUMAN);
     timerOn(SECOND);

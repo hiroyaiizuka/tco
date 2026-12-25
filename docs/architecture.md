@@ -92,6 +92,17 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-25 `running` で指した計測と、tco が見せる・書く行がずれる時は、黙って進まない（LEV-708。開発マスターの決定）。
+  - `delete running`・`move running`：`running` が指した計測が複製の物だけなら、`conflict` で断る。前は、計測していないタスク自身の行を消す・動かすのに、成功と返した。`resolveTaskSelector` が、指した計測の記録を全部 `timers` で返し、`TaskMutationService` がそれを `duplicateIdsOfAllMonths` と照らす。両方が計測中の時の `move --slot` は、前と同じくタスク自身の行を動かす。`delete running` はいつも断る（自分の計測でも、複製だけの計測でも）。
+  - `taskId`・`title:` は変えない。タスクを名指しているので、タスク自身の行を消す・動かすのが頼みどおり。複製を指す引数は足さない。
+  - 断る時の案内は、`running` で指した時だけ、`taskId` と計測の日（`delete` は `--date`、`move` は `--from`）を出す。止めた後に `running` で打つと `not_found` になるため。終えた行の `move --slot` は、止める案内より先に断る。止めても通らないため。
+  - `show running`：指した計測の行が `instances` に無ければ、標準エラーに 1 行。失敗にしないのは、読むだけで、ノートの中身は正しいため。行にどの計測が当たったかは `TaskInstance.timers`（`restoreRunningInstances`）で見る。
+  - `comment`：`tco start` の計測の ID は `<taskId>::<日付>` なので、同じ `taskId` のノートが 2 枚あると、一覧では先頭のノートの行に当たり、書き写す先もそのノートのプロジェクトになっていた。`noteOfTimers` に、相手にするノート（`taken`）を渡して確かめる。計測の場所に別のタスクのノートがある時（`isAnothers`）は、計測のノートが無い時と同じに扱う。どのノートにもプロジェクトが無ければ、書き写しが無いので断らない。
+  - 変わる組：2 枚のうち、計測している先頭の方の名前を変えた後の `comment` は、前はたまたま正しいノートに書き写していた。2 枚目の名前を変えた時（間違っていた）と見分けられないので、`noteOfTimers` の決まりどおり、どちらも断る。
+  - 残る点：計測しているノートを消して 1 枚だけ残った時は、名前を変えた時と見分けられず、残ったノートのプロジェクトに書き写す（LEV-555 と同じ）。計測しているノートの frontmatter が壊れていて、ほかのノートにプロジェクトが無い時も、断らずにコメントだけを残す（一覧が先に読んだ壊れたノートを、gray-matter が 2 度目は空のノートとして返すため）。`stop`・`reset`・`duplicate`・`start`・`restore` の `running` は変えていない。
+  - 崩れる条件：`timers` を渡さずに `deleteTask`・`moveToDate` を `running` から呼ぶと、また計測していない行を書く。
+  - 確かめるテスト：`tests/integration/delete-running.test.ts`・`move-running.test.ts`・`show.test.ts`・`comment-same-id.test.ts` と、`e2e/combos/` の「only the duplicate …」。
+
 - 2026-12-25 `tco move --date` は、計測中の行を動かさずに `conflict` で断る（LEV-750。開発マスターの決定）。前は成功と返し、計測だけが元の日に残った。判定と文は `tco delete`（LEV-736）と同じ `TaskMutationService.refuseRunning` の 1 か所。プラグインの `moveTaskToDate` は計測の日付も一緒に移すので、ここは違える（記録を残すか取り消すかを、打つ人が選ぶため）。
   - どの日の計測を見るか：ルーチンは動かす日だけ（日ごとに別の行のため）。1 回限りのタスクは全部の日（行が 1 つで、`--from` に関わらず `target_date` ごと動くため）。`running` で指して `--from` が無い時も全部の日（`delete` と同じ）。複製の計測は、`delete` の一時削除と同じく見ない（元の日に残る。LEV-721）。
   - 行き先の日の計測では断らない。動かすと、計測とタスクが同じ日にそろうため。過去の日からの `start` が途中で切れた時の直し方（`docs/commands.md` の `tco start`）が、この形になる。
@@ -103,7 +114,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 計測を読んだ後で、その計測が止まったか変わっていれば、何も書かずに `conflict`。ほかの計測が増えただけなら、残したまま書く。
   - `--date` と一緒の時は、`moveToDate` の中で、日の状態の後・ノートの前に計測の時間帯を書く。そこで止まれば日の状態を元に戻し、ノートを書けなければ計測の時間帯も元に戻す。計測の時間帯 → 日の状態の順に戻し、片方を戻せなくても、もう片方は試す。戻せなかった物は、元の `code` と理由の後ろに全部並べる。戻す前に人が止めた・変えた計測は上書きせず、戻せなかった物に数える。
   - 行が無い時に別の日を案内するのは、タスク自身の計測（`taskId` が同じで、複製の物でない）が、見た日と違う日にある時だけ。ほかの形（同じ日の計測だけが残る、ノートが無い、`taskId` の違う計測）は、案内のとおりに打っても同じ文が出るので、前の版と同じ答えにする。
-  - `running` に `--from` が無ければ、タスク自身の計測の日の行を動かす。複製の計測が先に並んでいても同じ。2 日分ある時（前の日の止め忘れ）は、今日が先（`tco show running` と同じ）。この決まりは `TaskMutationService.timersOfSlot` にある。
+  - `running` に `--from` が無ければ、タスク自身の計測の日の行を動かす。複製の計測が先に並んでいても同じ（複製だけなら断る。LEV-708）。2 日分ある時（前の日の止め忘れ）は、今日が先（`tco show running` と同じ）。この決まりは `TaskMutationService.timersOfSlot` にある。
   - 残る点：`--from` を付けず、今日に行も計測も無いタスクの時間帯を動かすと、成功と返る（今日の `slotOverrides` に書くだけで、今日の一覧には出ない）。前からの動き。
   - 崩れる条件：最後の `slotOverrides` だけを書けないと、行は動いたのに失敗と返る。`--date` と一緒なら、日（ノートと日の状態）も動いている。どちらも、同じコマンドを打ち直せば終わる。
   - 崩れる条件：確かめてから書くまでの間に人が ▶ を押すと、成功と返るのに、その計測は押した時の時間帯のまま残る。止めた時は、上のとおり `conflict` になる。
@@ -302,7 +313,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - `ambiguous` と `candidates` にしない理由：手引きは候補の `taskId` での打ち直しを勧めるが、ここでは候補のどれも同じ `taskId` で、打ち直すと先頭のノートに書く。`reason` も足さず、手引きは文の `The running timer points at` で見分ける。この語を変える時は `skills/tco.md` も変える。
   - タイマーの指すノートに書く形にしない理由は、下の LEV-535 と同じ（一覧に出ないファイルを書き換える穴があった）。
   - `ai start`・`ai stop`・`ai close` は、同じ `taskId` のノートが 2 枚以上なら、どれを計測していても断る（`pluginInstead`。開発マスターの決定）。プラグイン 3.1.5 は、`taskId` を Obsidian のフォルダの順で探し、最初に見つけたノートを相手にする（`AiRequestHandler.ts`・`findTaskFileByTaskId`）。その順は tco の名前の順と同じとは限らず、tco からは分からない。違うノートに当たると、計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
-  - 断らない物（`show`・`comment`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
+  - 断らない物（`show`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
   - 崩れる条件：タスクを変えるコマンドを足して `changesTask` を渡さないと、また別のノートに書く。`taskSelector.ts` の外でタイマーから `taskId` を取って探し直した時も同じ。計測中のノートを消して、複製だけが残った時は、名前を変えた時と見分けられず、複製に書く。
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
   - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。`review`・`reset` の、書く相手ともとにする値は、1 回の読みから取る。`title:` でタスクを選ぶ読みは、その前に別にある（LEV-568 から、こちらも厳しい。上の項目）。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。

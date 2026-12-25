@@ -26,7 +26,7 @@ export async function moveCommand(
     }
 
     const fromDate = resolveDate(options.from, now);
-    const { taskId: resolvedTaskId, chosen, runningDate } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, chosen, runningDate, timers: named } = await resolveTaskSelector(services, taskId, {
       dateKey: fromDate,
       explicitDate: options.from !== undefined,
       scope: 'task',
@@ -34,7 +34,6 @@ export async function moveCommand(
       now,
     });
 
-    const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
     const toDate = resolveDate(options.date || options.from, now);
@@ -45,11 +44,12 @@ export async function moveCommand(
     }
     const note = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!note) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
-    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, timersOfAnyDay ? runningDate : undefined, services) : { dateKey: toDate, timers: [] };
+    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, options.from === undefined ? runningDate : undefined, services) : { dateKey: toDate, timers: [] };
+    if (named) await services.taskMutationService.refuseDuplicates(note, named, services);
     const setSlot = timers.length > 0 ? () => services.runningTaskService.replace(timers, timers.map(timer => ({ ...timer, slotKey: options.slot }))) : undefined;
 
     if (options.date) {
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note, services, timersOfAnyDay, setSlot);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note, services, named, setSlot);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }

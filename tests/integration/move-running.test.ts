@@ -88,12 +88,17 @@ describe('tco move of a row that is running or done', () => {
           await refused(() => cli(box, 'move', taskId, '--from', DAY, '--date', NEXT)),
           await refused(() => cli(box, 'move', taskId, '--from', DAY, '--date', NEXT, '--slot', EVENING, '--dry-run')),
           await refused(() => box.move(`title:${title}`, DAY, NEXT, NOW)),
+        ];
+        const running = [
           await refused(() => box.move('running', DAY, NEXT, NOW)),
           await refused(() => box.move('running', undefined, NEXT, NOW)),
         ];
 
         expect(new Set(errors).size).toBe(1);
         expect(errors[0]).toContain(`Task ${taskId} is running on ${DAY}, and moving it would leave the timer, so tco moved nothing.`);
+        // After the stop, `running` finds no timer.
+        expect(new Set(running)).toEqual(new Set([errors[0].replace(
+          'then move it again.', `then move it again with ${taskId} in the place of running and --from ${DAY}, which names the task, not a duplicate.`)]));
       });
     });
 
@@ -358,10 +363,48 @@ describe('tco move of a row that is running or done', () => {
         expect(await timers()).toEqual(both.map(entry => (entry === own ? { ...own, slotKey: EVENING } : entry)));
       });
 
-      it('goes by the duplicate\'s day when it alone runs', async () => {
-        await writeTimers(timer(taskId, await duplicated(taskId)));
+      it.each([
+        ['--slot', undefined, undefined, EVENING],
+        ['--date', undefined, LATER, undefined],
+        ['--date --slot', undefined, LATER, EVENING],
+        ['--from --slot', DAY, undefined, EVENING],
+        ['--from --date', DAY, LATER, undefined],
+        ['--from --date --slot', DAY, LATER, EVENING],
+        ['--from --date, the day it is on', DAY, DAY, undefined],
+      ])('is refused with nothing written while duplicates alone run, and moves the task as the error says: %s (LEV-708)', async (_options, from, to, slot) => {
+        const copies = [await duplicated(taskId), await duplicated(taskId)];
+        for (const ids of [copies, [...copies].reverse()]) {
+          await writeTimers(...ids.map(id => timer(taskId, id)));
+          await refused(() => box.move('running', from, to, PAST_MIDNIGHT, slot));
+        }
 
-        expect(await slotOf(PAST_MIDNIGHT)).toMatchObject({ success: true, movedSlot: { date: DAY, slot: EVENING } });
+        let error = '';
+        while ((await timers()).length > 0) {
+          error = await refused(() => box.move('running', from, to, PAST_MIDNIGHT, slot));
+          expect(error).toContain(`Task ${taskId} is running on ${DAY}`);
+          await follow(error, 'stop', PAST_MIDNIGHT);
+        }
+        const [, again, day] = /move it again with (\S+) in the place of running and --from (\S+),/u.exec(error) ?? [];
+        expect((await box.move(again, day, to, PAST_MIDNIGHT, slot)).body).toMatchObject({ success: true, taskId });
+        expect((await rows(taskId, to ?? DAY)).filter(row => !row.endsWith(' copy'))).toEqual([expect.stringMatching(slot ? `^idle ${slot}$` : '^idle ')]);
+        expect((await rows(taskId)).filter(row => row.endsWith(' copy'))).toHaveLength(2);
+      });
+
+      it('is refused under --dry-run too, and beside the task\'s own timer of a day --from leaves out (LEV-708)', async () => {
+        const copy = timer(taskId, await duplicated(taskId));
+        await writeTimers(copy);
+        await refused(() => cli(box, 'move', 'running', '--from', DAY, '--slot', EVENING, '--dry-run'));
+        await writeTimers(copy, own);
+
+        await refused(() => box.move('running', DAY, undefined, PAST_MIDNIGHT, EVENING));
+      });
+
+      it('says that the task\'s own row is done before it asks to stop the duplicate (LEV-708)', async () => {
+        const copy = await duplicated(taskId);
+        await done(taskId);
+        await writeTimers(timer(taskId, copy));
+
+        expect(await refused(() => box.move('running', DAY, undefined, NOW, EVENING))).toContain(`Task ${taskId} is done on ${DAY}`);
       });
     });
 

@@ -33,4 +33,4 @@ Actions の `scripts/verify/check.sh save` は、`YYYY-MM-state.json` の当日�
 
 ## Gotchas
 
-日全体への `--day` とは保存先の項目が違う（[実行の記録とレビュー](review.md)）。タイマーがなければ exit 1 で、何も書かない。プロジェクトのノートに書き写せなかった時も exit 1 だが、コメントは保存済みで、文にそう出る。打ち直すと2件になる。
+日全体への `--day` とは保存先の項目が違う（[実行の記録とレビュー](review.md)）。タイマーがなければ exit 1 で、何も書かない。プロジェクトのノートに書き写せなかった時も exit 1 だが、コメントは保存済みで、文にそう出る。打ち直すと2件になる。同じ `taskId` のノートが2枚あり、計測していない方のプロジェクトに書き写すことになる時は、何も書かずに `conflict` で断る（`tests/integration/comment-same-id.test.ts`）。

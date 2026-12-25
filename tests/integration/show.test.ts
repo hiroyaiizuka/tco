@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
+import { showCommand } from '../../src/commands/show';
 import { FrontmatterService, noteBody } from '../../src/services/FrontmatterService';
 import { VaultService } from '../../src/services/VaultService';
 
@@ -314,6 +315,81 @@ describe('tco show', () => {
         exitCode: 1,
         body: { success: false, code: 'io_error', error: expect.stringContaining(`Execution log snapshot is broken: ${LOG}/2026-02-tasks.json`) as string },
       });
+    });
+  });
+
+  describe('running, whose row is not on the list of the day (LEV-708)', () => {
+    const PATH = 'TaskChute/Task/daily-task.md';
+    const COPY = `${PATH}_${DAY}_1772064900000_def456`;
+    const NOW = at(DAY, '10:00:00');
+    const timerOf = (instanceId: string, taskPath = PATH) =>
+      ({ date: DAY, taskTitle: 'daily-task', taskPath, taskId: DAILY, instanceId, startTime: at(DAY, '09:00:00').toISOString(), slotKey: '8:00-12:00' });
+    const running = (...timers: unknown[]) => box.writeJson(`${LOG}/running-task.json`, timers);
+    async function onTheDay(value: Record<string, unknown[]>): Promise<void> {
+      const file = `${LOG}/2026-02-state.json`;
+      const state = await box.readJson<{ days: Record<string, Record<string, unknown>> }>(file);
+      Object.assign(state.days[DAY], value);
+      await box.writeJson(file, state);
+    }
+    const copied = { duplicatedInstances: [{ instanceId: COPY, originalPath: PATH, originalTaskId: DAILY, slotKey: 'none', createdMillis: 5 }] };
+    const deleted = (...instanceIds: string[]) =>
+      ({ deletedInstances: instanceIds.map(instanceId => ({ path: PATH, deletionType: 'temporary', deletedAt: 5, taskId: DAILY, instanceId })) });
+
+    /** What `tco show` warns of on stderr. It succeeds, with the same warning beside --json and none in the JSON. */
+    async function warned(selector = 'running', date?: string): Promise<string[]> {
+      const { stdout, stderr } = await box.text(services => showCommand(services, selector, { json: true, date }, NOW));
+      expect(Object.keys(JSON.parse(stdout) as Body)).toEqual(TOP_KEYS);
+      expect((await box.text(services => showCommand(services, selector, { json: false, date }, NOW))).stderr).toBe(stderr);
+      expect(jest.mocked(process.exit)).not.toHaveBeenCalled();
+      return stderr === '' ? [] : stderr.split('\n');
+    }
+
+    it.each([
+      ['the row was deleted while it ran', async () => {
+        await onTheDay(deleted(INSTANCE));
+        await running(timerOf(INSTANCE));
+      }],
+      ['the row was deleted, and a duplicate runs that is on the list', async () => {
+        await onTheDay({ ...copied, ...deleted(INSTANCE) });
+        await running(timerOf(COPY), timerOf(INSTANCE));
+      }],
+      ['the same, the other way round in the file', async () => {
+        await onTheDay({ ...copied, ...deleted(INSTANCE) });
+        await running(timerOf(INSTANCE), timerOf(COPY));
+      }],
+      ['a deleted duplicate runs, and the row of the task is to do', async () => {
+        await onTheDay({ ...copied, ...deleted(COPY) });
+        await running(timerOf(COPY));
+      }],
+      ['it is the row of another note with the taskId', async () => {
+        await box.write('TaskChute/Task/a-first.md', await box.readText(PATH));
+        await running(timerOf(`${PATH}_${DAY}_base`));
+      }],
+    ])('warns of it once, with the day of the timer: %s', async (_name, make) => {
+      await make();
+
+      const warnings = await warned();
+
+      expect(warnings).toEqual([expect.stringMatching(new RegExp(`^Warning: .*${DAILY}.*${DAY}.*not on the list`, 'u'))]);
+      expect(warnings[0]).toContain(PATH);
+      expect(await warned('running', DAY)).toEqual(warnings);
+      expect([await warned(DAILY), await warned('title:daily-task')]).toEqual([[], []]);
+    });
+
+    it('says nothing while the row is on the list, a duplicate\'s and one of an older plugin without an instanceId too', async () => {
+      await onTheDay(copied);
+      for (const timers of [[timerOf(INSTANCE)], [timerOf(COPY)], [timerOf(COPY), timerOf(INSTANCE)], [{ ...timerOf(INSTANCE), instanceId: undefined }]]) {
+        await running(...timers);
+
+        expect(await warned()).toEqual([]);
+      }
+    });
+
+    it('says nothing of a timer of another day than the one it shows', async () => {
+      const before = '2026-02-25';
+      await running({ ...timerOf(`${DAILY}::${before}`), date: before }, timerOf(INSTANCE));
+
+      expect(await warned()).toEqual([]);
     });
   });
 

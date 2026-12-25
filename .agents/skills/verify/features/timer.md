@@ -70,6 +70,12 @@ tco duplicate {id}
 tco start {id} --instance {copy}
   file TaskChute/Log/running-task.json {copy}
   file TaskChute/Log/{month}-state.json "metadata"
+tco delete running
+  exit 1
+  json code conflict
+tco move running --slot none
+  exit 1
+  json code conflict
 tco stop {id} --instance {copy}
   file TaskChute/Log/running-task.json []
   file TaskChute/Log/inbox/*/{month}.jsonl {copy}

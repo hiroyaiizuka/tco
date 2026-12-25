@@ -1,5 +1,5 @@
 import type { ServiceContainer } from '../cli.js';
-import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
+import type { DayComment, RoutineRule, RunningTaskRecord, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
 import { readTaskRelations } from '../services/taskHierarchy.js';
@@ -31,7 +31,7 @@ export async function showCommand(
 ): Promise<void> {
   try {
     const requestedDate = options.date ? resolveDate(options.date) : formatDate(now);
-    const { taskId: resolvedTaskId, runningDate } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, runningDate, timers } = await resolveTaskSelector(services, taskId, {
       dateKey: requestedDate,
       explicitDate: options.date !== undefined,
       scope: 'task',
@@ -45,6 +45,7 @@ export async function showCommand(
     const found = taskWithRows(day, resolvedTaskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const { task, rows: instances } = found;
+    warnOfUnlisted(resolvedTaskId, timers?.filter(({ date }) => date === dateKey) ?? [], instances);
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
@@ -97,6 +98,13 @@ export async function showCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+/** One warning on stderr when a timer `running` named has no row among those shown. */
+function warnOfUnlisted(taskId: string, timers: readonly RunningTaskRecord[], rows: readonly TaskInstance[]): void {
+  const shown = rows.flatMap(row => row.timers ?? []);
+  const unlisted = timers.find(({ instanceId, startTime }) => !shown.some(timer => timer.instanceId === instanceId && timer.startTime === startTime));
+  if (unlisted) console.error(`Warning: The running row of ${taskId} on ${unlisted.date} is not on the list of that day, so it is not shown here. Its timer points at ${unlisted.taskPath}.`);
 }
 
 /** The note's last AI run; what could not be read is a warning on stderr, not a failed show. */

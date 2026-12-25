@@ -8,6 +8,7 @@ import type { Built, Claims, Command, Pattern } from './judge';
 export const NAME = '朝の作業';
 
 const own = ({ cast }: Built): string => cast.tasks.own;
+const running = (): string => 'running';
 const instance = (who: Who, { cast }: Built): string[] => who === 'copy' ? ['--instance', cast.copies!.copy] : [];
 const on = (day: Day, { box }: Built): string[] => day === 'today' ? [] : ['--date', box.days[day]];
 /** Several fields of one fact. */
@@ -70,13 +71,18 @@ const duplicate = (day: Day = 'today'): Command => ({
   claims: duplicated(day),
 });
 
-const moveTo = (to: Day, from: Day = 'today'): Command => ({
-  args: built => ['move', own(built), '--date', built.box.days[to], ...from === 'today' ? [] : ['--from', built.box.days[from]]],
+const moveTo = (to: Day, from: Day = 'today', selector = own): Command => ({
+  args: built => ['move', selector(built), '--date', built.box.days[to], ...from === 'today' ? [] : ['--from', built.box.days[from]]],
   may: [`-row ${from} own`, `+row ${to} own`, '~note own target_date'],
   claims: moved(to, from),
 });
 /** The slot the commands move a row to. */
 const EVENING = '16:00-0:00';
+const toSlot = (selector = own): Command => ({
+  args: built => ['move', selector(built), '--slot', EVENING],
+  may: ['~row today own slotKey', '+slot today own'],
+  claims: inSlot(EVENING),
+});
 
 const remove = (day: Day = 'today', selector = own): Command => ({
   args: built => ['delete', selector(built), ...on(day, built)],
@@ -99,13 +105,12 @@ const ai = (args: string[], may: Pattern[], claims: Claims): Command => ({
 const linkedTo = (title: string | undefined): Claims => (_answer, after) =>
   [(after.shown?.ai as { linked: { taskTitle: string } | null } | null)?.linked?.taskTitle !== title && 'show has another link'];
 
-const running = (): string => 'running';
-
 /** Every command of the table, by the name of its column. */
 export const COMMANDS = {
   'list': { ...read('list'), claims: listed },
   'today': { ...read('today'), claims: overview },
   'show': { args: built => ['show', own(built)], reads: true },
+  'show running': read('show', 'running'),
   'log': { ...read('log'), claims: logged },
   'context': { args: built => ['context', own(built)], reads: true },
   'doctor': read('doctor'),
@@ -137,11 +142,9 @@ export const COMMANDS = {
     claims: moved('tomorrow', 'today', EVENING),
   },
   'move yesterday to today': moveTo('today', 'yesterday'),
-  'move --slot': {
-    args: built => ['move', own(built), '--slot', EVENING],
-    may: ['~row today own slotKey', '+slot today own'],
-    claims: inSlot(EVENING),
-  },
+  'move --slot': toSlot(),
+  'move running --slot': toSlot(running),
+  'move running to tomorrow': moveTo('tomorrow', 'today', running),
   'delete': remove(),
   'delete yesterday': remove('yesterday'),
   'delete running': remove('today', running),

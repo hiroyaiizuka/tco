@@ -1,7 +1,8 @@
+import { readFileSync, writeFileSync } from 'node:fs';
 import { diskTree } from './externalMarker';
 import { Sandbox } from './tco';
 
-// LEV-750, LEV-751: the built CLI, with the commands a refusal gives typed as they are.
+// LEV-708, LEV-750, LEV-751: the built CLI, with the commands a refusal gives typed as they are.
 
 interface Row { taskId: string; state: string; slotKey: string }
 type Body = Record<string, unknown>;
@@ -30,18 +31,60 @@ describe('計測中・終えた行の move（ビルド済み CLI）', () => {
     return String(body.error);
   }
 
+  /** Types the `verb` command the error gives, with the instanceId it names. */
+  function typeAs(error: string, verb: string): void {
+    const [, typed] = new RegExp(`"tco (${verb} [^"]+)"`, 'u').exec(error) ?? [];
+    const [, instanceId] = /instanceId: (.+)$/u.exec(error) ?? [];
+    expect(sandbox.json(...typed.replace('<instanceId>', instanceId).split(' ')).status).toBe(0);
+  }
+
   it.each(['stop', 'reset'])('move --date は計測中なら何も書かずに断り、案内の %s を打った後は同じ move が通る', verb => {
     const move = ['move', taskId, '--date', TOMORROW];
-    const errors = [refused(...move), refused(...move, '--dry-run'), refused('move', 'running', '--date', TOMORROW), refused(...move, '--slot', 'none')];
+    const errors = [refused(...move), refused(...move, '--dry-run'), refused(...move, '--slot', 'none')];
     expect(new Set(errors).size).toBe(1);
 
-    const [, typed] = new RegExp(`"tco (${verb} [^"]+)"`, 'u').exec(errors[0]) ?? [];
-    const [, instanceId] = /instanceId: (.+)$/u.exec(errors[0]) ?? [];
-    expect(sandbox.json(...typed.replace('<instanceId>', instanceId).split(' ')).status).toBe(0);
+    typeAs(errors[0], verb);
 
     expect(sandbox.json(...move).status).toBe(0);
     expect(rows(TOMORROW)).toEqual([expect.stringMatching('^idle ')]);
     expect(rows(TODAY)).toEqual(verb === 'stop' ? [expect.stringMatching('^done ')] : []);
+  });
+
+  // LEV-708: `running` names a timer, and once it is stopped the taskId of the error is what is left to go on with.
+  it.each([
+    ['元の行', 'delete', []],
+    ['元の行', 'move', ['--date', TOMORROW]],
+    ['複製', 'delete', []],
+    ['複製', 'move', ['--date', TOMORROW]],
+    ['複製', 'move', ['--slot', 'none']],
+  ])('%sが計測中の %s running %j は何も書かずに断り、案内の stop と taskId を打つと最後まで通る', (who, command, options) => {
+    if (who === '複製') {
+      const { instanceId } = sandbox.json<Body>('duplicate', taskId).body;
+      expect(sandbox.json('reset', taskId).status).toBe(0);
+      expect(sandbox.json('start', taskId, '--instance', String(instanceId)).status).toBe(0);
+    }
+    const error = refused(command, 'running', ...options);
+    expect(refused(command, 'running', ...options, '--dry-run')).toBe(error);
+
+    typeAs(error, 'stop');
+
+    expect(sandbox.json(command, 'running', ...options).body).toMatchObject({ success: false, code: 'not_found' });
+    const [, again, day] = /again with (\S+) in the place of running and (--\S+ \S+),/u.exec(error) ?? [];
+    expect(sandbox.json(command, again, ...options, ...day.split(' ')).body).toMatchObject({ success: true, taskId });
+  });
+
+  it('show running は、計測中の行を消した後、標準エラーに1行だけ警告し、答えは変えない', () => {
+    expect(sandbox.run('show', 'running', '--json').stderr).toBe('');
+    const state = `TaskChute/Log/${TODAY.slice(0, 7)}-state.json`;
+    const month = JSON.parse(readFileSync(sandbox.path(state), 'utf8')) as { days: Record<string, Body> };
+    month.days[TODAY] = { ...month.days[TODAY], deletedInstances: [{ taskId, instanceId: `${taskId}::${TODAY}`, deletionType: 'temporary', deletedAt: Date.now() }] };
+    writeFileSync(sandbox.path(state), JSON.stringify(month));
+
+    const { status, stdout, stderr } = sandbox.run('show', 'running', '--json');
+
+    expect({ status, ...JSON.parse(stdout) as Body }).toMatchObject({ status: 0, success: true, date: TODAY, instances: [] });
+    expect(stderr).toMatch(new RegExp(`^Warning: [^\\n]*${taskId} on ${TODAY} is not on the list[^\\n]*\\n$`, 'u'));
+    expect(sandbox.run('show', taskId, '--json')).toEqual({ status: 0, stdout, stderr: '' });
   });
 
   it('move --slot は計測中の行を動かし、止めた後の記録も同じ時間帯に付き、終えた行は断る', () => {
