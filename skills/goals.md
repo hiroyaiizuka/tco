@@ -2,7 +2,7 @@
 
 タスクを始める前にゴールの道筋とプロジェクトの指示を tco context で読み、その目的に沿って動いて、達成ラインへの近づき具合を報告する手順。プロジェクトを作ってタスクをつなぐ手順も。
 
-TaskChute のタスクは、ゴール（目的と達成ラインを書いたノート）とプロジェクトにつながっています。Obsidian で AI タスクを ▶ すると、プラグインは AI への依頼文の頭に「ゴールの道筋」と「プロジェクトの AI への指示」を付けます。ターミナルで tco を使う AI にはそれが届かないので、自分で読みに行きます。全体の使い方と安全弁は `tco skills get tco` にあります。
+TaskChute のタスクは、ゴール（目的と達成ラインを書いたノート）とプロジェクトにつながっています。Obsidian で AI タスクを ▶ すると、プラグインは AI への依頼文の頭に「ゴールの道筋」「プロジェクトの AI への指示」「プロジェクトのメモリ」（メモリは TaskChute 3.2.0 から）を付けます。ターミナルで tco を使う AI にはそれが届かないので、自分で読みに行きます。全体の使い方と安全弁は `tco skills get tco` にあります。
 
 ## 1. 始める前に読む
 
@@ -34,7 +34,7 @@ tco context <taskId> --json
 tco context <taskId> --format prompt
 ```
 
-出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」「Project instructions」「Project memory」（プロジェクトのメモリ）が、この順に `---` の行でつながります。無い物は抜けます。4000 字を超えるメモリは真ん中が省かれるので、全文は `--json` の `memory.body` か、文面にあるパスのノートで読みます。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
+出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」「Project instructions」「Project memory」（プロジェクトのメモリ）が、この順に `---` の行でつながります。無い物は抜けます。TaskChute 3.1 の画面から始めた AI には、メモリは渡りません（3.2.0 から渡ります。tco は 3.1 の間も出します）。4000 字を超えるメモリは真ん中が省かれるので、全文は `--json` の `memory.body` か、文面にあるパスのノートで読みます。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
 
 ```text
 # ゴールの道筋
@@ -216,7 +216,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco context <taskId> --json` | exit 0。`goal: null`・`goalPath: []`。プロジェクトとその指示があれば、`project` と `instructions` は出る |
-| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示だけがあれば「Project instructions」だけを出す。道筋も指示もメモリも無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path, no AI instructions and no project memory」の 1 行 |
+| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示とメモリのうち、ある物だけを出す（指示だけなら「Project instructions」だけ、メモリだけなら「Project memory」だけ）。道筋も指示もメモリも無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path, no AI instructions and no project memory」の 1 行。空でも警告がある時（指示やメモリのノートが読めないなど）は、代わりに「the prompt is empty, but parts of it may be missing」と警告の数の 1 行。何が読めないかは `--json` の `warnings` で見る |
 
 ゴール機能がオフ（プラグインの設定 `goalFeatureEnabled` が入っていない）の時のほかのコマンド：
 
