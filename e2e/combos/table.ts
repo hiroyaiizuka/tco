@@ -197,6 +197,13 @@ export const TABLE: Record<StateName, Cells> = {
     'start yesterday': stillFails('LEV-752', ok('~mark today hidden own isOn', '~mark today deleted own isOn'),
       '① list today has no running row for the timer of own', '① the started row is not there'),
   },
+  'a routine whose duplicate was deleted in Obsidian': {
+    ...READS, ...NOT_RUNNING,
+    'start': ok(), 'start copy': no('conflict'), 'start yesterday': ok(), 'reset': ok(), 'reset copy': no('conflict'), 'duplicate': ok(), 'move --slot': ok(),
+    'move to tomorrow': stillFails('LEV-752', ok('+mark today hidden own', '-row yesterday own'), '⑤ the second time, mark today hidden own #2 is new'),
+    'delete': ok('+mark today hidden own'), 'delete yesterday': ok('+mark yesterday hidden own'), 'delete --permanent': ok('+mark today hidden'),
+    'restore': ok(), 'edit --title': ok(),
+  },
 
   'an AI task': {
     ...READS, ...NOT_RUNNING, 'ai logs': ok(),
