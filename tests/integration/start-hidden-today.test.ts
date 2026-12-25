@@ -165,6 +165,20 @@ describe('a task taken off today (LEV-752)', () => {
       expect([await today(), await box.readText(PATH), timers(box)]).toEqual([day, note, []]);
     });
 
+    it('of the day\'s state, then of the timer, leaves the timer off the list until tco restore', async () => {
+      const state = failing('writeFile', STATE, 1);
+      const timer = failing('writeFile', RUNNING, 2);
+
+      const { exitCode, body } = await start();
+
+      expect([state.ran, timer.ran]).toEqual([true, true]);
+      expect([exitCode, body.code]).toEqual([1, 'io_error']);
+      expect(body.error).toContain(`A timer of ${ID} may still be running in ${RUNNING}`);
+      expect([timers(box).length, await rowsOf()]).toEqual([1, []]);
+      await box.restore(ID, NOW, DAY);
+      expect(await rowsOf()).toEqual(['running']);
+    });
+
     it('of the note takes the timer back, and the task off the day again', async () => {
       const write = failing('writeFile', PATH);
 
@@ -198,7 +212,7 @@ describe('a task taken off today (LEV-752)', () => {
       expect(await rowsOf()).toEqual(['running']);
     });
 
-    it('of the note, then of the day\'s state, says that the task is still on the day', async () => {
+    it('of the note, then of the day\'s state, says that the marks are not back', async () => {
       const write = failing('writeFile', PATH);
       const state = failing('writeFile', STATE, 2);
 
@@ -206,7 +220,7 @@ describe('a task taken off today (LEV-752)', () => {
 
       expect([write.ran, state.ran]).toEqual([true, true]);
       expect([exitCode, body.code]).toEqual([1, 'io_error']);
-      expect(body.error).toBe(`EIO: i/o error, writeFile (tco left ${ID} on the list of ${DAY}, which it had been taken off: EIO: i/o error, writeFile.)`);
+      expect(body.error).toBe(`EIO: i/o error, writeFile (tco could not put back the marks that kept ${ID} off ${DAY}: EIO: i/o error, writeFile. See "tco list ${DAY}".)`);
       expect(timers(box)).toEqual([]);
       expect(await rowsOf()).toEqual(['idle']);
     });

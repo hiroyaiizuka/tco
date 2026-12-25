@@ -123,7 +123,7 @@ export class PastDayStart {
     }
     // Not while a timer is there (above): tco list has to show it.
     const left = await (save && this.dayStateService.updateDay(date, state => undoDaySave(state, save)))?.then(() => '', (undoErr: unknown) =>
-      ` (tco left ${taskId} on the list of ${date}, which it had been taken off: ${reasonOf(undoErr)}.)`) ?? '';
+      ` (tco could not put back the marks that kept ${taskId} off ${date}: ${reasonOf(undoErr)}. See "tco list ${date}".)`) ?? '';
     if (!changed) return left ? new TcoError(code, `${cause}${left}`, { details }) : err;
     const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';
     return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and the note before you start the task again.${left}`, { details });
