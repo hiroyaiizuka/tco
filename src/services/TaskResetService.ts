@@ -214,8 +214,9 @@ function planReset(taskId: string, dateKey: string, row: TaskInstance, execution
     // One delete line removes the first entry with its instanceId, which may be the other one.
     throw new TcoError('ambiguous', `Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
   }
-  // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer).
-  const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId);
+  // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer). One of another
+  // taskId is left: Obsidian makes the id of the place, and that task was there before.
+  const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId && (text(candidate.taskId) ?? taskId) === taskId);
   const deleteAt = logged ? recordedAfter(text(logged.recordedAt), now) : undefined;
   return { row, timers, deleteAt };
 }

@@ -36,8 +36,8 @@ type RunServices = { executionLogService: RunLog; runningTaskService: Pick<Runni
 export function stopFirst({ date, instanceId }: RunningTaskRecord, timerTaskId: string, then: string, ofDay: Array<Pick<TaskLogEntry, 'instanceId' | 'taskId'>>, canReset = false): string {
   const id = text(instanceId);
   if (id && ofDay.some(run => text(run.instanceId) === id && (text(run.taskId) ?? timerTaskId) !== timerTaskId)) {
-    return `A run of another task on ${date} has the same instanceId, so stopping either would write over the record of the other. ` +
-      `First note the times and the comments of both, from "tco log ${date}" and "tco today", then put them right in Obsidian. instanceId: ${id}`;
+    return `A run of another task than the timer's (${timerTaskId}) on ${date} has the same instanceId, so a stop would write over the record of one of the two. ` +
+      `First note the times and the comments of both, from "tco log ${date}", "tco list ${date} --json" and "tco today", then put them right in Obsidian. instanceId: ${id}`;
   }
   if (!isValidTaskId(timerTaskId)) return 'tco does not take that one: stop it in Obsidian first.';
   const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
@@ -340,7 +340,8 @@ export class TaskMutationService {
     const refused = `Task ${taskId} is running on ${date}, and ${verb.slice(0, -1)}ing it would leave the timer, so tco ${verb}d nothing.` +
       (timerTaskId === taskId ? '' : ` The timer of its note, ${filePath}, has another taskId, ${timerTaskId}.`);
     // tco reset goes by the rows on the list, and takes a done run too: the task's without an instanceId, else the one a stop logged before it failed to drop the timer.
-    const { instances, executions } = await services.taskLoaderService.loadDay(date);
+    // A log it cannot read may have the run of another task that a stop would write over (stopFirst).
+    const { instances, executions } = await services.taskLoaderService.loadDay(date, undefined, { strictLog: true });
     const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
       timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
     const ofDay = [...executions, ...await services.runningTaskService.listForDate(date)];
