@@ -251,7 +251,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - ほかの tco が書いている途中：`deviceId` が無いと決める前に 0.3 秒待って読み直し、書く直前にも読んで、最初に読んだバイトと違えば決め直す（3 回まで。変わり続けるなら何も書かずに `io_error`）。引き継ぐと決めた `deviceId` は、その間にファイルが消えた時・空になった時・`deviceId` の無い正しい object になった時も書く。
   - 先頭の BOM は読み飛ばす。BOM だけが付いた正しい JSON のオブジェクトは、どのコマンドも前と違って読める（Windows のエディタが付ける）。
   - `--vault` も `TCO_VAULT_PATH` も無く `~/.tcorc` が壊れている時の文は、`<~/.tcorc のパス> is not valid JSON. …` で始まる（`code` は前と同じ `not_found`）。最後に、`--vault` で動くのは実行ログを使わない（読みも書きもしない）コマンドだけだと添える（`NAME_VAULT_MEANWHILE`。`tco list` や `tco stop` などは `--vault` を付けても同じ理由で止まる）。ファイルが無い時と、`vaultPath` が無いだけの時は前のまま。
-  - 残る物：引き継ぐのは `deviceId` だけで、壊れたファイルのほかの項目は残さない（tco が書くのは `vaultPath` と `deviceId` だけ）。最後の読み直しと書き込みの間（続けて呼ぶ）にほかの tco が書いた物は、上書きして失う。0.3 秒を超えて 0 バイトのままの時も、空のファイルと見て書き直す（その PC の inbox があれば知らせは出る）。正しい object の時と、初めての deviceId を書く時（`getOrCreateDeviceId`）は、前と同じに読んですぐ書く。
+  - 残る物：引き継ぐのは `deviceId` だけで、壊れたファイルのほかの項目は残さない（tco が書くのは `vaultPath` と `deviceId` だけ）。最後の読み直しと書き込みの間（続けて呼ぶ）にほかの tco が書いた物は、上書きして失う。0.3 秒を超えて 0 バイトのままの時も、空のファイルと見て書き直す（その PC の inbox があれば知らせは出る）。正しい object の時と、初めての deviceId を書く時（`getOrCreateDeviceId`）は、読んですぐ書く（`deviceId` がまだ無い間は、ロックの中で。下の LEV-735）。
   - 変わる物：ホームのフォルダに入る権限が無い時、前は `existsSync` が「無い」と答えたので、`--vault` を付けた `tco today` などが inbox を黙って読まずに成功した。今は、読めないと分かるので `io_error` で止まる（`list`・`show`・`log` なども同じ。inbox を読まない `project list` などは動く）。
   - 試験：`tests/services/ConfigService.test.ts`、`tests/integration/init-broken-tcorc.test.ts`（壊れ方の一覧は `tests/brokenTcorc.ts`）、`e2e/broken-tcorc.test.ts`。
 
@@ -261,10 +261,20 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
     - 書けない・使用中・まだ無い（`WRITE_IN_PLACE` の ENOENT・EACCES・EPERM・EBUSY・EROFS。ホームのフォルダに書けない時や、Windows でほかのプロセスが開いている時など）。
     - `chown`・`chmod` が「持ち主や権限が無い場所」の答えを返した（`NO_OWNER_OR_MODE` の EINVAL・ENOTSUP・ENOSYS と、EOPNOTSUPP。macOS の EOPNOTSUPP は ENOTSUP と別の番号で、Node に名前が無いので、番号で比べる）。`WRITE_IN_PLACE` に足さないのは、一時ファイルの書き込みや入れ替えが同じエラーで失敗した時に、その場で書いて前の中身を失わないため。
     - ハードリンクがあるか、普通のファイルでない（入れ替えると、つながりや種類が変わるため）。
-  - ほかの失敗（ENOSPC・EDQUOT・EIO や、知らないエラー）では、どの段階でも、その場で書かずに `io_error` で止まる。その場で書くと先に空になるため。前の中身は残り、`<~/.tcorc のパス> could not be written (<元のエラー>). It is unchanged …` と伝える。その場で書いて失敗した時は、空になっていることがあるので、そう言わずに元のエラーのまま出す。
+  - ほかの失敗（ENOSPC・EDQUOT・EIO や、知らないエラー）では、どの段階でも、その場で書かずに `io_error` で止まる。その場で書くと先に空になるため。前の中身は残り、`<~/.tcorc のパス> could not be written (<元のエラー>). It is unchanged …` と伝える。その場で書いて失敗した時の文は、下の LEV-732。
   - 空き容量がほとんど無い時は、前は書けた場面でも、一時ファイルを置けずに止まることがある。`--dry-run` の見立ては `canWriteInPlace` のままで空き容量を見ないので、その時も「書ける」と答える。
-  - 残る点：ACL・拡張属性・Windows の個別の権限は引き継がない（前はその場で書いたので残った）。電源が切れた時は確かめていない（`fsync` はしていない）。`deviceId` がまだ無い時に、最初の `tco stop` などが 2 つ同時に動くと、`deviceId` が 2 つできる（前から同じ）。
+  - 残る点：ACL・拡張属性・Windows の個別の権限は引き継がない（前はその場で書いたので残った）。電源が切れた時は確かめていない（`fsync` はしていない）。
   - 試験：`tests/services/tcorcWrite.test.ts`、`e2e/tcorc-replace.test.ts`（書く途中の強制終了と、空き不足で止まった後の打ち直し）。
+
+- 2026-12-26 `~/.tcorc` に書けない時の文と、最初の `deviceId`（LEV-732・LEV-735、`ConfigService.writeRaw`・`withLock`）。
+  - 書けない時は、どの段階でも `io_error` で、`<~/.tcorc のパス> could not be written (<元のエラー>).` の後に、今の中身と `Next:` を言う。前は、その場で書いて失敗すると `EACCES: …` だけだった。`--dry-run` も同じ文で止まる。
+  - 今の中身：入れ替える前に止まれば `It is unchanged …`。その場で書く時は、開く（フォルダを作る）前に断られたら `Nothing was written.`（開けなかったファイルは変わらない。元のエラーの `syscall` が `open` か `mkdir`）、それより後なら `It may be empty or cut short now.`。`syscall` の分からないエラーは、後の方と見る。
+  - 次にする事：`tco init`（`saveConfig`）は打ち直す。最初の `deviceId` を書く `tco stop`・`tco review`・`tco reset`（`getOrCreateDeviceId`）は、そのまま打ち直さず、`tco today` と `tco log <date>` を見て決める。待つ間に計測や記録が変わると、同じコマンドが別の実行に効くため。どちらも、計測と実行ログに書く前に止まる。
+  - 最初の `deviceId`：前は、2 つの tco が同時に「まだ無い」と読むと、別々の `deviceId` を作り、後に書いた方だけが `~/.tcorc` に残った。残らなかった方の inbox を tco は読まないので、終えたタスクが `idle` に戻り、もう一度始められた。今は、`~/.tcorc.lock`（`utils/fileLock.ts`）の中で、読み直してから作る。`deviceId` がもう在れば、ロックを取らない。
+  - `tco init` も、`deviceId` がまだ無い時（壊れている時も）は同じロックの中で読んで書く。前は、`tco init` が読んだ後にほかの tco が作った `deviceId` を、消すことがあった。
+  - ロックは順番を待つためだけの物で、取れなくても（ホームに書けない・`.tcorc.lock` に別の物がある・5 秒待った）コマンドは前と同じに進む。その時は、2 つできる隙が残る。持ち主のプロセスが無いロックはすぐに、番号が使い回されて持ち主が居るように見えるロックは 2 秒変わらなければ消す。`--dry-run`・`TCO_READONLY` では作らない。
+  - 残る点：持ち主が 2 秒より長く止まった時（一時停止したプロセスや、遅いディスク）は、ほかの tco がロックを取るので、2 つできる隙が残る。前の版の tco はロックを見ない。
+  - 試験：`e2e/tcorc-denied.test.ts`、`e2e/first-device-id.test.ts`、`tests/services/tcorcWrite.test.ts`、`tests/services/firstDeviceId.test.ts`。
 
 - 2026-12-18 プロジェクトの AI の部屋の選び方と、壁打ちの依頼文のメモリ・資料の行を、プラグインの PR #400（LEV-580、`a9d2606d`）にそろえる（LEV-581）。
   - 依頼文（`goalTalkPrompt.ts`）：`tco project talk` は、「AI への指示」の次に `memory`・`sources` の行を、`read` の次に `readMemory`・`readSources` の行を出す。`read` の文も #400 の物（「始める前に」「壁打ちを始める前に」）。文は `tests/services/goalTalkPrompt.test.ts` が #400 の日本語と 1 文字ずつ比べる。CI の `plugin-e2e` が使うプラグインの固定の版には #400 が入っていないので、実機では比べていない。

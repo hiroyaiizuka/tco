@@ -86,7 +86,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### `~/.tcorc` に書き込めない時（`error` が `~/.tcorc` のパスで始まり、`could not be written` とある `io_error`）
 
-何も書かずに止まっていて、`~/.tcorc` は前のままなので、消さず、中身も直さず、`error` の括弧の中の原因（空き容量の不足など）を本人に直してもらいます。`tco init` は、その後でそのまま打ち直します。
+計測と実行ログには何も書かずに止まっています。`~/.tcorc` は消さず、中身も直さず、`error` の括弧の中の原因（空き容量の不足や、ファイルとフォルダの権限など）を本人に直してもらいます。`tco init` は、その後でそのまま打ち直します。`It is unchanged` か `Nothing was written` とあれば、`~/.tcorc` は前のままです。`It may be empty or cut short now` とあれば、空か途中までになっていることがあります。原因を直した後のコマンドが、`~/.tcorc` は `is not valid JSON` だと言う時は、上の「実行ログを読めない時」の `~/.tcorc` の項目に従います。
 
 - `tco stop` は、どう指した時も（`running`・`title:` でも）、エラーの直後と打ち直す前に `tco today --json` の `runningTasks` を見て、止める計測の `instanceId` と `startTime` が同じ時だけ打ち直し、終わりの時刻が打ち直した時まで後ろにずれることを本人に伝えます。相手が変わった・比べられない時と、`--date` を付けずに打つか、`today`・`yesterday`・`tomorrow` で渡していて、待つ間に日付が変わった時は、指す日が変わるので、打ち直さずに本人に聞きます。
 
