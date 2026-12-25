@@ -121,6 +121,22 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - 画面との違い：元を終えた後に Obsidian の外でノートの名前を変え、その後に作った複製を終えた日は、画面には元の未着手の行も出るが、tco は出さない。画面は記録のパスで、tco は記録の `taskId` でも元の実行を探すため（終えたタスクを、もう一度始めさせない）。記録に `taskId` が無い時（古い記録）は、どのノートの物か決められず、tco も出す。同じ `taskId` のノートが 2 枚ある時は、どちらの実行か決められないので、複製を終えた方のノートの行も出さない。名前を変えた後のノートに複製の実行が無い時は、前と同じく出る（複製も名前を変える前に終えていた時を含む。LEV-517）。
   - 残る点：前の版の `tco move` が登録を別の日へ移した複製は、その日の登録に無いので、元の行は出ない（プラグインの画面も同じ）。前日に複製だけを終えたタスクは、`yesterdayUnfinished` に出ない（`docs/commands.md`）。
   - 確かめるテスト：`tests/integration/finished-copy-keeps-original.test.ts`。
+- 2026-12-25 `hiddenRoutines` の印は、`instanceId` があればその行だけを隠す（LEV-754。`DayStateService.isInstanceHidden`）。前は、その日のルーチンを `path` だけで照らしたので、画面で複製だけを消した日に、残っている元の行も `list`・`today`・`show` から消え、`tco start` も断った。プラグインの `isVisibleInstance` と同じ決まり。終えた実行と `tco reset` を見る `isInstanceVisible` も、同じ関数を使う。
+  - 印の読み方（ルーチンの元の行を隠すか）：
+
+    | `instanceId` | 誰が書くか | tco | 画面 |
+    | --- | --- | --- | --- |
+    | 複製の ID | 画面で複製を消した時 | 隠さない | 隠さない |
+    | 元の行の ID（画面の `<パス>_<日付>_base`、tco の `<taskId>::<日付>`） | 元の行の ID が複製として登録されていて、それを画面で消した時 | 隠す | その ID の行を隠す（元の行は `_base`） |
+    | `null` | 画面で元の行を消した時、`tco delete`・`tco move` | 隠す | 隠す |
+    | 項目が無い | 文字列の印がある日を含む Vault で、画面を開いたままノートの名前を変えた時（`renamePathsInDayState`） | 隠す（前から） | 隠さない |
+    | 印が文字列（パスだけ） | 古いプラグイン | 隠さない（前から） | 隠す |
+
+  - `_base` は場所だけで決まるので、印の `path` がこのノートの場所の時だけ当てる（NFC にそろえて比べる）。違えば、前に同じ場所にあった別のタスクの印で、削除の印（`deletionMatches`）と同じく当てない。画面は ID だけで見るので、その日は画面に出ない。
+  - `tco add` の `isPlaceHidden` は別の関数のまま。まだ無いノートの場所を聞く物で、`taskId` が無く、文字列の印と、`path` の違う `_base` の印も数える（画面に出ない名前で作らないため）。
+  - 残る点：文字列の印は、画面では元の行を隠すが、tco は出す。隠すと、`tco restore` も、`tco move` でその日へ戻しても、文字列の印には `restoredAt` を足せないので、tco では戻せない行になる。項目が無い印は逆に、画面には出て、tco には出ない。
+  - 残る点：1 回限りのタスクの行には `hiddenRoutines` を当てない（前から。画面は当てる）。ルーチンを消した後にルーチンをやめた日がこの形。
+  - 画面の動きは、プラグイン 3.2.0 のコードの読みと、その判定を写した `tests/integration/plugin-board.ts` による。確かめるテスト：`tests/integration/hidden-copy.test.ts`。
 - 2026-12-25 名前を変えたノートの複製は、`originalPath` に何も無ければ、`taskId` が同じノートを当てる（LEV-714。`restoreDuplicatedInstances`）。前は空の設定で行を作ったので、AI タスクの複製が `tco start --instance` で断られず、タイマーだけ始まった。同じ `taskId` のノートが 2 枚あれば、どちらか決められないので当てない（この時は、前と同じく AI タスクと分からない）。
 - 2026-12-24 `tco delete` の一時削除は、消す行を全部、行の ID で名指す（LEV-711）。前は `<taskId>::<日付>` の印を 1 件だけ書いていた。プラグインは一時削除の印を `instanceId` の一致だけで照らす（`DayStateStoreService.isDeleted`）ので、画面では 1 回限りのタスクの行がいつも残り、▶ で始めた行は `tco list` にも残った。
   - 印を書く ID（`TaskMutationService.ownRowIds`）：tco の `<taskId>::<日付>`、プラグインの未着手の行の `<パス>_<日付>_base`（▶ で始めた実行も同じ ID）、その日の実行の `instanceId`。複製の ID は、全部の月の `duplicatedInstances` を見て除く（前の版の `tco move` が、動いた複製も別の日へ移したため）。
