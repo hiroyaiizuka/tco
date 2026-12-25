@@ -38,21 +38,24 @@ export async function moveCommand(
     const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
+    const toDate = options.date ? resolveDate(options.date, now) : undefined;
+    const dateKey = toDate ?? (timersOfAnyDay ? runningDate : fromDate);
 
     if (options.slot) {
       const settings = services.settingsService.getSettings();
       new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
+    // Before the day is moved, so that a refusal leaves both as they were.
+    const timers = options.slot ? await services.taskMutationService.timersOfSlot(resolvedTaskId, dateKey, toDate !== undefined, services) : [];
 
-    if (options.date) {
-      const toDate = resolveDate(options.date, now);
+    if (toDate) {
       await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services, timersOfAnyDay);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }
 
     if (options.slot) {
-      const dateKey = options.date ? resolveDate(options.date, now) : fromDate;
+      if (timers.length > 0) await services.runningTaskService.setSlot(timers, options.slot);
       await services.taskMutationService.moveToSlot(resolvedTaskId, dateKey, options.slot);
       result.movedSlot = { date: dateKey, slot: options.slot };
       messages.push(`Moved task ${resolvedTaskId} to slot "${options.slot}" on ${dateKey}`);

@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -156,6 +157,16 @@ export class RunningTaskService {
       return { result: 0 };
     }).catch((err: unknown) => {
       throw err instanceof UnsettledFileError ? err.withTimerLeft(saved) : err;
+    });
+  }
+
+  /** Put these timers, as read before, in a time slot, as the plugin's updateTimer: nothing else changes. A `conflict`, with nothing written, when one is not as it was. */
+  async setSlot(records: RunningTaskRecord[], slotKey: string): Promise<void> {
+    const gaveUp = `${this.dataPath} changed while tco was moving a timer to another time slot, so tco left the timer as it is. Look at "tco today", then move it again.`;
+    await this.update(TRIES, gaveUp, async (entries = []) => {
+      const own = entries.filter(entry => records.some(record => isDeepStrictEqual(entry, record)));
+      if (own.length < records.length) throw new TcoError('conflict', gaveUp);
+      return { entries: entries.map(entry => (own.includes(entry) ? { ...entry as RunningTaskRecord, slotKey } : entry)), result: undefined };
     });
   }
 

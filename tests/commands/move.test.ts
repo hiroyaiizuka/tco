@@ -12,6 +12,7 @@ function createMockServices(): ServiceContainer {
     taskMutationService: {
       moveToDate: jest.fn(),
       moveToSlot: jest.fn(),
+      timersOfSlot: jest.fn().mockResolvedValue([]),
     },
   } as unknown as ServiceContainer;
 }

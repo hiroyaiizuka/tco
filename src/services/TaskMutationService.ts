@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { DayState } from '../types/index.js';
+import type { DayState, RunningTaskRecord } from '../types/index.js';
 import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -264,6 +264,21 @@ export class TaskMutationService {
     const timers = await runningTaskService.listForDate(dateKey);
     const ran = [...timers, ...await executionLogService.loadExecutionsForDate(dateKey, { strict: true })];
     return new Set(ran.flatMap(({ instanceId }) => text(instanceId) ?? []));
+  }
+
+  /**
+   * The timers the task's own row (not a duplicate's) runs by that day, whose slot it is in; one to do is in the day state's. Refused for
+   * a done row, whose slot is in the log, and without a row while it runs on another day, unless one `comes` with the move.
+   */
+  async timersOfSlot(taskId: string, dateKey: string, comes: boolean, { taskLoaderService, runningTaskService }: RowServices): Promise<RunningTaskRecord[]> {
+    const { instances } = await taskLoaderService.loadDay(dateKey, undefined, { strictLog: true });
+    const rows = instances.filter(row => row.task.taskId === taskId && row.isDuplicate !== true);
+    if (rows.length > 0 && rows.every(row => row.state === 'done')) {
+      throw new TcoError('conflict', `Task ${taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
+    }
+    const timer = rows.length > 0 || comes ? undefined : (await runningTaskService.listAll()).find(record => record.taskId === taskId);
+    if (timer) throw new TcoError('conflict', `Task ${taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
+    return rows.flatMap(row => row.timers ?? []);
   }
 
   /** Move task to a different slot */
