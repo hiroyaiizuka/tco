@@ -98,14 +98,18 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - `running-task.json` が空か途中で切れていれば、複製の無いタスクでも `io_error`（`delete` と同じ）。
   - 崩れる条件：確かめてから書くまでの間に人が ▶ を押すと、計測が元の日に残る（`delete` と同じ）。
 - 2026-12-25 `tco move --slot` は、計測中の行では計測の記録の `slotKey` も書き換え、終えた行だけの時は `conflict` で断る（LEV-751。開発マスターの決定）。前は `slotOverrides` だけを書いて成功と返した。計測中の行の時間帯は計測の記録から、終えた行の時間帯は実行の記録から出すので、行は動かなかった。
-  - プラグイン（3.1.14 と 3.2.0-beta.15 のコードの読み）：`src/features/core/services/TaskMutationService.ts` の `moveInstanceToSlot` が、計測中なら `RunningTasksService.updateTimer` で `slotKey` だけを書き換え、`slotOverrides` も書く。終えた行は `src/ui/tasklist/TaskDragController.ts` が掴ませない。止めた時の記録は、行の `slotKey` を使う（`ExecutionLogService`）。tco も同じ順で書く（`RunningTaskService.setSlot`。ほかの項目は変えない）。
+  - プラグイン（3.1.14 と 3.2.0-beta.15 のコードの読み）：`src/features/core/services/TaskMutationService.ts` の `moveInstanceToSlot` が、計測中なら `RunningTasksService.updateTimer` で `slotKey` だけを書き換え、`slotOverrides` も書く。終えた行は `src/ui/tasklist/TaskDragController.ts` が掴ませない。止めた時の記録は、行の `slotKey` を使う（`ExecutionLogService`）。tco も同じ順で書く（`RunningTaskService.replace`。ほかの項目は変えない）。
   - 動かすのは、タスク自身の行だけ。複製の行の時間帯は複製の登録が持つ（`slotOverrides` は当たらない）。終えた行と未着手の複製が並ぶ時は、`taskId` は終えた行を指すので断る。
   - 計測を読んだ後で、その計測が止まったか変わっていれば、何も書かずに `conflict`。ほかの計測が増えただけなら、残したまま書く。
+  - `--date` と一緒の時は、`moveToDate` の中で、日の状態の後・ノートの前に計測の時間帯を書く。そこで止まれば日の状態を元に戻し、ノートを書けなければ計測も元に戻す。日だけ、時間帯だけが動いて残らない。
+  - 行が無い時に別の日を案内するのは、タスク自身の計測（`taskId` が同じで、複製の物でない）が、見た日と違う日にある時だけ。ほかの形（同じ日の計測だけが残る、ノートが無い、`taskId` の違う計測）は、案内のとおりに打っても同じ文が出るので、前の版と同じ答えにする。
+  - `running` に `--from` が無ければ、タスク自身の計測の日の行を動かす。複製の計測が先に並んでいても同じ。
   - 残る点：`--from` を付けず、今日に行も計測も無いタスクの時間帯を動かすと、成功と返る（今日の `slotOverrides` に書くだけで、今日の一覧には出ない）。前からの動き。
-  - 崩れる条件：計測の記録を書いた後で日の状態を書けないと、行は動いたのに失敗と返る（打ち直せば終わる）。
+  - 崩れる条件：計測の記録を書いた後で `slotOverrides` を書けないと、行は動いたのに失敗と返る（打ち直せば終わる）。
+  - 崩れる条件：確かめてから書くまでの間に人が ▶ を押すと、成功と返るのに、その計測は押した時の時間帯のまま残る。止めた時は、上のとおり `conflict` になる。
   - 確かめるテスト：`tests/integration/move-running.test.ts`（LEV-750 も）。
 - 2026-12-25 `tco move --date` は、元の日に計測か実行の記録がある複製の登録を、元の日に残す（LEV-721。開発マスターの決定）。前は全部の複製の登録を移したが、計測の日付と実行の記録は元の日に残るので、1 日の状態だけを見る所が複製を本人の行と取り違えた（`tco reset` が複製の計測を断らずに外す、終えた複製が移動先に未実行で出る、複製の記録のために本人の `tco start` が断られる）。
-  - 動いたかは、元の日の `running-task.json` と実行ログの `instanceId` で見る（`TaskMutationService.idsRunOn`。止める時はログを書いてからタイマーを外すので、タイマーを先に読む）。読めなければ何も書かずに `io_error`。複製の無いタスクでは、どちらも読まない。
+  - 動いたかは、元の日の `running-task.json` と実行ログの `instanceId` で見る（`TaskMutationService.idsRunOn`。止める時はログを書いてからタイマーを外すので、タイマーを先に読む）。読めなければ何も書かずに `io_error`。複製の無いタスクでは、実行ログは読まない（`running-task.json` は、計測中かを確かめるためにいつも読む。LEV-750）。
   - まだ動いていない複製は、前と同じく一緒に移す。プラグインの `moveTaskToDate` は、元の行を移す時、複製を全部元の日に残す（違いは `docs/commands.md`）。
   - 前の版が移した登録は、Vault に残っている。`tco reset` は、本人の物と ID の形で決まらない実行があれば、全部の月の登録で見分ける（`TaskResetService.withoutDuplicates`）。`<taskId>::<日付>` と、`_<日付>_base` で終わる ID は、日付が違っても本人の物とする（計測中に Obsidian で別の日へ移した時と、前の日の一覧から始めた時は、前の日の ID のまま今日の計測になる。複製の ID は、プラグインも tco もこの 2 つの形で作らない）。読めない月があって決まらなければ `io_error` で断る。`tco stop` と違い、取り違えると計測した時間が消えるため。`--instance` を付ければ見ない。
   - 本人も複製も計測中のまま 1 回限りのタスクを動かすと、元の日に本人の行が無い。本人のタイマーを、自分のタイマーがある複製の行に重ねない（`restoreRunningInstances`）。プラグインの `restoreForDate` は重ねるので、画面では複製の印が入れ替わる見込み（コードの読み）。

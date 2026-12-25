@@ -238,10 +238,10 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 
 打つ前に、同じコマンドに `--dry-run --json` を付けて打ち、`plannedWrites` を本人に見せます。OK をもらってから、`--dry-run` を外して打ちます。
 
-計測中・終えた行の `tco move`：
+計測中・終えた行の `tco move`（計測中の行は、計測の `date` が今日の時だけ。今日でない時は、上の「`running`」の決まりどおり、`tco move` を打たずに本人に Obsidian でやってもらいます）：
 
-- 計測中の行への `tco move --date` は、何も書かずに `conflict` で止まります（`tco delete` と同じ）。記録を残して止めるか（`tco stop`）、計測を取り消すか（`tco reset`。計測の時間は残りません）を本人に聞き、選んだ方を `error` に出るとおりに打ちます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打ちます。`running` で指していた時は、もう `running` では指せないので、`error` に出た `taskId` に替え、`--from <計測の日>` を付けます。
-- 計測中の行への `tco move --slot` は、計測を続けたまま時間帯だけを動かします。止めずに打てます。
+- 計測中の行への `tco move --date` は、何も書かずに `conflict` で止まります（`tco delete` と同じ）。記録を残して止めるか（`tco stop`）、計測を取り消すか（`tco reset`。計測の時間は残りません）を本人に聞き、選んだ方を `error` に出るとおりに打ちます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打ちます。`running` で指していた時は、もう `running` では指せないので、`error` に出た `taskId` に替えます。
+- 計測中の行への `tco move --slot` は、計測を続けたまま時間帯だけを動かします。止めずに打てます。`error` が別の日の計測を案内して止まった時は、案内の `--from` を付けて打ち直さず、本人に Obsidian でやってもらいます。
 - 終えた行への `tco move --slot` は `conflict` で止まります。終えた行は動かせないので、打ち直さずに本人に伝えます。
 
 `tco edit`・`tco remind`（`--time` も）・`tco ai schedule` は、何を直す時も、先にそのタスクの `isRoutine`（`tco list`・`tco show` に出ます）を見ます。`true`（ルーチン）なら打たずに、その日だけでなく全部の日の名前・時刻・見積もり・リマインダーなどが変わると本人に伝え、本人がそれでよいとはっきり言った時だけ、`--dry-run` から進めます（`--dry-run` の答えの `warning` に、全部の日の時刻が変わると出るのは、`tco ai schedule` だけです）。OK の後、本番の直前にも `tco show <taskId> --json` で見直し、ルーチンに変わっていれば打たずに本人に見せます。

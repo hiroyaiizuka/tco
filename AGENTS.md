@@ -44,7 +44,7 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
   - 例外: `tco ai link` は既存の `obsidian_sync` を既定で置き換える（対象は 1 キーだけで、置き換え時に warning を出す）。
   - 例外: `tco routinize` は、前の決まりの項目（プラグインの保存が残す `monthly_weeks`・`monthly_weekdays` も。LEV-709）と `target_date` を消し、まだルーチンでないノートでは、`--end` が無ければ残った `routine_end` も消す（プラグインの保存と同じ。出る日が変わる時は warning を出す。LEV-701）。
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。
-  - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
+  - 例外: `tco start`・`tco stop`・`tco reset`・計測中の行への `tco move --slot` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
   - 例外: `tco ask` は Items の `.tco-ask.lock` を既存のファイルロックと同じ手順で回収する。質問ノートは新規作成だけ（LEV-488）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
   - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートを作る。AI の部屋は、同じ名前のフォルダーがどのノートの物でもなければそれを使い（無い物だけ足す）、そうでなければ番号を足して作る（ある物は上書きしない。`docs/architecture.md` の LEV-581）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す（その部屋を別のノートが指しているかもしれない時は、部屋は残す）。
