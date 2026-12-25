@@ -119,6 +119,15 @@ export function hideRoutine(box: Box, taskId: string, path: string, day: string)
   });
 }
 
+/** A duplicate of a routine deleted on the board (TaskMutationService.deleteRoutineTask, then deleteInstance): its marks name it, and it is no duplicate of the day any more. */
+export function deleteDuplicate(box: Box, taskId: string, path: string, day: string, instanceId: string): void {
+  addToDay(box, day, 'hiddenRoutines', { path, instanceId, hiddenAt: box.now });
+  addToDay(box, day, 'deletedInstances', { instanceId, path, deletionType: 'temporary', timestamp: box.now, deletedAt: box.now, taskId });
+  const file = box.json<{ days: Record<string, { duplicatedInstances: Json[] }> }>(stateFile(day), { days: {} });
+  file.days[day].duplicatedInstances = file.days[day].duplicatedInstances.filter(entry => entry.instanceId !== instanceId);
+  box.write(stateFile(day), JSON.stringify(file, null, 2));
+}
+
 /** An AI run's log (AiTaskLogWriter.composeFrontmatter). */
 export function aiRunLog(box: Box, taskId: string, path: string, day: string): void {
   const name = nameOf(path);

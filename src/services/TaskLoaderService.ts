@@ -228,10 +228,10 @@ export class TaskLoaderService {
     return createdDay(taskData) === dateKey;
   }
 
-  /** The day's state took the note's own row off the day: a hidden routine, or a deletion of that row. */
+  /** The day's state took the note's own row off the day: a hidden routine (not a duplicate of it), or a deletion of that row. */
   isTakenOffOn(taskData: TaskData, dateKey: string, dayState: DayState): boolean {
-    if (taskData.isRoutine === true && this.isHiddenInDayState(taskData.filePath, dayState)) return true;
     const instanceId = generateInstanceId(taskData.taskId || taskData.filePath, dateKey);
+    if (taskData.isRoutine === true && DayStateService.isInstanceHidden(dayState, taskData.filePath, instanceId, dateKey)) return true;
     return DayStateService.isInstanceDeleted(dayState, taskData.filePath, instanceId, taskData.taskId, dateKey);
   }
 
@@ -288,13 +288,6 @@ export class TaskLoaderService {
       return data['開始時刻'];
     }
     return undefined;
-  }
-
-  private isHiddenInDayState(filePath: string, dayState: DayState): boolean {
-    return dayState.hiddenRoutines.some(h => {
-      if (h.path !== filePath) return false;
-      return DayStateService.isHidden(h);
-    });
   }
 
   /** The time slot the task is planned in that day, not where its timer runs. */

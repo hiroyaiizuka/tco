@@ -15,7 +15,7 @@ description: tco add の目印、日付、ロックや再試行を変える時�
 ## 対応と境界
 
 ```
-sync: bffc79ca48eb4caefd41a28fd84077e9865c47f5
+sync: 0b7ee5f3e245db2b72a82637eb13ca70291d78d6
 ```
 
 | retry.py の状態・時点 | 実装との対応 |

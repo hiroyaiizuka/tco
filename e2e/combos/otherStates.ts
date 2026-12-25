@@ -1,6 +1,6 @@
 import { chmodSync } from 'node:fs';
 import { AI, DAILY, ID, PATH, REVIEWED, made, added, written, ran, withCopy, lastEvening, inProject, type State, type Added } from './making';
-import { aiRunLog, finishedRun, hideRoutine, ownRow, pathOf, pressStart } from './obsidian';
+import { aiRunLog, deleteDuplicate, duplicate, finishedRun, hideRoutine, ownRow, pathOf, pressStart } from './obsidian';
 
 /** A routine, an AI task, a task of a project or with a parent, an imported one, a deleted one. */
 export const OTHER_STATES = {
@@ -30,6 +30,15 @@ export const OTHER_STATES = {
       written(box, null, ...DAILY);
       hideRoutine(box, ID, PATH, box.days.today);
       return made(ID, { yesterday: 'own idle', tomorrow: 'own idle' });
+    },
+  },
+  // The marks of the deletion name the duplicate alone (LEV-754).
+  'a routine whose duplicate was deleted in Obsidian': {
+    make: async box => {
+      written(box, null, ...DAILY);
+      const copy = duplicate(box, ID, PATH, box.days.today);
+      deleteDuplicate(box, ID, PATH, box.days.today, copy);
+      return made(ID, { yesterday: 'own idle', today: 'own idle', tomorrow: 'own idle' }, { copy });
     },
   },
 

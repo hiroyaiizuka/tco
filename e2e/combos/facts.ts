@@ -117,7 +117,7 @@ function addDayFacts(facts: Facts, state: Json, names: Names, day: string): void
   const list = (key: string): Json[] => state[key] as Json[] | undefined ?? [];
   const map = (key: string): Record<string, Json> => state[key] as Record<string, Json> | undefined ?? {};
   for (const entry of list('deletedInstances')) add(facts, `mark ${day} deleted ${names.row(entry.instanceId, entry.taskId, entry.path)}`, mark(entry));
-  for (const entry of list('hiddenRoutines')) add(facts, `mark ${day} hidden ${names.task(undefined, entry.path)}`, mark(entry));
+  for (const entry of list('hiddenRoutines')) add(facts, `mark ${day} hidden ${names.row(entry.instanceId, undefined, entry.path)}`, mark(entry));
   for (const entry of list('duplicatedInstances')) add(facts, `mark ${day} duplicate ${names.row(entry.instanceId, entry.originalTaskId, entry.originalPath)}`, entry);
   for (const entry of list('comments')) append(facts, `comment ${day} ${entry.instanceId === undefined ? 'day' : names.row(entry.instanceId, undefined)}`, entry);
   for (const key of new Set([...Object.keys(map('orders')), ...Object.keys(map('ordersMeta'))])) {

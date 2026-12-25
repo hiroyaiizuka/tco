@@ -348,6 +348,20 @@ export class DayStateService {
     return entry.deletionType === 'permanent' && ((!!taskId && entry.taskId === taskId) || (!!path && entry.path === path));
   }
 
+  /**
+   * Whether a day's hides take this row of the note at `path` off: one naming an instance hides that one, one naming none (null, or no
+   * `instanceId` at all, which the plugin does not count) every row. Given the day, the task's own row also answers to the plugin's
+   * `<path>_<date>_base`, unless the entry is at another path: of a task whose note was here before, as in deletionMatches.
+   */
+  static isInstanceHidden(dayState: DayState, path: string, instanceId: string, dateKey?: string): boolean {
+    return dayState.hiddenRoutines.some(entry => {
+      if (!DayStateService.isHidden(entry)) return false;
+      if (entry.instanceId === null || entry.instanceId === undefined) return entry.path === path;
+      return entry.instanceId === instanceId ||
+        (!!dateKey && DayStateService.namesPluginRow(entry, path, dateKey) && text(entry.path)?.normalize('NFC') === path.normalize('NFC'));
+    });
+  }
+
   /** Check if a hidden routine is actually hidden */
   static isHidden(entry: HiddenRoutine): boolean {
     const hiddenAt = entry.hiddenAt ?? 0;
