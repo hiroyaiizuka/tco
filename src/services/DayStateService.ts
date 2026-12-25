@@ -362,6 +362,25 @@ export class DayStateService {
     });
   }
 
+  /** Hide every row of the routine at `path`, unless such a hide is in force already. */
+  static hideRoutine(state: DayState, path: string, hiddenAt: number): void {
+    if (state.hiddenRoutines.some(entry => entry.path === path && entry.instanceId === null && DayStateService.isHidden(entry))) return;
+    state.hiddenRoutines.push({ path, instanceId: null, hiddenAt });
+  }
+
+  /** Lift the marks that keep the task's own row off the day, not a duplicate's, and tell whether there were any. `isLifted`: marksToLift's. */
+  static bringRowBack(state: DayState, path: string, taskId: string, dateKey: string, nowMs: number, isLifted?: (entry: DeletedInstance) => boolean | undefined): boolean {
+    const ownId = generateInstanceId(taskId, dateKey);
+    const isOfSameDeletion = DayStateService.markOfSameDeletion(state, taskId, dateKey);
+    const deleted = state.deletedInstances.filter(entry => DayStateService.isInForce(entry) &&
+      (isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, path, ownId, taskId, dateKey) || isOfSameDeletion(entry) ||
+        (!entry.instanceId && !entry.taskId && entry.path === path))));
+    const hidden = state.hiddenRoutines.filter(entry => DayStateService.isInstanceHidden({ ...state, hiddenRoutines: [entry] }, path, ownId, dateKey));
+    for (const entry of deleted) entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
+    for (const entry of hidden) entry.restoredAt = DayStateService.restoredAtFor(entry.hiddenAt, entry.restoredAt, nowMs);
+    return deleted.length + hidden.length > 0;
+  }
+
   /** Check if a hidden routine is actually hidden */
   static isHidden(entry: HiddenRoutine): boolean {
     const hiddenAt = entry.hiddenAt ?? 0;

@@ -199,7 +199,7 @@ export class TaskExecutionService {
     const findRunning = this.timerOfRow(taskId, instanceId, todayKey, task);
     const running = await this.runningTaskService.add(record, findRunning);
     if (running) return await this.alreadyRunning(taskId, running, running.taskId ? undefined : task);
-    if (move) await this.pastDayStart.move(move, record, target.date, now, findRunning);
+    if (move) await this.pastDayStart.move(move, this.executionLogService, record, target.date, now, findRunning);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {

@@ -1,10 +1,11 @@
-import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
-import type { DayStateService } from './DayStateService.js';
+import type { DayState, RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
+import { DayStateService, type RunLog } from './DayStateService.js';
 import type { FindRunning, RunningTaskService, TakenBack } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import { NOTE_CHANGED, type VaultFileSnapshot, type VaultService } from './VaultService.js';
 import { setFrontmatterKeys } from '../utils/noteText.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
+import { undoDaySave, type DaySave } from '../utils/undoDaySave.js';
 import { isMissing } from '../utils/unreadable.js';
 
 /** A past day's task as its note and the day's state are right before the start writes: what the timer is recorded from. */
@@ -73,19 +74,31 @@ export class PastDayStart {
 
   /**
    * Write the move planned for the timer's note, from the past day `from`; when it cannot be written, take the timer
-   * back. `findRunning` is what `add` looked for a running timer with.
+   * back. `findRunning` is what `add` looked for a running timer with. The marks that keep the task off today go first.
    */
-  async move({ read, text }: PlannedMove, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<void> {
-    if (text === read.content) return;
+  async move({ read, text }: PlannedMove, log: RunLog, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<void> {
+    const { taskId = '', taskPath, date } = timer;
+    let save: DaySave | undefined;
     try {
-      await this.vault.writeFileIfUnchanged(timer.taskPath, text, read);
+      const isLifted = await this.dayStateService.marksToLift(taskPath, date, log, taskId);
+      const lift = (state: DayState): boolean => DayStateService.bringRowBack(state, taskPath, taskId, date, now.getTime(), isLifted);
+      this.dayStateService.clearCache();
+      let before = await this.dayStateService.loadDay(date);
+      if (lift(structuredClone(before))) {
+        const after = await this.dayStateService.updateDay(date, state => {
+          before = structuredClone(state);
+          lift(state);
+        });
+        save = { dateKey: date, before, after };
+      }
+      if (text !== read.content) await this.vault.writeFileIfUnchanged(taskPath, text, read);
     } catch (err) {
-      throw await this.takeTimerBack(err, timer, from, now, findRunning);
+      throw await this.takeTimerBack(err, timer, from, now, findRunning, save);
     }
   }
 
   /** Take the timer back after `err` kept its note from being written: the error to give, with what is known of the timer. */
-  private async takeTimerBack(err: unknown, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning): Promise<unknown> {
+  private async takeTimerBack(err: unknown, timer: RunningTaskRecord, from: string, now: Date, findRunning: FindRunning, save?: DaySave): Promise<unknown> {
     const { taskId, taskPath, date } = timer;
     const { dataPath } = this.runningTaskService;
     const { code, details } = classifyError(err);
@@ -108,9 +121,12 @@ export class PastDayStart {
       return new TcoError(code, `${cause} (the timer it had started is no longer in ${dataPath}, but a timer of ${taskId} ` +
         `that this start did not add is there. tco left that timer as it is, and did not move ${taskPath}. See "tco list ${outcome.other.date}".)`, { details });
     }
-    if (!changed) return err;
+    // Not while a timer is there (above): tco list has to show it.
+    const left = await (save && this.dayStateService.updateDay(date, state => undoDaySave(state, save)))?.then(() => '', (undoErr: unknown) =>
+      ` (tco left ${taskId} on the list of ${date}, which it had been taken off: ${reasonOf(undoErr)}.)`) ?? '';
+    if (!changed) return left ? new TcoError(code, `${cause}${left}`, { details }) : err;
     const gone = outcome === 'gone' ? `; the timer it had started is no longer in ${dataPath}` : ' and took back the timer it had started';
-    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and the note before you start the task again.`, { details });
+    return new TcoError('conflict', `${cause}${gone}. Look at "tco list ${from}" and the note before you start the task again.${left}`, { details });
   }
 }
 
