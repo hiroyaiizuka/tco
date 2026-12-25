@@ -62,15 +62,16 @@ const changes = (before: Facts, after: Facts): Change[] => [...new Set([...befor
     .map(field => ({ key, field: ` ${field}`, sign: '~' }));
 });
 
-/** The changes no pattern of `may` is for. The words of a pattern are the first ones of the fact. */
+/** The changes no pattern of `may` is for. The words of a `+` or `-` are the first ones of the fact; a `~` has the field too. */
 function unexpected(found: Change[], patterns: Pattern[], now: number): Change[] {
   const may = patterns.map(pattern => pattern.replace('<now>', new Date(now + 9 * 3_600_000).toISOString().slice(11, 16)));
   const used = new Set<string>();
   return found.filter(({ key, field, sign }) => !may.some(pattern => {
-    if (!`${sign}${key}${field} `.startsWith(`${pattern} `)) return false;
+    if (sign === '~') return pattern === `~${key}${field}`;
+    if (!`${sign}${key} `.startsWith(`${pattern} `)) return false;
     const nth = key.match(/ #\d+$/u)?.[0];
     if ((nth !== undefined && !pattern.includes(nth)) || used.has(pattern)) return false;
-    if (sign !== '~') used.add(pattern);
+    used.add(pattern);
     return true;
   }));
 }

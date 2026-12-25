@@ -1,4 +1,4 @@
-import type { CommandName } from './commands';
+import { COMMANDS, type CommandName } from './commands';
 import type { Expected, Pattern, StillFails } from './judge';
 import type { StateName } from './states';
 
@@ -24,9 +24,9 @@ const NOT_TODAY: Cells = { stop: no('conflict'), comment: no('conflict'), reset:
 /** What moves a duplicate that has not run along with its task (#110). */
 const WITH_THE_COPY: Pattern[] = ['-row today copy', '+row tomorrow copy', '-mark today duplicate copy', '+mark tomorrow duplicate copy'];
 /** A review with no duplicate named is of the last run, here the duplicate's. */
-const RUN_OF_THE_COPY: Pattern[] = ['~row today copy', '~run today copy', '+log today upsert copy'];
+const RUN_OF_THE_COPY = COMMANDS['review copy'].may!;
 /** `running` finds the timer of the evening before. */
-const RUN_OF_YESTERDAY: Pattern[] = ['~row yesterday own', '+run yesterday own', '+log yesterday upsert own'];
+const RUN_OF_YESTERDAY = COMMANDS['stop yesterday'].may!;
 
 /** A run stays under the name it had, and the note is to do again (LEV-517). */
 const RUN_BY_ITS_OLD_NAME: Pattern[] = ['~row today own title', '+row today own #2'];
@@ -126,7 +126,7 @@ export const TABLE: Record<StateName, Cells> = {
   'running since yesterday': {
     ...READS, ...NOT_TODAY, ...KEEPS_THE_TIMER, 'delete': ok(), 'delete yesterday': no('conflict'),
     'start': ok(), 'start yesterday': ok(), 'stop yesterday': ok(), 'stop running': ok(...RUN_OF_YESTERDAY),
-    'comment yesterday': ok(), 'reset yesterday': ok(), 'reset running': ok('~row yesterday own'), 'move yesterday to today': MOVES_THE_TIMER(), 'edit --title': ok(),
+    'comment yesterday': ok(), 'reset yesterday': ok(), 'reset running': ok('~row yesterday own state', '~row yesterday own startTime', '~row yesterday own slotKey'), 'move yesterday to today': MOVES_THE_TIMER(), 'edit --title': ok(),
   },
   'running since last month': {
     ...READS, ...NOT_TODAY, 'delete yesterday': no('conflict'),

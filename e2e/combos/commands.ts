@@ -167,7 +167,7 @@ export const COMMANDS = {
   },
   'add the same name': {
     args: ({ world }) => ['add', String(world.shown?.name ?? NAME)],
-    may: ['+row today new task', '+note new task', '~order today'],
+    may: ['+row today new task', '+note new task', '~order today rows'],
     adds: /./u,
     makes: ['taskId'],
     claims: ({ taskId, date }, after, built) => [
