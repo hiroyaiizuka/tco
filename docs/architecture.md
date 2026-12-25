@@ -261,19 +261,20 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
     - 書けない・使用中・まだ無い（`WRITE_IN_PLACE` の ENOENT・EACCES・EPERM・EBUSY・EROFS。ホームのフォルダに書けない時や、Windows でほかのプロセスが開いている時など）。
     - `chown`・`chmod` が「持ち主や権限が無い場所」の答えを返した（`NO_OWNER_OR_MODE` の EINVAL・ENOTSUP・ENOSYS と、EOPNOTSUPP。macOS の EOPNOTSUPP は ENOTSUP と別の番号で、Node に名前が無いので、番号で比べる）。`WRITE_IN_PLACE` に足さないのは、一時ファイルの書き込みや入れ替えが同じエラーで失敗した時に、その場で書いて前の中身を失わないため。
     - ハードリンクがあるか、普通のファイルでない（入れ替えると、つながりや種類が変わるため）。
-  - ほかの失敗（ENOSPC・EDQUOT・EIO や、知らないエラー）では、どの段階でも、その場で書かずに `io_error` で止まる。その場で書くと先に空になるため。前の中身は残り、`<~/.tcorc のパス> could not be written (<元のエラー>). It is unchanged …` と伝える。その場で書いて失敗した時の文は、下の LEV-732。
+  - ほかの失敗（ENOSPC・EDQUOT・EIO や、知らないエラー）では、どの段階でも、その場で書かずに `io_error` で止まる。その場で書くと先に空になるため。前の中身は残り、`<~/.tcorc のパス> could not be written (<元のエラー>). It is unchanged. …` と伝える。その場で書いて失敗した時の文は、下の LEV-732。
   - 空き容量がほとんど無い時は、前は書けた場面でも、一時ファイルを置けずに止まることがある。`--dry-run` の見立ては `canWriteInPlace` のままで空き容量を見ないので、その時も「書ける」と答える。
   - 残る点：ACL・拡張属性・Windows の個別の権限は引き継がない（前はその場で書いたので残った）。電源が切れた時は確かめていない（`fsync` はしていない）。
   - 試験：`tests/services/tcorcWrite.test.ts`、`e2e/tcorc-replace.test.ts`（書く途中の強制終了と、空き不足で止まった後の打ち直し）。
 
 - 2026-12-26 `~/.tcorc` に書けない時の文と、最初の `deviceId`（LEV-732・LEV-735、`ConfigService.writeRaw`・`withLock`）。
   - 書けない時は、どの段階でも `io_error` で、`<~/.tcorc のパス> could not be written (<元のエラー>).` の後に、今の中身と `Next:` を言う。前は、その場で書いて失敗すると `EACCES: …` だけだった。`--dry-run` も同じ文で止まる。
-  - 今の中身：入れ替える前に止まれば `It is unchanged …`。その場で書く時は、開く（フォルダを作る）前に断られたら `Nothing was written.`（開けなかったファイルは変わらない。元のエラーの `syscall` が `open` か `mkdir`）、それより後なら `It may be empty or cut short now.`。`syscall` の分からないエラーは、後の方と見る。
+  - 今の中身：入れ替える前に止まれば `It is unchanged.`。その場で書く時は、開く（フォルダを作る）前に断られたら `Nothing was written.`（開けなかったファイルは変わらない。元のエラーの `syscall` が `open` か `mkdir`）、それより後なら `It may be empty or cut short now.`。`syscall` の分からないエラーは、後の方と見る。どの時も、ファイルが無いことがあるので、`If it is there, do not remove it: …` と続ける。
+  - 途中で失敗した時だけ、`Next:` の中で、ほかの tco を打つ前に `~/.tcorc` を、書こうとした JSON（1 行。`deviceId` も入る）に置き換えるように言う。直さずに `tco init` を打つと、空のファイルなどを `deviceId` 無しで書き直して成功と返し（LEV-646 の決まり）、`tco today` と `tco log` は壊れた `~/.tcorc` で止まるため。
   - 次にする事：`tco init`（`saveConfig`）は打ち直す。最初の `deviceId` を書く `tco stop`・`tco review`・`tco reset`（`getOrCreateDeviceId`）は、そのまま打ち直さず、`tco today` と `tco log <date>` を見て決める。待つ間に計測や記録が変わると、同じコマンドが別の実行に効くため。どちらも、計測と実行ログに書く前に止まる。
   - 最初の `deviceId`：前は、2 つの tco が同時に「まだ無い」と読むと、別々の `deviceId` を作り、後に書いた方だけが `~/.tcorc` に残った。残らなかった方の inbox を tco は読まないので、終えたタスクが `idle` に戻り、もう一度始められた。今は、`~/.tcorc.lock`（`utils/fileLock.ts`）の中で、読み直してから作る。`deviceId` がもう在れば、ロックを取らない。
   - `tco init` も、`deviceId` がまだ無い時（壊れている時も）は同じロックの中で読んで書く。前は、`tco init` が読んだ後にほかの tco が作った `deviceId` を、消すことがあった。
-  - ロックは順番を待つためだけの物で、取れなくても（ホームに書けない・`.tcorc.lock` に別の物がある・5 秒待った）コマンドは前と同じに進む。その時は、2 つできる隙が残る。持ち主のプロセスが無いロックはすぐに、番号が使い回されて持ち主が居るように見えるロックは 2 秒変わらなければ消す。`--dry-run`・`TCO_READONLY` では作らない。
-  - 残る点：持ち主が 2 秒より長く止まった時（一時停止したプロセスや、遅いディスク）は、ほかの tco がロックを取るので、2 つできる隙が残る。前の版の tco はロックを見ない。
+  - ロックは順番を待つためだけの物で、取れなくても（ホームに書けない・`.tcorc.lock` に別の物がある・5 秒待った）コマンドは前と同じに進む。その時は、2 つできる隙が残る。持ち主のプロセスが無いロックはすぐに、番号が使い回されて持ち主が居るように見えるロックは 2 秒変わらなければ消す。消すのは、ロックを取ろうとする tco だけ（`deviceId` がまだ無い時に、それを作るか `tco init` を打つ tco）。`deviceId` がもう在れば、残った物は残るが、誰も見ないので害は無い。`--dry-run`・`TCO_READONLY` では作らない。
+  - 残る点：持ち主が 2 秒より長く止まった時（一時停止したプロセスや、遅いディスク）は、ほかの tco がロックを取るので、2 つできる隙が残る。前の版の tco はロックを見ない。残ったロックを待つ間（約 2 秒）に、`~/.tcorc` が直っても `tco init` は待つ前の中身で断り、計測が取り消されても `tco stop` は記録を書く。
   - 試験：`e2e/tcorc-denied.test.ts`、`e2e/first-device-id.test.ts`、`tests/services/tcorcWrite.test.ts`、`tests/services/firstDeviceId.test.ts`。
 
 - 2026-12-18 プロジェクトの AI の部屋の選び方と、壁打ちの依頼文のメモリ・資料の行を、プラグインの PR #400（LEV-580、`a9d2606d`）にそろえる（LEV-581）。
