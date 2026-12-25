@@ -1,6 +1,6 @@
 import { LOG } from './box';
 import {
-  COMMENT, REVIEW, commented, deleted, duplicated, listed, moved, overview, restored, reviewed, inSlot, showing, started, stopped, trashed, wasReset, type Day, type Who,
+  COMMENT, REVIEW, commented, deleted, duplicated, listed, logged, moved, overview, restored, reviewed, inSlot, showing, started, stopped, trashed, wasReset, type Day, type Who,
 } from './claims';
 import type { Built, Claims, Command, Pattern } from './judge';
 
@@ -104,7 +104,7 @@ export const COMMANDS = {
   'list': { ...read('list'), claims: listed },
   'today': { ...read('today'), claims: overview },
   'show': { args: built => ['show', own(built)], reads: true },
-  'log': read('log'),
+  'log': { ...read('log'), claims: logged },
   'context': { args: built => ['context', own(built)], reads: true },
   'doctor': read('doctor'),
   'ai logs': { args: built => ['ai', 'logs', '--task', own(built)], reads: true },

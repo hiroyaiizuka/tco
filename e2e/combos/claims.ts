@@ -55,7 +55,21 @@ function castRows(built: Built, rows: Row[]): string {
 const shows = (built: Built, day: Day, rows: Row[], what: string): string | false =>
   unless(castRows(built, rows) === (built.shows[day] ?? ''), `the list of ${day}${what} has [${castRows(built, rows)}], not [${built.shows[day] ?? ''}]`);
 
-export const listed: Claims = (_answer, _after, built) => [...DAY_NAMES.map(day => shows(built, day, built.world.rows[day], '')), ...built.world.disagreements];
+/** `tco list` with no day is of today. The rows of each day, asked for by its date, are the ones the state has to show. */
+export const listed: Claims = (answer, _after, built) => [
+  ...differs('the answer', answer, { date: built.box.days.today }),
+  unless(isSame(answer.tasks, built.world.rows.today), 'the answer has other rows than the list of today'),
+  ...DAY_NAMES.map(day => shows(built, day, built.world.rows[day], '')), ...built.world.disagreements,
+];
+
+/** `tco log` with no day is of today, and has the runs of the log's files. */
+export const logged: Claims = (answer, _after, built) => {
+  const ids = (runs: Json[]): unknown[] => runs.map(({ instanceId }) => instanceId).sort();
+  return [
+    ...differs('the answer', answer, { date: built.box.days.today }),
+    unless(isSame(ids(answer.executions as Json[]), ids(built.world.runs.today)), 'the answer has other runs than the log of today'),
+  ];
+};
 
 /** `tco today` has the rows of today by goal and project, and every timer. */
 export const overview: Claims = ({ date, groups, taskCount, runningTasks }, _after, built) => {
@@ -146,16 +160,24 @@ export const wasReset = (who: Who, named?: Day): Claims => (answer, after, built
   ];
 };
 
-export const duplicated = (day: Day): Claims => (answer, after, built) => [
-  ...names(answer, built, built.box.days[day]),
-  ...differs('the duplicate', rowOf(after, day, answer.instanceId), { taskId: own(built), state: 'idle', isDuplicate: true, slotKey: answer.slotKey }),
-  unless(after.facts.has(`place ${day} new copy of own ${String(answer.slotKey)}`), 'the duplicate has no place in the order'),
-];
+/** The duplicate is where the row it is made of was, at the same time: the row to do, or else the one that runs or ran. */
+export const duplicated = (day: Day): Claims => (answer, after, built) => {
+  const rows = rowsOf(built.world, day, built, 'own');
+  const { slotKey, scheduledTime } = ['idle', 'running', 'done'].flatMap(state => rows.filter(row => row.state === state))[0];
+  return [
+    ...names(answer, built, built.box.days[day]),
+    ...differs('the answer', answer, { slotKey, scheduledTime: scheduledTime ?? null }),
+    ...differs('the duplicate', rowOf(after, day, answer.instanceId), { taskId: own(built), state: 'idle', isDuplicate: true, slotKey, scheduledTime }),
+    unless(after.facts.has(`place ${day} new copy of own ${slotKey}`), 'the duplicate has no place in the order'),
+  ];
+};
 
 export const moved = (to: Day, from: Day): Claims => (answer, after, built) => [
-  ...differs('the answer', answer, { taskId: own(built) }),
+  ...differs('the answer', answer, { taskId: own(built), movedDate: { from: built.box.days[from], to: built.box.days[to] } }),
   unless(rowsOf(after, to, built, 'own').length === 1, `${to} does not have the row once`),
   unless(rowsOf(after, from, built, 'own').every(({ state }) => state !== 'idle'), `${from} still has the row to do`),
+  // board.ts has the row to do for any timer of the task, its duplicate's too.
+  unless(!after.boards[from].includes(`idle ${own(built)}`) || after.rows[from].some(row => row.taskId === own(built) && row.state === 'running'), `the board of ${from} still has the row to do`),
   // Its duplicates to do go along (docs/commands.md, tco move).
   ...built.world.rows[from].filter(row => row.taskId === own(built) && row.isDuplicate === true && row.state === 'idle')
     .map(row => unless(rowOf(after, to, row.instanceId) !== undefined, `${to} does not have the duplicate`)),
