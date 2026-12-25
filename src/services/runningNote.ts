@@ -3,16 +3,26 @@ import type { VaultService } from './VaultService.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 import { isMissing } from '../utils/unreadable.js';
 
-/** The note a running timer points at, why tco could not read it, if it could not, and whether another task's note is there now. */
+/** The note a running timer points at, and why tco could not read it, if it could not. */
 export interface TimerNote {
   taskPath: string;
   error?: unknown;
-  isAnothers?: boolean;
+  isAnothers?: boolean; // another task's note is there now
 }
 
 export interface TimerNoteServices {
   vault: Pick<VaultService, 'isSameFile'>;
   taskMutationService: Pick<TaskMutationService, 'findTasksByTaskId'>;
+}
+
+/** Whether the timer's note is the one at `path`; undefined when it is gone, or the disk cannot compare them. */
+export function isTimedNote(vault: TimerNoteServices['vault'], { taskPath, error, isAnothers }: TimerNote, path: string): boolean | undefined {
+  if (error !== undefined || isAnothers) return undefined;
+  try {
+    return vault.isSameFile(taskPath, path);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -34,24 +44,16 @@ export async function noteOfTimers(
   }
 
   const notes = await taskMutationService.findTasksByTaskId(taskId);
-  if (notes.length === 0) return undefined;
+  if (notes.length === 0 && !timers.some(({ isAnothers }) => isAnothers)) return undefined;
   const [first] = notes;
   const takenPath = taken ?? first.filePath;
-  const isTaken = ({ taskPath, error, isAnothers }: TimerNote): boolean | undefined => {
-    if (error !== undefined || isAnothers) return undefined;
-    try {
-      return vault.isSameFile(taskPath, takenPath);
-    } catch {
-      return undefined;
-    }
-  };
   const pluginChooses = pluginInstead !== undefined && notes.length > 1;
-  const refused = timers.find(timer => !(isTaken(timer) ?? (notes.length === 1 && takenPath === first.filePath))) ?? (pluginChooses ? timers[0] : undefined);
+  const refused = timers.find(timer => !(isTimedNote(vault, timer, takenPath) ?? (notes.length === 1 && takenPath === first.filePath))) ?? (pluginChooses ? timers[0] : undefined);
   if (refused) {
     const shared = notes.length > 1 ? `${notes.length} notes have the same taskId, ${taskId}: ${notes.map(note => note.filePath).join(', ')}. ` : '';
     const instead = pluginChooses
       ? 'Obsidian may find another by the taskId, so tco did nothing'
-      : `tco would take ${takenPath} by its taskId, so it did nothing`;
+      : refused.isAnothers ? 'another task\'s note is there now, so tco did nothing' : `tco would take ${takenPath} by its taskId, so it did nothing`;
     throw new TcoError('conflict', `${shared}The running timer points at ${refused.taskPath}, but ${instead}. ${doNot}`);
   }
   return first;

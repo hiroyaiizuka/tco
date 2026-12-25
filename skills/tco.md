@@ -171,7 +171,7 @@ tco move tc-task-xxx --date tomorrow --json
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
 - `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます（複製だけの時の `tco delete`・`tco move` と、`date` が今日でない時に打たないコマンドは、下にあります）。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
-  - `tco show running --json` は、今日の日付のタイマーが無ければ、タイマーの日付（計測が載っている日）のタスクを出します。`date` がその日です。標準エラーに `Warning: The running row of` と出たら、計測中の行は `instances` にありません（画面で消した・隠した時や、同じ `taskId` のノートが 2 枚ある時）。出ている行を計測中の物と見ずに、文を本人に伝えます。
+  - `tco show running --json` は、今日の日付のタイマーが無ければ、タイマーの日付（計測が載っている日）のタスクを出します。`date` がその日です。標準エラーに `Warning: The running row of` と出たら、計測中の行は `instances` にありません（画面で消した・隠した時や、同じ `taskId` のノートが 2 枚ある時）。`state` が `running` の行が出ていても計測中の物と見ずに、文を本人に伝えます。
   - `tco delete running` は、いつも `conflict` で止まります。`tco move running` は、複製だけが計測中の時に止まります。どちらもタスク自身の行に効くコマンドで、複製の行は消せず、動かせません。複製を消す・動かす頼みなら、本人に Obsidian でやってもらいます。
   - `date` が今日でない時に、`tco stop`・`tco comment`・`tco show` を `taskId` で打つなら、`--date <date>` を付けます。付けないと、今日の分の実行が相手になります。動いているのが複製なら、`tco stop`・`tco comment` には `--instance <instanceId>` も付けます（`instances` の、`state` が `running` の物）。
   - 日をまたいだ計測では、`tco review` を計測中に打ちません（途中のメモは、`--date` を付けた `tco comment`）。止めた後に打つなら、`--date <計測を始めた日>`（現地の日付。`runningTasks` の `startTime` は UTC。止めると `runningTasks` から消えるので、止める前に見ておきます）と、`tco stop` の答えの `instanceId` を `--instance` に付けます。付けないと、今日の実行や、その日の別の実行のコメントを上書きすることがあります。
@@ -243,7 +243,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 
 計測中・終えた行の `tco move`（計測中の行は、計測の `date` が今日の時だけ。今日でない時は、上の「`running`」の決まりどおり、`tco move` を打たずに本人に Obsidian でやってもらいます）：
 
-- 計測中の行への `tco move --date` は、何も書かずに `conflict` で止まります（`tco delete` と同じ）。記録を残して止めるか（`tco stop`）、計測を取り消すか（`tco reset`。計測の時間は残りません）を本人に聞き、選んだ方を `error` に出るとおりに打ちます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打ちます。`running` で指していた時は、もう `running` では指せないので、`error` に出た `taskId` と `--from` に替えます。ただし、計測中なのが複製だけだった時、これで動くのはタスク自身の行です。頼まれたのがその行かを、打つ前に本人に確かめます。`error` に `another task than the timer's` とある時は、どちらも打たず、上の `code` の表のとおりにします。
+- 計測中の行への `tco move --date` は、何も書かずに `conflict` で止まります（`tco delete` と同じ）。記録を残して止めるか（`tco stop`）、計測を取り消すか（`tco reset`。計測の時間は残りません）を本人に聞き、選んだ方を `error` に出るとおりに打ちます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打ちます。`running` で指していた時は、もう `running` では指せないので、`error` に出た `taskId` と `--from` に替えます。ただし、計測中なのが複製だけだった時（文の `--from` が `<date>` の時）、これで動くのはタスク自身の行です。頼まれたのがその行かを、打つ前に本人に確かめ、`<date>` には、その行が `tco list` に出る日を入れます。`error` に `another task than the timer's` とある時は、どちらも打たず、上の `code` の表のとおりにします。
 - 計測中の行への `tco move --slot` は、計測を続けたまま時間帯だけを動かします。止めずに打てます。`error` が別の日の計測を案内して止まった時は、案内の `--from` を付けて打ち直さず、本人に Obsidian でやってもらいます。
 - 終えた行への `tco move --slot` は `conflict` で止まります。終えた行は動かせないので、打ち直さずに本人に伝えます。
 

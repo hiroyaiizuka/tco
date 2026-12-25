@@ -365,13 +365,16 @@ describe('tco show', () => {
         await box.write('TaskChute/Task/a-first.md', await box.readText(PATH));
         await running(timerOf(`${PATH}_${DAY}_base`));
       }],
+      ['the row under its ID is of another note with the taskId', async () => {
+        await box.write('TaskChute/Task/a-first.md', await box.readText(PATH));
+        await running(timerOf(INSTANCE));
+      }],
     ])('warns of it once, with the day of the timer: %s', async (_name, make) => {
       await make();
 
       const warnings = await warned();
 
-      expect(warnings).toEqual([expect.stringMatching(new RegExp(`^Warning: .*${DAILY}.*${DAY}.*not on the list`, 'u'))]);
-      expect(warnings[0]).toContain(PATH);
+      expect(warnings).toEqual([`Warning: The running row of ${DAILY} on ${DAY}, whose timer points at ${PATH}, is not among the rows shown here.`]);
       expect(await warned('running', DAY)).toEqual(warnings);
       expect([await warned(DAILY), await warned('title:daily-task')]).toEqual([[], []]);
     });
@@ -383,6 +386,19 @@ describe('tco show', () => {
 
         expect(await warned()).toEqual([]);
       }
+    });
+
+    it.each([
+      ['the only note was renamed', 'TaskChute/Task/new name.md', PATH, false],
+      ['two notes, the first timed, its path in NFD', 'TaskChute/Task/a-が.md', 'TaskChute/Task/a-が.md'.normalize('NFD'), true],
+      ['two notes, and the timer points at neither', 'TaskChute/Task/a-first.md', 'TaskChute/Task/gone.md', true],
+      ['two notes, and the timer points out of the vault', 'TaskChute/Task/a-first.md', '../gone.md', true],
+    ])('says nothing of the row under its ID when no other note with the taskId is the timed one: %s', async (_name, first, timed, two) => {
+      await box.write(first, await box.readText(PATH));
+      if (!two) await box.remove(PATH);
+      await running(timerOf(INSTANCE, timed));
+
+      expect(await warned()).toEqual([]);
     });
 
     it('says nothing of a timer of another day than the one it shows', async () => {

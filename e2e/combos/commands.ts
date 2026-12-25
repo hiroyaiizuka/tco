@@ -145,6 +145,7 @@ export const COMMANDS = {
   'move --slot': toSlot(),
   'move running --slot': toSlot(running),
   'move running to tomorrow': moveTo('tomorrow', 'today', running),
+  'move running to yesterday': moveTo('yesterday', 'today', running),
   'delete': remove(),
   'delete yesterday': remove('yesterday'),
   'delete running': remove('today', running),

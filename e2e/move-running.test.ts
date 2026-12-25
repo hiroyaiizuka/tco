@@ -69,8 +69,9 @@ describe('計測中・終えた行の move（ビルド済み CLI）', () => {
     typeAs(error, 'stop');
 
     expect(sandbox.json(command, 'running', ...options).body).toMatchObject({ success: false, code: 'not_found' });
-    const [, again, day] = /again with (\S+) in the place of running and (--\S+ \S+),/u.exec(error) ?? [];
-    expect(sandbox.json(command, again, ...options, ...day.split(' ')).body).toMatchObject({ success: true, taskId });
+    const [, again, option, date] = /again with (\S+) in the place of running and (--\S+) (\S+)(?: \(a day its own row is on the list\))?, which/u.exec(error) ?? [];
+    expect(date).toBe(who === '複製' ? '<date>' : TODAY);
+    expect(sandbox.json(command, again, ...options, option, date.replace('<date>', TODAY)).body).toMatchObject({ success: true, taskId });
   });
 
   it('show running は、計測中の行を消した後、標準エラーに1行だけ警告し、答えは変えない', () => {
@@ -83,7 +84,7 @@ describe('計測中・終えた行の move（ビルド済み CLI）', () => {
     const { status, stdout, stderr } = sandbox.run('show', 'running', '--json');
 
     expect({ status, ...JSON.parse(stdout) as Body }).toMatchObject({ status: 0, success: true, date: TODAY, instances: [] });
-    expect(stderr).toMatch(new RegExp(`^Warning: [^\\n]*${taskId} on ${TODAY} is not on the list[^\\n]*\\n$`, 'u'));
+    expect(stderr).toMatch(new RegExp(`^Warning: [^\\n]*${taskId} on ${TODAY}, whose timer points at [^\\n]*, is not among the rows shown here\\.\\n$`, 'u'));
     expect(sandbox.run('show', taskId, '--json')).toEqual({ status: 0, stdout, stderr: '' });
   });
 

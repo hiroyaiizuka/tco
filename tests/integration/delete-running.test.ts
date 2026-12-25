@@ -14,6 +14,9 @@ const baseOf = (taskId: string) => `${PATHS[taskId]}_${DAY}_base`;
 const COPY = `${PATHS[ONE_OFF]}_${DAY}_1772064900000_def456`;
 const NOW = at(DAY, '12:00:00');
 
+/** What the refusal says to type once the duplicate is stopped: no day of its own, for the task's row may be on another than the duplicate's. */
+const COPIES_ALONE = /it again with (\S+) in the place of running and --date <date> \(a day its own row is on the list\), which names the task, not a duplicate\./u;
+
 type Json = Record<string, unknown>;
 type Day = { deletedInstances: Json[]; duplicatedInstances: Json[]; [key: string]: unknown };
 
@@ -281,9 +284,35 @@ describe('tco delete of a running row (LEV-736)', () => {
           expect(error).toContain(`Task ${taskId} is running on ${DAY}`);
           expect((await follow(error, 'stop')).body.success).toBe(true);
         }
-        const [, again, day] = /delete it again with (\S+) in the place of running and --date (\S+),/u.exec(error) ?? [];
-        expect((await box.delete(again, day, permanent)).body).toMatchObject({ success: true, taskId });
+        const [, again] = COPIES_ALONE.exec(error) ?? [];
+        expect((await box.delete(again, DAY, permanent)).body).toMatchObject({ success: true, taskId });
         expect((await rows(taskId)).sort()).toEqual(permanent ? [] : copies.map(id => `done ${id}`).sort());
+      });
+
+      it('names no day, for the task\'s own row may be on another', async () => {
+        await addCopy(taskId, copies[0]);
+        if (taskId === ONE_OFF) await box.write(PATHS[taskId], (await box.readText(PATHS[taskId])).replace(DAY, NEXT));
+        await writeTimers(timer(taskId, copies[0]));
+
+        const error = (await deleteRunning()).error as string;
+        expect((await follow(error, 'stop')).body.success).toBe(true);
+        const [, again] = COPIES_ALONE.exec(error) ?? [];
+
+        const ownRows = async () => (await box.list(NEXT)).filter(row => row.taskId === taskId);
+        expect(await ownRows()).toHaveLength(1);
+        expect((await box.delete(again, NEXT)).body).toMatchObject({ success: true, taskId });
+        expect(await ownRows()).toEqual([]);
+      });
+
+      it('gives the day of the timer when the task\'s own row runs too, whichever is first in the file', async () => {
+        await addCopy(taskId, copies[0]);
+        const both = [timer(taskId, copies[0]), timer(taskId, baseOf(taskId))];
+        for (const timers of [both, [...both].reverse()]) {
+          await writeTimers(...timers);
+          for (const permanent of [false, true]) {
+            expect((await deleteRunning(undefined, permanent)).error).toContain(`delete it again with ${taskId} in the place of running and --date ${DAY}, which names the task, not a duplicate.`);
+          }
+        }
       });
 
       it('deletes the task\'s own row for its taskId, and leaves the duplicate\'s timer', async () => {

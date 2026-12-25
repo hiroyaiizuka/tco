@@ -100,6 +100,32 @@ describe('tco comment beside a note with the same taskId', () => {
       expect((await box.comment(selector, 'memo', NOW)).body.success).toBe(true);
     });
 
+    it('saves the comment when a third note alone has a project, for there is no copy', async () => {
+      await timing([undefined, undefined], 1, 'the ID of tco');
+      await box.write('TaskChute/Task/O.md', note(ID, two[0]));
+
+      expect((await box.comment(selector, 'memo', NOW)).body.success).toBe(true);
+
+      expect(await copied()).toEqual([]);
+    });
+
+    it.each([
+      ['gone', () => box.remove(NOTES[1])],
+      ['broken', () => box.write(NOTES[1], '---\ntitle: "cut\n---\n')],
+    ])('writes nothing when the project of a third note may be the timed one\'s, which is %s', async (_name, change) => {
+      await timing([undefined, undefined], 1, 'the ID of tco');
+      await box.write('TaskChute/Task/O.md', note(ID, two[0]));
+      await change();
+
+      await refused(selector);
+    });
+
+    it('writes nothing for two notes of the same project: the copy would have the title of the other', async () => {
+      await timing([two[0], two[0]], 1, 'the ID of tco');
+
+      await refused(selector);
+    });
+
     it('writes nothing when the timed note alone has a project, which the comment would not reach', async () => {
       await timing([undefined, two[1]], 1, 'the ID of tco');
 
@@ -122,6 +148,8 @@ describe('tco comment beside a note with the same taskId', () => {
   });
 
   describe('when the note of another task is where the timer began', () => {
+    const ANOTHERS = `The running timer points at ${NOTES[0]}, but another task's note is there now, so tco did nothing.`;
+
     it('copies to the project of the only note with the taskId', async () => {
       await timing(two.slice(0, 1), 0, 'the ID of tco', 'taken by another task');
 
@@ -134,7 +162,27 @@ describe('tco comment beside a note with the same taskId', () => {
       await timing(two.slice(0, 1), 0, 'the ID of Obsidian', 'taken by another task');
       await box.write(NOTES[0], note('tc-task-another-1', two[1]));
 
-      await refused(ID);
+      expect(await refused(ID)).toContain(ANOTHERS);
+    });
+
+    it('writes nothing to the project of that task when no note has the taskId any more', async () => {
+      await timing(two.slice(0, 1), 0, 'the ID of Obsidian', 'deleted');
+      await box.write(NOTES[0], note('tc-task-another-1', two[1]));
+
+      expect(await refused(ID)).toContain(ANOTHERS);
+    });
+
+    it('saves the comment when that task has no project, for there is no copy', async () => {
+      await timing([undefined], 0, 'the ID of Obsidian', 'deleted');
+      await box.write(NOTES[0], note('tc-task-another-1'));
+
+      expect((await box.comment(ID, 'memo', NOW)).body.success).toBe(true);
+    });
+
+    it('says so when it would take another of the notes with the taskId', async () => {
+      await timing([...two], 0, 'the ID of tco', 'taken by another task');
+
+      expect(await refused(ID)).toContain(ANOTHERS);
     });
   });
 

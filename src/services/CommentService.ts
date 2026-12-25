@@ -100,12 +100,12 @@ export class CommentService {
     return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: synced.warnings };
   }
 
-  /** Refuse a comment that would be copied to the project of another note than the timed one, as noteOfTimers tells them apart. Without a project there is no copy. */
+  /** Refuse a comment that would be copied to the project of another note than the timed one, as noteOfTimers tells them apart. Without a project there is no copy; a timed note that is gone, or not to be read, may have been any of the notes. */
   private async refuseOtherNote(vault: TimerNoteServices['vault'], taskId: string, { taskPath }: RunningTaskRecord, row: TaskData): Promise<void> {
     const { data, error }: { data?: Record<string, unknown>; error?: unknown } = await this.frontmatterService.parseFrontmatter(taskPath).catch((failed: unknown) => ({ error: failed }));
     const isAnothers = data !== undefined && !canBeOf({ taskId }, { taskId: text(data.taskId) });
     if (taskPath === row.filePath && !isAnothers) return;
-    const notes = await this.taskMutationService.findTasksByTaskId(taskId);
+    const notes = text(data?.taskId) === taskId ? [] : await this.taskMutationService.findTasksByTaskId(taskId);
     const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
     if (!hasProject && (error === undefined || isMissing(error))) return;
     await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);

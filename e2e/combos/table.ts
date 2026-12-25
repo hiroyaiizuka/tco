@@ -20,8 +20,8 @@ const NOT_THERE: Cells = { ...NOT_RUNNING, start: no('conflict'), review: no('no
 const KEEPS_THE_TIMER: Cells = { 'delete': no('conflict'), 'delete running': no('conflict'), 'delete --permanent': no('conflict') };
 /** `running` names the duplicate's timer, and these commands change the task's own row (LEV-708). */
 const NAMES_THE_COPY: Cells = { 'show running': ok(), 'delete running': no('conflict'), 'move running --slot': no('conflict'), 'move running to tomorrow': no('conflict') };
-/** A timer of the day before is found by its day. */
-const NOT_TODAY: Cells = { stop: no('conflict'), comment: no('conflict'), reset: no('conflict') };
+/** A timer of the day before is found by its day, and its row is there already: `running` names no row of today to move there (LEV-708). */
+const NOT_TODAY: Cells = { 'stop': no('conflict'), 'comment': no('conflict'), 'reset': no('conflict'), 'move running to yesterday': no('conflict') };
 
 /** What moves a duplicate that has not run along with its task (#110). */
 const WITH_THE_COPY: Pattern[] = ['-row today copy', '+row tomorrow copy', '-mark today duplicate copy', '+mark tomorrow duplicate copy'];
@@ -49,7 +49,7 @@ export const TABLE: Record<StateName, Cells> = {
     'start': ok(), 'stop': ok(), 'stop running': ok(), 'comment': ok(), 'review': no('not_found'), 'reset': ok(), 'reset running': ok(), 'duplicate': ok(),
     // A running row is in the slot of its timer (LEV-751).
     'move to tomorrow': no('conflict'), 'move --slot': ok('~timer own slotKey'),
-    'show running': ok(), 'move running to tomorrow': no('conflict'), 'move running --slot': ok('~timer own slotKey'),
+    'show running': ok(), 'move running to tomorrow': no('conflict'), 'move running to yesterday': no('conflict'), 'move running --slot': ok('~timer own slotKey'),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
   'done in Obsidian': {

@@ -334,10 +334,15 @@ export class TaskMutationService {
     return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
   }
 
-  /** Refuse to move the task's own row when the timers `running` named are its duplicates' alone. */
-  async refuseDuplicates(task: FoundTask, named: readonly RunningTaskRecord[], services: RowServices): Promise<void> {
+  private async areDuplicates(timers: readonly RunningTaskRecord[]): Promise<boolean> {
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths();
-    if (named.every(({ instanceId }) => duplicates.has(text(instanceId) ?? ''))) await this.refuseRunning('move', task, named[0], services, named);
+    return timers.every(({ instanceId }) => duplicates.has(text(instanceId) ?? ''));
+  }
+
+  /** Refuse to move the task's own row when no timer `running` named is of it: they are of the day it would go to and not of its own, or its duplicates' alone. */
+  async refuseOtherRow(task: FoundTask, named: readonly RunningTaskRecord[], fromDate: string, toDate: string, services: RowServices): Promise<void> {
+    if (isNamedDay(named, toDate) && !isNamedDay(named, fromDate)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. To move the row of ${fromDate}, give ${task.taskId} in the place of running and --from ${fromDate}.`);
+    if (await this.areDuplicates(named)) await this.refuseRunning('move', task, named[0], services, named);
   }
 
   /** With `named`, the error gives the taskId to go on with: `running` finds no timer once it is stopped, and never named a duplicate's row. */
@@ -354,7 +359,8 @@ export class TaskMutationService {
     const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
       timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
     const ofDay = [...executions, ...await services.runningTaskService.listForDate(date)];
-    const again = named ? ` with ${taskId} in the place of running and --${verb === 'move' ? 'from' : 'date'} ${date}, which names the task, not a duplicate` : '';
+    const ownDay = named && await this.areDuplicates(named) ? '<date> (a day its own row is on the list)' : date;
+    const again = named ? ` with ${taskId} in the place of running and --${verb === 'move' ? 'from' : 'date'} ${ownDay}, which names the task, not a duplicate` : '';
     throw new TcoError('conflict', `${refused} ${stopFirst(timer, timerTaskId, `${verb} it again${again}`, ofDay, canReset)}`);
   }
 
@@ -373,8 +379,7 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    const own = await this.timerOf(task, date => permanent || isNamedDay(named, date) || date === dateKey, permanent, services);
-    await this.refuseRunning('delete', task, own ?? named?.[0], services, named);
+    await this.refuseRunning('delete', task, await this.timerOf(task, date => permanent || isNamedDay(named, date) || date === dateKey, permanent, services) ?? named?.[0], services, named);
     // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);
