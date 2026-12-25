@@ -1,4 +1,5 @@
 import { setTimeout as wait } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
 import type { RunningTaskRecord } from '../types/index.js';
 import type { VaultFileSnapshot, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
@@ -156,6 +157,15 @@ export class RunningTaskService {
       return { result: 0 };
     }).catch((err: unknown) => {
       throw err instanceof UnsettledFileError ? err.withTimerLeft(saved) : err;
+    });
+  }
+
+  /** Put `by` in the place of these timers, as read before, and return what puts them back. A `conflict`, with nothing written, when one is not as it was. */
+  async replace(records: RunningTaskRecord[], by: RunningTaskRecord[]): Promise<() => Promise<unknown>> {
+    const gaveUp = `${this.dataPath} changed while tco was moving a timer to another time slot, so tco left the timer as it is. Look at "tco today", then move it again.`;
+    return this.update(TRIES, gaveUp, async (entries = []) => {
+      if (!records.every(record => entries.some(entry => isDeepStrictEqual(entry, record)))) throw new TcoError('conflict', gaveUp);
+      return { entries: entries.map(entry => by[records.findIndex(record => isDeepStrictEqual(entry, record))] ?? entry), result: () => this.replace(by, records) };
     });
   }
 

@@ -53,7 +53,7 @@ tco move tc-task-xxx --date tomorrow --json
 | `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（`tco ai stop` の `reason: "run_replaced"`。exit 1） | 同じタスクの新しい回と入れ替わったか、どの計測を止めるか決められない。もう止めた回があるかもしれない | 打ち直さない。`tco today --json` の `runningTasks` で計測を見て（`tco list` には、前の日に始めた計測が出ない）、`error` と一緒に本人に伝える。`tco ai wait` の `run_replaced`（exit 2。何も止めていない）は別で、5 章の「AI の実行が終わるまで待つ」に従う |
 | `conflict`（`tco ai start` の `reason: "ai_not_running"`） | 計測は残っているが、AI は動いていない。待っても始まらない | 待たない。Obsidian でその会話に「続ける」が出ていれば、本人に押してもらう（tco は打ち直さない）。出ていなければ、本人に ■ で計測を終えてもらい、終えたと聞いてから `tco ai start` を打つ |
-| `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
+| `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、計測中の `tco delete` / `tco move --date`、終えた行の `tco move --slot`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」、`could not be written` とあれば下の「`~/.tcorc` に書き込めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
 | `internal_error` | 上記以外の予期しない内部エラー | 打ったコマンドと `error` をそのまま本人に伝える |
 
@@ -65,7 +65,7 @@ tco move tc-task-xxx --date tomorrow --json
 
 - `title:<表示名>` で指した全部のコマンド。読むだけの物も、`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。同じ名前のタスクがほかに無いかを確かめられないためです。
 - `tco review`・`tco start`・`tco reset`・`tco ai schedule`（どう指した時も）。もう終えた実行か・今日もう動いたかを確かめられないためです。
-- 複製のあるタスクの `tco move --date`（どう指した時も）。どの複製がもう動いたかを確かめられないためです。
+- 複製のあるタスクの `tco move --date` と、`tco move --slot`（どう指した時も）。どの複製がもう動いたか、もう終えた行かを確かめられないためです。
 - `tco list`・`tco today`・`tco show`（読むだけ。`tco show` は `taskId`・`running` で指した時も）。終えたタスクを「終えていない」と出さないためです。少し待って打ち直し、まだ止まるなら、その日の仕事を決める前に `error` を本人に伝えます。読めない間は、終えていないタスクを推して始めたり、持ち越したりしません。
 
 どれも、何も書かずに止まっています。`tco list`・`tco today`・`tco show` は上の項目のとおりにし、ほかは次のとおりにします。
@@ -111,7 +111,7 @@ tco move tc-task-xxx --date tomorrow --json
 - 同じコマンドを自分で打ち直しません。変わった後のノートに、頼まれた変更がまだ合うとは限りません。
 - 今の中身を読みます。タスクは `tco show <taskId> --json`、ゴールは `tco goal show <ゴール> --json`、プロジェクトは `tco project show <プロジェクト> --json` です。`tco show` が `error` に `Execution log` とある `io_error` で止まった時は、今の中身を読めていないので、上の「実行ログを読めない時」のとおり少し待って `show` を打ち直し、まだ止まるなら、元のコマンドは打ち直さずに本人に伝えます。
 - 今の中身と、入れようとした変更を本人に見せて、入れるかを聞きます。入れると言われたら、同じコマンドを打ちます。
-- `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
+- `tco move` の `error` に `part of it may still be there` とある時は、一部が残っていて、ルーチンがどちらの日にも出ないことがあります。出ている日付を `tco list <日付> --json` で見て、それも伝えます。`time slot of the timer` ともある時は、計測の時間帯も変わったままかもしれないので、その行の `state` と `slotKey` も伝えます。動かしてよいと言われたら、同じコマンドを打てば移動が終わります。
 - 過去の日からの `tco start` で、`error` に `that this start did not add` とある時は、ほかにタイマーが残っています。5. の「エラーに `running-task.json` とある時」の B にも従います。
 
 #### コメントを書き写せなかった時
@@ -222,7 +222,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 | `tco delete <taskId> --permanent` | ノートごと `.trash/` へ移す。`tco restore` では戻らない |
 | `tco reset <taskId>` | その日の実行の記録を取り消して、未実行に戻す |
 | `tco restore <taskId>` | その日の一時削除を戻す |
-| `tco move <taskId> --date <日付>` | 別の日・別の時間帯（`--slot`）へ動かす |
+| `tco move <taskId> --date <日付>` | 別の日・別の時間帯（`--slot`）へ動かす。計測中の行は別の日へ動かせない（下の「計測中・終えた行の `tco move`」） |
 | `tco edit <taskId> --body-file <path>` | 本文を丸ごと置き換える。ほかのオプションも今の値を上書きし（`--action-url` / `--action-ai` は `task_actions` を丸ごと置換）、`--no-time` `--no-estimate` `--no-project` `--no-goal` `--no-parent` `--no-action` は消し、`--no-ai` は AI の設定を外す。ルーチンでは全部の日が変わる（下） |
 | `tco routinize <taskId>` | ルーチンの設定を書き換える |
 | `tco remind <taskId> --clear` | リマインダーを外す。ルーチンでは全部の日が変わる（下） |
@@ -237,6 +237,12 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" tco --vault "$tmp/vault" add "試�
 表に無いコマンドでも、今ある値を消す・置き換える時は同じに扱います。
 
 打つ前に、同じコマンドに `--dry-run --json` を付けて打ち、`plannedWrites` を本人に見せます。OK をもらってから、`--dry-run` を外して打ちます。
+
+計測中・終えた行の `tco move`（計測中の行は、計測の `date` が今日の時だけ。今日でない時は、上の「`running`」の決まりどおり、`tco move` を打たずに本人に Obsidian でやってもらいます）：
+
+- 計測中の行への `tco move --date` は、何も書かずに `conflict` で止まります（`tco delete` と同じ）。記録を残して止めるか（`tco stop`）、計測を取り消すか（`tco reset`。計測の時間は残りません）を本人に聞き、選んだ方を `error` に出るとおりに打ちます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打ちます。`running` で指していた時は、もう `running` では指せないので、`error` に出た `taskId` に替えます。
+- 計測中の行への `tco move --slot` は、計測を続けたまま時間帯だけを動かします。止めずに打てます。`error` が別の日の計測を案内して止まった時は、案内の `--from` を付けて打ち直さず、本人に Obsidian でやってもらいます。
+- 終えた行への `tco move --slot` は `conflict` で止まります。終えた行は動かせないので、打ち直さずに本人に伝えます。
 
 `tco edit`・`tco remind`（`--time` も）・`tco ai schedule` は、何を直す時も、先にそのタスクの `isRoutine`（`tco list`・`tco show` に出ます）を見ます。`true`（ルーチン）なら打たずに、その日だけでなく全部の日の名前・時刻・見積もり・リマインダーなどが変わると本人に伝え、本人がそれでよいとはっきり言った時だけ、`--dry-run` から進めます（`--dry-run` の答えの `warning` に、全部の日の時刻が変わると出るのは、`tco ai schedule` だけです）。OK の後、本番の直前にも `tco show <taskId> --json` で見直し、ルーチンに変わっていれば打たずに本人に見せます。
 

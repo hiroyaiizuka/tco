@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { DayState } from '../types/index.js';
+import type { DayState, RunningTaskRecord } from '../types/index.js';
 import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -79,17 +79,20 @@ export class TaskMutationService {
     return found;
   }
 
-  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask; a one-off task has one row, which would leave a timer of any day but `toDate`. `setSlot`, of the timers on `toDate`, returns what puts them back. */
   async moveToDate(
     taskId: string,
     fromDate: string,
     toDate: string,
     chosen?: FoundTask,
-    runs?: RunServices,
+    runs?: RunServices & RowServices,
+    timersOfAnyDay = false,
+    setSlot?: () => Promise<() => Promise<unknown>>,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
+    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true), false, runs), runs);
     if (fromDate === toDate) return;
 
     const { filePath, frontmatter, read } = task;
@@ -103,6 +106,7 @@ export class TaskMutationService {
     // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
     const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
     const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
+    let putSlotBack: (() => Promise<unknown>) | undefined;
     const saves: DaySave[] = [];
     const updateDay = async (
       dateKey: string,
@@ -235,10 +239,12 @@ export class TaskMutationService {
         });
       }
 
+      putSlotBack = await setSlot?.();
       // Write the note after DayState updates to avoid partial move on DayState failure.
       await this.vault.writeFileIfUnchanged(filePath, movedText, read);
     } catch (error) {
       const { code, message, details } = classifyError(error);
+      const slotLeft = await putSlotBack?.().then(() => [], (undoError: unknown) => [`tco could not put the time slot of the timer back. ${classifyError(undoError).message}`]) ?? [];
       // The day it left first: what the move carried goes from the other day only once this one has it back.
       for (const days of [[fromDate, toDate], [toDate]]) {
         try {
@@ -247,9 +253,10 @@ export class TaskMutationService {
           }
         } catch (undoError) {
           throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
-            `tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message})`, { details });
+            `${[`tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message}`, ...slotLeft].join('; ')})`, { details });
         }
       }
+      if (slotLeft.length > 0) throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ${slotLeft.join('; ')})`, { details });
       if (code !== 'conflict') throw error;
       throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
@@ -260,6 +267,16 @@ export class TaskMutationService {
     const timers = await runningTaskService.listForDate(dateKey);
     const ran = [...timers, ...await executionLogService.loadExecutionsForDate(dateKey, { strict: true })];
     return new Set(ran.flatMap(({ instanceId }) => text(instanceId) ?? []));
+  }
+
+  /** The day whose row a move to a slot is of, and the timers the task's own row runs by there. For `running` of any day (`runningDate`, its first timer's), the day of the task's own timer, today's first. Refused for a done row, whose slot is in the log, and without a row while it runs on another day, unless one comes along to `toDate`. */
+  async timersOfSlot(task: FoundTask, fromDate: string, toDate: string | undefined, runningDate: string | undefined, services: RowServices): Promise<{ dateKey: string; timers: RunningTaskRecord[] }> {
+    const dateKey = toDate ?? (runningDate ? (await this.timerOf(task, date => date === fromDate, false, services) ?? await this.timerOf(task, () => true, false, services))?.date ?? runningDate : fromDate);
+    const rows = (await services.taskLoaderService.loadDay(dateKey, undefined, { strictLog: true })).instances.filter(row => row.task.taskId === task.taskId && row.isDuplicate !== true);
+    if (rows.length > 0 && rows.every(row => row.state === 'done')) throw new TcoError('conflict', `Task ${task.taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
+    const timer = rows.length > 0 || toDate ? undefined : await this.timerOf(task, date => date !== dateKey, false, services);
+    if (timer?.taskId === task.taskId) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
+    return { dateKey, timers: rows.flatMap(row => row.timers ?? []) };
   }
 
   /** Move task to a different slot */
@@ -325,19 +342,22 @@ export class TaskMutationService {
   }
 
   /**
-   * Refuse to delete a row that is running, which would leave its timer. A temporary deletion leaves the task's duplicates
+   * The timer that refuses to delete or move a row, on a day `isOn` takes. A temporary deletion leaves the task's duplicates
    * and its other days as they are, running or not, unless the timer was what named the task; a permanent one takes the note of them all.
    */
-  private async refuseRunning({ taskId, filePath }: FoundTask, dateKey: string, permanent: boolean, ofAnyDay: boolean, services: RowServices): Promise<void> {
-    const records = await (permanent || ofAnyDay ? services.runningTaskService.listAll() : services.runningTaskService.listForDate(dateKey));
+  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
+    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date));
     const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
-    const timer = records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
+    return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
+  }
+
+  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, timer: RunningTaskRecord | undefined, services: RowServices): Promise<void> {
     if (!timer) return;
 
     const { date, instanceId } = timer;
     // tco stop goes by the timer's own taskId.
     const timerTaskId = timer.taskId || taskId;
-    const refused = `Task ${taskId} is running on ${date}, and deleting it would leave the timer, so tco deleted nothing.` +
+    const refused = `Task ${taskId} is running on ${date}, and ${verb.slice(0, -1)}ing it would leave the timer, so tco ${verb}d nothing.` +
       (timerTaskId === taskId ? '' : ` The timer of its note, ${filePath}, has another taskId, ${timerTaskId}.`);
     if (!isValidTaskId(timerTaskId)) throw new TcoError('conflict', `${refused} tco does not take that one: stop it in Obsidian first.`);
     const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
@@ -346,7 +366,7 @@ export class TaskMutationService {
     const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
       timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
     throw new TcoError('conflict', `${refused} First run "tco stop ${row}" to keep the run in the log` +
-      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then delete it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
+      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then ${verb} it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
   }
 
   /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. `timersOfAnyDay` for `running`. */
@@ -364,7 +384,7 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    await this.refuseRunning(task, dateKey, permanent, timersOfAnyDay, services);
+    await this.refuseRunning('delete', task, await this.timerOf(task, date => permanent || timersOfAnyDay || date === dateKey, permanent, services), services);
     // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);

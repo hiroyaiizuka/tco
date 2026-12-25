@@ -12,10 +12,13 @@ type Registered = Record<string, { duplicatedInstances?: Array<{ originalTaskId?
 
 /**
  * tco move as it was before LEV-721: it registered a duplicate that ran on the day moved to too, while its timer and its
- * run kept their day. A vault such a tco wrote is still so.
+ * run kept their day. It moved a running task too (LEV-750), so the timers are out of its sight. A vault such a tco wrote is still so.
  */
 async function moveWithAll(box: ExecutionSandbox, taskId: string, from: string, to: string, now: Date): Promise<CommandRun> {
+  const timers = await box.readText(RUNNING);
+  await box.writeJson(RUNNING, []);
   const moved = await box.move(taskId, from, to, now);
+  await box.write(RUNNING, timers);
   const pathOf = (date: string): string => `${LOG}/${date.slice(0, 7)}-state.json`;
   const daysOf = async (date: string): Promise<{ days: Registered }> => box.readJson<{ days: Registered }>(pathOf(date));
   const source = await daysOf(from);

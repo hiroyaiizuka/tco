@@ -165,8 +165,8 @@ export class ExecutionSandbox {
     return this.capture(services => showCommand(services, taskId, { json: true, date }, now));
   }
 
-  move(taskId: string, from: string, date: string, now: Date): Promise<CommandRun> {
-    return this.capture(services => moveCommand(services, taskId, { json: true, from, date }, now));
+  move(taskId: string, from: string | undefined, date: string | undefined, now: Date, slot?: string): Promise<CommandRun> {
+    return this.capture(services => moveCommand(services, taskId, { json: true, from, date, slot }, now));
   }
 
   today(now: Date): Promise<CommandRun> {

@@ -26,7 +26,7 @@ export async function moveCommand(
     }
 
     const fromDate = resolveDate(options.from, now);
-    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, chosen, runningDate } = await resolveTaskSelector(services, taskId, {
       dateKey: fromDate,
       explicitDate: options.from !== undefined,
       scope: 'task',
@@ -34,23 +34,28 @@ export async function moveCommand(
       now,
     });
 
+    const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
+    const toDate = resolveDate(options.date || options.from, now);
 
     if (options.slot) {
       const settings = services.settingsService.getSettings();
       new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
+    const note = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
+    if (!note) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
+    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, timersOfAnyDay ? runningDate : undefined, services) : { dateKey: toDate, timers: [] };
+    const setSlot = timers.length > 0 ? () => services.runningTaskService.replace(timers, timers.map(timer => ({ ...timer, slotKey: options.slot }))) : undefined;
 
     if (options.date) {
-      const toDate = resolveDate(options.date, now);
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note, services, timersOfAnyDay, setSlot);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }
 
     if (options.slot) {
-      const dateKey = options.date ? resolveDate(options.date, now) : fromDate;
+      if (toDate === fromDate) await setSlot?.();
       await services.taskMutationService.moveToSlot(resolvedTaskId, dateKey, options.slot);
       result.movedSlot = { date: dateKey, slot: options.slot };
       messages.push(`Moved task ${resolvedTaskId} to slot "${options.slot}" on ${dateKey}`);

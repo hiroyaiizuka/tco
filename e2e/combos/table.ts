@@ -31,9 +31,6 @@ const RUN_OF_YESTERDAY = COMMANDS['stop yesterday'].may!;
 /** A run stays under the name it had, and the note is to do again (LEV-517). */
 const RUN_BY_ITS_OLD_NAME: Pattern[] = ['~row today own title', '+row today own #2'];
 
-/** LEV-750: moving a running task to another day should refuse, as deleting it does. */
-const MOVES_THE_TIMER = (...breaks: string[]): StillFails => stillFails('LEV-750', no('conflict'), '① the answer is ok', ...breaks);
-
 export const TABLE: Record<StateName, Cells> = {
   'to do': {
     ...READS, ...NOT_RUNNING, 'context': ok(), 'doctor': ok(),
@@ -44,7 +41,8 @@ export const TABLE: Record<StateName, Cells> = {
   'started in Obsidian': {
     ...READS, ...KEEPS_THE_TIMER, 'context': ok(), 'doctor': ok(),
     'start': ok(), 'stop': ok(), 'stop running': ok(), 'comment': ok(), 'review': no('not_found'), 'reset': ok(), 'reset running': ok(), 'duplicate': ok(),
-    'move to tomorrow': MOVES_THE_TIMER(), 'move --slot': stillFails('LEV-751', ok(), '① the row is in another slot'),
+    // A running row is in the slot of its timer (LEV-751).
+    'move to tomorrow': no('conflict'), 'move --slot': ok('~timer own slotKey'),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
   'done in Obsidian': {
@@ -55,7 +53,7 @@ export const TABLE: Record<StateName, Cells> = {
   'started by tco': {
     ...READS, ...KEEPS_THE_TIMER,
     'start': ok(), 'stop': ok(), 'stop yesterday': no('conflict'), 'stop running': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(),
-    'move to tomorrow': MOVES_THE_TIMER(), 'edit --title': ok(), 'routinize': ok(),
+    'move to tomorrow': no('conflict'), 'edit --title': ok(), 'routinize': ok(),
   },
   'running beside another task': {
     ...READS,
@@ -65,7 +63,7 @@ export const TABLE: Record<StateName, Cells> = {
   'done by tco': {
     ...READS, ...NOT_RUNNING, 'context': ok(), 'doctor': ok(),
     'start': no('conflict'), 'review': ok(), 'reset': ok(), 'duplicate': ok(),
-    'move to tomorrow': ok(), 'move --slot': stillFails('LEV-751', no('conflict'), '① the answer is ok', '① the row is in another slot'), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
+    'move to tomorrow': ok(), 'move --slot': no('conflict'), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
   'moved to tomorrow': {
@@ -126,17 +124,17 @@ export const TABLE: Record<StateName, Cells> = {
   'running since yesterday': {
     ...READS, ...NOT_TODAY, ...KEEPS_THE_TIMER, 'delete': ok(), 'delete yesterday': no('conflict'),
     'start': ok(), 'start yesterday': ok(), 'stop yesterday': ok(), 'stop running': ok(...RUN_OF_YESTERDAY),
-    'comment yesterday': ok(), 'reset yesterday': ok(), 'reset running': ok('~row yesterday own state', '~row yesterday own startTime', '~row yesterday own slotKey'), 'move yesterday to today': MOVES_THE_TIMER(), 'edit --title': ok(),
+    'comment yesterday': ok(), 'reset yesterday': ok(), 'reset running': ok('~row yesterday own state', '~row yesterday own startTime', '~row yesterday own slotKey'), 'move yesterday to today': no('conflict'), 'edit --title': ok(),
   },
   'running since last month': {
     ...READS, ...NOT_TODAY, 'delete yesterday': no('conflict'),
     'stop yesterday': ok(), 'stop running': ok(...RUN_OF_YESTERDAY), 'comment yesterday': ok(), 'reset yesterday': ok(),
-    'move yesterday to today': MOVES_THE_TIMER(),
+    'move yesterday to today': no('conflict'),
   },
   'started in Obsidian yesterday': {
     ...READS, ...NOT_TODAY, 'delete yesterday': no('conflict'),
     'stop yesterday': ok(), 'stop running': ok(...RUN_OF_YESTERDAY), 'comment yesterday': ok(), 'reset yesterday': ok(),
-    'move yesterday to today': MOVES_THE_TIMER(),
+    'move yesterday to today': no('conflict'),
   },
   'done in Obsidian from yesterday\'s board, a far month broken': {
     ...READS, ...NOT_RUNNING,
@@ -147,7 +145,7 @@ export const TABLE: Record<StateName, Cells> = {
   'renamed while running': {
     ...READS, ...KEEPS_THE_TIMER,
     'start': ok(), 'stop': ok(...RUN_BY_ITS_OLD_NAME), 'stop running': ok(...RUN_BY_ITS_OLD_NAME), 'comment': ok(), 'reset': ok(), 'duplicate': ok(), 'edit --title': ok(),
-    'move to tomorrow': MOVES_THE_TIMER('① list today has no running row for the timer of own'),
+    'move to tomorrow': no('conflict'),
   },
   'renamed after it was done': {
     ...READS, ...NOT_RUNNING,
@@ -184,16 +182,14 @@ export const TABLE: Record<StateName, Cells> = {
   'a routine started in Obsidian, done yesterday': {
     ...READS, ...KEEPS_THE_TIMER,
     'start': ok(), 'stop': ok(), 'comment': ok(), 'reset': ok(), 'reset yesterday': { ...ok(), again: 'conflict' }, 'duplicate': ok(),
-    'move to tomorrow': MOVES_THE_TIMER('③ mark today hidden own is new',
-      '① list today has no running row for the timer of own', '⑤ the second time, mark today hidden own #2 is new'),
+    'move to tomorrow': no('conflict'),
     'delete yesterday': ok('+mark yesterday hidden own'), 'edit --title': ok(), 'routinize': ok(),
   },
   'a routine running since yesterday': {
     ...READS, ...NOT_TODAY,
     'start': ok(), 'stop yesterday': ok(), 'stop running': ok(...RUN_OF_YESTERDAY), 'comment yesterday': ok(), 'reset yesterday': ok(),
     'delete': ok('+mark today hidden own'), 'delete yesterday': no('conflict'), 'delete running': no('conflict'), 'edit --title': ok(),
-    'move yesterday to today': MOVES_THE_TIMER('③ mark yesterday hidden own is new',
-      '① list yesterday has no running row for the timer of own', '⑤ the second time, mark yesterday hidden own #2 is new'),
+    'move yesterday to today': no('conflict'),
   },
   'a routine hidden in Obsidian': {
     ...READS, ...NOT_THERE,
@@ -209,7 +205,7 @@ export const TABLE: Record<StateName, Cells> = {
   },
   'an AI task whose timer runs': {
     ...READS, ...KEEPS_THE_TIMER,
-    'start': no('ai_task'), 'comment': no('ai_task'), 'stop': ok(), 'reset': ok(), 'move to tomorrow': MOVES_THE_TIMER(), 'ai schedule': no('conflict'), 'ai link': ok(),
+    'start': no('ai_task'), 'comment': no('ai_task'), 'stop': ok(), 'reset': ok(), 'move to tomorrow': no('conflict'), 'ai schedule': no('conflict'), 'ai link': ok(),
   },
   'an AI task done': {
     ...READS, ...NOT_RUNNING,
@@ -230,7 +226,7 @@ export const TABLE: Record<StateName, Cells> = {
 
   'running in a project with a goal': {
     ...READS, 'context': ok(),
-    'stop': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(), 'move to tomorrow': MOVES_THE_TIMER(), 'edit --title': ok(),
+    'stop': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(), 'move to tomorrow': no('conflict'), 'edit --title': ok(),
   },
   'done in a project with a goal': {
     ...READS, 'context': ok(),
