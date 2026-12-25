@@ -45,11 +45,12 @@ export async function moveCommand(
       const settings = services.settingsService.getSettings();
       new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
-    // Before the day is moved, so that a refusal leaves both as they were.
+    // The note to write is chosen before the day is listed; the slot is checked before the day is moved, so that a refusal leaves both.
+    const note = chosen ?? (toDate ? await services.taskMutationService.findTaskByTaskId(resolvedTaskId) : null);
     const timers = options.slot ? await services.taskMutationService.timersOfSlot(resolvedTaskId, dateKey, toDate !== undefined, services) : [];
 
     if (toDate) {
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services, timersOfAnyDay);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note ?? undefined, services, timersOfAnyDay);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }

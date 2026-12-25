@@ -106,8 +106,8 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
           { ...row, date: DAY, taskPath: FIRST, instanceId: 'a' }, { ...row, date: NEXT, taskPath: SECOND, instanceId: 'b' },
         ]));
 
-        expect(await cli(box, 'move', 'running', '--from', NEXT, '--date', '2026-02-28')).toEqual(refused);
-        expect(await cli(box, 'move', 'running', '--from', DAY, '--date', '2026-02-28')).toMatchObject({ body: { success: true } });
+        expect(await cli(box, 'move', 'running', '--from', NEXT, '--slot', 'none')).toEqual(refused);
+        expect(await cli(box, 'move', 'running', '--from', DAY, '--slot', 'none')).toMatchObject({ body: { success: true } });
       });
 
       it('refuses edit before it reads stdin', async () => {
@@ -126,7 +126,8 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
         ['edit', ['edit', 'running', '--title', '新しい名前']],
         ['remind', ['remind', 'running', '--time', '09:15']],
         ['routinize', ['routinize', 'running', '--type', 'daily']],
-        ['move', ['move', 'running', '--from', DAY, '--date', NEXT]],
+        // To the day of the timer, the one day tco moves a running task to.
+        ['move', ['move', 'running', '--date', DAY]],
       ];
 
       it.each(WRITES)('%s writes the note it checked, not one put in front of it after the check', async (_name, args) => {

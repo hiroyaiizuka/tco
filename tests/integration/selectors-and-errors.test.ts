@@ -217,6 +217,10 @@ describe('task selectors (running, title:) and error codes (LEV-475)', () => {
       expect(reminded.exitCode).toBeUndefined();
       expect(reminded.body).toMatchObject({ success: true, taskId: DAILY, reminderTime: '08:50' });
 
+      const moved = await runJson(s => moveCommand(s, 'title:daily-task', { json: true, from: DAY, slot: '12:00-16:00' }, at(DAY, '09:00:00')));
+      expect(moved.exitCode).toBeUndefined();
+      expect(moved.body).toMatchObject({ success: true, taskId: DAILY });
+
       const started = await runJson(s => startCommand(s, 'title:daily-task', { json: true, date: DAY }, at(DAY, '09:00:00')));
       expect(started.exitCode).toBeUndefined();
       expect(started.body).toMatchObject({ success: true, taskId: DAILY });
@@ -232,10 +236,6 @@ describe('task selectors (running, title:) and error codes (LEV-475)', () => {
       const duplicated = await runJson(s => duplicateCommand(s, 'title:daily-task', { json: true, date: DAY }, at(DAY, '09:30:00')));
       expect(duplicated.exitCode).toBeUndefined();
       expect(duplicated.body).toMatchObject({ success: true, taskId: DAILY });
-
-      const moved = await runJson(s => moveCommand(s, 'title:daily-task', { json: true, from: DAY, slot: '12:00-16:00' }, at(DAY, '09:35:00')));
-      expect(moved.exitCode).toBeUndefined();
-      expect(moved.body).toMatchObject({ success: true, taskId: DAILY });
 
       const routinized = await runJson(s => routinizeCommand(s, 'title:daily-task', { json: true, type: 'daily', interval: 1 }, at(DAY, '09:40:00')));
       expect(routinized.exitCode).toBeUndefined();

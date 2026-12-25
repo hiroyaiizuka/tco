@@ -57,9 +57,9 @@ tco move {id} --slot none
   json movedSlot.slot none
   file TaskChute/Log/running-task.json "slotKey": "none"
   file TaskChute/Log/{month}-state.json "{id}": "none"
-tco list {today}
-  json tasks.0.state running
-  json tasks.0.slotKey none
+tco show {id}
+  json instances.0.state running
+  json instances.0.slotKey none
 tco reset {id}
   json was running
   file TaskChute/Log/running-task.json []

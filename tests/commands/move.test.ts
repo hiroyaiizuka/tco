@@ -13,6 +13,7 @@ function createMockServices(): ServiceContainer {
       moveToDate: jest.fn(),
       moveToSlot: jest.fn(),
       timersOfSlot: jest.fn().mockResolvedValue([]),
+      findTaskByTaskId: jest.fn().mockResolvedValue(null),
     },
   } as unknown as ServiceContainer;
 }

@@ -38,6 +38,9 @@ const by = (selector: string, commands: Case[]): Case[] => commands
   .filter(([name, , args]) => args.includes(ID) && !name.startsWith('start'))
   .map(([name, text, args, writes]): Case => [`${name}, by ${selector}`, text, args.map(arg => (arg === ID ? selector : arg)), writes]);
 const TITLED = by('title:下書き', [...COMMANDS, DELETE]);
+/** With a timer of yesterday, the one day tco moves the running task to. */
+const RUNNING = by('running', COMMANDS).map(([name, text, args, writes]): Case =>
+  (args[0] === 'move' ? [name, text, ['move', 'running', '--date', YESTERDAY], writes] : [name, text, args, writes]));
 
 describe('a task note another writer changes while tco is writing it (CLI E2E, LEV-535)', () => {
   let sandbox: Sandbox;
@@ -90,7 +93,7 @@ describe('a task note another writer changes while tco is writing it (CLI E2E, L
     expect(textOf()).toMatch(writes);
   });
 
-  it.each([...COMMANDS, ...by('running', COMMANDS)])('%s leaves the note as the other writer left it right before tco replaces it', (_name, text, args) => {
+  it.each([...COMMANDS, ...RUNNING])('%s leaves the note as the other writer left it right before tco replaces it', (_name, text, args) => {
     if (args.includes('running')) timerOf(NOTE[2]);
     const { status, body } = run(text, args, 'temp');
 
