@@ -50,7 +50,7 @@ export function pressStart(box: Box, taskId: string, path: string, day: string, 
     slotKey: '8:00-12:00',
     originalSlotKey: 'none',
     instanceId,
-    isRoutine: false,
+    isRoutine: /^isRoutine: true$/mu.test(box.read(path)),
     taskId,
   }], null, 2));
   return { taskId, path, day, instanceId };

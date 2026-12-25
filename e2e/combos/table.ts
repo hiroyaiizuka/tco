@@ -55,6 +55,11 @@ export const TABLE: Record<StateName, Cells> = {
     'start': ok(), 'stop': ok(), 'stop yesterday': no('conflict'), 'stop running': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(),
     'move to tomorrow': MOVES_THE_TIMER(), 'edit --title': ok(), 'routinize': ok(),
   },
+  'running beside another task': {
+    ...READS,
+    'stop': ok(), 'stop running': no('ambiguous'), 'comment': ok(), 'reset': ok(), 'reset running': no('ambiguous'),
+    'delete': no('conflict'), 'delete running': no('ambiguous'),
+  },
   'done by tco': {
     ...READS, ...NOT_RUNNING, 'context': ok(), 'doctor': ok(),
     'start': no('conflict'), 'review': ok(), 'reset': ok(), 'duplicate': ok(),
@@ -179,6 +184,13 @@ export const TABLE: Record<StateName, Cells> = {
       '① list today has no running row for the timer of own', '⑤ the second time, mark today hidden own #2 is new'),
     'delete yesterday': ok('mark yesterday hidden own'), 'edit --title': ok(), 'routinize': ok(),
   },
+  'a routine running since yesterday': {
+    ...READS, ...NOT_TODAY,
+    'start': ok(), 'stop yesterday': ok(), 'stop running': ok('row yesterday own', '+run yesterday own'), 'comment yesterday': ok(), 'reset yesterday': ok(),
+    'delete': ok('mark today hidden own'), 'delete yesterday': no('conflict'), 'delete running': no('conflict'), 'edit --title': ok(),
+    'move yesterday to today': MOVES_THE_TIMER('③ mark yesterday hidden own is new',
+      '① list yesterday has no running row for the timer of own', '⑤ the second time, mark yesterday hidden own #2 is new'),
+  },
   'a routine hidden in Obsidian': {
     ...READS, ...NOT_THERE,
     'reset': no('conflict'), 'delete': ok(), 'restore': ok(), 'edit --title': ok(), 'add the same name': ok(),
@@ -259,8 +271,9 @@ export const TABLE: Record<StateName, Cells> = {
   'deleted for good': {
     'list': ok(), 'today': ok(), 'log': ok(), 'show': no('not_found'),
     'start': no('not_found'), 'reset': no('conflict'), 'delete': no('not_found'), 'restore': no('conflict'), 'edit --title': no('not_found'),
+    // It gets another name than the place the board leaves out (#111).
+    'add the same name': ok(),
   },
-  // A task added on the day its namesake was deleted gets a name of its own, and is a task as any other (#111).
   'added again under the name of a deleted task': {
     ...READS,
     'start': ok(), 'reset': ok(), 'duplicate': ok(), 'move to tomorrow': ok(), 'delete': ok(), 'restore': ok(), 'edit --title': ok(), 'add the same name': ok(),

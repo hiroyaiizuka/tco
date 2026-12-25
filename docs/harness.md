@@ -16,13 +16,14 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 | 単体・結合 | `npm test` | CI | jest（ts-jest）。`tests/**/*.test.ts`。services は `tests/fixtures/vault` を読み、書く物は一時フォルダで |
 | build | `npm run build` | CI | esbuild で `dist/tco.js` を作る |
 | CLI E2E | `npm run test:e2e` | CI（e2e ジョブ）、手元 | `dist/tco.js` を子プロセスで動かし、出力・exit code・Vault の変化を見る |
+| 状態 × コマンドの表 | `npm run test:combos` | CI（combos ジョブ、Linux だけ） | タスクの状態とコマンドの組ごとに、答えとファイルが合うか・頼んでいない物が変わらないか（[状態 × コマンドの表](#状態--コマンドの表combos)） |
 | 実機 E2E | `npm run test:plugin-e2e` | CI（plugin-e2e ジョブ）だけ | 本物の Obsidian＋TaskChute プラグインの画面に、tco の start / stop / comment / review / reset / delete / restore が出るか、AI タスクの行が出て start で崩れないか、`add --ai` のノートがプラグインに AI タスクとして読まれるか、`--goal` でつないだタスクがゴールの木に出るか、`goal add` がプラグインのモーダルとバイト一致し `goal edit` の変更がゴールの木と AI タスク依頼文に出るか、`project add` のノートがプラグインのボードが作るノートとバイト単位で同じか、作った AI の部屋をプラグインが読むか、`project edit` の変更（状態・ゴール・指示・部屋作成・旧指示ノート移行）がボード・ゴールの木・編集ダイアログ・依頼文に出るか、`add --source --source-id` のタスクが画面で動き、Obsidian が frontmatter を書き直しても目印が同じ文字列のままか、プラグインが `target_date` を消したタスクが作った日に画面と `tco list` の両方に出て `add` が同じタスクを返すか |
 
 `npm run check` は上から build までを順に回す。`npm run test:e2e` は先に build してから E2E を回す。実機 E2E は `npm run check` に入れず、CI の別ジョブで回す。
 
 ## 3 つの OS（CI）
 
-- CI の `check` と `e2e` は `ubuntu-latest`・`windows-latest`・`macos-latest` で回る（`fail-fast: false`。1 つの OS が落ちても、ほかの OS の結果が出る）。`plugin-e2e` は Obsidian の AppImage を使うので ubuntu だけ。
+- CI の `check` と `e2e` は `ubuntu-latest`・`windows-latest`・`macos-latest` で回る（`fail-fast: false`。1 つの OS が落ちても、ほかの OS の結果が出る）。`plugin-e2e` は Obsidian の AppImage を使うので、`combos` は OS で変わらない規則を見るので、ubuntu だけ。
 - CI の `install-smoke` は windows-latest で、`npm pack` の tgz を一時フォルダの HOME・npm の prefix と新しい Vault（名前に日本語と空白）に入れ、受講生と同じく Windows PowerShell 5.1・PowerShell 7・Git Bash のそれぞれで `--version`・`init`・`doctor`・`list`・`add`・`start`・`stop`・CRLF のノート・30 件の `list --json` を打つ（`scripts/install-smoke/`。台本 `docs/windows-check.md` の人の要らない所）。PowerShell からは、README が受講生に案内するコマンドプロンプト（`cmd.exe` → `tco.cmd`）でも、日本語の Vault と名前で `init`・`doctor`・`add`・`list` を打つ（日本語は環境変数で渡し、バッチは ASCII のまま）。PowerShell の中だけ実行ポリシーを Restricted にして、`tco.ps1` が止まり `tco.cmd` が通ることも見る。日本語の本文のパイプ・UTF-8 のファイル（パスと、コマンドプロンプトの `type`）・`--source-id` の引用・`-` で始まる文（`tco` は `'--'`、`tco.cmd` は `--` の後ろ）も見る。PowerShell からのパイプは、README の「Windows で PowerShell を使う人へ」の 1 行を打った後だけを判定し、何も打たずに渡した時は記録だけする。README のその 1 行の文面を変えると落ちるので、`smoke.ps1` の `$line` と、`docs/windows-check.md` の手順 5 の同じ 1 行も一緒に変える（台本の方は、違っていても落ちない）。pack のステップは tgz の SHA-256 を出す（まだ npm に出していない版を tgz で実機に渡す時に見比べる）。`smoke.ps1` は BOM 付きの UTF-8（無いと Windows PowerShell 5.1 が日本語を ANSI で読む）。`smoke.sh` は手元の Mac でも回せる（`scripts/install-smoke/smoke.sh <tgz> <版>`。HOME も一時フォルダにし、`os.homedir()` が一時フォルダでなければ入れる前に止まる）。
 - Windows の結果は CI でしか見られない（手元は Mac）。push して `gh run view <id> --log-failed` で読む。macOS の結果は手元の `npm run check`・`npm run test:e2e` で先に分かる。
 - `.gitattributes` の `* text=auto eol=lf` で、Windows の checkout でも見本 Vault・期待値・手引きは LF のまま。CRLF を試すテストは、CRLF を文字列で組む。
@@ -150,6 +151,24 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 見出しの ID の規則は、push 済みの 8 ファイル・105 個の見出しで、GitHub が出した ID（`gh api 'repos/hiroyaiizuka/tco/contents/<path>?ref=<branch>' -H 'Accept: application/vnd.github.html'` の `id="user-content-…"`）と一致することを確かめた（2026-12-09）。`①`・`²`・`Ⓐ` のような文字は、GitHub に合わせて作られた github-slugger 2.0.0 と照らした。`docs/commands*.md` の見出しを変えると、README の早見表のリンクが切れてこのテストが落ちる。
 - README のリンクは `main` の docs を指す。npm のページの README は公開した時のままなので、公開の後に docs の見出しを変えると、npm のページの早見表のリンクは見出しでなく文書の先頭に開く（ファイルの名前を変えなければ、文書は開く）。次の公開で揃う。
 
+## 状態 × コマンドの表（combos）
+
+タスクの状態ごとに、意味のあるコマンドを 1 つずつ打ち、どの組も同じ決まりで見る（LEV-748、`e2e/combos/`）。1 組で tco を何度も起動するので、CI の `combos` ジョブ（Linux だけ）で回し、`npm run test:e2e` では回さない（ファイルの名前が `*.spec.ts`）。
+
+- 流し方：`npm run test:combos`（build から）。同時に動かす tco の数は `TCO_COMBOS_JOBS`（既定は CPU の数）。1 組だけ見る時は、build の後に `npx jest -c jest.e2e.config.ts --testMatch '**/e2e/combos/*.spec.ts' -t '^only the duplicate done start$'`。
+- 決まり（`judge.ts`）。落ちた時は、反した番号と中身が出る。
+  1. ① 成功と返ったら、`list`・`show`・`log` と Vault のファイルが答えと合う。`list` に出る行は、画面でも隠れていない（`board.ts`）。
+  2. ② 計測・終えた記録・時刻・コメントが、頼んでいないのに消えない・変わらない。
+  3. ③ ほかのタスク・日・行と、プラグインだけが使う項目が変わらない。
+  4. ④ 失敗したら何も書いていない。書いたなら、エラーの文に出る。
+  5. ⑤ もう一度打っても、二重にも消えもしない。
+  6. ⑥ 読むだけのコマンドと `--dry-run` は書かず、`--dry-run` は本番と同じ答えになる。
+- 組の足し方：`table.ts` の状態の所に、コマンドと期待を 1 つ書く。`ok()` は成功、`no('conflict')` は断って何も書かない。そのコマンドがいつも変える物は `commands.ts` にあり、その状態でだけ変わる物を `ok('mark today hidden own')` のように足す（`+` は増える、`-` は消える、`~` は変わる、だけを許す）。期待は `docs/commands.md` とプラグインの動きから書き、今の出力を写さない。
+- 状態の足し方：`oneOffStates.ts` か `otherStates.ts` に、作り方と、一覧に出るはずの行を書く。Obsidian が残す記録は `obsidian.ts` の関数で作る（形の取り元のクラス名を注釈に書く）。
+- 今ある不具合に当たる組は、`stillFails('LEV-…', 直った後の期待, 出る文…)` で入れる。出る文が 1 つでも違うと落ち、直った時も、印を外すまで落ちる。直す PR で `ok()` か `no(…)` に書き換える。
+- 時計は決まった日時に差し替えて動かす（`box.ts` の `CLOCK`）。いつ流しても同じ日になり、0 時をまたいでも落ちない。
+- `combos` ジョブは、始めから終わりまで 3 分以内に保つ。
+
 ## 実機 E2E（plugin-e2e）
 
 tco は、プラグインが読み戻すファイルに書き、月の `-state.json` を突いて（poke）開いているビューに読み直させる作り。ファイルの形だけでは「画面に出る」ことまでは分からないので、本物の Obsidian で確かめる。
@@ -224,7 +243,7 @@ HOME="$tmp/home" TCO_VAULT_PATH="$tmp/vault" node dist/tco.js list 2026-02-26 --
 
 npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エージェントは `npm publish` を打たない（`--dry-run` も）。取り消せないのは 7 の `npm publish` だけ（同じ版は二度と出せない）なので、ほかを全部済ませてから最後に打つ。
 
-1. main が最新で、CI の 9 ジョブ（`verify`・`check`×3・`e2e`×3・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 9 ジョブを全部回す）。手元が main で、同じコミットにいる事を `git status -sb` の 1 行目で見る（`## main...origin/main` だけなら同じ。`[behind N]` だけが付けば `git pull --ff-only` で揃え、新しい先端の CI から見直す。`ahead` が付けば止まり、余分なコミットを `git log origin/main..HEAD` で見る。別のブランチや detached なら、main に切り替えて見直す）。
+1. main が最新で、CI の 11 ジョブ（`verify`・`check`×3・`e2e`×3・`keep-day`・`combos`・`install-smoke (windows-latest)`・`plugin-e2e`）が緑であることを確かめる（`git fetch origin` の後に `gh run list --workflow check.yml --branch main --commit "$(git rev-parse origin/main)" --json headSha,status,conclusion`。`completed` と `success` が出れば緑。`[]` はまだ走っていない。`--workflow` が無いと、別の短い workflow の成功を緑と読み違える。`.github/workflows/check.yml` は main への push でも 11 ジョブを全部回す）。手元が main で、同じコミットにいる事を `git status -sb` の 1 行目で見る（`## main...origin/main` だけなら同じ。`[behind N]` だけが付けば `git pull --ff-only` で揃え、新しい先端の CI から見直す。`ahead` が付けば止まり、余分なコミットを `git log origin/main..HEAD` で見る。別のブランチや detached なら、main に切り替えて見直す）。
 2. 1 で緑を見たコミットが手元の HEAD のままの時に（`npm version` は HEAD の上に版のコミットを作る）、版を上げる：`npm version patch`（機能を足した版は `minor`）。作業ツリーがきれいでないと止まる。`package.json` と `package-lock.json` の版を上げ、`"version"` スクリプト（`scripts/sync-skill-version.mjs`）が `skills/SKILL.md` と `README.md` の `<!-- tco-skill <版> -->` を新しい版へ同期して `git add` した上でコミットし、タグ（`0.1.1` の形。`.npmrc` の `tag-version-prefix=""` で `v` なし）を打つ。`tco --version`・`tco doctor`・同梱手引きの版の目印はビルドが `package.json` の版を埋め、`skills/SKILL.md` と `README.md` の同期漏れは `tests/services/skillGuides.test.ts` が検知する（テストが版を決め打ちすると `tests/utils/version.test.ts` が落ちる）。
 3. `npm ci` で `node_modules` を `package-lock.json` に揃えてから、`npm run check`（`npm publish` の `prepublishOnly` でも走るが、先に手で見る）。束ねる依存（commander・gray-matter・js-yaml とその下）の版が `package-lock.json` と違うと、ビルドが `run npm ci` で止まる（CI が試していない版を `dist/tco.js` に入れて配らないため）。落ちたら、2 のコミットとタグを手元で戻し（`git tag -d <版>` → `git reset --hard HEAD~1`）、直す PR を通してから 1 に戻る。
 4. `npm pack --dry-run` で中身を確かめる。`dist/tco.js`・`README.md`・`LICENSE`・`package.json` の 4 つだけ。
@@ -238,7 +257,7 @@ npm の `@hiroyaiizuka/tco` を出す手順。打つのはオーナー。エー�
    ```
 
 6. `git push --atomic origin main --follow-tags`。main が先に進んでいて拒まれたら、3 と同じに版のコミットとタグを戻して 1 に戻る（npm にはまだ何も出ていない）。`--atomic` が無いと、main が拒まれてもタグだけが GitHub に残る（2026-12-09 に手元の bare リポジトリで確かめた）。
-7. 6 で push した版のコミットで、CI の 9 ジョブが緑になるのを待つ（1 と同じコマンドの `--commit` を、その版のコミットの `"$(git rev-parse HEAD)"` にして見る。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
+7. 6 で push した版のコミットで、CI の 11 ジョブが緑になるのを待つ（1 と同じコマンドの `--commit` を、その版のコミットの `"$(git rev-parse HEAD)"` にして見る。`prepublishOnly` が回すのは `npm run check` だけで、tgz の中身を見る `npm run test:e2e`・`install-smoke` と `plugin-e2e` は回らない）。赤なら `npm publish` を打たない。直す PR を通してから、次の版（`npm version patch`）で 1 からやり直す（GitHub に残った版のタグは、npm に出なかった版の印としてそのままでよい）。緑なら `npm login`（`hiroyaiizuka` のアカウント。2FA）→ `npm publish`。`publishConfig.access: public` が効くので `--access public` は要らない。`prepublishOnly` が `npm run check`（build まで）を回してから包む。
 8. 本番の実行ファイル（`~/tco`。iCloud の同期の外に置いた git の clone で、開発用の `~/orca/tco` とは別）を本人が更新する。Evergreens の bot が `tco` を打たない時に打つ（入れ替えの一瞬、書きかけの `dist/tco.js` を読む事がある）。流している間は `~/tco` を触らない。エージェントは次のスクリプトを `~/tco` の外のファイルに置き、オーナーには `zsh <ファイル>` の 1 行だけを渡す（長い 1 行は、貼り付けで崩れたり読めなかったりする）。変えるのは `SHA` と `check` の中だけ。
 
    ```zsh

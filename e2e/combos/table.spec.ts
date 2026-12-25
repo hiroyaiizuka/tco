@@ -2,7 +2,8 @@ import { assertBuilt } from '../tco';
 import { Box, Workshop } from './box';
 import { COMMANDS, type CommandName } from './commands';
 import { judge, verdict, type Built } from './judge';
-import { bystander, daysOf, STATES, type State, type StateName } from './states';
+import { bystander, daysOf, type State } from './making';
+import { STATES, type StateName } from './states';
 import { TABLE } from './table';
 import { worldOf } from './world';
 
@@ -39,9 +40,9 @@ const stateOf = once(async (name: StateName): Promise<Built> => {
 });
 
 describe.each(Object.keys(TABLE) as StateName[])('%s', name => {
-  it.concurrent.each(Object.keys(TABLE[name]!) as CommandName[])('%s', async command => {
+  it.concurrent.each(Object.keys(TABLE[name]) as CommandName[])('%s', async command => {
     const built = await stateOf(name);
-    const cell = TABLE[name]![command]!;
+    const cell = TABLE[name][command]!;
     const judged = await judge(built, COMMANDS[command], 'issue' in cell ? cell.expected : cell);
     const wrong = verdict(cell, judged);
     if (wrong !== null) throw new Error(wrong);

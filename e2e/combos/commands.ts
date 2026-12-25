@@ -2,6 +2,9 @@ import { LOG, type Json } from './box';
 import type { Built, Claims, Command } from './judge';
 import { DAY_NAMES, type Row, type Run, type World } from './world';
 
+/** The name every state gives its task. */
+export const NAME = '朝の作業';
+
 type Day = (typeof DAY_NAMES)[number];
 
 /** The row a command is about: the task's own, or the duplicate the state calls `copy`. */
@@ -217,7 +220,7 @@ export const COMMANDS = {
     ],
   },
   'add the same name': {
-    args: built => ['add', built.world.shown?.name as string],
+    args: ({ world }) => ['add', String(world.shown?.name ?? NAME)],
     may: ['+row today new task', '+note new task', '~order today'],
     adds: true,
     claims: ({ taskId }, after) => [unless(after.rows.today.filter(row => row.taskId === taskId && row.state === 'idle').length === 1, 'the new task is not on the list once')],
