@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { DayState, RunningTaskRecord } from '../types/index.js';
+import type { DayState, RunningTaskRecord, TaskLogEntry } from '../types/index.js';
 import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -28,8 +28,17 @@ type RowServices = Pick<TaskSelectorServices, 'taskLoaderService' | 'runningTask
 /** What tells whether a row ran that day: its run in the log, or its timer. */
 type RunServices = { executionLogService: RunLog; runningTaskService: Pick<RunningTaskService, 'listForDate'> };
 
-/** What to do first about a timer a command is refused for, and `then`. tco stop goes by the timer's own taskId, `timerTaskId`; `canReset` offers tco reset too. */
-export function stopFirst({ date, instanceId }: RunningTaskRecord, timerTaskId: string, then: string, canReset = false): string {
+/**
+ * What to do first about a timer a command is refused for, and `then`. tco stop goes by the timer's own taskId, `timerTaskId`; `canReset`
+ * offers tco reset too. Neither is offered while a run `ofDay`, logged or timed, is another task's and has the timer's instanceId: a stop,
+ * in tco or in Obsidian, logs by that id alone, over the run that has it. A run without a taskId counts as the same task's.
+ */
+export function stopFirst({ date, instanceId }: RunningTaskRecord, timerTaskId: string, then: string, ofDay: Array<Pick<TaskLogEntry, 'instanceId' | 'taskId'>>, canReset = false): string {
+  const id = text(instanceId);
+  if (id && ofDay.some(run => text(run.instanceId) === id && (text(run.taskId) ?? timerTaskId) !== timerTaskId)) {
+    return `A run of another task on ${date} has the same instanceId, so stopping either would write over the record of the other. ` +
+      `First note the times and the comments of both, from "tco log ${date}" and "tco today", then put them right in Obsidian. instanceId: ${id}`;
+  }
   if (!isValidTaskId(timerTaskId)) return 'tco does not take that one: stop it in Obsidian first.';
   const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
   return `First run "tco stop ${row}" to keep the run in the log${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then ${then}.` +
@@ -330,14 +339,12 @@ export class TaskMutationService {
     const timerTaskId = timer.taskId || taskId;
     const refused = `Task ${taskId} is running on ${date}, and ${verb.slice(0, -1)}ing it would leave the timer, so tco ${verb}d nothing.` +
       (timerTaskId === taskId ? '' : ` The timer of its note, ${filePath}, has another taskId, ${timerTaskId}.`);
-    let canReset = false;
-    if (isValidTaskId(timerTaskId)) {
-      // tco reset goes by the rows on the list, and takes a done run too: the task's without an instanceId, else the one a stop logged before it failed to drop the timer.
-      const { instances, executions } = await services.taskLoaderService.loadDay(date);
-      canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
-        timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
-    }
-    throw new TcoError('conflict', `${refused} ${stopFirst(timer, timerTaskId, `${verb} it again`, canReset)}`);
+    // tco reset goes by the rows on the list, and takes a done run too: the task's without an instanceId, else the one a stop logged before it failed to drop the timer.
+    const { instances, executions } = await services.taskLoaderService.loadDay(date);
+    const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
+      timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
+    const ofDay = [...executions, ...await services.runningTaskService.listForDate(date)];
+    throw new TcoError('conflict', `${refused} ${stopFirst(timer, timerTaskId, `${verb} it again`, ofDay, canReset)}`);
   }
 
   /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. `timersOfAnyDay` for `running`. */

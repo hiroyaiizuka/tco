@@ -14,9 +14,10 @@ export function generateInstanceId(taskId: string, dateKey: string): string {
 /**
  * Whether the form of an instanceId alone tells that it is the task's own row's, no duplicate's: tco's `<taskId>::<date>` or
  * Obsidian's `…_<date>_base`, whatever the date, for a run moved while it ran, or started from the board of another day, keeps its id.
+ * From 3.1.9 the plugin adds a `2` to it as often as another run has the id (RunningTasksService.giveFreeIds): `_base2`, `_base22`.
  */
 export function isOwnRowId(instanceId: string, taskId: string): boolean {
-  return /_\d{4}-\d{2}-\d{2}_base$/u.test(instanceId) ||
+  return /_\d{4}-\d{2}-\d{2}_base2*$/u.test(instanceId) ||
     (/\d{4}-\d{2}-\d{2}$/u.test(instanceId) && instanceId === generateInstanceId(taskId, instanceId.slice(-10)));
 }
 
