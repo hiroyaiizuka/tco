@@ -50,7 +50,7 @@ export function isInstanceVisible(instanceId: string, path: string, taskId: stri
 
 /**
  * One done row per visible execution, under the task it is of (runsOfTasks.ts). A note with one is listed only through
- * those rows (no idle row), which is what `processedPaths` returns. `undecided` holds the runs whose task the
+ * those rows (no idle row), unless its runs are all of the day's duplicates: `processedPaths`. `undecided` holds the runs whose task the
  * log does not tell: a command that writes by the rows asks refuseUndecidedRun first. `othersRanAt` are the notes
  * the plugin shows a run of another task under (isRunPlace).
  */
@@ -65,8 +65,16 @@ export function buildDoneInstances(
   const processedPaths = new Set<string>();
   const undecided: UndecidedRun[] = [];
   const othersRanAt = new Set<string>();
+  const runs = tasksOfRuns(executions, tasks);
+  // The note's own row may be saved among its duplicates, under the id tco or the plugin gives it.
+  const ownIdEnds = [generateInstanceId('', dateKey), DayStateService.pluginRowId('', dateKey)];
+  const duplicateIds = new Set(dayState.duplicatedInstances.flatMap(entry => text(entry.instanceId) ?? [])
+    .filter(id => !ownIdEnds.some(end => id.endsWith(end))));
+  // By the taskId too: a run of its own is left without the note when that is renamed since.
+  const ownRanAt = new Set(runs.filter(({ entry }) => !duplicateIds.has(text(entry.instanceId) ?? ''))
+    .flatMap(({ entry, note }) => tasks.filter(task => task === note || (!!task.taskId && task.taskId === text(entry.taskId)))));
 
-  for (const { entry, task, note, mayBeOf } of tasksOfRuns(executions, tasks)) {
+  for (const { entry, task, note, mayBeOf } of runs) {
     const instanceId = text(entry.instanceId) ?? generateInstanceId(task.taskId || task.filePath, dateKey);
     const isVisibleFor = (one: TaskData): boolean => isInstanceVisible(instanceId, one.filePath, one.taskId, dayState);
     // The note it is shown under may be off the day, and the run of one that is not.
@@ -91,7 +99,7 @@ export function buildDoneInstances(
       durationSec: resolveDurationSec(entry),
       ...reviewOf(entry),
     });
-    if (note) processedPaths.add(note.filePath);
+    if (note && ownRanAt.has(note)) processedPaths.add(note.filePath);
   }
   return { instances, processedPaths, undecided, othersRanAt };
 }
