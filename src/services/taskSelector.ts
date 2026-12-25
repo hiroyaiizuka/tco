@@ -51,6 +51,8 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
+  /** Every timer `running` named, for a task-level command: all of the one task. */
+  timers?: RunningTaskRecord[];
   /** The task's note as read to choose it by `title:`, or by `running` with `changesTask`: the one a command writes, never looked for again by taskId. */
   chosen?: FoundTask;
 }
@@ -154,7 +156,7 @@ async function resolveRunning(
       const chosen = options.changesTask
         ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.pluginInstead)
         : undefined;
-      return { taskId, runningDate: date, runningInstanceId: instanceId, ...(chosen ? { chosen } : {}) };
+      return { taskId, runningDate: date, runningInstanceId: instanceId, timers: records, ...(chosen ? { chosen } : {}) };
     }
     throw new TcoError(
       'ambiguous',

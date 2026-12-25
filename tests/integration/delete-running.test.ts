@@ -14,6 +14,9 @@ const baseOf = (taskId: string) => `${PATHS[taskId]}_${DAY}_base`;
 const COPY = `${PATHS[ONE_OFF]}_${DAY}_1772064900000_def456`;
 const NOW = at(DAY, '12:00:00');
 
+/** What the refusal says to type once the duplicate is stopped: no day of its own, for the task's row may be on another than the duplicate's. */
+const COPIES_ALONE = /it again with (\S+) in the place of running and --date <date> \(a day its own row is on the list\), which names the task, not a duplicate\./u;
+
 type Json = Record<string, unknown>;
 type Day = { deletedInstances: Json[]; duplicatedInstances: Json[]; [key: string]: unknown };
 
@@ -231,13 +234,13 @@ describe('tco delete of a running row (LEV-736)', () => {
   });
 
   describe('tco delete running, past midnight', () => {
-    const deleteRunning = async (date?: string) => {
-      await deleteCommand(await box.services(), 'running', { json: true, permanent: false, date }, at(NEXT, '00:10:00'));
+    const deleteRunning = async (date?: string, permanent = false) => {
+      await deleteCommand(await box.services(), 'running', { json: true, permanent, date }, at(NEXT, '00:10:00'));
       return JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as Json;
     };
 
-    const addCopy = () => editDay(day => {
-      day.duplicatedInstances.push({ instanceId: COPY, originalPath: PATHS[ONE_OFF], originalTaskId: ONE_OFF, slotKey: '8:00-12:00', createdMillis: 5 });
+    const addCopy = (taskId = ONE_OFF, instanceId = COPY) => editDay(day => {
+      day.duplicatedInstances.push({ instanceId, originalPath: PATHS[taskId], originalTaskId: taskId, slotKey: '8:00-12:00', createdMillis: 5 });
     });
 
     it.each([
@@ -257,20 +260,77 @@ describe('tco delete of a running row (LEV-736)', () => {
       expect(await timersLeft()).toEqual(others.map(left => left.instanceId));
     });
 
-    it('deletes the task while only its duplicate runs, on the day, and leaves that timer', async () => {
-      await addCopy();
-      await writeTimers(timer(ONE_OFF, COPY, { date: NEXT }));
+    describe.each([['a one-off task', ONE_OFF], ['a routine', ROUTINE]])('while only duplicates of %s run (LEV-708)', (_name, taskId) => {
+      const copies = ['1772064900000_def456', '1772064900001_abc123'].map(end => `${PATHS[taskId]}_${DAY}_${end}`);
 
-      expect(await deleteRunning()).toMatchObject({ success: true, taskId: ONE_OFF, date: NEXT });
+      it.each([
+        ['', undefined, false],
+        ['--date', DAY, false],
+        ['--permanent', undefined, true],
+      ])('refuses running %s with nothing written, and deletes the task as the error says', async (_option, date, permanent) => {
+        for (const instanceId of copies) await addCopy(taskId, instanceId);
+        for (const ids of [copies, [...copies].reverse()]) {
+          await writeTimers(...ids.map(id => timer(taskId, id)));
+          const before = await box.files();
 
-      expect(await timersLeft()).toEqual([COPY]);
+          expect(await deleteRunning(date, permanent)).toMatchObject({ success: false, code: 'conflict' });
+
+          expect(await box.files()).toEqual(before);
+        }
+
+        let error = '';
+        while ((await timersLeft()).length > 0) {
+          error = (await deleteRunning(date, permanent)).error as string;
+          expect(error).toContain(`Task ${taskId} is running on ${DAY}`);
+          expect((await follow(error, 'stop')).body.success).toBe(true);
+        }
+        const [, again] = COPIES_ALONE.exec(error) ?? [];
+        expect((await box.delete(again, DAY, permanent)).body).toMatchObject({ success: true, taskId });
+        expect((await rows(taskId)).sort()).toEqual(permanent ? [] : copies.map(id => `done ${id}`).sort());
+      });
+
+      it('names no day, for the task\'s own row may be on another', async () => {
+        await addCopy(taskId, copies[0]);
+        if (taskId === ONE_OFF) await box.write(PATHS[taskId], (await box.readText(PATHS[taskId])).replace(DAY, NEXT));
+        await writeTimers(timer(taskId, copies[0]));
+
+        const error = (await deleteRunning()).error as string;
+        expect((await follow(error, 'stop')).body.success).toBe(true);
+        const [, again] = COPIES_ALONE.exec(error) ?? [];
+
+        const ownRows = async () => (await box.list(NEXT)).filter(row => row.taskId === taskId);
+        expect(await ownRows()).toHaveLength(1);
+        expect((await box.delete(again, NEXT)).body).toMatchObject({ success: true, taskId });
+        expect(await ownRows()).toEqual([]);
+      });
+
+      it('gives the day of the timer when the task\'s own row runs too, whichever is first in the file', async () => {
+        await addCopy(taskId, copies[0]);
+        const both = [timer(taskId, copies[0]), timer(taskId, baseOf(taskId))];
+        for (const timers of [both, [...both].reverse()]) {
+          await writeTimers(...timers);
+          for (const permanent of [false, true]) {
+            expect((await deleteRunning(undefined, permanent)).error).toContain(`delete it again with ${taskId} in the place of running and --date ${DAY}, which names the task, not a duplicate.`);
+          }
+        }
+      });
+
+      it('deletes the task\'s own row for its taskId, and leaves the duplicate\'s timer', async () => {
+        await addCopy(taskId, copies[0]);
+        await writeTimers(timer(taskId, copies[0]));
+
+        expect((await box.delete(taskId, DAY)).body).toMatchObject({ success: true, taskId });
+
+        expect(await rows(taskId)).toEqual([`running ${copies[0]}`]);
+        expect(await timersLeft()).toEqual([copies[0]]);
+      });
     });
 
     it('goes by the timers of a day given with --date, and by the day alone for a taskId', async () => {
       await addCopy();
       await writeTimers(timer(ONE_OFF, COPY, { date: NEXT }), timer(ONE_OFF, baseOf(ONE_OFF)));
 
-      expect(await deleteRunning(NEXT)).toMatchObject({ success: true, date: NEXT });
+      expect(await deleteRunning(NEXT)).toMatchObject({ success: false, code: 'conflict', error: expect.stringContaining(`instanceId: ${COPY}`) });
       expect((await box.delete(ONE_OFF, NEXT)).body.success).toBe(true);
     });
   });

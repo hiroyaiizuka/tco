@@ -7,11 +7,22 @@ import { isMissing } from '../utils/unreadable.js';
 export interface TimerNote {
   taskPath: string;
   error?: unknown;
+  isAnothers?: boolean; // another task's note is there now
 }
 
 export interface TimerNoteServices {
   vault: Pick<VaultService, 'isSameFile'>;
   taskMutationService: Pick<TaskMutationService, 'findTasksByTaskId'>;
+}
+
+/** Whether the timer's note is the one at `path`; undefined when it is gone, or the disk cannot compare them. */
+export function isTimedNote(vault: TimerNoteServices['vault'], { taskPath, error, isAnothers }: TimerNote, path: string): boolean | undefined {
+  if (error !== undefined || isAnothers) return undefined;
+  try {
+    return vault.isSameFile(taskPath, path);
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -20,10 +31,10 @@ export interface TimerNoteServices {
  * is gone is not among them, nor is one tco cannot read. A timer whose note is gone, or that the disk cannot compare,
  * tells nothing: the only note is taken for its note, and of several none is. `pluginInstead` is for a command that
  * hands the taskId to the plugin, which takes the first note in an order of its own: several notes are always refused,
- * and it ends the error.
+ * and it ends the error. `taken` is the note of a command that goes by another than the first.
  */
 export async function noteOfTimers(
-  { vault, taskMutationService }: TimerNoteServices, taskId: string, timers: readonly TimerNote[], pluginInstead?: string,
+  { vault, taskMutationService }: TimerNoteServices, taskId: string, timers: readonly TimerNote[], pluginInstead?: string, taken?: string,
 ): Promise<FoundTask | undefined> {
   const doNot = `Do not run the command again with the taskId or title:, which may take another note.${pluginInstead ? ` ${pluginInstead}` : ''}`;
   const unread = timers.find(({ error }) => error !== undefined && !isMissing(error));
@@ -33,24 +44,17 @@ export async function noteOfTimers(
   }
 
   const notes = await taskMutationService.findTasksByTaskId(taskId);
-  if (notes.length === 0) return undefined;
+  if (notes.length === 0 && !timers.some(({ isAnothers }) => isAnothers)) return undefined;
   const [first] = notes;
-  const isFirst = ({ taskPath, error }: TimerNote): boolean | undefined => {
-    if (error !== undefined) return undefined;
-    try {
-      return vault.isSameFile(taskPath, first.filePath);
-    } catch {
-      return undefined;
-    }
-  };
+  const takenPath = taken ?? first.filePath;
   const pluginChooses = pluginInstead !== undefined && notes.length > 1;
-  const refused = timers.find(timer => !(isFirst(timer) ?? notes.length === 1)) ?? (pluginChooses ? timers[0] : undefined);
+  const refused = timers.find(timer => !(isTimedNote(vault, timer, takenPath) ?? (notes.length === 1 && takenPath === first.filePath))) ?? (pluginChooses ? timers[0] : undefined);
   if (refused) {
     const shared = notes.length > 1 ? `${notes.length} notes have the same taskId, ${taskId}: ${notes.map(note => note.filePath).join(', ')}. ` : '';
-    const taken = pluginChooses
+    const instead = pluginChooses
       ? 'Obsidian may find another by the taskId, so tco did nothing'
-      : `tco would take ${first.filePath} by its taskId, so it did nothing`;
-    throw new TcoError('conflict', `${shared}The running timer points at ${refused.taskPath}, but ${taken}. ${doNot}`);
+      : refused.isAnothers ? 'another task\'s note is there now, so tco did nothing' : `tco would take ${takenPath} by its taskId, so it did nothing`;
+    throw new TcoError('conflict', `${shared}The running timer points at ${refused.taskPath}, but ${instead}. ${doNot}`);
   }
   return first;
 }
