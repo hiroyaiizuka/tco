@@ -175,7 +175,7 @@ export const TABLE: Record<StateName, Cells> = {
   'a routine': {
     ...READS, ...NOT_RUNNING,
     'start': ok(), 'start yesterday': ok(), 'reset': ok(), 'duplicate': ok(), 'move --slot': ok(),
-    'move to tomorrow': stillFails('LEV-752', ok('+mark today hidden own', '-row yesterday own'), '⑤ the second time, mark today hidden own #2 is new'),
+    'move to tomorrow': ok('+mark today hidden own', '-row yesterday own'),
     'delete': ok('+mark today hidden own'), 'delete yesterday': ok('+mark yesterday hidden own'), 'delete --permanent': ok('+mark today hidden'),
     'restore': ok(), 'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
@@ -194,13 +194,19 @@ export const TABLE: Record<StateName, Cells> = {
   'a routine hidden in Obsidian': {
     ...READS, ...NOT_THERE,
     'reset': no('conflict'), 'delete': ok(), 'restore': ok(), 'edit --title': ok(), 'add the same name': ok(),
-    'start yesterday': stillFails('LEV-752', ok('~mark today hidden own isOn', '~mark today deleted own isOn'),
-      '① list today has no running row for the timer of own', '① the started row is not there'),
+    'start yesterday': ok('~mark today hidden own isOn', '~mark today deleted own isOn'),
+    'move yesterday to today': ok('+mark yesterday hidden own', '~mark today hidden own isOn', '~mark today deleted own isOn'),
+  },
+  'a routine deleted by tco': {
+    ...READS, ...NOT_THERE,
+    'reset': no('conflict'), 'delete': ok(), 'restore': ok(), 'edit --title': ok(),
+    'start yesterday': ok('~mark today hidden own isOn', '~mark today deleted own isOn', '~mark today deleted own #2 isOn'),
+    'move yesterday to today': ok('+mark yesterday hidden own', '~mark today hidden own isOn', '~mark today deleted own isOn', '~mark today deleted own #2 isOn'),
   },
   'a routine whose duplicate was deleted in Obsidian': {
     ...READS, ...NOT_RUNNING,
     'start': ok(), 'start copy': no('not_found'), 'start yesterday': ok(), 'reset': ok(), 'reset copy': no('conflict'), 'duplicate': ok(), 'move --slot': ok(),
-    'move to tomorrow': stillFails('LEV-752', ok('+mark today hidden own', '-row yesterday own'), '⑤ the second time, mark today hidden own #2 is new'),
+    'move to tomorrow': ok('+mark today hidden own', '-row yesterday own'),
     'delete': ok('+mark today hidden own'), 'delete yesterday': ok('+mark yesterday hidden own'), 'delete --permanent': ok('+mark today hidden'),
     'restore': ok(), 'edit --title': ok(),
   },
