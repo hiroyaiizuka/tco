@@ -89,3 +89,11 @@ export const NOTHING_LEFT: TcorcCase[] = [
   ['a JSON string', '"/v"'],
   ['JSON null', 'null'],
 ];
+
+const FIX = 'Next: fix the cause (a full disk or a missing permission, for example), then ';
+/** Ends the error of a tco init that could not write ~/.tcorc. */
+export const AGAIN = `${FIX}run the command again.`;
+/** Ends that of the first tco stop, review or reset: run again later, it may act on another run. */
+export const LOOK_FIRST = `${FIX}do not repeat the command as it is: see what is recorded now with "tco today" and "tco log <date>", and decide from that.`;
+/** In that error when the file may not be there. */
+export const IF_THERE = 'If it is there, do not remove it: it may hold the deviceId of tco\'s inbox.';

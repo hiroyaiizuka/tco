@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { AGAIN, LOOK_FIRST } from '../tests/brokenTcorc';
 import { Sandbox, type RunResult } from './tco';
 
 /**
@@ -56,7 +57,7 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
     expect([killed.status === 0, killed.stdout]).toEqual([false, '']);
     expect(readFileSync(rc(), 'utf8')).toBe(before);
     // The half it leaves beside it shows that tco was killed while it wrote, not before.
-    const half = readdirSync(box.home).filter(name => name !== '.tcorc').map(name => readFileSync(join(box.home, name), 'utf8'));
+    const half = readdirSync(box.home).filter(name => !['.tcorc', '.tcorc.lock'].includes(name)).map(name => readFileSync(join(box.home, name), 'utf8'));
     expect(half).toEqual([expect.stringMatching(/^\{\n {2}"vaultPath": /)]);
   };
 
@@ -72,13 +73,15 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
 
   it('keeps the vault path when the first tco stop is killed halfway, and the stop can be run again', () => {
     killedHalfway('stop', taskId);
+    expect(readdirSync(box.home)).toContain('.tcorc.lock');
 
     expect(box.json('stop', taskId).body).toMatchObject({ success: true });
     expect(states()).toEqual(['done']);
+    expect(readdirSync(box.home)).not.toContain('.tcorc.lock');
   });
 
-  /** Runs tco on a full disk: it writes nothing, in the vault or the home folder, and says that ~/.tcorc is unchanged and to run it again. */
-  const stoppedByFullDisk = (...args: string[]): void => {
+  /** Runs tco on a full disk: it writes nothing, in the vault or the home folder, and says that ~/.tcorc is unchanged and what to do next. */
+  const stoppedByFullDisk = (next: string, ...args: string[]): void => {
     const files = (): Record<string, string> => Object.fromEntries([box.vault, box.home].flatMap(folder =>
       (readdirSync(folder, { recursive: true }) as string[]).map(name => join(folder, name)).filter(path => statSync(path).isFile())
         .map(path => [path, readFileSync(path, 'latin1')])));
@@ -89,8 +92,7 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
     expect([stopped.status, JSON.parse(stopped.stdout)]).toEqual([1, {
       success: false,
       error: `${rc()} could not be written (ENOSPC: no space left on device, write). ` +
-        'It is unchanged and may hold the deviceId of tco\'s inbox, so do not remove it. ' +
-        'Next: fix the cause (a full disk, for example), then run the command again.',
+        `It is unchanged and may hold the deviceId of tco's inbox, so do not remove it. ${next}`,
       code: 'io_error',
     }]);
     expect(files()).toEqual(before);
@@ -100,15 +102,15 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
     expect(box.json('stop', taskId).status).toBe(0);
     const before = readFileSync(rc(), 'utf8');
 
-    stoppedByFullDisk('init', box.vault);
+    stoppedByFullDisk(AGAIN, 'init', box.vault);
 
     expect(box.json('init', box.vault).body).toMatchObject({ success: true });
     expect(readFileSync(rc(), 'utf8')).toBe(before);
     expect(states()).toEqual(['done']);
   });
 
-  it('can be told the first tco stop again, as the error says: the timer is still running until then', () => {
-    stoppedByFullDisk('stop', taskId, '--comment', '一度だけ');
+  it('can be told the first tco stop again, once a look, as the error says, shows that the timer is still running', () => {
+    stoppedByFullDisk(LOOK_FIRST, 'stop', taskId, '--comment', '一度だけ');
 
     expect(states()).toEqual(['running']);
     expect(box.json('stop', taskId, '--comment', '一度だけ').body).toMatchObject({ success: true, executionComment: '一度だけ' });
