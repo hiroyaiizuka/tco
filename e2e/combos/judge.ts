@@ -79,21 +79,15 @@ function unexpected(found: Change[], patterns: Pattern[], now: number): Change[]
 /** Rule 2 is about what a user did: runs with their times and comments, timers, comments. The rest is rule 3. */
 const isRecord = ({ key, sign }: Change): boolean => sign !== '+' && /^(?:run|timer|comment|line|log) /u.test(key);
 
-/** Where the answer of --dry-run is another than the command's, but for `makes` and the seconds between the two runs. */
+/** Where the answer of --dry-run is another than the command's, but for `makes`. The clock of both stands at the same time. */
 function differences(dry: unknown, real: unknown, makes: string[], at = ''): string[] {
   if (JSON.stringify(dry) === JSON.stringify(real)) return [];
   if (typeof dry === 'object' && typeof real === 'object' && dry !== null && real !== null) {
     const keys = [...new Set([...Object.keys(dry), ...Object.keys(real)])].filter(key => !['dryRun', 'plannedWrites', ...makes].includes(key));
     return keys.flatMap(key => differences((dry as Json)[key], (real as Json)[key], makes, `${at}.${key}`));
   }
-  const [a, b] = [dry, real].map(value => (typeof value === 'number' ? secondsIn(at, value) : clockIn(value)));
-  return a !== null && b !== null && Math.abs(a - b) < 60 ? [] : [`${at.slice(1)} ${JSON.stringify(dry)}, the command ${JSON.stringify(real)}`];
+  return [`${at.slice(1)} ${JSON.stringify(dry)}, the command ${JSON.stringify(real)}`];
 }
-const secondsIn = (at: string, value: number): number | null => /\.at$/u.test(at) ? value / 1000 : /\.actualMinutes$/u.test(at) ? value * 59 : /\.durationSec$/u.test(at) ? value : null;
-const clockIn = (value: unknown): number | null => {
-  const time = String(value).match(/^(?:\d{4}-\d\d-\d\dT)?(\d\d):(\d\d):(\d\d)/u);
-  return time && Number(time[1]) * 3600 + Number(time[2]) * 60 + Number(time[3]);
-};
 
 /** `ok`, or the `code` of the error; an answer that is not JSON, or has no code, is its own kind of failure. */
 function outcome({ status, stdout, stderr }: RunResult): { code: string; answer: Json } {

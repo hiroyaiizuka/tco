@@ -22,12 +22,10 @@ const differs = (what: string, found: Json | undefined, wanted: Json): Array<str
   ? [`${what} is not there`]
   : Object.entries(wanted).map(([key, value]) => unless(isSame(found[key], value), `${what} has ${key} ${JSON.stringify(found[key])}, not ${JSON.stringify(value)}`));
 
-/** When the command starts, by its own clock. A slow machine has it end up to a minute later. */
+/** The time of the command, by its own clock, which stands still (box.ts). */
 const nowOf = ({ box }: Built): number => box.now + STEP;
-const isNow = (ms: number, built: Built): boolean => ms >= nowOf(built) && ms < nowOf(built) + 60_000;
-/** `09:05:00`, as the log has it. */
+/** `09:05:44`, as the log has it. */
 const clockOf = (ms: number): string => Number.isNaN(ms) ? 'no time' : new Date(ms + 9 * 3_600_000).toISOString().slice(11, 19);
-const isClockNow = (time: unknown, built: Built): boolean => isNow(Date.parse(`${built.box.days.today}T${String(time)}+09:00`), built);
 
 const rowsOf = (world: World, day: Day, built: Built, who: Who): Row[] => world.rows[day]
   .filter(row => (who === 'copy' ? row.instanceId === built.cast.copies?.copy : row.taskId === own(built) && row.isDuplicate !== true));
@@ -71,12 +69,26 @@ export const logged: Claims = (answer, _after, built) => {
   ];
 };
 
-/** `tco today` has the rows of today by goal and project, and every timer. */
-export const overview: Claims = ({ date, groups, taskCount, runningTasks }, _after, built) => {
+/**
+ * What `yesterdayUnfinished` has to have (docs/commands.md, tco today): each one-off task whose own row the list of yesterday
+ * has to do, unless the task ran yesterday or today, is timed, or is to do on the list of today.
+ */
+function leftFromYesterday({ world: { rows, runs, timers }, box }: Built): Json[] {
+  const elsewhere = [...runs.yesterday, ...runs.today, ...timers, ...rows.today.filter(({ state }) => state === 'idle')].map(({ taskId }) => taskId);
+  return rows.yesterday.filter(row => row.state === 'idle' && row.isDuplicate !== true && row.isRoutine !== true && !elsewhere.includes(row.taskId))
+    .map(({ taskId, title, filePath }) => ({ taskId, title, filePath, targetDate: box.days.yesterday }));
+}
+
+/** `tco today` has the rows of today by goal and project, every timer, and what is left from yesterday. */
+export const overview: Claims = ({ date, yesterdayDate, groups, taskCount, runningTasks, yesterdayUnfinished }, _after, built) => {
   const rows = (groups as Array<{ projects: Array<{ tasks: Row[] }> }>).flatMap(({ projects }) => projects.flatMap(({ tasks }) => tasks));
   const ids = (list: Json[]): unknown[] => list.map(({ instanceId }) => instanceId).sort();
+  const byTask = (list: Json[]): Json[] => list.sort((a, b) => String(a.taskId).localeCompare(String(b.taskId)));
+  const left = byTask((yesterdayUnfinished as Json[]).map(({ taskId, title, filePath, targetDate }) => ({ taskId, title, filePath, targetDate })));
+  const wanted = byTask(leftFromYesterday(built));
   return [
-    unless(date === built.box.days.today, 'the answer has another date'),
+    unless(date === built.box.days.today && yesterdayDate === built.box.days.yesterday, 'the answer has another date'),
+    unless(isSame(left, wanted), `today has ${JSON.stringify(left)} left from yesterday, not ${JSON.stringify(wanted)}`),
     shows(built, 'today', rows, ' in today'),
     unless(taskCount === built.world.rows.today.length && isSame(ids(rows), ids(built.world.rows.today)), 'today and list differ on the rows'),
     unless(isSame(ids(runningTasks as Json[]), ids(built.world.timers)), 'today does not have the timers'),
@@ -86,13 +98,11 @@ export const overview: Claims = ({ date, groups, taskCount, runningTasks }, _aft
 /** The timer runs from now, or, when one was there, from when it did. */
 export const started = (who: Who): Claims => (answer, after, built) => {
   const was = built.world.facts.get(`timer ${who}`);
-  const timer = after.facts.get(`timer ${who}`);
-  const from = Date.parse(String(timer?.startTime));
+  const startTime = String(was?.startTime ?? new Date(nowOf(built)).toISOString());
   return [
     ...names(answer, built, was?.date ?? built.box.days.today),
-    ...differs('the answer', answer, { alreadyRunning: was !== undefined, startTime: clockOf(from) }),
-    ...differs('the timer', timer, was ?? { taskId: own(built), date: built.box.days.today, instanceId: answer.instanceId, slotKey: slotAt(nowOf(built)) }),
-    unless(was !== undefined || isNow(from, built), 'the timer does not run from now'),
+    ...differs('the answer', answer, { alreadyRunning: was !== undefined, startTime: clockOf(Date.parse(startTime)) }),
+    ...differs('the timer', after.facts.get(`timer ${who}`), was ?? { taskId: own(built), date: built.box.days.today, instanceId: answer.instanceId, startTime, slotKey: slotAt(nowOf(built)) }),
     ...differs('the started row', rowOf(after, dayOf(answer.date, built), answer.instanceId), { state: 'running', startTime: answer.startTime }),
   ];
 };
@@ -103,18 +113,20 @@ export const REVIEW = { executionComment: '終えて一言', focusLevel: 4, ener
 export const stopped = (who: Who): Claims => (answer, after, built) => {
   const timer = built.world.facts.get(`timer ${who}`)!;
   const from = Date.parse(String(timer.startTime));
+  const times = { startTime: clockOf(from), stopTime: clockOf(nowOf(built)), durationSec: Math.floor((nowOf(built) - from) / 1000) };
   const day = dayOf(timer.date, built);
   const { instanceId, slotKey, taskPath } = timer;
   const run = after.facts.get(`run ${day} ${who}`);
+  // An earlier recordedAt than the command's loses to a line written before it, and the run is gone.
+  const line = [...after.facts].filter(([key]) => key.startsWith(`log ${day} upsert ${who} `)).at(-1)?.[1];
   // The name it is shown by, or, once the note is not where the timer has it, the name it had (LEV-517).
   const isThere = [...built.world.facts].some(([key, { path }]) => key.startsWith('note ') && path === taskPath);
   const title = isThere ? rowOf(built.world, day, instanceId)?.title : timer.taskTitle;
   return [
     ...names(answer, built, timer.date),
-    ...differs('the run in the log', run, { taskId: own(built), instanceId, taskPath, taskTitle: title, slotKey, startTime: clockOf(from), ...REVIEW }),
-    unless(isClockNow(run?.stopTime, built), 'the run does not end now'),
-    unless(isNow(from + Number(run?.durationSec) * 1000 + 1000, built), 'the run is not as long as the timer ran'),
-    ...differs('the answer', answer, { instanceId, startTime: run?.startTime, stopTime: run?.stopTime, durationSec: run?.durationSec, ...REVIEW }),
+    ...differs('the run in the log', run, { taskId: own(built), instanceId, taskPath, taskTitle: title, slotKey, ...times, ...REVIEW }),
+    ...differs('the line of the log', line, { recordedAt: new Date(nowOf(built)).toISOString() }),
+    ...differs('the answer', answer, { instanceId, ...times, actualMinutes: Math.floor(times.durationSec / 60), ...REVIEW }),
     unless(rowOf(after, day, instanceId)?.state === 'done', 'the stopped row is not done'),
     unless(!isTimed(after, instanceId), 'the timer is still there'),
   ];
@@ -127,8 +139,7 @@ export const commented = (who: Who): Claims => (answer, after, built) => {
   const kept = [...after.facts].filter(([key]) => key.startsWith(`comment ${dayOf(date, built)} ${who} `)).at(-1)?.[1];
   return [
     ...names(answer, built, date),
-    ...differs('the comment in the file', kept, { instanceId, text: COMMENT }),
-    unless(isNow(Number(kept?.at), built), 'the comment is not of now'),
+    ...differs('the comment in the file', kept, { instanceId, text: COMMENT, at: nowOf(built) }),
     unless(comments?.at(-1) === COMMENT, 'the row does not have the comment'),
   ];
 };
@@ -172,9 +183,18 @@ export const duplicated = (day: Day): Claims => (answer, after, built) => {
   ];
 };
 
-export const moved = (to: Day, from: Day): Claims => (answer, after, built) => [
-  ...differs('the answer', answer, { taskId: own(built), movedDate: { from: built.box.days[from], to: built.box.days[to] } }),
+/** The slot the day keeps for the task's row, once it was moved to one: none while the row goes by its time. */
+const slotKept = (world: World, day: Day): unknown => world.facts.get(`slot ${day} own`)?.slotKey;
+
+/** The row is on the other day alone, in the slot named along with it, or else in the one it was moved to before. */
+export const moved = (to: Day, from: Day, slotKey?: string): Claims => (answer, after, built) => [
+  ...differs('the answer', answer, {
+    taskId: own(built), movedDate: { from: built.box.days[from], to: built.box.days[to] }, movedSlot: slotKey && { date: built.box.days[to], slot: slotKey },
+  }),
   unless(rowsOf(after, to, built, 'own').length === 1, `${to} does not have the row once`),
+  // No task a state moves has a time, so a row that was moved to no slot is in none.
+  ...differs(`the row of ${to}`, rowsOf(after, to, built, 'own')[0], { slotKey: slotKey ?? slotKept(built.world, from) ?? 'none' }),
+  unless(slotKept(after, from) === undefined, `${from} still keeps a slot for the row`),
   unless(rowsOf(after, from, built, 'own').every(({ state }) => state !== 'idle'), `${from} still has the row to do`),
   // board.ts has the row to do for any timer of the task, its duplicate's too.
   unless(!after.boards[from].includes(`idle ${own(built)}`) || after.rows[from].some(row => row.taskId === own(built) && row.state === 'running'), `the board of ${from} still has the row to do`),
@@ -202,10 +222,11 @@ export const trashed: Claims = (answer, after, built) => {
   ];
 };
 
-/** Every mark that hid the task is lifted, and its row is back. */
+/** Every mark that hid the task is lifted, and its row is back, in the slot it was moved to. */
 export const restored: Claims = (answer, after, built) => {
   const isOn = (world: World, kind: string): boolean => [...world.facts].some(([key, { isOn: on }]) => key.startsWith(`mark today ${kind} own`) && on === true);
   const wasHidden = isOn(built.world, 'deleted') || isOn(built.world, 'hidden');
+  const slotKey = slotKept(built.world, 'today');
   const counts = answer.restored as { deletedInstances: number; hiddenRoutines: number };
   return [
     ...names(answer, built, built.box.days.today),
@@ -213,6 +234,7 @@ export const restored: Claims = (answer, after, built) => {
     unless((counts.hiddenRoutines > 0) === isOn(built.world, 'hidden'), `the answer restores ${counts.hiddenRoutines} hidden routines`),
     unless(!isOn(after, 'deleted') && !isOn(after, 'hidden'), 'a mark still hides the row'),
     unless(!wasHidden || rowsOf(after, 'today', built, 'own').length > 0, 'the row is not back'),
+    unless(slotKey === undefined || rowsOf(after, 'today', built, 'own').every(row => row.slotKey === slotKey), 'the row is back in another slot'),
   ];
 };
 
@@ -220,6 +242,7 @@ export const restored: Claims = (answer, after, built) => {
 export const inSlot = (slotKey: string): Claims => (answer, after, built) => [
   ...differs('the answer', answer, { taskId: own(built), movedSlot: { date: built.box.days.today, slot: slotKey } }),
   unless(rowsOf(after, 'today', built, 'own').every(row => row.slotKey === slotKey), 'the row is in another slot'),
+  unless(slotKept(after, 'today') === slotKey, 'the day keeps another slot for the row'),
 ];
 
 /** `tco show` has the task with these fields. */

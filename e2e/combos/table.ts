@@ -23,6 +23,10 @@ const NOT_TODAY: Cells = { stop: no('conflict'), comment: no('conflict'), reset:
 
 /** What moves a duplicate that has not run along with its task (#110). */
 const WITH_THE_COPY: Pattern[] = ['-row today copy', '+row tomorrow copy', '-mark today duplicate copy', '+mark tomorrow duplicate copy'];
+/** The slot the row was moved to goes along with it. */
+const WITH_ITS_SLOT: Pattern[] = ['-slot today own', '+slot tomorrow own'];
+/** Once the task's own run is gone, the duplicate's is the only one left, and tco asks which one is meant (docs/commands.md, tco stop and tco reset). */
+const LEAVES_THE_COPY: Expected = { ...ok(), again: 'ambiguous' };
 /** A review with no duplicate named is of the last run, here the duplicate's. */
 const RUN_OF_THE_COPY = COMMANDS['review copy'].may!;
 /** `running` finds the timer of the evening before. */
@@ -35,7 +39,7 @@ export const TABLE: Record<StateName, Cells> = {
   'to do': {
     ...READS, ...NOT_RUNNING, 'context': ok(), 'doctor': ok(),
     'start': ok(), 'review': no('not_found'), 'reset': ok(), 'reset running': no('not_found'), 'duplicate': ok(),
-    'move to tomorrow': ok(), 'move --slot': ok(), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
+    'move to tomorrow': ok(), 'move to tomorrow --slot': ok(), 'move --slot': ok(), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
   'started in Obsidian': {
@@ -53,7 +57,7 @@ export const TABLE: Record<StateName, Cells> = {
   'started by tco': {
     ...READS, ...KEEPS_THE_TIMER,
     'start': ok(), 'stop': ok(), 'stop yesterday': no('conflict'), 'stop running': ok(), 'comment': ok(), 'reset': ok(), 'duplicate': ok(),
-    'move to tomorrow': no('conflict'), 'edit --title': ok(), 'routinize': ok(),
+    'move to tomorrow': no('conflict'), 'move to tomorrow --slot': no('conflict'), 'edit --title': ok(), 'routinize': ok(),
   },
   'running beside another task': {
     ...READS,
@@ -63,9 +67,15 @@ export const TABLE: Record<StateName, Cells> = {
   'done by tco': {
     ...READS, ...NOT_RUNNING, 'context': ok(), 'doctor': ok(),
     'start': no('conflict'), 'review': ok(), 'reset': ok(), 'duplicate': ok(),
-    'move to tomorrow': ok(), 'move --slot': no('conflict'), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
+    'move to tomorrow': ok(), 'move to tomorrow --slot': ok(), 'move --slot': no('conflict'), 'delete': ok(), 'delete --permanent': ok(), 'restore': ok(),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
+  'in another slot': {
+    ...READS,
+    'start': ok(), 'duplicate': ok(), 'move to tomorrow': ok(...WITH_ITS_SLOT), 'move to tomorrow --slot': ok(...WITH_ITS_SLOT),
+    'move --slot': ok('~slot today own slotKey', '~slot today own meta'), 'delete': ok(), 'restore': ok(),
+  },
+  'deleted from another slot': { ...READS, 'move to tomorrow': ok(...WITH_ITS_SLOT), 'restore': ok() },
   'moved to tomorrow': {
     ...READS, ...NOT_THERE,
     'reset': ok(), 'move to tomorrow': ok(), 'move yesterday to today': ok('-row tomorrow own'), 'delete': ok(), 'edit --title': ok(),
@@ -84,6 +94,13 @@ export const TABLE: Record<StateName, Cells> = {
     'reset': no('ambiguous'), 'reset copy': ok(), 'reset running, the duplicate': ok(), 'duplicate': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'delete running': ok(), 'delete --permanent': no('conflict'), 'edit --title': ok(),
   },
+  // Rule 2 has the timer of the other one: each field of it stays, its start too.
+  'both started': {
+    ...READS, ...KEEPS_THE_TIMER,
+    'start': ok(), 'start copy': ok(), 'stop': LEAVES_THE_COPY, 'stop copy': ok(), 'stop running': no('ambiguous'), 'comment': ok(), 'comment copy': ok(),
+    'reset': LEAVES_THE_COPY, 'reset copy': ok(), 'reset running': no('ambiguous'), 'duplicate': ok(),
+    'move to tomorrow': no('conflict'), 'move --slot': ok('~timer own slotKey'),
+  },
   'only the duplicate done': {
     ...READS, ...NOT_RUNNING,
     'start': ok(), 'start copy': no('conflict'), 'review': ok(...RUN_OF_THE_COPY), 'review copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
@@ -97,8 +114,7 @@ export const TABLE: Record<StateName, Cells> = {
   'both done': {
     ...READS, ...NOT_RUNNING,
     'start': no('conflict'), 'start copy': no('conflict'), 'review': ok(...RUN_OF_THE_COPY), 'review copy': ok(),
-    // The second time the duplicate's run alone is left, and tco asks which one is meant (docs/commands.md, tco reset).
-    'reset': { ...ok(), again: 'ambiguous' }, 'reset copy': ok(), 'duplicate': ok(),
+    'reset': LEAVES_THE_COPY, 'reset copy': ok(), 'duplicate': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'edit --title': ok(),
   },
   'moved to tomorrow, its duplicate done': {
@@ -111,6 +127,10 @@ export const TABLE: Record<StateName, Cells> = {
     ...READS,
     'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': ok(), 'comment copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'delete --permanent': no('conflict'),
+  },
+  'both started in Obsidian': {
+    ...READS, 'stop': LEAVES_THE_COPY, 'stop copy': ok(), 'comment': ok(), 'comment copy': ok(), 'reset': LEAVES_THE_COPY, 'reset copy': ok(),
+    'move to tomorrow': no('conflict'), 'delete': no('conflict'),
   },
 
   'left from yesterday': {
