@@ -83,10 +83,12 @@ function leftFromYesterday({ world: { rows, runs, timers }, box }: Built): Json[
 export const overview: Claims = ({ date, yesterdayDate, groups, taskCount, runningTasks, yesterdayUnfinished }, _after, built) => {
   const rows = (groups as Array<{ projects: Array<{ tasks: Row[] }> }>).flatMap(({ projects }) => projects.flatMap(({ tasks }) => tasks));
   const ids = (list: Json[]): unknown[] => list.map(({ instanceId }) => instanceId).sort();
-  const left = (yesterdayUnfinished as Json[]).map(({ taskId, title, filePath, targetDate }) => ({ taskId, title, filePath, targetDate }));
+  const byTask = (list: Json[]): Json[] => list.sort((a, b) => String(a.taskId).localeCompare(String(b.taskId)));
+  const left = byTask((yesterdayUnfinished as Json[]).map(({ taskId, title, filePath, targetDate }) => ({ taskId, title, filePath, targetDate })));
+  const wanted = byTask(leftFromYesterday(built));
   return [
     unless(date === built.box.days.today && yesterdayDate === built.box.days.yesterday, 'the answer has another date'),
-    unless(isSame(left, leftFromYesterday(built)), `today has ${JSON.stringify(left)} left from yesterday, not ${JSON.stringify(leftFromYesterday(built))}`),
+    unless(isSame(left, wanted), `today has ${JSON.stringify(left)} left from yesterday, not ${JSON.stringify(wanted)}`),
     shows(built, 'today', rows, ' in today'),
     unless(taskCount === built.world.rows.today.length && isSame(ids(rows), ids(built.world.rows.today)), 'today and list differ on the rows'),
     unless(isSame(ids(runningTasks as Json[]), ids(built.world.timers)), 'today does not have the timers'),
@@ -115,13 +117,16 @@ export const stopped = (who: Who): Claims => (answer, after, built) => {
   const day = dayOf(timer.date, built);
   const { instanceId, slotKey, taskPath } = timer;
   const run = after.facts.get(`run ${day} ${who}`);
+  // An earlier recordedAt than the command's loses to a line written before it, and the run is gone.
+  const line = [...after.facts].filter(([key]) => key.startsWith(`log ${day} upsert ${who} `)).at(-1)?.[1];
   // The name it is shown by, or, once the note is not where the timer has it, the name it had (LEV-517).
   const isThere = [...built.world.facts].some(([key, { path }]) => key.startsWith('note ') && path === taskPath);
   const title = isThere ? rowOf(built.world, day, instanceId)?.title : timer.taskTitle;
   return [
     ...names(answer, built, timer.date),
     ...differs('the run in the log', run, { taskId: own(built), instanceId, taskPath, taskTitle: title, slotKey, ...times, ...REVIEW }),
-    ...differs('the answer', answer, { instanceId, ...times, ...REVIEW }),
+    ...differs('the line of the log', line, { recordedAt: new Date(nowOf(built)).toISOString() }),
+    ...differs('the answer', answer, { instanceId, ...times, actualMinutes: Math.floor(times.durationSec / 60), ...REVIEW }),
     unless(rowOf(after, day, instanceId)?.state === 'done', 'the stopped row is not done'),
     unless(!isTimed(after, instanceId), 'the timer is still there'),
   ];

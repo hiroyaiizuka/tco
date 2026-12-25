@@ -21,6 +21,7 @@ export const MONTH_START: Days = { yesterday: '2026-02-28', today: '2026-03-01',
  * Loaded into tco before dist/tco.js: its clock stands at COMBO_NOW for as long as it runs. So a run of the table is the
  * same whatever the time is, midnight too (LEV-741), a timer runs for minutes without a wait, and every time tco writes is
  * known to the millisecond, however slow the machine is (LEV-766). tco waits for a lock by performance.now, which runs on.
+ * What has its deadline by Date.now, `tco ai start`, `stop` and `close`, never times out here: the table cannot have them as it is.
  */
 const CLOCK = `
 const RealDate = Date;

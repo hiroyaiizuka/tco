@@ -73,12 +73,14 @@ export const ONE_OFF_STATES = {
       return made(own, { today: 'copy running, own idle' }, copies);
     },
   },
-  // Each timer has a start of its own, the duplicate's a STEP later (LEV-766).
+  // Each timer has a start of its own, the duplicate's a STEP later, and a comment of its own (LEV-766).
   'both started': {
     make: async box => {
       const { own, copies, onCopy } = await withCopy(box);
       await box.tco('start', own);
       await box.tco('start', own, ...onCopy);
+      await box.tco('comment', own, '元の行の途中の一言');
+      await box.tco('comment', own, '複製の途中の一言', ...onCopy);
       return made(own, { today: 'copy running, own running' }, copies);
     },
   },
@@ -121,18 +123,29 @@ export const ONE_OFF_STATES = {
     },
   },
   // Here the ID of the task's own row does not name the task: only the day's list of duplicates tells the two timers apart.
+  // The duplicate is started first, the other way round from `both started`: a tco that goes by the order of the timers in the file is wrong in one of the two (LEV-766).
   'both started in Obsidian': {
     make: async box => {
       written(box, box.days.today);
       const copy = duplicate(box, ID, PATH, box.days.today);
-      pressStart(box, ID, PATH, box.days.today, ownRow(PATH, box.days.today), box.now - 13 * 60_000);
-      pressStart(box, ID, PATH, box.days.today, copy);
+      pressStart(box, ID, PATH, box.days.today, copy, box.now - 13 * 60_000);
+      pressStart(box, ID, PATH, box.days.today);
       return made(ID, { today: 'copy running, own running' }, { copy });
     },
   },
 
+  // Another task is left too, and three more were of yesterday but are not left: one ran today, one has a duplicate to do today, one was taken off yesterday's list (LEV-766).
   'left from yesterday': {
-    make: async box => made((await yesterday(box, () => added(box))).taskId, { yesterday: 'own idle' }),
+    make: async box => {
+      const { taskId } = await yesterday(box, () => added(box));
+      const { yesterday: before, today } = box.days;
+      const others = { second: 'tc-task-combo-second', doneToday: 'tc-task-combo-done-today', openToday: 'tc-task-combo-open-today', takenOff: 'tc-task-combo-taken-off' };
+      for (const id of Object.values(others)) box.write(pathOf(id), note(id, before));
+      finishedRun(box, { taskId: others.doneToday, path: pathOf(others.doneToday), day: today, instanceId: ownRow(pathOf(others.doneToday), today) });
+      duplicate(box, others.openToday, pathOf(others.openToday), today);
+      await box.tco('delete', others.takenOff, '--date', before);
+      return made(taskId, { yesterday: 'doneToday idle, openToday idle, own idle, second idle', today: 'doneToday done, openToday idle' }, undefined, others);
+    },
   },
   'done yesterday': {
     make: async box => {
