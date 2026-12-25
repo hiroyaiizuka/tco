@@ -1,8 +1,8 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, linkSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AGAIN, LOOK_FIRST } from '../tests/brokenTcorc';
+import { AGAIN, IF_THERE, LOOK_FIRST, toPutBack } from '../tests/brokenTcorc';
 import { Sandbox, type RunResult } from './tco';
 
 /**
@@ -92,7 +92,7 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
     expect([stopped.status, JSON.parse(stopped.stdout)]).toEqual([1, {
       success: false,
       error: `${rc()} could not be written (ENOSPC: no space left on device, write). ` +
-        `It is unchanged and may hold the deviceId of tco's inbox, so do not remove it. ${next}`,
+        `It is unchanged. ${IF_THERE} ${next}`,
       code: 'io_error',
     }]);
     expect(files()).toEqual(before);
@@ -116,6 +116,46 @@ describe('~/.tcorc while tco writes it (CLI E2E, LEV-688)', () => {
     expect(box.json('stop', taskId, '--comment', '一度だけ').body).toMatchObject({ success: true, executionComment: '一度だけ' });
     expect(states()).toEqual(['done']);
     expect(box.json<{ executions: unknown[] }>('log').body.executions).toHaveLength(1);
+  });
+
+  describe('when a write in place fails halfway (a hard link)', () => {
+    beforeEach(() => linkSync(rc(), join(box.home, 'other-name')));
+
+    /** Runs tco on a full disk, then does by hand what the error says to do before any other tco: nothing, if it does not say. */
+    const failThenPutBack = (...args: string[]): string => {
+      const failed = cutShort({ FULL: '1' }, args);
+      const { error } = JSON.parse(failed.stdout) as { error: string };
+      expect([failed.status, error]).toEqual([1, expect.stringContaining('It may be empty or cut short now.')]);
+      const json = toPutBack(error);
+      if (json) writeFileSync(rc(), json);
+      return error;
+    };
+    const saved = (): unknown => JSON.parse(readFileSync(rc(), 'utf8'));
+
+    it.each(['the same vault', 'another vault'])('keeps the deviceId when tco init of %s is told again as the error says', which => {
+      expect(box.json('stop', taskId).status).toBe(0);
+      const { deviceId } = saved() as { deviceId: string };
+      const vault = which === 'the same vault' ? box.vault : join(box.root, 'another');
+      if (vault !== box.vault) cpSync(join(__dirname, '..', 'tests', 'fixtures', 'vault'), vault, { recursive: true });
+
+      failThenPutBack('init', vault);
+
+      expect(box.run('init', vault, '--json')).toMatchObject({ status: 0, stderr: '' });
+      expect(saved()).toEqual({ vaultPath: vault, deviceId });
+      expect(states()).toEqual(['done']);
+    });
+
+    it('lets tco today and tco log run after the first tco stop, and keeps the deviceId of the error', () => {
+      const error = failThenPutBack('stop', taskId);
+
+      const today = box.json<{ date: string; runningTasks: Array<{ taskId: string }> }>('today');
+      expect([today.status, today.body.runningTasks?.map(task => task.taskId)]).toEqual([0, [taskId]]);
+      expect(box.json('log', today.body.date).status).toBe(0);
+      expect(box.json('stop', taskId).status).toBe(0);
+      expect(saved()).toEqual({ vaultPath: box.vault, deviceId: expect.stringMatching(/^tc-dev-tco-/) });
+      expect(error).toContain(`"deviceId":"${(saved() as { deviceId: string }).deviceId}"`);
+      expect(states()).toEqual(['done']);
+    });
   });
 
   /** As an editor or a virus scanner may hold it: others may read and write the file, not delete or replace it. */

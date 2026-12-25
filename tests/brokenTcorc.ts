@@ -97,3 +97,10 @@ export const AGAIN = `${FIX}run the command again.`;
 export const LOOK_FIRST = `${FIX}do not repeat the command as it is: see what is recorded now with "tco today" and "tco log <date>", and decide from that.`;
 /** In that error when the file may not be there. */
 export const IF_THERE = 'If it is there, do not remove it: it may hold the deviceId of tco\'s inbox.';
+
+/** What that error has the user put in ~/.tcorc by hand before anything else, when the file may be cut short; undefined when it says no such thing. */
+export const toPutBack = (error: string): string | undefined =>
+  error.match(/, then, before any other tco command, replace everything in ~\/\.tcorc with (\{.*\}) and save it\. After that, /)?.[1];
+/** `next` (AGAIN or LOOK_FIRST) in the error that has the user put `json` back first. */
+export const afterPutting = (json: string, next: string): string =>
+  next.replace(', then ', `, then, before any other tco command, replace everything in ~/.tcorc with ${json} and save it. After that, `);

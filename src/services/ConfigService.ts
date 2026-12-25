@@ -63,14 +63,11 @@ const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EROFS'];
 /** What chown and chmod answer on a file system without owners or modes. Only from them: a write that fails so may fail in place too. */
 const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
 
-/** What a failed write in place may have left there, and what is as it was before any write. */
-const CUT_SHORT = 'It may be empty or cut short now.';
 const NOT_WRITTEN = 'Nothing was written.';
 
-const FIX_CAUSE = 'fix the cause (a full disk or a missing permission, for example), then';
 /** What to do next. tco stop, review and reset ask for the first deviceId: told again later, they may act on another run. */
-const INIT_AGAIN = `${FIX_CAUSE} run the command again.`;
-const LOOK_FIRST = `${FIX_CAUSE} do not repeat the command as it is: see what is recorded now with "tco today" and "tco log <date>", and decide from that.`;
+const INIT_AGAIN = 'run the command again.';
+const LOOK_FIRST = 'do not repeat the command as it is: see what is recorded now with "tco today" and "tco log <date>", and decide from that.';
 
 /**
  * For the lock beside ~/.tcorc. It is held for milliseconds (tco init: up to about a second, while it reads a broken file
@@ -280,19 +277,19 @@ export class ConfigService {
   /** Writes `config` to ~/.tcorc, or throws an error that says what is there now and ends with `next`. */
   private async writeRaw(config: Record<string, unknown>, next: string): Promise<void> {
     const content = JSON.stringify(config, null, 2);
-    const failed = (err: Error, now: string): TcoError =>
-      new TcoError('io_error', `${this.configPath} could not be written (${err.message}). ${now} Next: ${next}`, { cause: err });
-    const ifThere = 'If it is there, do not remove it: it may hold the deviceId of tco\'s inbox.';
+    const failed = (err: Error, now: string, first = ''): TcoError => new TcoError('io_error',
+      `${this.configPath} could not be written (${err.message}). ${now} If it is there, do not remove it: it may hold the deviceId of tco's inbox. ` +
+      `Next: fix the cause (a full disk or a missing permission, for example), then${first} ${next}`, { cause: err });
     if (this.plan) {
       if (this.plan.checkAccess && !(await canWriteInPlace(this.configPath))) {
-        throw failed(permissionDenied(this.configPath), `${NOT_WRITTEN} ${ifThere}`);
+        throw failed(permissionDenied(this.configPath), NOT_WRITTEN);
       }
       this.plan.record('write', this.configPath, content);
       this.planned = config;
       return;
     }
     const replaced = await this.replaceWith(content).catch((err: Error) => {
-      throw failed(err, 'It is unchanged and may hold the deviceId of tco\'s inbox, so do not remove it.');
+      throw failed(err, 'It is unchanged.');
     });
     if (replaced) return;
     try {
@@ -301,8 +298,10 @@ export class ConfigService {
       await writeFile(this.configPath, content, 'utf-8');
     } catch (err) {
       // Only an open that succeeds empties the file.
-      const untouched = ['mkdir', 'open'].includes((err as NodeJS.ErrnoException).syscall ?? '');
-      throw failed(err as Error, `${untouched ? NOT_WRITTEN : CUT_SHORT} ${ifThere}`);
+      if (['mkdir', 'open'].includes((err as NodeJS.ErrnoException).syscall ?? '')) throw failed(err as Error, NOT_WRITTEN);
+      // Until the text is back, no other tco can read the file, and tco init may write it anew with no deviceId.
+      throw failed(err as Error, 'It may be empty or cut short now.',
+        `, before any other tco command, replace everything in ~/.tcorc with ${JSON.stringify(config)} and save it. After that,`);
     }
   }
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { text } from 'node:stream/consumers';
 import { ConfigService } from '../../src/services/ConfigService';
 import { WritePlan } from '../../src/utils/writePlan';
-import { AGAIN, IF_THERE, ISSUED_ID, LOOK_FIRST } from '../brokenTcorc';
+import { afterPutting, AGAIN, IF_THERE, ISSUED_ID, LOOK_FIRST, toPutBack } from '../brokenTcorc';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const OLD = { vaultPath: '/old', deviceId: ISSUED_ID, other: 1 };
@@ -76,8 +76,7 @@ describe('writing ~/.tcorc (LEV-688)', () => {
 
     expect(err).toMatchObject({
       code: 'io_error', exitCode: 1,
-      message: `${rc} could not be written (${failure.message}). It is unchanged and may hold the deviceId of tco's inbox, so do not remove it. ` +
-        AGAIN,
+      message: `${rc} could not be written (${failure.message}). It is unchanged. ${IF_THERE} ${AGAIN}`,
     });
     expect(err?.cause).toBe(failure);
     expect(fs.readFileSync(rc, 'utf-8')).toBe(JSON.stringify(OLD));
@@ -99,27 +98,45 @@ describe('writing ~/.tcorc (LEV-688)', () => {
   ];
 
   describe.each(WRITERS)('%s', (_name, write, next) => {
-    it('says that the file may be cut short when a write in place fails halfway', async () => {
-      fs.writeFileSync(rc, JSON.stringify({ vaultPath: '/old' }));
+    /** The error of a write that failed halfway, and the text it says to put in the file. */
+    const cutShort = async (failure: Error): Promise<unknown> => {
+      const err = await write().then(() => undefined, (error: unknown) => error as Error);
+      const json = toPutBack(err?.message ?? '') ?? 'nothing';
+      expect(err).toMatchObject({
+        code: 'io_error', cause: failure,
+        message: `${rc} could not be written (${failure.message}). It may be empty or cut short now. ${IF_THERE} ${afterPutting(json, next)}`,
+      });
+      return JSON.parse(json);
+    };
+    const written = (old: object): object => next === AGAIN ? { ...old, vaultPath: '/new' } : { ...old, deviceId: expect.stringMatching(/^tc-dev-tco-/) as unknown };
+
+    it('says that the file may be cut short, and what to put in it, when a write in place fails halfway', async () => {
+      fs.writeFileSync(rc, JSON.stringify({ vaultPath: '/old', other: 1 }));
       const failure = errno('ENOSPC');
       jest.spyOn(fsp, 'rename').mockRejectedValue(errno('EPERM'));
       failHalfway(failure, path => path === rc);
 
-      await expect(write()).rejects.toMatchObject({
-        code: 'io_error', cause: failure,
-        message: `${rc} could not be written (${failure.message}). It may be empty or cut short now. ${IF_THERE} ${next}`,
-      });
+      expect(await cutShort(failure)).toEqual(written({ vaultPath: '/old', other: 1 }));
 
       expect(fs.readFileSync(rc, 'utf-8')).toHaveLength(10);
     });
 
-    it('does not speak of an old file when there was none', async () => {
+    it('says the same when there was no file', async () => {
       const failure = errno('ENOSPC');
       failHalfway(failure);
 
-      await expect(write()).rejects.toMatchObject({
-        message: `${rc} could not be written (${failure.message}). It may be empty or cut short now. ${IF_THERE} ${next}`,
-      });
+      expect(await cutShort(failure)).toEqual(written({}));
+    });
+
+    /** Windows says it in other words (EEXIST), as it does the rest: the file is not there. */
+    it('does not say that there is a file where the home folder is under a file', async () => {
+      fs.writeFileSync(join(home, 'file'), '');
+      process.env.HOME = join(home, 'file', 'home');
+
+      const message = await write().then(() => 'written', (error: Error) => error.message);
+
+      expect(message).toMatch(/ could not be written \(.+\)\. (?:It is unchanged|Nothing was written)\. If it is there, do not remove it: /);
+      expect(message.endsWith(`${IF_THERE} ${next}`)).toBe(true);
     });
 
     itWithPosixPermissions('says that nothing was written where it may not make the home folder', async () => {
