@@ -400,6 +400,70 @@ describe('tco reset', () => {
     expect((await inboxLines(box))[1]).toMatchObject({ op: 'delete', dateKey: DAY, monthKey: '2026-02' });
   });
 
+  describe('a run another task left in the log under the instanceId of this one\'s timer (LEV-745)', () => {
+    const OTHER = 'tc-task-other-001';
+    const ID = `${DAILY_PATH}_${DAY}_base`;
+    const NOW = at(DAY, '10:30:00');
+    const own = { date: DAY, taskTitle: 'daily-task', taskPath: DAILY_PATH, startTime: at(DAY, '10:00:00').toISOString(), slotKey: '8:00-12:00', instanceId: ID, taskId: DAILY };
+
+    /** Another task ran at this one's place, was renamed, and went to the trash; its run stays in the log. */
+    async function leaveRun(over: Record<string, unknown> = {}): Promise<void> {
+      await box.write('TaskChute/Task/renamed.md', `---\ntaskId: ${OTHER}\ntarget_date: ${DAY}\n---\n#task\n`);
+      await box.writeJson(SNAPSHOT, snapshot([execution({ taskId: OTHER, instanceId: ID, executionComment: 'kept', ...over })]));
+      expect((await box.delete(OTHER, DAY, true)).body).toMatchObject({ success: true });
+    }
+
+    it.each([
+      ['the taskId', DAILY, {}],
+      ['--instance', DAILY, { instance: ID }],
+      ['running', 'running', {}],
+    ])('named by %s: takes back the timer alone', async (_name, selector, args) => {
+      await leaveRun();
+      await box.writeJson(RUNNING, [own]);
+      expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'running', instanceId: ID })]);
+
+      const run = await box.reset(selector, NOW, args);
+
+      expect(run.body).toMatchObject({ success: true, taskId: DAILY, was: 'running', resetInstances: [{ instanceId: ID, was: 'running' }] });
+      expect(await box.readJson(RUNNING)).toEqual([]);
+      expect(box.exists(INBOX)).toBe(false);
+      expect((await box.log(DAY, NOW)).body.executions).toEqual([expect.objectContaining({ taskId: OTHER, startTime: '09:00:00', executionComment: 'kept' })]);
+      expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'idle' })]);
+      expect((await box.start(DAILY, NOW)).body).toMatchObject({ success: true, alreadyRunning: false });
+    });
+
+    it.each([['the task\'s', DAILY], ['without a taskId', undefined]])('takes back a run %s with the timer', async (_name, taskId) => {
+      await box.writeJson(SNAPSHOT, snapshot([execution({ taskId, instanceId: ID })]));
+      await box.writeJson(RUNNING, [own]);
+
+      expect((await box.reset(DAILY, NOW)).body).toMatchObject({ success: true, was: 'running' });
+
+      expect(await box.readJson(RUNNING)).toEqual([]);
+      expect((await box.log(DAY, NOW)).body.executions).toEqual([]);
+    });
+
+    it('refuses a done run of the task that shares it: a delete line could take the other one', async () => {
+      await leaveRun();
+      const logged = await box.readJson<{ taskExecutions: Record<string, unknown[]> }>(SNAPSHOT);
+      logged.taskExecutions[DAY].push(execution({ instanceId: ID, startTime: '10:00:00', stopTime: '10:10:00' }));
+      await box.writeJson(SNAPSHOT, logged);
+      const before = await box.files();
+
+      expect(await box.reset(DAILY, NOW)).toMatchObject({ exitCode: 1, body: { success: false, code: 'ambiguous' } });
+
+      expect(await box.files()).toEqual(before);
+    });
+
+    it('has nothing to reset with that run alone', async () => {
+      await leaveRun();
+      const before = await box.files();
+
+      expect((await box.reset(DAILY, NOW)).body).toMatchObject({ success: true, was: 'idle', resetInstances: [] });
+
+      expect(await box.files()).toEqual(before);
+    });
+  });
+
   describe('a timer another task left at the place of this one (LEV-745)', () => {
     const GONE = 'tc-task-gone-001';
     const TIMER_ID = `${DAILY_PATH}_${DAY}_base`;
@@ -479,9 +543,22 @@ describe('tco reset', () => {
 
       const error = await refused();
 
-      expect(error).toContain(`"tco log ${DAY}" and "tco today"`);
+      expect(error).toContain(`A run of another task than the timer's (${GONE}) on ${DAY} has the same instanceId`);
+      expect(error).toContain(`"tco log ${DAY}", "tco list ${DAY} --json" and "tco today"`);
       expect(error).toContain('in Obsidian');
       expect(error).not.toMatch(/"tco (stop|reset) /u);
+    });
+
+    it('names what shows the times and the comments of both, the day after too', async () => {
+      const [ten, nine] = ['10:00:00', '09:00:00'].map(time => at(DAY, time).toISOString());
+      const later = at('2026-02-27', '08:00:00');
+      await box.writeJson(SNAPSHOT, snapshot([execution({ instanceId: TIMER_ID, executionComment: 'of the done run' })]));
+      await box.writeJson(RUNNING, [timer({ startTime: ten }), timer({ taskId: DAILY, startTime: nine })]);
+      expect((await box.comment(GONE, 'of the timer', NOW, DAY, TIMER_ID)).body).toMatchObject({ success: true });
+
+      expect((await box.log(DAY, later)).body.executions).toEqual([expect.objectContaining({ startTime: '09:00:00', stopTime: '09:30:00', executionComment: 'of the done run' })]);
+      expect(await rowsOf(box)).toEqual([expect.objectContaining({ state: 'running', comments: [expect.objectContaining({ text: 'of the timer' })] })]);
+      expect((await box.today(later)).body.runningTasks).toEqual([expect.objectContaining({ startTime: ten }), expect.objectContaining({ startTime: nine })]);
     });
 
     describe('whose own run is logged already under its instanceId, by a stop that did not drop it', () => {

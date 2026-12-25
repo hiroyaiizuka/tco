@@ -212,7 +212,8 @@ describe('tco delete of a running row (LEV-736)', () => {
 
       const error = await refused(ONE_OFF);
 
-      expect(error).toContain(`"tco log ${DAY}" and "tco today"`);
+      expect(error).toContain(`another task than the timer's (${String(timers[0].taskId)}) on ${DAY} has the same instanceId`);
+      expect(error).toContain(`"tco log ${DAY}", "tco list ${DAY} --json" and "tco today"`);
       expect(error).toContain('in Obsidian');
       expect(error).not.toMatch(/"tco (stop|reset) /u);
       const moved = await box.move(ONE_OFF, DAY, NEXT, NOW);
