@@ -1,11 +1,13 @@
 import { rename } from 'node:fs/promises';
 import { addCommand } from '../../src/commands/add';
+import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 
 // LEV-711: when tco delete answers success, the task's rows are off tco's list and off the plugin's board. The plugin
 // hides a one-off task's row by its instanceId alone (DayStateStoreService.isDeleted), so each row needs a mark with it.
 
 const DAY = '2026-02-26';
+const DAY_BEFORE = '2026-02-25';
 const ONE_OFF = 'tc-task-daily-001';
 const ROUTINE = 'tc-task-routine-001';
 const PATHS = { [ONE_OFF]: 'TaskChute/Task/daily-task.md', [ROUTINE]: 'TaskChute/Task/routine-task.md' };
@@ -316,6 +318,46 @@ describe('tco delete takes the task\'s rows off both lists (LEV-711)', () => {
       expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
 
       expect(await rows()).toEqual([]);
+    });
+
+    // LEV-746: a run started from the board of the day before, or moved while it ran, keeps the id of that day.
+    it.each([
+      `${PATHS[ONE_OFF]}_${DAY_BEFORE}_base`,
+      `TaskChute/Task/old name.md_${DAY_BEFORE}_base`,
+      `${ONE_OFF}::${DAY_BEFORE}`,
+    ])('deletes and restores one whose run has its own id of the day before: %s', async id => {
+      await writeRuns(run(id, '09'));
+      const before = await rows();
+      expect(before).toEqual([`done ${id}`]);
+
+      expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
+
+      expect(await rows()).toEqual([]);
+      expect(await markedIds()).toContain(id);
+      await box.restore(ONE_OFF, NOW);
+      expect(await rows()).toEqual(before);
+    });
+
+    it.each([DAY, '2026-02-27'])('leaves the run of a duplicate registered on %s, in a month it can read', async day => {
+      await addCopy(day);
+      await writeRuns(run(BASE, '09'), run(COPY, '10'));
+
+      expect((await box.delete(ONE_OFF, DAY)).body.success).toBe(true);
+
+      expect(await rows()).toEqual([`done ${COPY}`]);
+    });
+
+    it.each([
+      ['without a period of its own', undefined],
+      ['with one', 'The folder is away.'],
+    ])('ends the cause with one period, %s', async (_name, cause) => {
+      await writeRuns(run(COPY, '09'));
+      if (cause) jest.spyOn(VaultService.prototype, 'listEntries').mockRejectedValue(new Error(cause));
+
+      const { error } = (await box.delete(ONE_OFF, DAY)).body;
+
+      expect(error).toMatch(/[^.]\. Repair that file, or wait for the sync to finish, then delete it again\.$/u);
+      expect(error).toContain(cause ?? '2026-03-state.json');
     });
   });
 
