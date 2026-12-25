@@ -192,9 +192,10 @@ describe('tco duplicate', () => {
         originalSlotKey: SLOT, scheduledTime: '13:00', reminderTime: '12:55', createdMillis: 1, timestamp: 1,
       });
     });
-    // The duplicate runs; once a task has a run that day, its own idle row is no longer listed (as in the plugin).
     await box.start(DAILY, at(DAY, '13:00:00'), undefined, 'plugin-dup');
     await box.stop(DAILY, at(DAY, '13:20:00'), undefined, {}, 'plugin-dup');
+    // The task's own row stays to do beside the run of a duplicate (LEV-747), until it is deleted for the day.
+    await box.delete(DAILY, DAY);
 
     const run = await box.duplicate(DAILY, at(DAY, '14:00:00'));
 
@@ -343,8 +344,9 @@ describe('tco duplicate', () => {
       const [line] = (await box.readText(`${LOG}/inbox/${deviceId}/2026-02.jsonl`)).trimEnd().split('\n');
       expect(JSON.parse(line).payload).toMatchObject({ instanceId: dupId, taskId: DAILY, taskPath: DAILY_PATH });
 
-      // The plugin's loader lists a task with a run that day only through its runs.
+      // The run is the duplicate's: the task's own row stays to do, as on the plugin's board (LEV-747).
       expect((await rowsOf(DAILY)).map(row => [row.instanceId, row.state, row.isDuplicate])).toEqual([
+        [`${DAILY}::${DAY}`, 'idle', false],
         [dupId, 'done', true],
       ]);
     });
