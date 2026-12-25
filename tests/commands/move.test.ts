@@ -12,7 +12,7 @@ function createMockServices(): ServiceContainer {
     taskMutationService: {
       moveToDate: jest.fn(),
       moveToSlot: jest.fn(),
-      timersOfSlot: jest.fn().mockResolvedValue([]),
+      timersOfSlot: jest.fn().mockResolvedValue({ dateKey: '2026-02-26', timers: [] }),
       findTaskByTaskId: jest.fn().mockResolvedValue({ taskId: 'tc-task-test-1', filePath: 'TaskChute/Task/test.md' }),
     },
   } as unknown as ServiceContainer;

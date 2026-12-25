@@ -34,11 +34,10 @@ export async function moveCommand(
       now,
     });
 
-    // `running` without --from is a timer of any day: past midnight, the one of the day before. The task's own goes before its duplicate's.
     const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
-    const toDate = resolveDate(options.date ?? options.from, now);
+    const toDate = resolveDate(options.date || options.from, now);
 
     if (options.slot) {
       const settings = services.settingsService.getSettings();
@@ -46,8 +45,7 @@ export async function moveCommand(
     }
     const note = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!note) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
-    const dateKey = options.date || !timersOfAnyDay ? toDate : (await services.taskMutationService.timerOf(note, () => true, false, services))?.date ?? runningDate;
-    const timers = options.slot ? await services.taskMutationService.timersOfSlot(note, dateKey, options.date !== undefined, services) : [];
+    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, timersOfAnyDay ? runningDate : undefined, services) : { dateKey: toDate, timers: [] };
     const setSlot = timers.length > 0 ? () => services.runningTaskService.replace(timers, timers.map(timer => ({ ...timer, slotKey: options.slot }))) : undefined;
 
     if (options.date) {

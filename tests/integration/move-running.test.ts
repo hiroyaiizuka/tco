@@ -1,6 +1,7 @@
+import { isDeepStrictEqual } from 'node:util';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
-import { after, failing } from './pastDayStart';
+import { after, before as rightBefore, failing } from './pastDayStart';
 
 // LEV-750, LEV-751: when tco move answers with success, the row is where it was asked to be, and no timer is left behind.
 
@@ -364,6 +365,35 @@ describe('tco move of a row that is running or done', () => {
       });
     });
 
+    // A timer left running yesterday, and the one of today.
+    it.each([[DAY, NEXT], [NEXT, DAY]])('running moves the row tco show running gives, with the timers of %s and %s', async (...days) => {
+      const both = days.map(date => timer(ROUTINE, baseOf(ROUTINE, date), { date }));
+      await writeTimers(...both);
+      expect((await box.show('running', PAST_MIDNIGHT)).body.date).toBe(NEXT);
+
+      expect((await box.move('running', undefined, undefined, PAST_MIDNIGHT, EVENING)).body).toMatchObject({ success: true, movedSlot: { date: NEXT, slot: EVENING } });
+
+      expect([await rows(ROUTINE), await rows(ROUTINE, NEXT)]).toEqual([[`running ${MORNING}`], [`running ${EVENING}`]]);
+    });
+
+    it('running moves the task\'s own row of the day before, though its duplicate runs today', async () => {
+      const copy = await duplicated(ROUTINE);
+      const own = timer(ROUTINE, baseOf(ROUTINE, BEFORE), { date: BEFORE });
+      await writeTimers(timer(ROUTINE, copy), own);
+
+      expect((await box.move('running', undefined, undefined, NOW, EVENING)).body).toMatchObject({ success: true, movedSlot: { date: BEFORE } });
+
+      expect(await timers()).toEqual([timer(ROUTINE, copy), { ...own, slotKey: EVENING }]);
+    });
+
+    it('takes an empty --date for none, as with an unset variable', async () => {
+      await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF)));
+
+      expect((await box.move(ONE_OFF, DAY, '', PAST_MIDNIGHT, EVENING)).body).toEqual({ success: true, taskId: ONE_OFF, movedSlot: { date: DAY, slot: EVENING } });
+
+      expect(await rows(ONE_OFF)).toEqual([`running ${EVENING}`]);
+    });
+
     describe('with --date, to the day of the timer', () => {
       const own = timer(ONE_OFF, `${ONE_OFF}::${NEXT}`, { date: NEXT });
       const move = () => box.move(ONE_OFF, DAY, NEXT, PAST_MIDNIGHT, 'none');
@@ -411,6 +441,67 @@ describe('tco move of a row that is running or done', () => {
 
         expect(writer.ran).toBe(true);
         expect(await left()).toEqual(before);
+      });
+
+      describe('when the note cannot be written', () => {
+        const begun = (...left: string[]) => `ENOSPC: no space left (tco had begun the move, and part of it may still be there: ${left.join('; ')})`;
+        const daysLeft = `tco could not put the state of ${DAY} and ${NEXT} back. EIO: i/o error, rename`;
+        const slotLeft = (why: string) => `tco could not put the time slot of the timer back. ${why}`;
+        const none = { ...own, slotKey: 'none' };
+        const evening = { ...own, slotKey: EVENING };
+        const changed = slotLeft(`${TIMERS} changed while tco was moving a timer to another time slot, so tco left the timer as it is. Look at "tco today", then move it again.`);
+
+        it.each<[string, () => unknown, string, boolean, Json[]]>([
+          ['puts back both', () => undefined, 'ENOSPC: no space left', true, [own]],
+          ['puts back the slot when it cannot put back the days, and names them', () => failing('rename', STATE), begun(daysLeft), false, [own]],
+          ['puts back the days when it cannot put back the slot, and names it', () => failing('rename', TIMERS), begun(slotLeft('EIO: i/o error, rename')), true, [none]],
+          ['names both when it can put back neither', () => [failing('rename', STATE), failing('rename', TIMERS)], begun(daysLeft, slotLeft('EIO: i/o error, rename')), false, [none]],
+          ['leaves a timer stopped meanwhile stopped, and says so', () => writeTimers(), begun(changed), true, []],
+          ['leaves a timer put in another slot meanwhile there, and says so', () => writeTimers(evening), begun(changed), true, [evening]],
+        ])('%s', async (_name, meanwhile, error, isDayBack, timersLeft) => {
+          await writeTimers(own);
+          const state = await box.readJson<{ days: Record<string, Json> }>(STATE);
+          state.days[DAY].slotOverrides = { [ONE_OFF]: NOON };
+          await box.writeJson(STATE, state);
+          const [note, day] = await left();
+          const writer = rightBefore('rename', PATHS[ONE_OFF], async () => {
+            await meanwhile();
+            throw Object.assign(new Error('ENOSPC: no space left'), { code: 'ENOSPC' });
+          });
+
+          expect(await move()).toEqual({ exitCode: 1, body: { success: false, code: 'io_error', error } });
+
+          expect(writer.ran).toBe(true);
+          const [noteLeft, dayLeft, timersNow] = await left();
+          expect([noteLeft, isDeepStrictEqual(dayLeft, day), timersNow]).toEqual([note, isDayBack, timersLeft]);
+        });
+
+        it('keeps the reason of a note that changed, and what is left, in one answer', async () => {
+          await writeTimers(own);
+          after('writeFile', PATHS[ONE_OFF], async () => {
+            await box.write(PATHS[ONE_OFF], 'the text of another writer');
+            await writeTimers();
+          });
+
+          const { body } = await move();
+
+          expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'note_changed' });
+          expect(body.error).toMatch(/part of it may still be there: tco could not put the time slot of the timer back\. /u);
+          expect(await box.readText(PATHS[ONE_OFF])).toBe('the text of another writer');
+          expect(await timers()).toEqual([]);
+        });
+      });
+
+      it('is done by the same command again when only its last write, of the day, fails', async () => {
+        await writeTimers(own);
+        const writer = after('rename', PATHS[ONE_OFF], () => failing('rename', STATE, 1));
+
+        expect(await move()).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+        expect(writer.ran).toBe(true);
+        expect([await rows(ONE_OFF, NEXT), await timers()]).toEqual([['running none'], [{ ...own, slotKey: 'none' }]]);
+
+        expect((await move()).body).toMatchObject({ success: true, movedSlot: { date: NEXT, slot: 'none' } });
+        expect(await rows(ONE_OFF, NEXT)).toEqual(['running none']);
       });
 
       it('moves neither when another timer of the task\'s own refuses it', async () => {

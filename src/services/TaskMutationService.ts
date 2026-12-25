@@ -79,7 +79,7 @@ export class TaskMutationService {
     return found;
   }
 
-  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask. `setSlot`, of the timers on `toDate`, returns what puts them back. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask; a one-off task has one row, which would leave a timer of any day but `toDate`. `setSlot`, of the timers on `toDate`, returns what puts them back. */
   async moveToDate(
     taskId: string,
     fromDate: string,
@@ -92,7 +92,6 @@ export class TaskMutationService {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    // A one-off task has one row, which would leave its timer whatever `fromDate` is; moved to the day of the timer, it is with it.
     if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true), false, runs), runs);
     if (fromDate === toDate) return;
 
@@ -245,6 +244,7 @@ export class TaskMutationService {
       await this.vault.writeFileIfUnchanged(filePath, movedText, read);
     } catch (error) {
       const { code, message, details } = classifyError(error);
+      const slotLeft = await putSlotBack?.().then(() => [], (undoError: unknown) => [`tco could not put the time slot of the timer back. ${classifyError(undoError).message}`]) ?? [];
       // The day it left first: what the move carried goes from the other day only once this one has it back.
       for (const days of [[fromDate, toDate], [toDate]]) {
         try {
@@ -253,10 +253,10 @@ export class TaskMutationService {
           }
         } catch (undoError) {
           throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ` +
-            `tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message})`, { details });
+            `${[`tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message}`, ...slotLeft].join('; ')})`, { details });
         }
       }
-      await putSlotBack?.();
+      if (slotLeft.length > 0) throw new TcoError(code, `${message} (tco had begun the move, and part of it may still be there: ${slotLeft.join('; ')})`, { details });
       if (code !== 'conflict') throw error;
       throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
@@ -269,13 +269,14 @@ export class TaskMutationService {
     return new Set(ran.flatMap(({ instanceId }) => text(instanceId) ?? []));
   }
 
-  /** The timers the task's own row runs by that day, whose slot it is in. Refused for a done row, whose slot is in the log, and without a row while it runs on another day, unless one `comes` with the move. */
-  async timersOfSlot(task: FoundTask, dateKey: string, comes: boolean, services: RowServices): Promise<RunningTaskRecord[]> {
+  /** The day whose row a move to a slot is of, and the timers the task's own row runs by there. For `running` of any day (`runningDate`, its first timer's), the day of the task's own timer, today's first. Refused for a done row, whose slot is in the log, and without a row while it runs on another day, unless one comes along to `toDate`. */
+  async timersOfSlot(task: FoundTask, fromDate: string, toDate: string | undefined, runningDate: string | undefined, services: RowServices): Promise<{ dateKey: string; timers: RunningTaskRecord[] }> {
+    const dateKey = toDate ?? (runningDate ? (await this.timerOf(task, date => date === fromDate, false, services) ?? await this.timerOf(task, () => true, false, services))?.date ?? runningDate : fromDate);
     const rows = (await services.taskLoaderService.loadDay(dateKey, undefined, { strictLog: true })).instances.filter(row => row.task.taskId === task.taskId && row.isDuplicate !== true);
     if (rows.length > 0 && rows.every(row => row.state === 'done')) throw new TcoError('conflict', `Task ${task.taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
-    const timer = rows.length > 0 || comes ? undefined : await this.timerOf(task, date => date !== dateKey, false, services);
+    const timer = rows.length > 0 || toDate ? undefined : await this.timerOf(task, date => date !== dateKey, false, services);
     if (timer?.taskId === task.taskId) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
-    return rows.flatMap(row => row.timers ?? []);
+    return { dateKey, timers: rows.flatMap(row => row.timers ?? []) };
   }
 
   /** Move task to a different slot */
