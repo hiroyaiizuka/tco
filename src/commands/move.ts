@@ -26,7 +26,7 @@ export async function moveCommand(
     }
 
     const fromDate = resolveDate(options.from, now);
-    const { taskId: resolvedTaskId, chosen } = await resolveTaskSelector(services, taskId, {
+    const { taskId: resolvedTaskId, chosen, runningDate } = await resolveTaskSelector(services, taskId, {
       dateKey: fromDate,
       explicitDate: options.from !== undefined,
       scope: 'task',
@@ -34,6 +34,8 @@ export async function moveCommand(
       now,
     });
 
+    // `running` without --from is a timer of any day: past midnight, the one of the day before.
+    const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
 
@@ -44,7 +46,7 @@ export async function moveCommand(
 
     if (options.date) {
       const toDate = resolveDate(options.date, now);
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services);
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, chosen, services, timersOfAnyDay);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }

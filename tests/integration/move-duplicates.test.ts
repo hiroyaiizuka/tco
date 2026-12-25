@@ -91,12 +91,16 @@ describe('tco move of a task whose duplicates ran', () => {
     const startOwn = async (): Promise<void> => {
       expect((await box.start(TASK, at(DAY, '09:00:00'))).body).toMatchObject({ success: true, instanceId: OWN });
     };
+    /** As the note is left by a tco move before LEV-750, which refuses to move it while it runs. */
+    const planForTomorrow = async (): Promise<void> => {
+      await box.write('TaskChute/Task/daily-task.md', (await box.readText('TaskChute/Task/daily-task.md')).replace(DAY, '2026-02-27'));
+    };
 
     it('tells the task\'s timer from those of its two duplicates', async () => {
       await startOwn();
       const ids = [await ran(TASK, 'running'), await ran(TASK, 'running')];
 
-      await move(TASK, DAY, '2026-02-27');
+      await planForTomorrow();
 
       expect(await rows()).toEqual([[OWN, 'running', false, '09:00:00'], ...ids.map(id => [id, 'running', true, '10:00:00'])].sort());
       expect((await box.reset(TASK, TODAY, { date: DAY })).body).toMatchObject({ success: true, resetInstances: [{ instanceId: OWN, was: 'running' }] });
@@ -107,7 +111,7 @@ describe('tco move of a task whose duplicates ran', () => {
       await startOwn();
       const id = await ran(TASK, 'running');
       await box.writeJson(RUNNING, (await box.readJson<Row[]>(RUNNING)).map(({ instanceId, ...timer }) => (instanceId === OWN ? timer : { ...timer, instanceId })));
-      await move(TASK, DAY, '2026-02-27');
+      await planForTomorrow();
 
       expect((await box.reset(TASK, TODAY, { date: DAY, instance: id })).body).toMatchObject({ success: true, was: 'running' });
 
@@ -117,7 +121,7 @@ describe('tco move of a task whose duplicates ran', () => {
     it('shows its timer on the row of a duplicate that does not run, as the plugin does', async () => {
       const id = await duplicate(TASK);
       await startOwn();
-      await box.write('TaskChute/Task/daily-task.md', (await box.readText('TaskChute/Task/daily-task.md')).replace(DAY, '2026-02-27'));
+      await planForTomorrow();
 
       expect(await rows()).toEqual([[OWN, 'running', true, '09:00:00']]);
       expect(await registered(DAY)).toEqual([id]);
@@ -182,7 +186,6 @@ describe('tco move of a task whose duplicates ran', () => {
 
     it('moves a task without duplicates as before', async () => {
       await box.write(SNAPSHOT, '{ "taskExecutions": ');
-      await box.write(RUNNING, '');
 
       expect((await moveToTomorrow()).body).toMatchObject({ success: true });
     });

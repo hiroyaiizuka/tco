@@ -79,17 +79,21 @@ export class TaskMutationService {
     return found;
   }
 
-  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask. */
   async moveToDate(
     taskId: string,
     fromDate: string,
     toDate: string,
     chosen?: FoundTask,
-    runs?: RunServices,
+    runs?: RunServices & RowServices,
+    timersOfAnyDay = false,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
+    // A one-off task has one row, which would leave its timer whatever `fromDate` is; moved to the day of the timer, it is with it.
+    const isLeft = (date: string): boolean => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true);
+    if (runs) await this.refuseRunning('move', task, isLeft, false, runs);
     if (fromDate === toDate) return;
 
     const { filePath, frontmatter, read } = task;
@@ -325,11 +329,11 @@ export class TaskMutationService {
   }
 
   /**
-   * Refuse to delete a row that is running, which would leave its timer. A temporary deletion leaves the task's duplicates
+   * Refuse to delete or move a row that is running, on a day `isOn` takes, which would leave its timer. A temporary deletion leaves the task's duplicates
    * and its other days as they are, running or not, unless the timer was what named the task; a permanent one takes the note of them all.
    */
-  private async refuseRunning({ taskId, filePath }: FoundTask, dateKey: string, permanent: boolean, ofAnyDay: boolean, services: RowServices): Promise<void> {
-    const records = await (permanent || ofAnyDay ? services.runningTaskService.listAll() : services.runningTaskService.listForDate(dateKey));
+  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<void> {
+    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date));
     const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
     const timer = records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
     if (!timer) return;
@@ -337,7 +341,7 @@ export class TaskMutationService {
     const { date, instanceId } = timer;
     // tco stop goes by the timer's own taskId.
     const timerTaskId = timer.taskId || taskId;
-    const refused = `Task ${taskId} is running on ${date}, and deleting it would leave the timer, so tco deleted nothing.` +
+    const refused = `Task ${taskId} is running on ${date}, and ${verb.slice(0, -1)}ing it would leave the timer, so tco ${verb}d nothing.` +
       (timerTaskId === taskId ? '' : ` The timer of its note, ${filePath}, has another taskId, ${timerTaskId}.`);
     if (!isValidTaskId(timerTaskId)) throw new TcoError('conflict', `${refused} tco does not take that one: stop it in Obsidian first.`);
     const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
@@ -346,7 +350,7 @@ export class TaskMutationService {
     const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
       timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
     throw new TcoError('conflict', `${refused} First run "tco stop ${row}" to keep the run in the log` +
-      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then delete it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
+      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then ${verb} it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
   }
 
   /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. `timersOfAnyDay` for `running`. */
@@ -364,7 +368,7 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    await this.refuseRunning(task, dateKey, permanent, timersOfAnyDay, services);
+    await this.refuseRunning('delete', task, date => permanent || timersOfAnyDay || date === dateKey, permanent, services);
     // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);
