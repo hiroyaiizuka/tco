@@ -34,29 +34,30 @@ export async function moveCommand(
       now,
     });
 
-    // `running` without --from is a timer of any day: past midnight, the one of the day before.
+    // `running` without --from is a timer of any day: past midnight, the one of the day before. The task's own goes before its duplicate's.
     const timersOfAnyDay = runningDate !== undefined && options.from === undefined;
     const result: Record<string, unknown> = { success: true, taskId: resolvedTaskId };
     const messages: string[] = [];
-    const toDate = options.date ? resolveDate(options.date, now) : undefined;
-    const dateKey = toDate ?? (timersOfAnyDay ? runningDate : fromDate);
+    const toDate = resolveDate(options.date ?? options.from, now);
 
     if (options.slot) {
       const settings = services.settingsService.getSettings();
       new SectionConfigService(settings.customSections).requireValidSlotKey(options.slot);
     }
-    // The note to write is chosen before the day is listed; the slot is checked before the day is moved, so that a refusal leaves both.
-    const note = chosen ?? (toDate ? await services.taskMutationService.findTaskByTaskId(resolvedTaskId) : null);
-    const timers = options.slot ? await services.taskMutationService.timersOfSlot(resolvedTaskId, dateKey, toDate !== undefined, services) : [];
+    const note = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
+    if (!note) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
+    const dateKey = options.date || !timersOfAnyDay ? toDate : (await services.taskMutationService.timerOf(note, () => true, false, services))?.date ?? runningDate;
+    const timers = options.slot ? await services.taskMutationService.timersOfSlot(note, dateKey, options.date !== undefined, services) : [];
+    const setSlot = timers.length > 0 ? () => services.runningTaskService.replace(timers, timers.map(timer => ({ ...timer, slotKey: options.slot }))) : undefined;
 
-    if (toDate) {
-      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note ?? undefined, services, timersOfAnyDay);
+    if (options.date) {
+      await services.taskMutationService.moveToDate(resolvedTaskId, fromDate, toDate, note, services, timersOfAnyDay, setSlot);
       result.movedDate = { from: fromDate, to: toDate };
       messages.push(`Moved task ${resolvedTaskId} from ${fromDate} to ${toDate}`);
     }
 
     if (options.slot) {
-      if (timers.length > 0) await services.runningTaskService.setSlot(timers, options.slot);
+      if (toDate === fromDate) await setSlot?.();
       await services.taskMutationService.moveToSlot(resolvedTaskId, dateKey, options.slot);
       result.movedSlot = { date: dateKey, slot: options.slot };
       messages.push(`Moved task ${resolvedTaskId} to slot "${options.slot}" on ${dateKey}`);

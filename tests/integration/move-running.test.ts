@@ -1,11 +1,12 @@
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli } from './externalHarness';
-import { after } from './pastDayStart';
+import { after, failing } from './pastDayStart';
 
 // LEV-750, LEV-751: when tco move answers with success, the row is where it was asked to be, and no timer is left behind.
 
 const DAY = '2026-02-26';
 const NEXT = '2026-02-27';
+const LATER = '2026-02-28';
 const BEFORE = '2026-02-25';
 const ONE_OFF = 'tc-task-daily-001';
 const ROUTINE = 'tc-task-routine-001';
@@ -284,6 +285,149 @@ describe('tco move of a row that is running or done', () => {
 
       expect(writer.ran).toBe(true);
       expect([await timers(), await box.readText(STATE)]).toEqual([[], state]);
+    });
+
+    describe('names another day only for a timer of the task\'s own there', () => {
+      const none = (from: string | undefined, now = NOW, selector = ONE_OFF) => box.move(selector, from, undefined, now, 'none');
+
+      it('says nothing of a duplicate that stayed when the task was moved', async () => {
+        const copy = await duplicated(ONE_OFF);
+        await writeTimers(timer(ONE_OFF, copy));
+        await box.move(ONE_OFF, DAY, NEXT, NOW);
+
+        expect((await none(DAY)).body).toMatchObject({ success: true, movedSlot: { date: DAY } });
+        expect((await none(undefined, at(LATER, '10:00:00'))).body).toMatchObject({ success: true, movedSlot: { date: LATER } });
+        expect(await timers()).toEqual([timer(ONE_OFF, copy)]);
+      });
+
+      it.each([ROUTINE, 'running'])('says nothing of the day it looked at, whose row is hidden: %s', async selector => {
+        await writeTimers(timer(ROUTINE, baseOf(ROUTINE)));
+        const state = await box.readJson<{ days: Record<string, Json> }>(STATE);
+        state.days[DAY].hiddenRoutines = [{ path: PATHS[ROUTINE], instanceId: null, hiddenAt: NOW.getTime() }];
+        await box.writeJson(STATE, state);
+        expect(await rows(ROUTINE)).toEqual([]);
+
+        expect((await none(selector === 'running' ? undefined : DAY, NOW, selector)).body).toMatchObject({ success: true, movedSlot: { date: DAY } });
+      });
+
+      it('says nothing of the day it looked at, for a renamed note whose start was cut short', async () => {
+        await writeTimers(timer(ONE_OFF, `${ONE_OFF}::${NEXT}`, { date: NEXT }));
+        await box.write('TaskChute/Task/renamed.md', await box.readText(PATHS[ONE_OFF]));
+        await box.remove(PATHS[ONE_OFF]);
+
+        expect((await none(NEXT, PAST_MIDNIGHT)).body).toMatchObject({ success: true, movedSlot: { date: NEXT } });
+      });
+
+      it('says nothing of a timer at its place that names another taskId', async () => {
+        const other = timer(ONE_OFF, 'another-row', { taskId: 'tc-task-before-000' });
+        await writeTimers(other);
+
+        expect((await none(NEXT)).body).toMatchObject({ success: true, movedSlot: { date: NEXT } });
+        expect(await timers()).toEqual([other]);
+      });
+
+      it('finds no task when the note is gone and its timer is left', async () => {
+        await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF)));
+        await box.remove(PATHS[ONE_OFF]);
+        const before = await box.files();
+
+        for (const run of [await none(DAY), await none(undefined, PAST_MIDNIGHT), await box.move(ONE_OFF, DAY, NEXT, NOW, 'none')]) {
+          expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'not_found', error: `Task not found: ${ONE_OFF}` } });
+        }
+        expect(await box.files()).toEqual(before);
+      });
+    });
+
+    describe.each([
+      ['a routine', ROUTINE],
+      ['a one-off task', ONE_OFF],
+    ])('running, of %s whose duplicate runs since the day before', (_name, taskId) => {
+      const own = timer(taskId, `${taskId}::${NEXT}`, { date: NEXT });
+      const slotOf = async (now: Date) => (await box.move('running', undefined, undefined, now, EVENING)).body;
+
+      it.each(['the duplicate', 'the task'])('moves the task\'s own running row of today, with %s first in the file', async first => {
+        const copy = await duplicated(taskId);
+        if (taskId === ONE_OFF) await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(DAY, NEXT));
+        const both = first === 'the task' ? [own, timer(taskId, copy)] : [timer(taskId, copy), own];
+        await writeTimers(...both);
+
+        expect(await slotOf(PAST_MIDNIGHT)).toMatchObject({ success: true, movedSlot: { date: NEXT, slot: EVENING } });
+
+        expect(await rows(taskId, NEXT)).toEqual([`running ${EVENING}`]);
+        expect(await timers()).toEqual(both.map(entry => (entry === own ? { ...own, slotKey: EVENING } : entry)));
+      });
+
+      it('goes by the duplicate\'s day when it alone runs', async () => {
+        await writeTimers(timer(taskId, await duplicated(taskId)));
+
+        expect(await slotOf(PAST_MIDNIGHT)).toMatchObject({ success: true, movedSlot: { date: DAY, slot: EVENING } });
+      });
+    });
+
+    describe('with --date, to the day of the timer', () => {
+      const own = timer(ONE_OFF, `${ONE_OFF}::${NEXT}`, { date: NEXT });
+      const move = () => box.move(ONE_OFF, DAY, NEXT, PAST_MIDNIGHT, 'none');
+      const left = async () => [await box.readText(PATHS[ONE_OFF]), (await box.readJson<{ days: Json }>(STATE)).days[DAY], await timers()];
+
+      it('moves both', async () => {
+        await writeTimers(own);
+
+        expect((await move()).body).toMatchObject({ success: true, movedDate: { to: NEXT }, movedSlot: { date: NEXT, slot: 'none' } });
+
+        expect([await rows(ONE_OFF), await rows(ONE_OFF, NEXT), await timers()]).toEqual([[], ['running none'], [{ ...own, slotKey: 'none' }]]);
+      });
+
+      it('moves the row of that very day to the slot, when the day is the one it is on', async () => {
+        await writeTimers(own);
+        await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(DAY, NEXT));
+
+        expect((await box.move(ONE_OFF, NEXT, NEXT, PAST_MIDNIGHT, EVENING)).body).toMatchObject({ success: true, movedSlot: { date: NEXT, slot: EVENING } });
+
+        expect([await rows(ONE_OFF, NEXT), await timers()]).toEqual([[`running ${EVENING}`], [{ ...own, slotKey: EVENING }]]);
+      });
+
+      // The list's read, the refusal's and the write's own.
+      it.each([1, 2, 3])('moves neither when the timer is stopped after read %i of the timers', async nth => {
+        await writeTimers(own);
+        const [note, state] = await left();
+        const writer = after('readFile', TIMERS, () => writeTimers(), nth);
+
+        expect(await move()).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+
+        expect(writer.ran).toBe(true);
+        expect(await left()).toEqual([note, state, []]);
+      });
+
+      it.each([
+        ['the timers', TIMERS, 1],
+        ['the note', PATHS[ONE_OFF], 1],
+        ['the state of the days', STATE, 1],
+      ])('moves neither when %s cannot be written', async (_name, path, nth) => {
+        await writeTimers(own);
+        const before = await left();
+        const writer = failing('rename', path, nth);
+
+        expect(await move()).toMatchObject({ exitCode: 1, body: { success: false } });
+
+        expect(writer.ran).toBe(true);
+        expect(await left()).toEqual(before);
+      });
+
+      it('moves neither when another timer of the task\'s own refuses it', async () => {
+        await writeTimers(own, timer(ONE_OFF, baseOf(ONE_OFF)));
+
+        await refused(move);
+      });
+
+      it('moves neither while the state of the days cannot be read', async () => {
+        await writeTimers(own);
+        await box.write(STATE, '{"days":');
+        const before = await box.files();
+
+        expect(await move()).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+
+        expect(await box.files()).toEqual(before);
+      });
     });
   });
 });

@@ -79,7 +79,7 @@ export class TaskMutationService {
     return found;
   }
 
-  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask. `setSlot`, of the timers on `toDate`, returns what puts them back. */
   async moveToDate(
     taskId: string,
     fromDate: string,
@@ -87,13 +87,13 @@ export class TaskMutationService {
     chosen?: FoundTask,
     runs?: RunServices & RowServices,
     timersOfAnyDay = false,
+    setSlot?: () => Promise<() => Promise<unknown>>,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
     // A one-off task has one row, which would leave its timer whatever `fromDate` is; moved to the day of the timer, it is with it.
-    const isLeft = (date: string): boolean => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true);
-    if (runs) await this.refuseRunning('move', task, isLeft, false, runs);
+    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true), false, runs), runs);
     if (fromDate === toDate) return;
 
     const { filePath, frontmatter, read } = task;
@@ -107,6 +107,7 @@ export class TaskMutationService {
     // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
     const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
     const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
+    let putSlotBack: (() => Promise<unknown>) | undefined;
     const saves: DaySave[] = [];
     const updateDay = async (
       dateKey: string,
@@ -239,6 +240,7 @@ export class TaskMutationService {
         });
       }
 
+      putSlotBack = await setSlot?.();
       // Write the note after DayState updates to avoid partial move on DayState failure.
       await this.vault.writeFileIfUnchanged(filePath, movedText, read);
     } catch (error) {
@@ -254,6 +256,7 @@ export class TaskMutationService {
             `tco could not put the state of ${days.join(' and ')} back. ${classifyError(undoError).message})`, { details });
         }
       }
+      await putSlotBack?.();
       if (code !== 'conflict') throw error;
       throw new TcoError(code, `${message} Nothing was moved.`, { details });
     }
@@ -266,18 +269,12 @@ export class TaskMutationService {
     return new Set(ran.flatMap(({ instanceId }) => text(instanceId) ?? []));
   }
 
-  /**
-   * The timers the task's own row (not a duplicate's) runs by that day, whose slot it is in; one to do is in the day state's. Refused for
-   * a done row, whose slot is in the log, and without a row while it runs on another day, unless one `comes` with the move.
-   */
-  async timersOfSlot(taskId: string, dateKey: string, comes: boolean, { taskLoaderService, runningTaskService }: RowServices): Promise<RunningTaskRecord[]> {
-    const { instances } = await taskLoaderService.loadDay(dateKey, undefined, { strictLog: true });
-    const rows = instances.filter(row => row.task.taskId === taskId && row.isDuplicate !== true);
-    if (rows.length > 0 && rows.every(row => row.state === 'done')) {
-      throw new TcoError('conflict', `Task ${taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
-    }
-    const timer = rows.length > 0 || comes ? undefined : (await runningTaskService.listAll()).find(record => record.taskId === taskId);
-    if (timer) throw new TcoError('conflict', `Task ${taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
+  /** The timers the task's own row runs by that day, whose slot it is in. Refused for a done row, whose slot is in the log, and without a row while it runs on another day, unless one `comes` with the move. */
+  async timersOfSlot(task: FoundTask, dateKey: string, comes: boolean, services: RowServices): Promise<RunningTaskRecord[]> {
+    const rows = (await services.taskLoaderService.loadDay(dateKey, undefined, { strictLog: true })).instances.filter(row => row.task.taskId === task.taskId && row.isDuplicate !== true);
+    if (rows.length > 0 && rows.every(row => row.state === 'done')) throw new TcoError('conflict', `Task ${task.taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
+    const timer = rows.length > 0 || comes ? undefined : await this.timerOf(task, date => date !== dateKey, false, services);
+    if (timer?.taskId === task.taskId) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
     return rows.flatMap(row => row.timers ?? []);
   }
 
@@ -344,13 +341,16 @@ export class TaskMutationService {
   }
 
   /**
-   * Refuse to delete or move a row that is running, on a day `isOn` takes, which would leave its timer. A temporary deletion leaves the task's duplicates
+   * The timer that refuses to delete or move a row, on a day `isOn` takes. A temporary deletion leaves the task's duplicates
    * and its other days as they are, running or not, unless the timer was what named the task; a permanent one takes the note of them all.
    */
-  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<void> {
+  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
     const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date));
     const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
-    const timer = records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
+    return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
+  }
+
+  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, timer: RunningTaskRecord | undefined, services: RowServices): Promise<void> {
     if (!timer) return;
 
     const { date, instanceId } = timer;
@@ -383,7 +383,7 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    await this.refuseRunning('delete', task, date => permanent || timersOfAnyDay || date === dateKey, permanent, services);
+    await this.refuseRunning('delete', task, await this.timerOf(task, date => permanent || timersOfAnyDay || date === dateKey, permanent, services), services);
     // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);

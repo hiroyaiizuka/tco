@@ -160,13 +160,12 @@ export class RunningTaskService {
     });
   }
 
-  /** Put these timers, as read before, in a time slot, as the plugin's updateTimer: nothing else changes. A `conflict`, with nothing written, when one is not as it was. */
-  async setSlot(records: RunningTaskRecord[], slotKey: string): Promise<void> {
+  /** Put `by` in the place of these timers, as read before, and return what puts them back. A `conflict`, with nothing written, when one is not as it was. */
+  async replace(records: RunningTaskRecord[], by: RunningTaskRecord[]): Promise<() => Promise<unknown>> {
     const gaveUp = `${this.dataPath} changed while tco was moving a timer to another time slot, so tco left the timer as it is. Look at "tco today", then move it again.`;
-    await this.update(TRIES, gaveUp, async (entries = []) => {
-      const own = entries.filter(entry => records.some(record => isDeepStrictEqual(entry, record)));
-      if (own.length < records.length) throw new TcoError('conflict', gaveUp);
-      return { entries: entries.map(entry => (own.includes(entry) ? { ...entry as RunningTaskRecord, slotKey } : entry)), result: undefined };
+    return this.update(TRIES, gaveUp, async (entries = []) => {
+      if (!records.every(record => entries.some(entry => isDeepStrictEqual(entry, record)))) throw new TcoError('conflict', gaveUp);
+      return { entries: entries.map(entry => by[records.findIndex(record => isDeepStrictEqual(entry, record))] ?? entry), result: () => this.replace(by, records) };
     });
   }
 

@@ -13,7 +13,7 @@ function createMockServices(): ServiceContainer {
       moveToDate: jest.fn(),
       moveToSlot: jest.fn(),
       timersOfSlot: jest.fn().mockResolvedValue([]),
-      findTaskByTaskId: jest.fn().mockResolvedValue(null),
+      findTaskByTaskId: jest.fn().mockResolvedValue({ taskId: 'tc-task-test-1', filePath: 'TaskChute/Task/test.md' }),
     },
   } as unknown as ServiceContainer;
 }
