@@ -35,6 +35,8 @@ export interface ObsidianSession {
   errors: string[];
   /** Every console line, for attaching to a failed test. */
   consoleLines: string[];
+  /** Kills Obsidian and its helpers with SIGKILL, as a crash does: nothing is saved. Resolves once it is gone. */
+  crash(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -220,6 +222,13 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
   });
 
   let browser: Browser | undefined;
+  const crash = async () => {
+    const exited = child.exitCode !== null || child.signalCode !== null
+      ? Promise.resolve()
+      : new Promise<void>(resolve => child.once('exit', () => resolve()));
+    killGroup(child);
+    await exited;
+  };
   const close = async () => {
     await browser?.close().catch(() => undefined);
     killGroup(child);
@@ -271,7 +280,7 @@ export async function launchObsidian(options: LaunchOptions): Promise<ObsidianSe
         );
       });
 
-    return { page, vaultDir, errors, consoleLines, close };
+    return { page, vaultDir, errors, consoleLines, crash, close };
   } catch (error) {
     // Read before close(): killing Obsidian there fires 'exit' too.
     const reason = gone ?? error;
