@@ -8,8 +8,8 @@ type Cells = Partial<Record<CommandName, Expected | StillFails>>;
 const ok = (...may: Pattern[]): Expected => ({ code: 'ok', may });
 /** The command refuses with this `code` and writes nothing. */
 const no = (code: string): Expected => ({ code, may: [] });
-/** Today it comes to something else than `expected`, by a bug that has an issue: `breaks` is the whole list of what the check says. */
-const stillFails = (issue: string, expected: Expected, ...breaks: string[]): StillFails => ({ issue, expected, breaks });
+/** Today it comes to something else than `expected`, by a bug that has an issue: `breaks` is the whole list of what the check says. Exported to be here for the next bug while no combination has one. */
+export const stillFails = (issue: string, expected: Expected, ...breaks: string[]): StillFails => ({ issue, expected, breaks });
 
 const READS: Cells = { list: ok(), today: ok(), show: ok(), log: ok() };
 /** No timer to stop or to comment on. */
@@ -159,7 +159,8 @@ export const TABLE: Record<StateName, Cells> = {
   'done in Obsidian from yesterday\'s board, a far month broken': {
     ...READS, ...NOT_RUNNING,
     'start': no('conflict'), 'review': ok(), 'reset': ok(), 'move to tomorrow': ok(),
-    'delete': stillFails('LEV-746', ok(), '① the answer is io_error'),
+    // One mark for each id of its rows: tco's, Obsidian's of today, and that of the run, which is of yesterday (LEV-711).
+    'delete': ok('+mark today deleted own #3'),
   },
 
   'renamed while running': {
@@ -188,8 +189,7 @@ export const TABLE: Record<StateName, Cells> = {
     'reset': ok('~row today own title', '~row today own #2 title'),
   },
   'at the place of a task that is still timed': {
-    ...READS, ...NOT_RUNNING, delete: no('conflict'),
-    reset: stillFails('LEV-745', no('conflict'), '① the answer is ok', '② timer gone is gone'),
+    ...READS, ...NOT_RUNNING, 'stop running': no('conflict'), 'reset': no('conflict'), 'reset running': no('conflict'), 'delete': no('conflict'),
   },
 
   'a routine': {

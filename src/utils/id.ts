@@ -12,6 +12,15 @@ export function generateInstanceId(taskId: string, dateKey: string): string {
 }
 
 /**
+ * Whether the form of an instanceId alone tells that it is the task's own row's, no duplicate's: tco's `<taskId>::<date>` or
+ * Obsidian's `…_<date>_base`, whatever the date, for a run moved while it ran, or started from the board of another day, keeps its id.
+ */
+export function isOwnRowId(instanceId: string, taskId: string): boolean {
+  return /_\d{4}-\d{2}-\d{2}_base$/u.test(instanceId) ||
+    (/\d{4}-\d{2}-\d{2}$/u.test(instanceId) && instanceId === generateInstanceId(taskId, instanceId.slice(-10)));
+}
+
+/**
  * A duplicate's instance ID, `<taskId>_<date>_dup-<time>-<random>`: the plugin's
  * `<path>_<date>_…` shape (TaskChuteView.generateInstanceId) with the taskId for
  * the path. It must hold no `::`, since a duplicate's order key is

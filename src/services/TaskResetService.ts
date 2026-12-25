@@ -7,7 +7,8 @@ import type { TaskLoaderService } from './TaskLoaderService.js';
 import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import { isInstanceVisible } from './TaskStateService.js';
-import { generateInstanceId } from '../utils/id.js';
+import { stopFirst } from './TaskMutationService.js';
+import { generateInstanceId, isOwnRowId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
@@ -70,6 +71,7 @@ export class TaskResetService {
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
+    refuseTimerOfOther(taskId, dateKey, targets, instanceId !== undefined);
     const plans = targets.map(row => planReset(taskId, dateKey, row, executions, now));
 
     const deletes = plans.filter(plan => plan.deleteAt);
@@ -136,13 +138,12 @@ export class TaskResetService {
   }
 
   /**
-   * The task's own rows, by their ids from tco (`<taskId>::<date>`) and Obsidian (`…_<date>_base`), whatever the date: a run moved
-   * since keeps its id. Another may be a duplicate's, registered on any day by an older tco move; an unreadable month may have it.
+   * The task's own rows, by the form of their ids (isOwnRowId). Another id may be a duplicate's, registered on any day by an older
+   * tco move; an unreadable month may have it.
    */
   private async withoutDuplicates(rows: TaskInstance[], taskId: string, dateKey: string): Promise<TaskInstance[]> {
     const own = rows.filter(row => row.isDuplicate !== true);
-    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined &&
-      id !== generateInstanceId(taskId, /\d{4}-\d{2}-\d{2}$/u.exec(id)?.[0] ?? dateKey) && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
+    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined && !isOwnRowId(id, taskId));
     if (unknown.length === 0) return own;
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
@@ -180,6 +181,18 @@ export class TaskResetService {
       throw new TcoError('conflict', `Task ${taskId} is idle on ${dateKey} but running on ${dates.join(', ')}. Pass --date ${dates[0]}.`);
     }
   }
+}
+
+/**
+ * Refuse rows that run by a timer of another taskId, which the board gives to the note at the timer's place. A timer without a
+ * taskId (an older plugin's), or whose taskId is no string, counts as the task's. Once stopped, a row named with `--instance` is
+ * not there to reset any more.
+ */
+function refuseTimerOfOther(taskId: string, dateKey: string, rows: TaskInstance[], isNamed: boolean): void {
+  const timer = rows.flatMap(row => row.timers ?? []).find(({ taskId: id }) => (text(id) ?? taskId) !== taskId);
+  if (!timer?.taskId) return;
+  throw new TcoError('conflict', `Task ${taskId} shows as running on ${dateKey} by the timer of another task, and resetting it would lose that time, so tco reset nothing. ` +
+    `That timer has the taskId ${timer.taskId}. ${stopFirst(timer, timer.taskId, isNamed ? 'nothing is left to reset under that instanceId' : 'reset it again')}`);
 }
 
 /**
