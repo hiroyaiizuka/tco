@@ -355,8 +355,8 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     expect(await routineRows()).toEqual(before);
   });
 
-  // A gap that is left (docs/architecture.md): tco move leaves the note's name, and lifts the hide of a path for a routine alone.
-  it('a note moved to the place of a deleted routine, renamed since, is on tco\'s list alone, restored or not, and the routine\'s rows are as they were', async () => {
+  // tco move lifts the hide of the path, which kept any note there off the board (LEV-752).
+  it('a note moved to the place of a deleted routine, renamed since, is on both lists, and the routine\'s rows are as they were', async () => {
     await box.write(PLACE, note(A, DAY, ROUTINE));
     await box.delete(A, DAY);
     await rename(box.path(PLACE), box.path(ELSEWHERE));
@@ -365,10 +365,7 @@ describe('a deletion on the place of a note (LEV-711)', () => {
     const before = await rowsOf(A);
 
     expect((await box.move(B, NEXT, DAY, NOW)).body.success).toBe(true);
-    expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [] });
-
-    expect((await box.restore(B, NOW, DAY)).body.success).toBe(true);
-    expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [] });
+    expect(await rowsOf(B)).toEqual({ listed: [`idle ${B}`], board: [`idle ${B}`] });
     expect(await rowsOf(A)).toEqual(before);
   });
 

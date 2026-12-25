@@ -125,48 +125,12 @@ export class TaskMutationService {
     await this.vault.assertUnchanged(filePath, read);
 
     const timestamp = Date.now();
-    const destinationInstanceId = generateInstanceId(taskId, toDate);
     const isLifted = runs && await this.dayStateService.marksToLift(filePath, toDate, runs.executionLogService, taskId);
 
     try {
       // Restore deleted tombstones on destination so moved tasks become visible again.
-      await updateDay(toDate, state => {
-        const isOfSameDeletion = DayStateService.markOfSameDeletion(state, taskId, toDate);
-        for (const entry of state.deletedInstances) {
-          // The deletions that keep the task's own row off that day, as tco list reads them (not a duplicate's), with their other rows,
-          // and one another task left on its place, which keeps the row off the board.
-          if (!(isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, filePath, destinationInstanceId, taskId, toDate) || isOfSameDeletion(entry)))) continue;
-
-          const deletedAt = DayStateService.deletedAtOf(entry);
-          const restoredAt = entry.restoredAt ?? 0;
-          if (deletedAt === 0 || deletedAt >= restoredAt) {
-            entry.restoredAt = DayStateService.restoredAtFor(deletedAt, entry.restoredAt, timestamp);
-          }
-        }
-      });
-
-      if (isRoutine) {
-        // Restore hidden tombstones in destination date first to avoid hiding source on destination failure.
-        await updateDay(toDate, state => {
-          for (const entry of state.hiddenRoutines) {
-            if (entry.path !== filePath) continue;
-            const hiddenAt = entry.hiddenAt ?? 0;
-            const restoredAt = entry.restoredAt ?? 0;
-            if (hiddenAt === 0 || hiddenAt >= restoredAt) {
-              entry.restoredAt = DayStateService.restoredAtFor(hiddenAt, entry.restoredAt, timestamp);
-            }
-          }
-        });
-
-        // Add hidden routine tombstone in source date's DayState
-        await updateDay(fromDate, state => {
-          state.hiddenRoutines.push({
-            path: filePath,
-            instanceId: null,
-            hiddenAt: timestamp,
-          });
-        });
-      }
+      await updateDay(toDate, state => void DayStateService.bringRowBack(state, filePath, taskId, toDate, timestamp, isLifted));
+      if (isRoutine) await updateDay(fromDate, state => DayStateService.hideRoutine(state, filePath, timestamp));
 
       // Transfer slot overrides from source to target
       if (sourceState.slotOverrides[taskId]) {
@@ -392,14 +356,7 @@ export class TaskMutationService {
 
     try {
       await this.dayStateService.updateDay(dateKey, state => {
-        if (isRoutine && !state.hiddenRoutines.some(entry => entry?.path === filePath && entry.instanceId === null && DayStateService.isHidden(entry))) {
-          // Add hidden routine entry
-          state.hiddenRoutines.push({
-            path: filePath,
-            instanceId: null,
-            hiddenAt: Date.now(),
-          });
-        }
+        if (isRoutine) DayStateService.hideRoutine(state, filePath, Date.now());
 
         // One deletion's marks have the same deletedAt, which tco restore goes by. It is after every restore of these rows:
         // the plugin merges the marks of a row to the latest of each time.

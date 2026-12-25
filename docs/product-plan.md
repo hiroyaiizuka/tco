@@ -183,7 +183,7 @@ AI を動かすのは Obsidian の ▶、`tco ai schedule` の予約、連動先
 ## 後回し
 
 - list の並びを state 優先（done→running→idle）までプラグインに合わせる。
-- hiddenRoutines の _base id への対応。
+- 元の行の ID を名指す `hiddenRoutines` の印を `tco restore` で戻す。
 - TaskExecutionService（389 行）の分割。
 
 ## マイルストーン
@@ -197,7 +197,7 @@ AI を動かすのは Obsidian の ▶、`tco ai schedule` の予約、連動先
 
 - `tco rename`（タスクノートのファイル名を変える）。改名は実行ログ・全月の日次状態・`running-task.json` の 3 か所にパスを伝えないと、過去の実行や削除の記録が別のタスクの物になる。プラグインの renameTaskPath 群と同じ伝え方を作ってから足す。それまでは `tco edit --title` で表示名（frontmatter の title）だけを直す。
 - `tco list` の並びを state 優先（done → running → idle）までプラグインに合わせる。
-- `hiddenRoutines` の `_base` id への対応。
+- 元の行の ID を名指す `hiddenRoutines` の印を `tco restore` で戻す。
 - `TaskExecutionService`（389 行）の分割。
 - AI タスクのまま `tco edit --time` で時刻を今より前に動かした時も自動実行が起きうるが、warning の条件の外（#16 の後回し）。
 - `--project` の書き方をプラグインにそろえる（ノートに解いてから `project: "[[Project - 名前]]"`）。今は名前をそのまま書くので、ノート名と合わない名前ではプラグインがプロジェクトにつなげず、`--goal` の warning とプロジェクト任せ（add）もそのプロジェクトを見ない（LEV-468 では変えない）。

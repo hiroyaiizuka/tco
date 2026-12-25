@@ -32,6 +32,13 @@ export const OTHER_STATES = {
       return made(ID, { yesterday: 'own idle', tomorrow: 'own idle' });
     },
   },
+  'a routine deleted by tco': {
+    make: async box => {
+      written(box, null, ...DAILY);
+      await box.tco('delete', ID);
+      return made(ID, { yesterday: 'own idle', tomorrow: 'own idle' });
+    },
+  },
   // The marks of the deletion name the duplicate alone (LEV-754).
   'a routine whose duplicate was deleted in Obsidian': {
     make: async box => {

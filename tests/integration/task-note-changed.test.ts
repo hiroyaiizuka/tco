@@ -259,8 +259,8 @@ describe('a task note another writer changes between tco\'s own steps (LEV-535)'
 
     it('puts back the day it left when the day it moved to cannot be, and names that one only', async () => {
       const { body: { instanceId } } = await cli(box, 'duplicate', ID, '--date', DAY);
-      // The move saves the days five times before the note, then takes back its two changes of the day it left.
-      failing('writeFile', STATE, 8);
+      // The move saves the days four times before the note, then takes back its two changes of the day it left.
+      failing('writeFile', STATE, 7);
       after('writeFile', NOTE, () => edit(text => `${text}from Obsidian\n`));
 
       expect(await move()).toEqual(refused('(tco had begun the move, and part of it may still be there: ' +
