@@ -11,6 +11,7 @@ export const TASKS = 'TaskChute/Task';
 
 /** The three days a combination is looked at, by the name the table gives them. */
 export interface Days { yesterday: string; today: string; tomorrow: string }
+export const DAY_NAMES = ['yesterday', 'today', 'tomorrow'] as const;
 
 /** A Wednesday in the middle of a month, and the first day of that month. */
 export const MID_MONTH: Days = { yesterday: '2026-03-10', today: '2026-03-11', tomorrow: '2026-03-12' };
@@ -56,7 +57,8 @@ process.exit = status => { throw new Exit(status); };
 `;
 
 /** How many tcos run at once, over all combinations: as many as the machine has cores, or TCO_COMBOS_JOBS. */
-let free = Number(process.env.TCO_COMBOS_JOBS ?? availableParallelism());
+let free = Number(process.env.TCO_COMBOS_JOBS || availableParallelism());
+if (!Number.isInteger(free) || free < 1) throw new Error(`TCO_COMBOS_JOBS is ${process.env.TCO_COMBOS_JOBS}. Give it a whole number, 1 or more.`);
 const waiting: Array<() => void> = [];
 async function inTurn<T>(run: () => Promise<T>): Promise<T> {
   if (free > 0) free -= 1;
@@ -94,6 +96,9 @@ export class Workshop {
   }
 }
 
+/** The time between two commands. */
+export const STEP = 5 * 60_000;
+
 /** A vault and a home folder, a clock that stands at `now` between runs, and the tco that works on them. */
 export class Box implements TcoTarget {
   private constructor(private readonly shop: Workshop, readonly root: string, readonly days: Days, public now: number) {}
@@ -121,7 +126,7 @@ export class Box implements TcoTarget {
 
   /** `tco <args> --json`, five minutes after the last one. */
   run(...args: string[]): Promise<RunResult> {
-    this.now += 5 * 60_000;
+    this.now += STEP;
     return this.look(...args);
   }
 

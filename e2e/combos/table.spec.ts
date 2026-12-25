@@ -7,6 +7,9 @@ import { STATES, type StateName } from './states';
 import { TABLE } from './table';
 import { worldOf } from './world';
 
+// board.ts takes the plugin's rules from there, which need this name of it and not the sources of tco it loads.
+jest.mock('../../tests/integration/execution-sandbox', () => ({ LOG: 'TaskChute/Log' }));
+
 /**
  * Every state of a task against every command that makes sense on it (LEV-748), each judged by the same rules
  * (judge.ts). Not a part of `npm run test:e2e`: `npm run test:combos` runs it, and CI does on Linux (docs/harness.md).

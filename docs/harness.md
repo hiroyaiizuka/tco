@@ -155,17 +155,18 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 
 タスクの状態ごとに、意味のあるコマンドを 1 つずつ打ち、どの組も同じ決まりで見る（LEV-748、`e2e/combos/`）。1 組で tco を何度も起動するので、CI の `combos` ジョブ（Linux だけ）で回し、`npm run test:e2e` では回さない（ファイルの名前が `*.spec.ts`）。
 
-- 流し方：`npm run test:combos`（build から）。同時に動かす tco の数は `TCO_COMBOS_JOBS`（既定は CPU の数）。1 組だけ見る時は、build の後に `npx jest -c jest.e2e.config.ts --testMatch '**/e2e/combos/*.spec.ts' -t '^only the duplicate done start$'`。
+- 流し方：`npm run test:combos`（build から）。同時に動かす tco の数は `TCO_COMBOS_JOBS`（既定は CPU の数。1 以上の整数でなければ始めに止まる）。1 組だけ見る時は、build の後に `npx jest -c jest.e2e.config.ts --testMatch '**/e2e/combos/*.spec.ts' -t '^only the duplicate done start$'`。
 - 決まり（`judge.ts`）。落ちた時は、反した番号と中身が出る。
-  1. ① 成功と返ったら、`list`・`show`・`log` と Vault のファイルが答えと合う。`list` に出る行は、画面でも隠れていない（`board.ts`）。
+  1. ① 成功と返ったら、`list`・`show`・`log` と Vault のファイルが答えと合い、期待どおりに変わっている（`claims.ts`）。期待は、打つ前の Vault と固定の時計から作る（答えと記録を互いに比べるだけだと、両方が同じだけずれた時に通る）。`list` に出る行は、画面にも出る（`board.ts`。規則は `tests/integration/plugin-board.ts` を使う）。
   2. ② 計測・終えた記録・時刻・コメントが、頼んでいないのに消えない・変わらない。
   3. ③ ほかのタスク・日・行と、プラグインだけが使う項目が変わらない。
-  4. ④ 失敗したら何も書いていない。書いたなら、エラーの文に出る。
-  5. ⑤ もう一度打っても、二重にも消えもしない。
-  6. ⑥ 読むだけのコマンドと `--dry-run` は書かず、`--dry-run` は本番と同じ答えになる。
-- 組の足し方：`table.ts` の状態の所に、コマンドと期待を 1 つ書く。`ok()` は成功、`no('conflict')` は断って何も書かない。そのコマンドがいつも変える物は `commands.ts` にあり、その状態でだけ変わる物を `ok('mark today hidden own')` のように足す（`+` は増える、`-` は消える、`~` は変わる、だけを許す）。期待は `docs/commands.md` とプラグインの動きから書き、今の出力を写さない。
+  4. ④ 失敗したら何も書いていない。書いてから断る組（`says`）は、書いた事と、エラーの文に出る事の両方を求める。
+  5. ⑤ もう一度打っても、二重にも消えもせず、答えの `code` も決まっている（成功でない時は `again`）。
+  6. ⑥ 読むだけのコマンドと `--dry-run` は書かず、`--dry-run` は本番と同じ答えになる（毎回作る ID は `makes` に書く）。
+- 組の足し方：`table.ts` の状態の所に、コマンドと期待を 1 つ書く。`ok()` は成功、`no('conflict')` は断って何も書かない。そのコマンドがいつも変える物は `commands.ts` にあり、その状態でだけ変わる物を `ok('+mark today hidden own')` のように足す。`+` は 1 つ増える、`-` は 1 つ消える、`~` は項目が変わる（`~note own target_date` のように、ノートは本文 `body` と frontmatter の 1 キーずつ、記録とタイマーも 1 項目ずつ。名前は `facts.ts`）。2 つ目（`#2`）は、`#2` まで書いた時だけ許す。期待は `docs/commands.md` とプラグインの動きから書き、今の出力を写さない。
 - 状態の足し方：`oneOffStates.ts` か `otherStates.ts` に、作り方と、一覧に出るはずの行を書く。Obsidian が残す記録は `obsidian.ts` の関数で作る（形の取り元のクラス名を注釈に書く）。
 - 今ある不具合に当たる組は、`stillFails('LEV-…', 直った後の期待, 出る文…)` で入れる。出る文が 1 つでも違うと落ち、直った時も、印を外すまで落ちる。直す PR で `ok()` か `no(…)` に書き換える。
+- **「まだ落ちる」組の不具合を直したら、印を外して手元で流す**（`npm run check` と `npm run test:e2e` では流れないので、push するまで気付けない）。当たる組は `grep -n 'LEV-…' e2e/combos/table.ts` で探し、書き換えた後に `npm run test:combos`。
 - 時計は決まった日時に差し替えて動かす（`box.ts` の `CLOCK`）。いつ流しても同じ日になり、0 時をまたいでも落ちない。
 - `combos` ジョブは、始めから終わりまで 3 分以内に保つ。
 

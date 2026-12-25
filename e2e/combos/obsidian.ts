@@ -20,6 +20,12 @@ const nameOf = (path: string): string => path.split('/').at(-1)!.replace(/\.md$/
 /** TaskLoaderService.baseInstanceId: the ID of the task's own row on a day it has not run yet. */
 export const ownRow = (path: string, day: string): string => `${path}_${day}_base`;
 
+/** SectionConfigService.getCurrentTimeSlot, of the plugin's default slots: where a row is once it starts. */
+export function slotAt(ms: number): string {
+  const hour = new Date(ms + 9 * 3_600_000).getUTCHours();
+  return hour < 8 ? '0:00-8:00' : hour < 12 ? '8:00-12:00' : hour < 16 ? '12:00-16:00' : '16:00-0:00';
+}
+
 const stateFile = (day: string): string => `${LOG}/${day.slice(0, 7)}-state.json`;
 
 type Lists = 'hiddenRoutines' | 'deletedInstances' | 'duplicatedInstances' | 'comments';
@@ -31,6 +37,17 @@ export function addToDay(box: Box, day: string, list: Lists, entry: Json): void 
   state[list] = [...(state[list] as Json[] | undefined ?? []), entry];
   file.days[day] = state;
   file.metadata.lastUpdated = new Date(box.now).toISOString();
+  box.write(stateFile(day), JSON.stringify(file, null, 2));
+}
+
+/** A row dragged to a slot and a place of its own (TaskOrderManager.saveTaskOrders, TaskMutationService.moveInstanceToSlotAtPosition). */
+export function drag(box: Box, taskId: string, day: string, slotKey: string, order: number): void {
+  const file = box.json<{ days: Record<string, Json> }>(stateFile(day), { days: {} });
+  const updatedAt = box.now;
+  Object.assign(file.days[day], {
+    slotOverrides: { [taskId]: slotKey }, slotOverridesMeta: { [taskId]: { slotKey, updatedAt } },
+    orders: { [`${taskId}::${slotKey}`]: order }, ordersMeta: { [`${taskId}::${slotKey}`]: { order, updatedAt } },
+  });
   box.write(stateFile(day), JSON.stringify(file, null, 2));
 }
 
@@ -47,7 +64,7 @@ export function pressStart(box: Box, taskId: string, path: string, day: string, 
     taskTitle: nameOf(path),
     taskPath: path,
     startTime: new Date(startedAt).toISOString(),
-    slotKey: '8:00-12:00',
+    slotKey: slotAt(startedAt),
     originalSlotKey: 'none',
     instanceId,
     isRoutine: /^isRoutine: true$/mu.test(box.read(path)),
@@ -71,7 +88,7 @@ export function finishedRun(box: Box, { taskId, path, day, instanceId }: Pressed
     taskPath: path,
     taskId,
     instanceId,
-    slotKey: '0:00-8:00',
+    slotKey: slotAt(Date.parse(`${day}T07:00:00+09:00`)),
     startTime: '07:00:00',
     stopTime: `07:${String(minutes).padStart(2, '0')}:00`,
     durationSec: minutes * 60,

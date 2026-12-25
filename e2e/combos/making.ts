@@ -1,7 +1,7 @@
 import { LOG, MID_MONTH, type Box, type Days } from './box';
 import { NAME } from './commands';
 import type { Built } from './judge';
-import { addToDay, note, pathOf } from './obsidian';
+import { addToDay, drag, note, pathOf } from './obsidian';
 
 export type Made = Pick<Built, 'cast' | 'shows'>;
 export interface State { days?: Days; make: (box: Box) => Promise<Made> }
@@ -67,7 +67,7 @@ export async function inProject(box: Box): Promise<string> {
   return (await added(box, '--project', project.linkValue, '--goal', '講座で見せる')).taskId;
 }
 
-/** What every state has beside its own task: a done task with a comment and levels, comments on the day, and a key of the plugin's tco does not know. */
+/** What every state has beside its own task: a done task with a comment and levels, its place on the board, comments on the day, and a key of the plugin's tco does not know. */
 export async function bystander(box: Box): Promise<string> {
   const { taskId } = await box.tco<Added>('add', 'ほかのタスク');
   await ran(box, taskId);
@@ -77,6 +77,7 @@ export async function bystander(box: Box): Promise<string> {
   month.days[box.days.today].recipeProgress = { 'TaskChute/Recipes/朝.md': [0, 1] };
   box.write(file, JSON.stringify(month, null, 2));
   addToDay(box, box.days.yesterday, 'comments', { id: 'tc-comment-yesterday', at: lastEvening(box), text: '昨日の一言', updatedAt: lastEvening(box) });
+  for (const day of [box.days.yesterday, box.days.today]) drag(box, taskId, day, '8:00-12:00', 100);
   return taskId;
 }
 

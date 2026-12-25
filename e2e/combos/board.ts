@@ -1,31 +1,23 @@
+import { pluginBoard } from '../../tests/integration/plugin-board';
 import { LOG, type Box, type Json } from './box';
-import { ownRow } from './obsidian';
-import type { Row } from './world';
+import type { Run } from './facts';
+
+/** How pluginBoard names a row of `tco list`. It has a running row as the row to do it was. */
+export const onBoard = ({ taskId, state, isDuplicate }: Json): string =>
+  `${state === 'done' ? 'done' : isDuplicate === true ? 'copy' : 'idle'} ${String(taskId)}`;
 
 /**
- * Whether the day's state keeps a row of `tco list` off the board in Obsidian: DayStateStoreService.isDeleted and
- * TaskLoaderService.isVisibleInstance of the plugin (3.1.3). The board finds the row to do by the note's place, not by
- * tco's `<taskId>::<date>`, so a mark tco alone understands leaves the row there.
+ * The rows of a day's board in Obsidian, by the same copy of the plugin's rules the integration tests use. It reads the
+ * month's snapshot and quoted values alone, so it gets the runs already folded, and the notes with quotes. A task with a timer
+ * of the day is on its board whatever its note says (RunningTasksService.restoreForDate), so it gets that one as due.
  */
-export function boardOf(box: Box, day: string): (row: Row) => boolean {
-  const state = stateOf(box, day);
-  const deleted = listOf(state, 'deletedInstances').filter(entry => isOn(entry, entry.deletedAt ?? entry.timestamp));
-  const hidden = listOf(state, 'hiddenRoutines').filter(entry => isOn(entry, entry.hiddenAt));
-  return ({ instanceId, taskId, filePath, state: status, isDuplicate }) => {
-    const id = status === 'idle' && isDuplicate !== true ? ownRow(String(filePath), day) : instanceId;
-    return deleted.some(entry => entry.instanceId === id || (entry.deletionType === 'permanent' && (entry.taskId === taskId || entry.path === filePath))) ||
-      hidden.some(entry => entry.instanceId === id || (entry.instanceId === null && entry.path === filePath));
+export function boardOf(box: Box, day: string, runs: Run[], timers: Json[]): Promise<string[]> {
+  const vault = {
+    path: (path: string) => box.path(path),
+    exists: () => true,
+    readText: (path: string) => Promise.resolve(box.read(path).replace(/^routine_type: (\w+)$/mu, 'routine_type: "$1"')
+      .replace(/^target_date: ['"]?([\d-]+)['"]?$/mu, (_, due: string) => `target_date: "${timers.some(({ taskPath }) => taskPath === path) ? day : due}"`)),
+    readJson: (path: string) => Promise.resolve(path.endsWith('-tasks.json') ? { taskExecutions: { [day]: runs } } : box.json(`${LOG}/${day.slice(0, 7)}-state.json`, { days: {} })),
   };
-}
-
-const isOn = (entry: Json, at: unknown): boolean => Number(at ?? 0) >= Number(entry.restoredAt ?? 0);
-const listOf = (state: Json, key: string): Json[] => state[key] as Json[] | undefined ?? [];
-
-/** The day's state; none while its month's file is broken. */
-function stateOf(box: Box, day: string): Json {
-  try {
-    return box.json<{ days?: Record<string, Json> }>(`${LOG}/${day.slice(0, 7)}-state.json`, {}).days?.[day] ?? {};
-  } catch {
-    return {};
-  }
+  return pluginBoard(vault as unknown as Parameters<typeof pluginBoard>[0], day);
 }
