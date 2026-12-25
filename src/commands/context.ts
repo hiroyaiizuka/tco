@@ -44,7 +44,10 @@ export async function contextCommand(
         ? ` ${context.warnings.length} warning(s): run it without --format ${PROMPT_FORMAT} to see them.`
         : '';
       if (prompt === '') {
-        console.error(`tco: ${resolvedTaskId} has no goal path, no AI instructions and no project memory; the plugin adds nothing ahead of its request.${warned}`);
+        // With a warning, a part may be there and unread, so the line does not call it absent.
+        console.error(warned
+          ? `tco: ${resolvedTaskId}: the prompt is empty, but parts of it may be missing.${warned}`
+          : `tco: ${resolvedTaskId} has no goal path, no AI instructions and no project memory; the plugin adds nothing ahead of its request.`);
       } else if (warned) {
         console.error(`tco:${warned}`);
       }

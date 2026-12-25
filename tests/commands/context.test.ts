@@ -116,8 +116,28 @@ describe('contextCommand', () => {
     expect(printed()).toBe('');
     expect(error).toHaveBeenCalledTimes(1);
     expect(error.mock.calls[0][0]).toBe(
-      'tco: tc-task-gone has no goal path, no AI instructions and no project memory; the plugin adds nothing ahead of its request. 1 warning(s): run it without --format prompt to see them.',
+      'tco: tc-task-gone: the prompt is empty, but parts of it may be missing. 1 warning(s): run it without --format prompt to see them.',
     );
+  });
+
+  itWithPosixPermissions.each(['AGENTS.md', 'MEMORY.md'])('does not call the parts absent when the prompt is empty because %s cannot be read', async unreadable => {
+    const room = 'TaskChute/AI/Projects/Project - Locked';
+    write('Projects/Project - Locked.md', `---\nai_instructions: "[[${room}/AGENTS]]"\n---\n`);
+    write(`${room}/AGENTS.md`, '');
+    write(`${room}/${unreadable}`, '読めない。\n');
+    write('TaskChute/Task/locked.md', '---\ntaskId: tc-task-locked\nproject: "[[Project - Locked]]"\n---\n');
+    chmodSync(join(vaultDir, room, unreadable), 0o000);
+    try {
+      await run('tc-task-locked', { json: false, format: 'prompt' });
+    } finally {
+      chmodSync(join(vaultDir, room, unreadable), 0o644);
+    }
+
+    expect(exit).not.toHaveBeenCalled();
+    expect(printed()).toBe('');
+    expect(error.mock.calls).toEqual([
+      ['tco: tc-task-locked: the prompt is empty, but parts of it may be missing. 1 warning(s): run it without --format prompt to see them.'],
+    ]);
   });
 
   it('prints the part of the prompt there is and points at the warnings on stderr', async () => {
