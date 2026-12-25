@@ -92,6 +92,18 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-25 `tco move --date` は、計測中の行を動かさずに `conflict` で断る（LEV-750。開発マスターの決定）。前は成功と返し、計測だけが元の日に残った。判定と文は `tco delete`（LEV-736）と同じ `TaskMutationService.refuseRunning` の 1 か所。プラグインの `moveTaskToDate` は計測の日付も一緒に移すので、ここは違える（記録を残すか取り消すかを、打つ人が選ぶため）。
+  - どの日の計測を見るか：ルーチンは動かす日だけ（日ごとに別の行のため）。1 回限りのタスクは全部の日（行が 1 つで、`--from` に関わらず `target_date` ごと動くため）。`running` で指して `--from` が無い時も全部の日（`delete` と同じ）。複製の計測は、`delete` の一時削除と同じく見ない（元の日に残る。LEV-721）。
+  - 行き先の日の計測では断らない。動かすと、計測とタスクが同じ日にそろうため。過去の日からの `start` が途中で切れた時の直し方（`docs/commands.md` の `tco start`）が、この形になる。
+  - `running-task.json` が空か途中で切れていれば、複製の無いタスクでも `io_error`（`delete` と同じ）。
+  - 崩れる条件：確かめてから書くまでの間に人が ▶ を押すと、計測が元の日に残る（`delete` と同じ）。
+- 2026-12-25 `tco move --slot` は、計測中の行では計測の記録の `slotKey` も書き換え、終えた行だけの時は `conflict` で断る（LEV-751。開発マスターの決定）。前は `slotOverrides` だけを書いて成功と返した。計測中の行の時間帯は計測の記録から、終えた行の時間帯は実行の記録から出すので、行は動かなかった。
+  - プラグイン（3.1.14 と 3.2.0-beta.15 のコードの読み）：`src/features/core/services/TaskMutationService.ts` の `moveInstanceToSlot` が、計測中なら `RunningTasksService.updateTimer` で `slotKey` だけを書き換え、`slotOverrides` も書く。終えた行は `src/ui/tasklist/TaskDragController.ts` が掴ませない。止めた時の記録は、行の `slotKey` を使う（`ExecutionLogService`）。tco も同じ順で書く（`RunningTaskService.setSlot`。ほかの項目は変えない）。
+  - 動かすのは、タスク自身の行だけ。複製の行の時間帯は複製の登録が持つ（`slotOverrides` は当たらない）。終えた行と未着手の複製が並ぶ時は、`taskId` は終えた行を指すので断る。
+  - 計測を読んだ後で、その計測が止まったか変わっていれば、何も書かずに `conflict`。ほかの計測が増えただけなら、残したまま書く。
+  - 残る点：`--from` を付けず、今日に行も計測も無いタスクの時間帯を動かすと、成功と返る（今日の `slotOverrides` に書くだけで、今日の一覧には出ない）。前からの動き。
+  - 崩れる条件：計測の記録を書いた後で日の状態を書けないと、行は動いたのに失敗と返る（打ち直せば終わる）。
+  - 確かめるテスト：`tests/integration/move-running.test.ts`（LEV-750 も）。
 - 2026-12-25 `tco move --date` は、元の日に計測か実行の記録がある複製の登録を、元の日に残す（LEV-721。開発マスターの決定）。前は全部の複製の登録を移したが、計測の日付と実行の記録は元の日に残るので、1 日の状態だけを見る所が複製を本人の行と取り違えた（`tco reset` が複製の計測を断らずに外す、終えた複製が移動先に未実行で出る、複製の記録のために本人の `tco start` が断られる）。
   - 動いたかは、元の日の `running-task.json` と実行ログの `instanceId` で見る（`TaskMutationService.idsRunOn`。止める時はログを書いてからタイマーを外すので、タイマーを先に読む）。読めなければ何も書かずに `io_error`。複製の無いタスクでは、どちらも読まない。
   - まだ動いていない複製は、前と同じく一緒に移す。プラグインの `moveTaskToDate` は、元の行を移す時、複製を全部元の日に残す（違いは `docs/commands.md`）。

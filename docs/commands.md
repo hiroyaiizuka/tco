@@ -106,7 +106,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `invalid_argument` | 引数・オプションの形式や組合せ不正、空の `title:`、Vault 外パス、非 Obsidian フォルダ |
 | `ai_task` | AI タスクへの `--timer-only` 無し `start`、AI タスクへの `comment`、非 AI タスクへの `ai schedule` / `ai link` / `ai unlink` / `ai report` / `ai wait`・`--ai` 無し AI オプション編集 |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 |
-| `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、循環親ゴール、作成競合、読んだ後にほかの誰かが変えたノート、`running` が計測中のノートと別のノートに当たる時等） |
+| `conflict` | 対象はあるが状態が合わない（未実行への `stop` / `comment`、完了済みへの `start`、計測中の行の `delete` / `move --date`、終えた行の `move --slot`、循環親ゴール、作成競合、読んだ後にほかの誰かが変えたノート、`running` が計測中のノートと別のノートに当たる時等） |
 | `io_error` | ファイル I/O・権限（`EACCES` 等）・JSON / frontmatter 破損・読み戻しやロールバックの失敗 |
 | `internal_error` | 読み取り専用コマンドによる想定外の書き込み計画、その他未分類の内部エラー |
 
@@ -225,6 +225,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | `title:<表示名>` で指した時 | `<taskId>` を受け取る全部のコマンド（`show`・`context`・`ai logs --task` などの読むだけの物も）と、`add`・`edit` の `--parent`・`--action-ai`、`goal log` の `--task` | 実行ログだけに出るタスクが一覧から消え、`ambiguous` で断るはずの所で、同じ名前の別のタスクに決まる |
 | どう指した時も | `review`・`start`・`reset`・`ai schedule` | Obsidian で直したコメントが古い値に戻る、終えた実行の時刻を上書きする、今日もう動いた AI タスクを `ai schedule` が予約する、など |
 | 動かす日に、そのタスクの複製がある時 | `move --date` | もう動いた複製まで移り、計測の時間と記録が、本人の物と取り違えられる |
+| どう指した時も | `move --slot` | 終えた行が未着手に見え、動いていないのに成功と返す |
 | いつも | `list`・`today`・`show`（読むだけ。`show` は `taskId`・`running` で指した時も） | 終えたタスクを `idle` と出し、`today` の `yesterdayUnfinished` にも入れる。exit 0 で `warnings` も空なので、AI は終えた仕事をもう一度始める |
 
 ```json
@@ -925,6 +926,15 @@ tco move tc-task-abc12345 --date 2026-03-01 --slot "8:00-12:00"
 tco move tc-task-abc12345 --date 2026-03-01 --from 2026-02-27
 ```
 
+- 計測中の行は、別の日へ動かしません。`--dry-run` でも、何も書かずに `code: "conflict"` で exit 1 です（LEV-750。前は成功と返り、計測だけが元の日に残っていました）。先に `tco stop`（記録を残す）か `tco reset`（計測を取り消す）を打ちます。打ち方はエラーの文に出ます（`<instanceId>` の所には、文の終わりの `instanceId:` の後ろを引用符で囲んで入れます）。その後で、同じ `tco move` を打てます。
+  - `running` で指していた時は、止めた後は `running` では指せないので、エラーの文に出る `taskId` で打ち、計測の日を `--from` に付けます。
+  - 見るのは、複製でない計測です。1 回限りのタスクと、`--from` を付けない `running` は、どの日の計測でも断ります。ルーチンを `taskId` か `title:` で指した時は、動かす日（`--from`、無ければ今日）の計測だけを見ます。
+  - 行き先の日で計測中の時は断りません。計測とタスクが同じ日にそろうためです（途中で切れた開始の直し方。[`tco start`](#tco-start---タスクを開始)）。
+- `--slot` は、タスク自身の行（複製でない行）を、その日の別の時間帯へ動かします。
+  - 計測中の行も動きます。変わるのは時間帯だけで、計測の時間は続きます。止めた後の記録も、動かした先の時間帯に付きます（LEV-751。前は成功と返り、行は動きませんでした）。前の日から続く計測は、`running` で指すか、`--from <計測の日>` を付けます。付けずに `taskId` で指すと、今日に行が無ければ `conflict` で exit 1 で、付ける日を案内します。
+  - 終えた行は動かしません。何も書かずに `conflict` で exit 1 です。未着手の複製が横にあっても同じです。TaskChute の画面でも、終えた行は動かせません。
+  - `--date` と一緒に渡した時は、行き先の日の行で決めます。どちらかを断る時は、日も時間帯も書きません。
+- 計測の記録（`running-task.json`）が空か、途中で切れている時、`--date` は `io_error` で止まり、何も書きません。`--slot` は、記録か実行ログが読めない時に同じに止まります。
 - 複製（`tco duplicate`）は、まだ動いていない物だけが一緒に移ります。計測中の複製と終えた複製は、計測と記録がある元の日に残ります（LEV-721。前は一緒に移り、移動先に未実行で出ていました）。計測中の複製は `tco stop <taskId> --date <元の日> --instance <instanceId>` で止め、記録は元の日に付きます。TaskChute の画面で元の行を動かした時は、動いていない複製も元の日に残ります。
 - 複製のあるタスクで、動かす日の実行ログか `running-task.json` が読めない時は、どの複製が動いたか分からないので、`--dry-run` でも、何も書かずに `io_error` で exit 1 です。次の手は[実行ログを読めない時](#実行ログを読めない時)にあります。`running-task.json` の時は、少し待って `tco today` で見てから打ち直します。
 
@@ -1071,7 +1081,7 @@ tco start tc-task-abc12345 --instance tc-task-abc12345_2026-02-27_dup-mm2ran40-e
 - 1 台の機械の中の `tco start`・`tco stop`・`tco reset` は、ふだんは、`TaskChute/Log` の隠しファイル `.tco-timers.lock` で、タイマーのファイルを 1 つずつ順番に書きます。ふつうは数ミリ秒で消えます（同期している Vault では、この隠しファイルが一瞬できます）。止まった tco が残した物や、同期で別の機械から届いた物は、tco が見分けて消します（最初の 1 回だけ 2 秒ほど待つことがあります）。消せない時も、コマンドは止まりません。
 - 順番にならない時もあります。このロックを取れなかった時、書いている tco が遅く、待っている tco が 2 秒でロックを外した時、2 台の機械で同時に打った時、Obsidian・同期ソフトが同じ瞬間にタイマーのファイルを書いた時です。この時は、成功と返っても、始めたタイマーが残らないことや、止めたタイマーが戻ることがあります。`alreadyRunning: true` の答えでも、そのタイマーを足した過去の日からの開始が、この後でノートを書けずに失敗すると、タイマーは取り消されて残りません。`tco list <今日>` で確かめ、`running` でも `done` でもなければ始め直します（ノートが過去の日のままなら、`--date <その日>` を付けます）。
 - `TaskChute/Log/running-task.json` がほかの書き込みで変わり続けて足せなかった時は、何も書かずに `conflict` です。そのまま打ち直せます。
-- `running-task.json` が空か、途中で切れている時（`error` に `running-task.json is empty` か `Failed to parse …running-task.json`）は、0.3 秒待って 1 回だけ読み直し、それでも読めなければ、`io_error` で exit 1 です。計測が動いているかをもとに書くか、出すコマンドは、どれも同じに止まります（`start`・`stop`・`reset`・`delete`・`review`・実行中の `comment`・`duplicate`・`ai schedule`・`edit --ai`・`list`・`today`・`show` と、`running` か `title:` で指した時）。`must contain a JSON array` が出た時も止まります。ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います）。
+- `running-task.json` が空か、途中で切れている時（`error` に `running-task.json is empty` か `Failed to parse …running-task.json`）は、0.3 秒待って 1 回だけ読み直し、それでも読めなければ、`io_error` で exit 1 です。計測が動いているかをもとに書くか、出すコマンドは、どれも同じに止まります（`start`・`stop`・`reset`・`delete`・`move`・`review`・実行中の `comment`・`duplicate`・`ai schedule`・`edit --ai`・`list`・`today`・`show` と、`running` か `title:` で指した時）。`must contain a JSON array` が出た時も止まります。ファイルを消しません。ほかの書き手の書きかけを読んだだけのことがあり、消すと、実行中のタイマーが全部無くなります。少し待って、`tco today --json` で読めるかを見ます（exit 1 を返す間は、読めていないものとして扱います）。
   - コマンドの途中でファイルが無くなった時（同期が消して作り直す間など）も、0.3 秒待って 1 回だけ読み直します。戻っていればそれを使い、まだ無ければ、実行中のタイマーは無いものとします。
   - 空のまま残っている時は、Obsidian で TaskChute のタスクを 1 つ開始すると、プラグインがファイルを書き直します。
   - 途中で切れたまま残っている時は、先にファイルの中身を見て、動いていた計測を書き留めます。Obsidian で TaskChute のタスクを 1 つ開始するとファイルは書き直されますが、切れたファイルに見えているほかの日のタイマーは無くなります。

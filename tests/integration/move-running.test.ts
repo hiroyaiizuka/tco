@@ -250,6 +250,19 @@ describe('tco move of a row that is running or done', () => {
       expect(await rows(ONE_OFF)).toEqual(['running none']);
     });
 
+    it.each([
+      ['timers are cut short', TIMERS, '[{"date":'],
+      ['timers\' file is empty', TIMERS, ''],
+      ['log is cut short', `${LOG}/2026-02-tasks.json`, '{"taskExecutions":'],
+    ])('writes nothing while the %s', async (_name, path, content) => {
+      await box.write(path, content);
+      const before = await box.files();
+
+      expect(await box.move(ONE_OFF, DAY, undefined, NOW, EVENING)).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+
+      expect(await box.files()).toEqual(before);
+    });
+
     // The first two reads are the list's and the write's own.
     it.each([1, 2])('keeps a timer another writer starts after read %i of the timers', async nth => {
       const [own, started] = [timer(ONE_OFF, baseOf(ONE_OFF)), timer(ROUTINE, baseOf(ROUTINE))];
