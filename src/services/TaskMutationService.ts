@@ -339,9 +339,9 @@ export class TaskMutationService {
     return timers.every(({ instanceId }) => duplicates.has(text(instanceId) ?? ''));
   }
 
-  /** Refuse to move the task's own row when no timer `running` named is of it: they are of the day it would go to and not of its own, or its duplicates' alone. */
+  /** Refuse to move a row of the task that no timer `running` named is of: the task's own is of the day the row would go to, or duplicates alone run. */
   async refuseOtherRow(task: FoundTask, named: readonly RunningTaskRecord[], fromDate: string, toDate: string, services: RowServices): Promise<void> {
-    if (isNamedDay(named, toDate) && !isNamedDay(named, fromDate)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. To move the row of ${fromDate}, give ${task.taskId} in the place of running and --from ${fromDate}.`);
+    if (fromDate !== toDate && isNamedDay(named, toDate) && !await this.timerOf(task, date => date === fromDate, false, services)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. To move the row of ${fromDate}, give ${task.taskId} in the place of running and --from ${fromDate}.`);
     if (await this.areDuplicates(named)) await this.refuseRunning('move', task, named[0], services, named);
   }
 

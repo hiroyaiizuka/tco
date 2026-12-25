@@ -38,7 +38,7 @@ describe('tco move of a row that is running or done', () => {
   const timers = () => box.readJson<Json[]>(TIMERS);
   const rows = async (taskId: string, day = DAY): Promise<string[]> => (await box.list(day))
     .filter(row => row.taskId === taskId).map(row => `${row.state as string} ${row.slotKey as string}${row.isDuplicate ? ' copy' : ''}`);
-  const duplicated = async (taskId: string): Promise<string> => String((await box.duplicate(taskId, at(DAY, '08:00:00'))).body.instanceId);
+  const duplicated = async (taskId: string, now = at(DAY, '08:00:00')): Promise<string> => String((await box.duplicate(taskId, now)).body.instanceId);
   async function done(taskId: string, instanceId?: string): Promise<void> {
     await box.start(taskId, at(DAY, '10:00:00'), undefined, instanceId);
     expect((await box.stop(taskId, at(DAY, '10:30:00'), undefined, {}, instanceId)).body.success).toBe(true);
@@ -428,13 +428,20 @@ describe('tco move of a row that is running or done', () => {
       const idle = async (day: string) => (await rows(taskId, day)).filter(row => row.startsWith('idle ') && !row.endsWith(' copy'));
 
       it.each([
-        ['its own timer', undefined, false],
-        ['its own timer, with --slot', EVENING, false],
-        ['its duplicate\'s too', undefined, true],
-      ])('is refused with nothing written, and moves the row of today as the error says: %s', async (_timers, slot, beside) => {
+        ['its own timer', undefined, [] as string[]],
+        ['its own timer, with --slot', EVENING, []],
+        ['its duplicate\'s too', undefined, [DAY]],
+        ['and its duplicate\'s of today', undefined, [NEXT]],
+        ['and its duplicate\'s of today, with --slot', EVENING, [NEXT]],
+        ['and its duplicates\' of both days', undefined, [DAY, NEXT]],
+      ])('is refused with nothing written, and moves the row of today as the error says: %s', async (_timers, slot, days) => {
         const own = timer(taskId, baseOf(taskId));
-        const copies = beside ? [timer(taskId, await duplicated(taskId))] : [];
-        if (taskId === ONE_OFF) await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(DAY, NEXT));
+        const copies: Json[] = [];
+        for (const date of [DAY, NEXT]) {
+          if (taskId === ONE_OFF) await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(DAY, date));
+          if (days.includes(date)) copies.push(timer(taskId, await duplicated(taskId, at(date, '00:05:00')), { date }));
+        }
+        expect(copies.map(copy => copy.instanceId)).not.toContain('undefined');
         const errors = new Set<string>();
         for (const both of [[own, ...copies], [...copies, own]]) {
           await writeTimers(...both);
@@ -452,10 +459,28 @@ describe('tco move of a row that is running or done', () => {
         expect(await idle(NEXT)).toEqual([]);
       });
 
-      it('names the stop when the timer is of today', async () => {
-        await writeTimers(timer(taskId, baseOf(taskId, NEXT), { date: NEXT }));
+      it.each([
+        ['alone', undefined, false],
+        ['beside its duplicate\'s of the day before', undefined, true],
+        ['beside its duplicate\'s of the day before, with --slot', EVENING, true],
+      ])('names the reset when its own timer is of today, and moves the row after it: %s', async (_timers, slot, beside) => {
+        const own = timer(taskId, baseOf(taskId, NEXT), { date: NEXT, startTime: at(NEXT, '00:05:00').toISOString() });
+        const copies = beside ? [timer(taskId, await duplicated(taskId))] : [];
+        if (taskId === ONE_OFF) await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(DAY, NEXT));
+        const errors = new Set<string>();
+        for (const both of [[own, ...copies], [...copies, own]]) {
+          await writeTimers(...both);
+          errors.add(await refused(() => box.move('running', undefined, DAY, PAST_MIDNIGHT, slot)));
+        }
 
-        expect(await refused(() => box.move('running', undefined, DAY, PAST_MIDNIGHT))).toContain('tco stop');
+        const [error] = errors;
+        expect(errors.size).toBe(1);
+        await follow(error, 'reset', PAST_MIDNIGHT);
+        const [, again, from] = /it again with (\S+) in the place of running and --from (\S+), which names the task/u.exec(error) ?? [];
+        expect([again, from]).toEqual([taskId, NEXT]);
+        expect((await box.move(again, from, DAY, PAST_MIDNIGHT, slot)).body).toMatchObject({ success: true, taskId });
+        expect(await idle(NEXT)).toEqual([]);
+        expect(await timers()).toEqual(copies);
       });
     });
 
