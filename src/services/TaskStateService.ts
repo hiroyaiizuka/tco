@@ -40,12 +40,7 @@ export function reviewOf(entry: TaskLogEntry): ExecutionReview {
 
 /** Plugin TaskLoaderService.isVisibleInstance: not deleted, not hidden by instance or by path. */
 export function isInstanceVisible(instanceId: string, path: string, taskId: string | undefined, dayState: DayState): boolean {
-  if (DayStateService.isInstanceDeleted(dayState, path, instanceId, taskId)) return false;
-  return !dayState.hiddenRoutines.some(entry => {
-    if (!DayStateService.isHidden(entry)) return false;
-    if (entry.instanceId === instanceId) return true;
-    return (entry.instanceId === null || entry.instanceId === undefined) && entry.path === path;
-  });
+  return !DayStateService.isInstanceDeleted(dayState, path, instanceId, taskId) && !DayStateService.isInstanceHidden(dayState, path, instanceId);
 }
 
 /**
