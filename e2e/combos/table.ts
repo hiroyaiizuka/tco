@@ -31,10 +31,6 @@ const RUN_OF_YESTERDAY: Pattern[] = ['~row yesterday own', '+run yesterday own',
 /** A run stays under the name it had, and the note is to do again (LEV-517). */
 const RUN_BY_ITS_OLD_NAME: Pattern[] = ['~row today own title', '+row today own #2'];
 
-/** LEV-747: once only its duplicate has run, the task's own row is off the list. */
-const OWN_ROW_GOES = stillFails('LEV-747', ok(), '③ row today own is gone');
-const OWN_ROW_IS_BACK = stillFails('LEV-747', ok(), '③ row today own is new');
-
 /** LEV-750: moving a running task to another day should refuse, as deleting it does. */
 const MOVES_THE_TIMER = (...breaks: string[]): StillFails => stillFails('LEV-750', no('conflict'), '① the answer is ok', ...breaks);
 
@@ -85,18 +81,15 @@ export const TABLE: Record<StateName, Cells> = {
   },
   'only the duplicate started': {
     ...READS,
-    'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': OWN_ROW_GOES, 'comment': no('ambiguous'), 'comment copy': ok(),
-    'stop running, the duplicate': OWN_ROW_GOES,
+    'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': ok(), 'comment': no('ambiguous'), 'comment copy': ok(),
+    'stop running, the duplicate': ok(),
     'reset': no('ambiguous'), 'reset copy': ok(), 'reset running, the duplicate': ok(), 'duplicate': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'delete running': ok(), 'delete --permanent': no('conflict'), 'edit --title': ok(),
   },
   'only the duplicate done': {
     ...READS, ...NOT_RUNNING,
-    'list': stillFails('LEV-747', ok(), '① the list of today has [copy done], not [copy done, own idle]'),
-    'today': stillFails('LEV-747', ok(), '① the list of today in today has [copy done], not [copy done, own idle]'),
-    'start': stillFails('LEV-747', ok(), '① the answer is conflict'),
-    'start copy': no('conflict'), 'review': ok(...RUN_OF_THE_COPY), 'review copy': ok(), 'reset': no('ambiguous'), 'reset copy': OWN_ROW_IS_BACK,
-    'duplicate': stillFails('LEV-747', ok(), '③ place today copy 8:00-12:00 is new'), 'move to tomorrow': ok(), 'delete': ok(), 'delete --permanent': ok(), 'edit --title': ok(),
+    'start': ok(), 'start copy': no('conflict'), 'review': ok(...RUN_OF_THE_COPY), 'review copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
+    'duplicate': ok(), 'move to tomorrow': ok(), 'delete': ok(), 'delete --permanent': ok(), 'edit --title': ok(),
   },
   'done, its duplicate to do': {
     ...READS, ...NOT_RUNNING,
@@ -106,18 +99,19 @@ export const TABLE: Record<StateName, Cells> = {
   'both done': {
     ...READS, ...NOT_RUNNING,
     'start': no('conflict'), 'start copy': no('conflict'), 'review': ok(...RUN_OF_THE_COPY), 'review copy': ok(),
-    'reset': stillFails('LEV-747', ok(), '③ row today own is gone', '① no row is idle again', '⑤ the second time, the answer is ambiguous'), 'reset copy': ok(), 'duplicate': ok(),
+    // The second time the duplicate's run alone is left, and tco asks which one is meant (docs/commands.md, tco reset).
+    'reset': { ...ok(), again: 'ambiguous' }, 'reset copy': ok(), 'duplicate': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'edit --title': ok(),
   },
   'moved to tomorrow, its duplicate done': {
     ...READS, ...NOT_RUNNING,
     'start': no('conflict'), 'start copy': no('conflict'), 'review copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
     'move to tomorrow': ok(), 'delete': ok(),
-    'move yesterday to today': stillFails('LEV-747', ok('-row tomorrow own'), '① today does not have the row once'),
+    'move yesterday to today': ok('-row tomorrow own'),
   },
   'duplicated in Obsidian, the duplicate started there': {
     ...READS,
-    'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': OWN_ROW_GOES, 'comment copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
+    'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': ok(), 'comment copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'delete --permanent': no('conflict'),
   },
 
