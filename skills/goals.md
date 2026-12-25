@@ -34,7 +34,7 @@ tco context <taskId> --json
 tco context <taskId> --format prompt
 ```
 
-出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」と「Project instructions」が `---` の行でつながります。片方しか無ければ片方だけです。メモリ（`memory`）は入らないので、`--json` で読みます。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
+出るのは、プラグイン（Obsidian の言語が日本語の時）が依頼文の頭に付けるのと 1 文字ずつ同じ文面です。「ゴールの道筋」「Project instructions」「Project memory」（プロジェクトのメモリ）が、この順に `---` の行でつながります。無い物は抜けます。4000 字を超えるメモリは真ん中が省かれるので、全文は `--json` の `memory.body` か、文面にあるパスのノートで読みます。ただし、プラグインが自分の実行で足す物（タスク自身の依頼、レシピの手順、レシピが無い時に道筋の終わりに足す「達成ラインにどこまで近づいたかを書いてください」の 1 行）は入りません。その 1 行の代わりが、下の 2 の手順 5 です。
 
 ```text
 # ゴールの道筋
@@ -216,7 +216,7 @@ tco project show "配布" --json
 | コマンド | 返り方 |
 | --- | --- |
 | `tco context <taskId> --json` | exit 0。`goal: null`・`goalPath: []`。プロジェクトとその指示があれば、`project` と `instructions` は出る |
-| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示だけがあれば「Project instructions」だけを出す。道筋も指示も無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path and no AI instructions」の 1 行 |
+| `tco context <taskId> --format prompt` | exit 0。プロジェクトの指示だけがあれば「Project instructions」だけを出す。道筋も指示もメモリも無ければ、標準出力は空の行 1 つで、標準エラーに「has no goal path, no AI instructions and no project memory」の 1 行 |
 
 ゴール機能がオフ（プラグインの設定 `goalFeatureEnabled` が入っていない）の時のほかのコマンド：
 

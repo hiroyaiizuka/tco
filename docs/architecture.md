@@ -44,7 +44,7 @@ src/
 │   ├─ roomPlan.ts      AI の部屋をどのフォルダーにし、何を足すか（プラグイン #400 の `createRoom`・`ensureRoom`・`fillRoom`）。足りない物だけ作り、ある物は変えない
 │   ├─ roomFolder.ts    部屋のフォルダーの選び方（`pickRoomFolder`・`folderState`・`otherClaims`）と、`AGENTS.md` の横の `MEMORY.md`・`sources/`（`roomBeside`、プラグインの `besideNote`）。talk と `project show`・`context`（LEV-512）が同じ物を使う
 │   ├─ projectMemory.ts     プロジェクトのメモリ（`AGENTS.md` の横の `MEMORY.md`。`roomBeside` で探し、AI への指示と同じに読む。読むだけ。LEV-512）
-│   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・メモリ・レシピ。メモリは `--format prompt` の時は読まない。依頼文の頭の文面は `aiContextPrompt.ts`）
+│   ├─ TaskContextService   context（タスクの効くゴールと上の道筋・プロジェクト・AI への指示・メモリ・レシピ。依頼文の頭の文面は `aiContextPrompt.ts`）
 │   ├─ TalkService          goal talk / project talk（壁打ち・進める用の日本語 AI 依頼文。文面組み立ては `goalTalkPrompt.ts`、案A の `tco` コマンドは `talkCommands.ts`、Obsidian YAML 1.2 読み込みは `talkVault.ts`）
 │   ├─ CommentService       実行中コメント・今日のコメント（日次状態）と実行後コメント（inbox）
 │   ├─ ProjectNoteSyncService  実行中・実行後コメントをプロジェクトノートの `## ログ` 節へ同期（Markdown 操作は `projectNoteLogMarkdown.ts`）
@@ -92,6 +92,12 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 
 <!-- 日付・決めたこと・理由・崩れる条件。本人の決定は「（YYYY-MM-DD の本人決定）」と書く。 -->
 
+- 2026-12-25 `tco context --format prompt` を、TaskChute 3.2.0 の依頼文にそろえる（LEV-597。LEV-467 の続き。3.2.0-beta.15 のコードの写し）。
+  - メモリの節（`aiContextPrompt.ts` の `buildProjectMemoryBlock`）：ゴールの道筋 → 指示 → メモリの順。元は `AiTaskInitialPrompt.ts` の `buildProjectMemoryBlock`・`shortenMemory` と、`src/utils/aiAnswer.ts` の `inTags`。`MEMORY.md` の探し方と読み方は `--json` の `memory` と同じ `projectMemory.ts` の 1 つだけにしたので、`contextOf` の `withMemory` は無くした。
+  - 読めない `MEMORY.md`：メモリの節だけを抜き、標準エラーで警告の数を伝える（指示が読めない時と同じ）。プラグインは、読めなければ実行の準備ごと失敗する。
+  - ゴールの節の切り出し（`goalSections.ts` の `extractSection`）：コードブロックの中の見出しを数えない。`context` のほかに、`today`・`goal show` の `purpose` / `successLine` と、`goal talk` / `project talk` の道筋の値も変わる（コードブロックの中に見出しのあるゴールだけ）。どれも読むだけ。書くコマンド（`goal add` / `goal edit` / `goal log`）は、前から同じ `headingLines` で数えていたので変わらない。
+  - TaskChute 3.1.14 の画面との違い：3.1.14 の依頼文にはメモリの節が無い。ゴールの節の切り出しは 3.1.14 も 3.2.0 と同じ。
+  - 崩れる条件：プラグインが、上の 3 つの関数の文面・上限・省き方か、節の並びを変える。その時は plugin-e2e の `context.spec.ts` が落ちる。
 - 2026-12-25 `tco move --date` は、計測中の行を動かさずに `conflict` で断る（LEV-750。開発マスターの決定）。前は成功と返し、計測だけが元の日に残った。判定と文は `tco delete`（LEV-736）と同じ `TaskMutationService.refuseRunning` の 1 か所。プラグインの `moveTaskToDate` は計測の日付も一緒に移すので、ここは違える（記録を残すか取り消すかを、打つ人が選ぶため）。
   - どの日の計測を見るか：ルーチンは動かす日だけ（日ごとに別の行のため）。1 回限りのタスクは全部の日（行が 1 つで、`--from` に関わらず `target_date` ごと動くため）。`running` で指して `--from` が無い時も全部の日（`delete` と同じ）。複製の計測は、`delete` の一時削除と同じく見ない（元の日に残る。LEV-721）。
   - 行き先の日の計測では断らない。動かすと、計測とタスクが同じ日にそろうため。過去の日からの `start` が途中で切れた時の直し方（`docs/commands.md` の `tco start`）が、この形になる。
