@@ -1,5 +1,5 @@
 /**
- * The sections of a goal note an AI reads, as the TaskChute plugin's GoalPath.ts (v3.1.1) reads them.
+ * The sections of a goal note an AI reads, as the TaskChute plugin's GoalPath.ts (3.2.0-beta.15) reads them.
  */
 
 import { GOAL_TEMPLATE_HEADINGS } from './goalConfig.js';
@@ -22,24 +22,18 @@ export interface GoalHeadingLine {
 
 /**
  * The text under the first heading named one of `names` (any level, case
- * ignored), up to the next heading of the same or a higher level. '' when
- * there is no such section. Matches the plugin's extractSection exactly.
+ * ignored), up to the next heading of the same or a higher level; a heading
+ * inside fenced code is part of the text. '' when there is no such section.
+ * Matches the plugin's extractSection exactly.
  */
 export function extractSection(content: string, names: readonly string[]): string {
   const lines = content.split(/\r?\n/);
   const wanted = names.map(name => name.toLowerCase());
-  let level = 0;
-  const body: string[] = [];
-  for (const line of lines) {
-    const heading = line.match(HEADING_RE);
-    if (level === 0) {
-      if (heading && wanted.includes(heading[2].trim().toLowerCase())) level = heading[1].length;
-      continue;
-    }
-    if (heading && heading[1].length <= level) break;
-    body.push(line);
-  }
-  return body.join('\n').trim();
+  const headings = headingLines(lines);
+  const start = headings.find(heading => wanted.includes(heading.text.toLowerCase()));
+  if (!start) return '';
+  const end = headings.find(heading => heading.index > start.index && heading.level <= start.level);
+  return lines.slice(start.index + 1, end?.index ?? lines.length).join('\n').trim();
 }
 
 /** The purpose and success line in a goal note's whole text, read as the plugin reads them. */

@@ -23,8 +23,8 @@ function checkOptions(options: ContextOptions): void {
 
 /**
  * What one task is for: its goal path, project, AI instructions, project memory and recipe.
- * `--format prompt` prints the goal path and project instructions the plugin
- * puts ahead of an AI task's own request when it runs it, and nothing else: not
+ * `--format prompt` prints the goal path, project instructions and project memory the
+ * plugin puts ahead of an AI task's own request when it runs it, and nothing else: not
  * the progress request the plugin adds when the run has no recipe. Reads only;
  * writes nothing to the vault or ~/.tcorc.
  */
@@ -37,15 +37,14 @@ export async function contextCommand(
   try {
     checkOptions(options);
     const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, { scope: 'task', now });
-    // The prompt leaves the memory out (LEV-597), so it is not read for it.
-    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId, { withMemory: options.format !== PROMPT_FORMAT });
+    const { context, prompt } = await services.taskContextService.contextOf(resolvedTaskId);
     if (options.format === PROMPT_FORMAT) {
       console.log(prompt);
       const warned = context.warnings.length > 0
         ? ` ${context.warnings.length} warning(s): run it without --format ${PROMPT_FORMAT} to see them.`
         : '';
       if (prompt === '') {
-        console.error(`tco: ${resolvedTaskId} has no goal path and no AI instructions; the plugin adds nothing ahead of its request.${warned}`);
+        console.error(`tco: ${resolvedTaskId} has no goal path, no AI instructions and no project memory; the plugin adds nothing ahead of its request.${warned}`);
       } else if (warned) {
         console.error(`tco:${warned}`);
       }
@@ -76,6 +75,6 @@ function formatContext(context: TaskContext): string {
     field('memory', memory?.path ?? 'none'),
     field('recipe', recipe?.path ?? '-'),
     '',
-    `Add --format ${PROMPT_FORMAT} for the goal path and instructions as the plugin words them for an AI run.`,
+    `Add --format ${PROMPT_FORMAT} for the goal path${memory?.body ? ', instructions and memory' : ' and instructions'} as the plugin words them for an AI run.`,
   ].join('\n') + formatProjectWarnings(context.warnings);
 }

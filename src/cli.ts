@@ -340,7 +340,7 @@ export function createProgram(): Command {
   program
     .command('context')
     .description('Show what one task is for: its goal path, project, AI instructions, project memory and recipe. --format prompt prints ' +
-      'the goal path and project instructions the plugin puts ahead of an AI task\'s request when it runs it, in ' +
+      'the goal path, project instructions and project memory the plugin puts ahead of an AI task\'s request when it runs it, in ' +
       'Japanese as the plugin writes them when Obsidian is in Japanese, without the progress request it adds when ' +
       'the run has no recipe (reads only)')
     .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
