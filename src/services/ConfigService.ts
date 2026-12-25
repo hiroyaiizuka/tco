@@ -7,6 +7,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import type { TcoConfig } from '../types/index.js';
 import { PLANNED_DEVICE_ID, type WritePlan } from '../utils/writePlan.js';
 import { canWriteInPlace, permissionDenied } from '../utils/writable.js';
+import { withFileLock, type LockTiming } from '../utils/fileLock.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing, UnreadableError } from '../utils/unreadable.js';
 import { isObject } from '../utils/object.js';
@@ -61,6 +62,21 @@ const WRITE_IN_PLACE = ['ENOENT', 'EACCES', 'EPERM', 'EBUSY', 'EROFS'];
 
 /** What chown and chmod answer on a file system without owners or modes. Only from them: a write that fails so may fail in place too. */
 const NO_OWNER_OR_MODE = ['EINVAL', 'ENOTSUP', 'ENOSYS'];
+
+/** What a failed write in place may have left there, and what is as it was before any write. */
+const CUT_SHORT = 'It may be empty or cut short now.';
+const NOT_WRITTEN = 'Nothing was written.';
+
+const FIX_CAUSE = 'fix the cause (a full disk or a missing permission, for example), then';
+/** What to do next. tco stop, review and reset ask for the first deviceId: told again later, they may act on another run. */
+const INIT_AGAIN = `${FIX_CAUSE} run the command again.`;
+const LOOK_FIRST = `${FIX_CAUSE} do not repeat the command as it is: see what is recorded now with "tco today" and "tco log <date>", and decide from that.`;
+
+/**
+ * For the lock beside ~/.tcorc. It is held for milliseconds (tco init: up to about a second, while it reads a broken file
+ * again), so one that stays the same for 2 seconds was left by a tco that was killed.
+ */
+const LOCK_TIMING: LockTiming = { waitMs: 5_000, pollMs: 20, staleMs: 2_000 };
 
 const textOf = (bytes: Buffer): string => bytes.toString('utf-8').replace(/^\uFEFF/, '');
 
@@ -157,7 +173,14 @@ export class ConfigService {
    * Returns a line for the user when it held none while the vault has inboxes that this computer's tco may have written.
    */
   async saveConfig(config: TcoConfig): Promise<string | null> {
-    let current = await this.read();
+    const current = await this.read();
+    if ('record' in current && current.record.deviceId !== undefined) return this.saveOver(current, config);
+    // Another tco may be issuing the first deviceId, which a write of what was read before would drop. A file that is not a
+    // JSON object is read again in saveOver, which keeps the deviceId that was in it now even if it is gone by then.
+    return this.withLock(async () => this.saveOver('bytes' in current ? current : await this.read(), config));
+  }
+
+  private async saveOver(current: Awaited<ReturnType<ConfigService['read']>>, config: TcoConfig): Promise<string | null> {
     /** Once read, it is written even if the file is emptied or removed before tco writes. */
     let deviceId: string | undefined;
     for (let reads = 1; 'bytes' in current; reads++) {
@@ -178,7 +201,7 @@ export class ConfigService {
       // Another tco may have written the file meanwhile: only the bytes this was decided on are written over.
       const now = await this.read();
       if ('bytes' in now && now.bytes.equals(bytes)) {
-        await this.writeRaw({ ...config, ...(deviceId && { deviceId }) });
+        await this.writeRaw({ ...config, ...(deviceId && { deviceId }) }, INIT_AGAIN);
         return notice;
       }
       if (reads === MAX_READS) {
@@ -188,7 +211,7 @@ export class ConfigService {
       current = now;
     }
     const kept = deviceId && current.record.deviceId === undefined ? { deviceId } : {};
-    await this.writeRaw({ ...current.record, ...config, ...kept });
+    await this.writeRaw({ ...current.record, ...config, ...kept }, INIT_AGAIN);
     return null;
   }
 
@@ -204,11 +227,28 @@ export class ConfigService {
 
   /** Read the device id from ~/.tcorc, issuing and saving `tc-dev-tco-<uuid>` on first use. */
   async getOrCreateDeviceId(): Promise<string> {
-    const existing = await this.loadDeviceId();
+    // A file that cannot be used may be one that another tco is making right now: under the lock, it is read again.
+    const existing = await this.loadDeviceId().catch(() => null);
     if (existing) return existing;
-    const deviceId = this.plan ? PLANNED_DEVICE_ID : `${ISSUED_ID_PREFIX}${randomUUID()}`;
-    await this.writeRaw({ ...(await this.readRaw()), deviceId });
-    return deviceId;
+    return this.withLock(async () => {
+      const issued = await this.loadDeviceId();
+      if (issued) return issued;
+      const deviceId = this.plan ? PLANNED_DEVICE_ID : `${ISSUED_ID_PREFIX}${randomUUID()}`;
+      await this.writeRaw({ ...(await this.readRaw()), deviceId }, LOOK_FIRST);
+      return deviceId;
+    });
+  }
+
+  /**
+   * Runs `write`, which reads ~/.tcorc and writes it, while no other tco on this computer does. A lock that cannot be had
+   * never stops the command: `write` then runs without it. A dry run writes nothing, so it takes none.
+   */
+  private async withLock<T>(write: () => Promise<T>): Promise<T> {
+    if (this.plan) return write();
+    let running: Promise<T> | undefined;
+    // `running` tells what `write` did from what the lock did: letting go of it may fail too, once all is written.
+    await withFileLock(`${this.configPath}.lock`, () => running = write(), LOCK_TIMING).catch(() => undefined);
+    return running ?? write();
   }
 
   private async readRaw(): Promise<Record<string, unknown>> {
@@ -237,17 +277,33 @@ export class ConfigService {
     return isObject(parsed) ? { record: parsed } : { bytes, problem: `${this.configPath} must contain a JSON object.` };
   }
 
-  private async writeRaw(config: Record<string, unknown>): Promise<void> {
+  /** Writes `config` to ~/.tcorc, or throws an error that says what is there now and ends with `next`. */
+  private async writeRaw(config: Record<string, unknown>, next: string): Promise<void> {
     const content = JSON.stringify(config, null, 2);
+    const failed = (err: Error, now: string): TcoError =>
+      new TcoError('io_error', `${this.configPath} could not be written (${err.message}). ${now} Next: ${next}`, { cause: err });
+    const ifThere = 'If it is there, do not remove it: it may hold the deviceId of tco\'s inbox.';
     if (this.plan) {
-      if (this.plan.checkAccess && !(await canWriteInPlace(this.configPath))) throw permissionDenied(this.configPath);
+      if (this.plan.checkAccess && !(await canWriteInPlace(this.configPath))) {
+        throw failed(permissionDenied(this.configPath), `${NOT_WRITTEN} ${ifThere}`);
+      }
       this.plan.record('write', this.configPath, content);
       this.planned = config;
       return;
     }
-    await mkdir(dirname(this.configPath), { recursive: true });
-    // In place is how it was always written, so tco may write just where it could, and canWriteInPlace above says where.
-    if (!(await this.replaceWith(content))) await writeFile(this.configPath, content, 'utf-8');
+    const replaced = await this.replaceWith(content).catch((err: Error) => {
+      throw failed(err, 'It is unchanged and may hold the deviceId of tco\'s inbox, so do not remove it.');
+    });
+    if (replaced) return;
+    try {
+      await mkdir(dirname(this.configPath), { recursive: true });
+      // In place is how it was always written, so tco may write just where it could, and canWriteInPlace above says where.
+      await writeFile(this.configPath, content, 'utf-8');
+    } catch (err) {
+      // Only an open that succeeds empties the file.
+      const untouched = ['mkdir', 'open'].includes((err as NodeJS.ErrnoException).syscall ?? '');
+      throw failed(err as Error, `${untouched ? NOT_WRITTEN : CUT_SHORT} ${ifThere}`);
+    }
   }
 
   /**
@@ -274,8 +330,7 @@ export class ConfigService {
     } catch (err) {
       if (tmpPath) await unlink(tmpPath).catch(() => undefined);
       if (WRITE_IN_PLACE.includes((err as NodeJS.ErrnoException).code ?? '')) return false;
-      throw new TcoError('io_error', `${this.configPath} could not be written (${(err as Error).message}). It is unchanged and may hold ` +
-        'the deviceId of tco\'s inbox, so do not remove it. Next: fix the cause (a full disk, for example), then run the command again.', { cause: err });
+      throw err;
     }
   }
 
