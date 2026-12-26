@@ -327,6 +327,12 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - `ai start`・`ai stop`・`ai close` は、同じ `taskId` のノートが 2 枚以上なら、どれを計測していても断る（`pluginInstead`。開発マスターの決定）。プラグイン 3.1.5 は、`taskId` を Obsidian のフォルダの順で探し、最初に見つけたノートを相手にする（`AiRequestHandler.ts`・`findTaskFileByTaskId`）。その順は tco の名前の順と同じとは限らず、tco からは分からない。違うノートに当たると、計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
   - 断らない物（`show`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
   - 崩れる条件：タスクを変えるコマンドを足して `changesTask` を渡さないと、また別のノートに書く。`taskSelector.ts` の外でタイマーから `taskId` を取って探し直した時も同じ。計測中のノートを消して、複製だけが残った時は、名前を変えた時と見分けられず、複製に書く。
+- 2026-12-26 計測の場所のノートの `taskId` がタイマーと違う時は、`changesTask` を渡すコマンドはいつも断る（LEV-577 の 1 つ目。開発マスターの決定）。前は、場所のノートの `taskId` を採ってからノートを探したので、別のタスクのノートがその名前を取っていると、そのノートを書き換えて成功と返した。
+  - 確かめる所は `resolveRunning`（`taskSelector.ts`）の先頭。違うかどうかは `canBeOf` で見る。両方に正しい `taskId` があって違う時だけで、片方に無い時は前のまま。`--instance`・`--date` で絞った後の計測だけを見る。
+  - タイマーの `taskId` のノートを相手にしない理由：計測中のノートの `taskId` を付け直した時と見分けられず、その時は場所のノートが正しい。そのため、付け直した後に前は通っていた `edit running` なども断る。
+  - 計測が 2 件以上でも `ambiguous` より先に断る。候補には場所のノートの `taskId` が出るので、それで打ち直すと別のタスクに書く。
+  - 次の手は `stopFirst`（LEV-736・LEV-745）の文を使う。`<instanceId>` まで渡すので、前の日の計測でも 1 件に決まり、別のタスクの実行が同じ `instanceId` にある時は止める案内をしない。`ai start`・`ai stop`・`ai close` は `pluginInstead` の文だけにする。計測だけを止めても、AI は残る。
+  - 崩れる条件：付け直しと名前の取り合いを見分ける記録がタイマーに足されたら、断る理由が無くなる。`changesTask` を渡さないコマンド（`show`・`restore`・`goal log --task` など）は、場所のノートの `taskId` を採るまま。
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
   - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。`review`・`reset` の、書く相手ともとにする値は、1 回の読みから取る。`title:` でタスクを選ぶ読みは、その前に別にある（LEV-568 から、こちらも厳しい。上の項目）。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。
   - 「無い」は `isMissing`（`ENOENT`・`ENOTDIR`）だけ。`existsSync` は、中を探せないフォルダのファイルも「無い」と答える。そのため `tco log` も、Log のフォルダの中を探せない時に `io_error` になった（前は 0 件）。
