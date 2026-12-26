@@ -1,6 +1,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { itWithPosixPermissions } from '../tests/permissions';
+import { CHANGES_RUNNING, HUMAN } from '../tests/runningCommands';
 import { dayOf } from './heldTco';
 import { Sandbox, type RunResult } from './tco';
 
@@ -15,36 +16,6 @@ const TODAY = dayOf(NOW);
 
 const note = (body: string, ...frontmatter: string[]): string =>
   ['---', `taskId: ${ID}`, 'tags:', '  - task', `target_date: '${TODAY}'`, ...frontmatter, '---', '', body, ''].join('\n');
-const HUMAN: string[] = [];
-const AI = ['ai_task: true', 'ai_task_host: claude'];
-const LINKED = [...AI, 'obsidian_sync:', '  enabled: true', '  taskTitle: 朝会', '  matchType: exact'];
-
-const PRESS_START = ' Press ▶ on the note you mean in Obsidian.';
-const STOP_BY_RUN = ' If you know the runId, "tco ai stop --run <runId>" stops that AI run alone; leave out --timer, which goes by the taskId even then. ' +
-  'If you do not, stop it in Obsidian.';
-const CLOSE_BY_RUN = ' If you know the runId, "tco ai close --run <runId>" closes that tab alone. If you do not, close it in Obsidian.';
-
-/** Every command that is refused, the frontmatter both notes have for it, and, where the plugin looks for the note, what its error ends with. */
-const REFUSED: Array<[name: string, frontmatter: string[], args: string[], instead?: string]> = [
-  ['edit --body', HUMAN, ['edit', 'running', '--body', '書き換えた本文']],
-  ['edit --body-file -', HUMAN, ['edit', 'running', '--body-file', '-']],
-  ['remind --time', HUMAN, ['remind', 'running', '--time', '09:15']],
-  ['remind --clear', ['reminder_time: \'08:00\''], ['remind', 'running', '--clear']],
-  ['routinize', HUMAN, ['routinize', 'running', '--type', 'daily']],
-  ['move --date', HUMAN, ['move', 'running', '--date', 'tomorrow']],
-  ['move --slot', HUMAN, ['move', 'running', '--slot', '8:00-12:00']],
-  ['delete', HUMAN, ['delete', 'running']],
-  ['delete --permanent', HUMAN, ['delete', 'running', '--permanent']],
-  ['duplicate', HUMAN, ['duplicate', 'running']],
-  ['ai link', AI, ['ai', 'link', 'running', '--to', '朝会']],
-  ['ai unlink', LINKED, ['ai', 'unlink', 'running']],
-  ['ai schedule', AI, ['ai', 'schedule', 'running', '--at', '23:59']],
-  ['ai start', AI, ['ai', 'start', 'running'], PRESS_START],
-  ['ai stop', AI, ['ai', 'stop', 'running'], STOP_BY_RUN],
-  ['ai stop --timer', AI, ['ai', 'stop', 'running', '--timer'], STOP_BY_RUN],
-  ['ai close', AI, ['ai', 'close', 'running'], CLOSE_BY_RUN],
-];
-
 /** Each test runs up to four tcos one after another. */
 jest.setTimeout(60_000);
 
@@ -94,7 +65,7 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     `so tco did nothing. Do not run the command again with the taskId or title:, which may take another note.${instead}`;
   const refused = (error = SAME_ID): { status: number; body: Json } => ({ status: 1, body: { success: false, code: 'conflict', error } });
 
-  it.each(REFUSED)('%s running is refused and changes no file', (...[, frontmatter, args, instead]) => {
+  it.each(CHANGES_RUNNING)('%s running is refused and changes no file', (...[, frontmatter, args, instead]) => {
     twoNotes(frontmatter);
     timerOn(SECOND);
     const before = files();
@@ -105,7 +76,7 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     }
   });
 
-  it.each(REFUSED.filter(([, , , instead]) => instead !== undefined))('%s running is refused with the timer on the first note too', (_name, frontmatter, args, instead = '') => {
+  it.each(CHANGES_RUNNING.filter(([, , , instead]) => instead !== undefined))('%s running is refused with the timer on the first note too', (_name, frontmatter, args, instead = '') => {
     twoNotes(frontmatter);
     timerOn(FIRST);
     const before = files();
@@ -178,6 +149,26 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     // The timer still stops: the way to mend the notes starts with that.
     expect(box.json('stop', 'running')).toMatchObject({ status: 0, body: { taskId: ID } });
     expect(read(RUNNING)).toBe('[]');
+  });
+
+  it.each([['--body-file'], ['--title']])('edit running %s is refused when another task has the name of the timed note, until the stop it names is done (LEV-577)', option => {
+    const another = note('ANOTHER').replace(ID, 'tc-task-another-1');
+    write(FIRST, note('RENAMED'));
+    write(SECOND, another);
+    timerOn(SECOND);
+    writeFileSync(join(box.root, 'body.md'), 'CHANGED');
+    const args = [option, option === '--title' ? 'CHANGED' : join(box.root, 'body.md')];
+    const before = files();
+
+    for (const run of MODES) {
+      expect(answer(run(['edit', 'running', ...args]))).toEqual(refused(`The running timer points at ${SECOND}, but the note there now has another taskId than the timer's, ` +
+        `so it may be another task's note, and tco did nothing. First run "tco stop ${ID} --date ${TODAY} --instance <instanceId>" to keep the run in the log, ` +
+        `then give the command the taskId of the note you mean in the place of running. instanceId: ${ID}_timer_0`));
+      expect(files()).toEqual(before);
+    }
+    expect(box.json('stop', ID, '--date', TODAY, '--instance', `${ID}_timer_0`)).toMatchObject({ status: 0, body: { taskId: ID } });
+    expect(box.json('edit', ID, ...args)).toMatchObject({ status: 0, body: { filePath: FIRST } });
+    expect([read(FIRST).includes('CHANGED'), read(SECOND)]).toEqual([true, another]);
   });
 
   it.each(['running', ID])('comment %s is refused when it would be copied to the project of the first note (LEV-708)', selector => {
