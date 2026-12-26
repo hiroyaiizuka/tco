@@ -71,6 +71,9 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 単体テスト（`npm test`）は `tests/setup-home.ts` が `os.homedir()` を一時フォルダに向ける。jest はテストファイルごとに `process.env` の写しを渡すので、`process.env.HOME` を変えるだけでは `os.homedir()` は本物のホームのままになる（`~/.tcorc` を書くテストが本物に書いてしまう）。
 - 各テストの前に `tests/fixtures/vault` を `os.tmpdir()` の下の一時フォルダ（`tco-e2e-*`）に複製し、終わったら消す。
 - 子プロセスに渡すのは、`--vault <複製のパス>`、`TCO_VAULT_PATH=<複製のパス>`、`HOME=<一時フォルダ>`（`~/.tcorc` を読ませないため）。ほかに渡すのは `PATH`・`USERPROFILE`（`HOME` と同じ一時フォルダ）・`TZ=Asia/Tokyo` だけで、ランナーの環境変数（本物の `HOME` や `TCO_VAULT_PATH`）は持ち込まない（`e2e/tco.ts` の `Sandbox`）。
+- 日本時間の 0 時まで 3 分を切っている時は、テストのファイルを読み込む前に、0 時を過ぎるまで待つ（LEV-741。`e2e/setup-midnight.ts`、待つ長さは `e2e/midnight.ts` の `waitForMidnight`）。「今日」を覚えてから tco を何度か起動するテストが、途中で日付が変わって落ちるため。ファイルの頭や `beforeAll` で「今日」を決めていても効き、テストの時間切れには数えない。待つ間は、ログに `Waiting … s for midnight in Japan` と出る。それ以外の時刻では待たない。
+  - 3 分は、「今日」を使うファイルのうち一番遅い物（CI で 36 ジョブを見て、Windows の `start-concurrent` の 85 秒）より長く、待っても CI のジョブの時間切れに当たらない長さ（一番遅かった `e2e` は 524 秒で上限 15 分、`combos` は 133 秒で上限 6 分）。`combos` は時計を止めてあるので待つ必要は無いが、設定が同じなので一緒に待つ。
+  - 1 ファイルが 3 分を超えて「今日」を使うようになると、また落ちうる。その時はファイルを分ける。手で `TCO_PARALLEL_ROUNDS` を増やして長く流す時も、0 時をまたがない時刻に始める。
 - なぜ：`~/.tcorc` の `vaultPath` は本物の Vault（Evergreens）を指していて、Evergreens の bot が毎日 tco を使っている。`--vault` の付け忘れ一つで本物の Vault に書くので、三つとも一時フォルダに向けて二重三重に塞ぐ。
 
 ### E2E ケース一覧
