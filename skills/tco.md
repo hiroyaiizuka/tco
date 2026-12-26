@@ -50,10 +50,10 @@ tco move tc-task-xxx --date tomorrow --json
 | `ai_task` | AI タスク／人間タスクの種別ミスマッチ（`tco start` 拒否時は `reason: "ai-task"`, `isAiTask: true` 付き） | AI を動かしたいなら `tco ai schedule <taskId>`（先に `isRoutine` を見る。4 章）か Obsidian の ▶ を案内する（時間だけ計るなら `--timer-only`） |
 | `goal_feature_off` | プラグインのゴール機能がオフ、または `goalsFolder` 未設定 | 本人に Obsidian の TaskChute 設定でゴール機能を有効化してもらう（tco からは変えない） |
 | `conflict`（`reason: "note_changed"`） | tco が読んでから書くまでの間に、ほかの誰か（本人・Obsidian・同期・別の tco）がノートを変えた。相手の変更は残り、頼んだ変更は入っていない。**`tco comment`・`tco stop --comment`・`tco review --comment` は違い、コメントは保存済みで、プロジェクトのノートへの書き写しだけが無い。`tco stop` はタイマーも止まり、実行の記録も保存済み** | 打ち直さずに、下の「ノートが途中で変わった時」に従う |
-| `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）。`tco comment` は `taskId` で指した時も出る。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
+| `conflict`・`io_error`（`error` に `The running timer points at` とある） | `running` で指したが、計測しているノートと別のノートに当たる（同じ `taskId` のノートが 2 枚ある時など）か、計測の場所のノートの `taskId` がタイマーと違う。`tco comment` は `taskId` で指した時も出る。何もしていない | `taskId` でも `title:` でも打ち直さず、下の「`running` が計測中のノートに当たらない時」に従う |
 | `conflict`（`tco ai stop` の `reason: "run_replaced"`。exit 1） | 同じタスクの新しい回と入れ替わったか、どの計測を止めるか決められない。もう止めた回があるかもしれない | 打ち直さない。`tco today --json` の `runningTasks` で計測を見て（`tco list` には、前の日に始めた計測が出ない）、`error` と一緒に本人に伝える。`tco ai wait` の `run_replaced`（exit 2。何も止めていない）は別で、5 章の「AI の実行が終わるまで待つ」に従う |
 | `conflict`（`tco ai start` の `reason: "ai_not_running"`） | 計測は残っているが、AI は動いていない。待っても始まらない | 待たない。Obsidian でその会話に「続ける」が出ていれば、本人に押してもらう（tco は打ち直さない）。出ていなければ、本人に ■ で計測を終えてもらい、終えたと聞いてから `tco ai start` を打つ |
-| `conflict`（`error` に `another task than the timer's` とある） | `tco delete`・`tco move --date`・`tco reset` の相手の計測と、別のタスクの実行の `instanceId` が同じ。止めると片方の記録が消えるので、何もしていない | `tco stop` も `tco reset` も打たず、`error` に出るコマンドで両方の時刻とコメントを控えて本人に見せてから、本人に Obsidian でやってもらう |
+| `conflict`（`error` に `another task than the timer's` とある） | `tco delete`・`tco move --date`・`tco reset` の相手の計測か、`running` で指して「計測の場所のノートの `taskId` が、タイマーと違う時」に当たった計測と、別のタスクの実行の `instanceId` が同じ。止めると片方の記録が消えるので、何もしていない | `tco stop` も `tco reset` も打たず、`error` に出るコマンドで両方の時刻とコメントを控えて本人に見せてから、本人に Obsidian でやってもらう |
 | `conflict`（`error` に `running names a timer of` とある） | `tco move running --date` の行き先が計測の日。計測中の行はもうその日にあり、計測していない今日の行を代わりに動かさないように、何もしていない | 計測を止めも取り消しもしない。下の「計測中・終えた行の `tco move`」に従う |
 | `conflict`（ほか） | 対象はあるが今の状態では実行できない（未実行の `stop`、既に完了の `start`、計測中の `tco delete` / `tco move --date`、複製だけが計測中の `tco delete running` / `tco move running`、終えた行の `tco move --slot`、循環親ゴール等） | `tco show <taskId> --json` 等で現在状態を確認し、必要なら別操作（`tco duplicate` / `tco restore` 等）を案内する |
 | `io_error` | ファイルの読み書き・JSON/frontmatter パース・権限（`EACCES` 等）の失敗 | `error` に `Execution log` とあれば下の「実行ログを読めない時」、`Day state file` / `day state file`（大文字小文字を問わない）とあれば下の「日の状態ファイルを読めない・形が違う時」、`could not be written` とあれば下の「`~/.tcorc` に書き込めない時」に従う。ほかは、対象ファイルの状態や権限を本人に伝え、修復後に再実行する |
@@ -63,12 +63,13 @@ tco move tc-task-xxx --date tomorrow --json
 
 ### 実行ログを読めない時（`error` に `Execution log` とある `io_error`）
 
-次の 5 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります（`YYYY-MM-tasks.json` が JSON として切れている時は、tco は 1 回だけ読み直してから止めます。`tco log` も同じ `error` を出します。読むだけなので、少し待って打ち直し、まだ止まるなら `error` を本人に伝えます）。
+次の 6 つで出ます。同期や Obsidian の書きかけを読んだだけのことがあります（`YYYY-MM-tasks.json` が JSON として切れている時は、tco は 1 回だけ読み直してから止めます。`tco log` も同じ `error` を出します。読むだけなので、少し待って打ち直し、まだ止まるなら `error` を本人に伝えます）。
 
 - `title:<表示名>` で指した全部のコマンド。読むだけの物も、`--parent`・`--action-ai`・`--task` の値に渡した時も同じです。同じ名前のタスクがほかに無いかを確かめられないためです。
 - `tco review`・`tco start`・`tco reset`・`tco ai schedule`（どう指した時も）。もう終えた実行か・今日もう動いたかを確かめられないためです。
 - 複製のあるタスクの `tco move --date` と、`tco move --slot`（どう指した時も）。どの複製がもう動いたか、もう終えた行かを確かめられないためです。
 - 計測中のタスクの `tco delete`（`--permanent` も）と `tco move --date`。先に止めてよいか（別のタスクの記録を上書きしないか）を確かめられないためです。
+- `running` で指したタスクを変えるコマンド（`tco ai start`・`tco ai stop`・`tco ai close` を除く）で、計測の場所のノートの `taskId` がタイマーと違う時。理由は 1 つ上と同じです。`taskId` が違う事は、読めるようになった後の `error` に出ます。
 - `tco list`・`tco today`・`tco show`（読むだけ。`tco show` は `taskId`・`running` で指した時も）。終えたタスクを「終えていない」と出さないためです。少し待って打ち直し、まだ止まるなら、その日の仕事を決める前に `error` を本人に伝えます。読めない間は、終えていないタスクを推して始めたり、持ち越したりしません。
 
 どれも、何も書かずに止まっています。`tco list`・`tco today`・`tco show` は上の項目のとおりにし、ほかは次のとおりにします。
@@ -151,6 +152,8 @@ tco move tc-task-xxx --date tomorrow --json
 
 `running` は、計測中のタイマーから `taskId` を取り、その `taskId` のノートを相手にします。ノートを複製して同じ `taskId` が 2 枚になると（`error` に `notes have the same taskId` と出ます）、計測しているノートとは別のノートに当たることがあるので、何もせずに止まります。計測しているノートから `taskId` の行が消えている時と、そのノートを読めない時（`which tco could not read`。`code` は `io_error`）も同じです。`tco ai start`・`tco ai stop`・`tco ai close` は、ノートを探すのが Obsidian で、どちらに当たるか tco には分からないので、同じ `taskId` のノートが 2 枚あれば、いつも止まります。
 
+`error` に `the note there now has another taskId than the timer's` とある時は、この節の終わりの「計測の場所のノートの `taskId` が、タイマーと違う時」に従います。ほかの時は、次のとおりです。
+
 - **`taskId` でも `title:` でも打ち直しません。** 別のノートを書き換えたり、消したりします。`tco show` も、選ばれる 1 枚しか出さないので、確かめるのに使いません。
 - `error` に出たノートの場所を全部本人に伝えて、止まります。どれを直すかは本人が決めます。ノートを AI が直しません。
 - `tco ai start` は、本人に Obsidian で目当てのノートの ▶ を押してもらいます。
@@ -162,7 +165,7 @@ tco move tc-task-xxx --date tomorrow --json
 2. 複製した方のノートから、`taskId` の行を消します。消す前に、その値を控えてもらいます（消す方を間違えても戻せます）。古い `taskchuteId` の行があれば、それも消します（残すと、同じ ID がまた使われます）。どちらが複製かは、本人に決めてもらいます。計測しているノートが複製とも、`error` で先に出るノートが元とも限りません。この `taskId` で AI タスクを指す設定（`--action-ai`）は、残した方のノートを始めるようになります。
 3. Obsidian を開き直します。プラグインが、行を消したノートに新しい `taskId` を付けます。
 
-違うタスクの計測が 2 件以上動いていると、`running` は先に `ambiguous` で止まり、同じ `taskId` のノートが 2 枚あることは `error` に出ません。タスクを変えるコマンドを候補の `taskId` で打ち直す前に、`tco today --json` の `runningTasks` から同じ `taskId` の物を探し、その `taskPath`（計測しているノートの、記録のままの場所）を `tco show <taskId> --json` の `filePath` と比べます。違う時、同じ `taskId` の物が `runningTasks` に 2 件以上ある時、見つからない時は、打ち直さずに、出てきた場所を全部本人に伝えて止まります。候補の `filePath` とは比べません（計測しているノートの名前が変わった時や読めない時は、別のノートの場所が出ます）。
+違うタスクの計測が 2 件以上動いていると、`running` は（計測の場所のノートの `taskId` がタイマーと違う時を除いて）先に `ambiguous` で止まり、同じ `taskId` のノートが 2 枚あることは `error` に出ません。タスクを変えるコマンドを候補の `taskId` で打ち直す前に、`tco today --json` の `runningTasks` から同じ `taskId` の物を探し、その `taskPath`（計測しているノートの、記録のままの場所）を `tco show <taskId> --json` の `filePath` と比べます。違う時、同じ `taskId` の物が `runningTasks` に 2 件以上ある時、見つからない時は、打ち直さずに、出てきた場所を全部本人に伝えて止まります。候補の `filePath` とは比べません（計測しているノートの名前が変わった時や読めない時は、別のノートの場所が出ます）。
 
 `tco duplicate`・`tco ai start`・`tco ai stop`・`tco ai close` は、比べた 2 つが同じでも、もう 1 枚の方に当たることがあります。`tco ai stop`・`tco ai close` は、`runId` が分かっていれば、先に上の `--run` で指します。それ以外は、打ち直す前に `tco list --json`（`tco duplicate` に `--date` を付けるなら `tco list <日付> --json`）も見ます。同じ `taskId` の `filePath` が 2 種類以上あれば、打ち直さずに、場所を全部本人に伝えて止まります。1 種類なら打ち直せます。
 
@@ -172,11 +175,21 @@ tco move tc-task-xxx --date tomorrow --json
 
 ノートを読めない時は、複製した物とは限りません。`error` の終わりの理由（壊れた frontmatter・権限など）に合わせて、そのノートを読めるように直してもらいます。
 
+**計測の場所のノートの `taskId` が、タイマーと違う時**（`error` に `the note there now has another taskId than the timer's` とある時）は、別のタスクのノートが同じ名前を取ったのか、計測しているノートの `taskId` が付け直されたのか、tco には見分けられません。何も書き換えていません。**AI が相手のノートを選ばず、本人に決めてもらってから打ちます。**
+
+1. 2 つのノートを本人に見せます。1 つは `error` に出た場所に今あるノート、もう 1 つはタイマーの `taskId`（`error` の `tco stop` か `than the timer's (` の後の値）のノートです。場所のノートの `taskId` は、`tco today --json` の `runningTasks` で、`taskPath` が同じ物にあります（この時に出るのはノートの `taskId` で、タイマーの物ではありません）。どちらも `tco show <taskId> --json` で見て、`not_found` なら、もう無いと伝えます。`tco ai start`・`tco ai stop`・`tco ai close` の `error` にはタイマーの `taskId` が出ないので、場所のノートだけを見せ、上の ▶ か `--run` の行のとおりにします。
+2. どちらのノートの事かと、計測を止めてよいかを本人に聞きます。決まるまで、どちらの `taskId` でも打ちません。`tco stop` は計測だけを止め、動いている AI は残ります。タイマーの `taskId` のノートだけが AI タスクの時は `warning` も出ないので、どちらかの `frontmatter` の `ai_task` が `true` なら、AI をどうするかも止める前に聞きます。
+3. 止めてよければ、`error` に出た `tco stop` の `<instanceId>` を、`error` の終わりの `instanceId:` の後ろの値（引用符で囲む）に置き換え、`--json` を付けて打ちます。`tco stop running` は、この時は失敗します。`error` に `tco stop` が無い時は、止めずに、`error` のとおり両方の時刻とコメントを控えて、Obsidian で直してもらいます。
+4. 同じ `taskId` のノートが 2 枚ある時（`tco list --json` で、同じ `taskId` の `filePath` が 2 種類以上ある時など）は、先に上の直し方の 2 と 3 で、ID の重なりを直してもらいます。
+5. 本人が決めたノートの `taskId` を、`running` の代わりに渡して打ち直します。`tco delete` には `--date <計測の日>`、`tco move` には `--from <計測の日>` も付けます（日付は `error` に出ます）。付けないと、今日の行が相手になります。
+
+この時は、`tco review` を `running` で指しません。`tco review` は断らず、場所のノートのタスクの終えた実行のコメントを書き換えて、成功と返すことがあります。
+
 ### タスクの短い呼び名（`running`・`title:<表示名>`）
 
 `<taskId>`（および `tco ai logs --task`・`tco goal log --task`）を取る全コマンドは、`tc-task-<id>` に加えて次の短い呼び名も受け付けます。
 
-- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます（複製だけの時の `tco delete`・`tco move` と、`date` が今日でない時に打たないコマンドは、下にあります）。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時は何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
+- `running`：実行中のタスクが 1 件のとき、そのタスクに解決します（`tco stop running --json`・`tco comment running "途中メモ" --json`・`tco show running --json` など）。複製だけ 1 件実行中や前日開始の日付跨ぎタイマー 1 件でもそのまま操作できます（複製だけの時の `tco delete`・`tco move` と、`date` が今日でない時に打たないコマンドは、下にあります）。0 件なら `not_found`、2 件以上なら `ambiguous`（`candidates` 付き）ですが、同じタスクの複製だけなら、`tco stop`・`tco comment`・`tco reset` のほかはそのタスクに解決します。タスクを変えるコマンドは、計測中のノートと別のノートに当たる時と、計測の場所のノートの `taskId` がタイマーと違う時は、何もせずに止まります（上の「`running` が計測中のノートに当たらない時」）。
   - `tco show running --json` は、今日の日付のタイマーが無ければ、タイマーの日付（計測が載っている日）のタスクを出します。`date` がその日です。標準エラーに `Warning: The running row of` と出たら、計測中の行は `instances` にありません（画面で消した・隠した時や、同じ `taskId` のノートが 2 枚ある時）。`state` が `running` の行が出ていても計測中の物と見ずに、文を本人に伝えます。
   - `tco delete running` は、いつも `conflict` で止まります。`tco move running --date` も、計測中のタスクを別の日へは動かさず、いつも `conflict` で止まります（`error` に `running names a timer of` とある時は、計測を止めずに、下の「計測中・終えた行の `tco move`」に従います）。`tco move running --slot` は、複製だけが計測中の時に止まります。
   - `tco delete` と `tco move` は、タスク自身の行に効くコマンドで、複製の行は消せず、動かせません。複製を消す・動かす頼みなら、本人に Obsidian でやってもらいます。

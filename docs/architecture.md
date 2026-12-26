@@ -206,7 +206,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
 - 2026-12-24 `tco delete` は、計測中の行を消さずに `conflict` で断る（LEV-736。開発マスターの決定）。前は成功と返して計測だけが残った。計測を一緒に外さないのは、記録を残すか取り消すかを、打つ人が選ぶため。
   - 一時削除で見るのは、その日の、複製でない計測。`running` で指して `--date` が無い時だけは、全部の日の計測を見る（夜中をまたぐと、計測の日は消す日の前の日になる）。`--permanent` は、ノートが無くなるので、全部の日の計測と複製の計測。計測の記録が読めなければ、LEV-533 と同じく `io_error`（ノートを動かす前）。
   - 案内する `tco reset` は一覧の行を見るので、もう消した印のある行の計測には `tco stop` だけを出す。`instanceId` の無い計測も同じ（`--instance` の無い `reset` は、終えた記録も外す）。同じ `instanceId` の実行がもう記録にある計測も同じ（`tco stop` は記録を書いてから計測を外すので、外す所で失敗するとこうなる。`reset` は保存した記録も外す）。ノートの場所は同じで `taskId` が違う計測には、その計測の `taskId` を使った `tco stop` を出す。tco が受け付けない形の `taskId` の時は、Obsidian を案内する。
-  - 別のタスクの、その日の終えた記録か計測が、計測と同じ `instanceId` の時は、`tco stop` も `tco reset` も案内しない（LEV-745）。記録は `instanceId` だけで上書きされる（tco も画面も）ので、止めるともう片方の時刻とコメントが消える。`taskId` の無い記録は、同じタスクの物とする。判定は案内の文を作る `stopFirst` の 1 か所で、`delete`・`move`・`reset` が使う。実行ログが読めない時は、その記録があるか分からないので、案内を出さずに `io_error`（`loadDay` の `strictLog`）。崩れる条件：見るのは計測の `date` の日の記録。`tco stop` は計測を始めた日に書くので、始めた日と `date` が違う計測では見逃すことがある。
+  - 別のタスクの、その日の終えた記録か計測が、計測と同じ `instanceId` の時は、`tco stop` も `tco reset` も案内しない（LEV-745）。記録は `instanceId` だけで上書きされる（tco も画面も）ので、止めるともう片方の時刻とコメントが消える。`taskId` の無い記録は、同じタスクの物とする。判定は案内の文を作る `stopFirst` の 1 か所で、`delete`・`move`・`reset` と、計測の場所のノートの `taskId` がタイマーと違う時の `running`（LEV-577）が使う。実行ログが読めない時は、その記録があるか分からないので、案内を出さずに `io_error`（`loadDay` の `strictLog`）。崩れる条件：見るのは計測の `date` の日の記録。`tco stop` は計測を始めた日に書くので、始めた日と `date` が違う計測では見逃すことがある。
   - 崩れる条件：確かめてから書くまでの間に人が ▶ を押すと、計測が残る（ノートと日の状態を 1 つの操作で書けないため）。
 - 2026-12-24 `tco routinize` は、前の決まりの項目を全部消す。プラグインの保存が残す `monthly_weeks`・`monthly_weekdays` も消す（LEV-709。開発マスターの決定）。プラグインは値が 1 つでも `routine_weeks`・`routine_weekdays` を書いて、残した 2 つを打ち消す。tco は値が 1 つなら `routine_week`・`routine_weekday` だけを書くので、残すと一覧（`routine_weeks ?? monthly_weeks`）が古い方を採り、頼んだ日に出ない。書く項目の形は変えない。崩れる条件：プラグインが、決まりを表す項目をほかに読み始める（`ROUTINE_FIELDS_TO_CLEAN` に足す）。
 - 2026-12-24 空・書きかけの `running-task.json` を「タイマーが無い」と読まない（LEV-533）。前は、空のファイルを空の配列と読み、一覧の読み（`loadForDate`）は壊れた JSON も「無い」とした。そのため `tco reset` は、成功と返して実行の記録だけを外し、タイマーを残した。
@@ -327,6 +327,13 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - `ai start`・`ai stop`・`ai close` は、同じ `taskId` のノートが 2 枚以上なら、どれを計測していても断る（`pluginInstead`。開発マスターの決定）。プラグイン 3.1.5 は、`taskId` を Obsidian のフォルダの順で探し、最初に見つけたノートを相手にする（`AiRequestHandler.ts`・`findTaskFileByTaskId`）。その順は tco の名前の順と同じとは限らず、tco からは分からない。違うノートに当たると、計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
   - 断らない物（`show`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
   - 崩れる条件：タスクを変えるコマンドを足して `changesTask` を渡さないと、また別のノートに書く。`taskSelector.ts` の外でタイマーから `taskId` を取って探し直した時も同じ。計測中のノートを消して、複製だけが残った時は、名前を変えた時と見分けられず、複製に書く。
+- 2026-12-26 計測の場所のノートの `taskId` がタイマーと違う時は、`changesTask` を渡すコマンドはいつも断る（LEV-577 の 1 つ目。開発マスターの決定）。前は、場所のノートの `taskId` を採ってからノートを探したので、別のタスクのノートがその名前を取っていると、そのノートを書き換えて成功と返した。
+  - 確かめる所は `resolveRunning`（`taskSelector.ts`）の先頭。違うかどうかは `canBeOf` で見る。両方に正しい `taskId` があって違う時だけで、片方に無い時は前のまま。`--instance`・`--date` で絞った後の計測だけを見る。
+  - タイマーの `taskId` のノートを相手にしない理由：計測中のノートの `taskId` を付け直した時と見分けられず、その時は場所のノートが正しい。そのため、付け直した後に前は通っていた `edit running` なども断る。
+  - 計測が 2 件以上でも `ambiguous` より先に断る。候補には場所のノートの `taskId` が出るので、それで打ち直すと別のタスクに書く。
+  - 次の手は `stopFirst`（LEV-736・LEV-745）の文を使う。`<instanceId>` まで渡すので、前の日の計測でも 1 件に決まり、別のタスクの実行が同じ `instanceId` にある時は止める案内をしない。`ai start`・`ai stop`・`ai close` は `pluginInstead` の文だけにする。計測だけを止めても、AI は残る。
+  - 打ち直す文には、計測の日を `delete` の `--date` と `move` の `--from` で渡す。`running` は計測の日の行を指すが、`taskId` は日を渡さないと今日の行を指すため。`duplicate` は `running` でも今日の行を複製するので、日を案内しない。
+  - 崩れる条件：付け直しと名前の取り合いを見分ける記録がタイマーに足されたら、断る理由が無くなる。`changesTask` を渡さないコマンド（`show`・`restore`・`review`・`goal log --task` など）は、場所のノートの `taskId` を採るまま。`review` は書くので、場所のノートのタスクの終えた実行のコメントを書き換える。
 - 2026-12-16 `review`・`start`・`reset` は、実行ログが、あるのに読めない・壊れている時は、何も書かずに `io_error` で止まる（LEV-559）。前は「読めなければ空」で見ていた。`review` は自分の inbox の古い行をもとに全部の値を書き、Obsidian で直したコメントを古い値に戻した。`start` は終えた実行を始め、`stop` が同じ instanceId で前の実行を上書きした。`reset` は 2 件のうち見える 1 件だけを消した。
   - 読みは `TaskLoaderService.loadDay` の `strictLog` で、`tco log` の `loadMonth` の `strict` を使う。`review`・`reset` の、書く相手ともとにする値は、1 回の読みから取る。`title:` でタスクを選ぶ読みは、その前に別にある（LEV-568 から、こちらも厳しい。上の項目）。その日の実行がリストでない時も断る（`tco log` は、前から空と見る）。
   - 「無い」は `isMissing`（`ENOENT`・`ENOTDIR`）だけ。`existsSync` は、中を探せないフォルダのファイルも「無い」と答える。そのため `tco log` も、Log のフォルダの中を探せない時に `io_error` になった（前は 0 件）。
