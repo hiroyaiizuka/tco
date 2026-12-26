@@ -163,7 +163,8 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     for (const run of MODES) {
       expect(answer(run(['edit', 'running', ...args]))).toEqual(refused(`The running timer points at ${SECOND}, but the note there now has another taskId than the timer's, ` +
         `so it may be another task's note, and tco did nothing. First run "tco stop ${ID} --date ${TODAY} --instance <instanceId>" to keep the run in the log, ` +
-        `then give the command the taskId of the note you mean in the place of running. instanceId: ${ID}_timer_0`));
+        `then give the command the taskId of the note you mean in the place of running, with --date ${TODAY} for tco delete or --from ${TODAY} for tco move, ` +
+        `which take the row of today without it. instanceId: ${ID}_timer_0`));
       expect(files()).toEqual(before);
     }
     expect(box.json('stop', ID, '--date', TODAY, '--instance', `${ID}_timer_0`)).toMatchObject({ status: 0, body: { taskId: ID } });

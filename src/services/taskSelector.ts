@@ -185,8 +185,9 @@ async function resolveRunning(
 
 /** Refuse a timer whose place has a note of another taskId: another task's, or its own with a new taskId, which look the same. */
 async function refuseAnothers({ taskLoaderService, runningTaskService }: TaskSelectorServices, timer: RunningTaskRecord, pluginInstead?: string): Promise<never> {
-  const instead = pluginInstead ?? stopFirst(timer, timer.taskId!, 'give the command the taskId of the note you mean in the place of running',
-    [...(await taskLoaderService.loadDay(timer.date, undefined, { strictLog: true })).executions, ...await runningTaskService.listForDate(timer.date)]);
+  const instead = pluginInstead ?? stopFirst(timer, timer.taskId!, 'give the command the taskId of the note you mean in the place of running, ' +
+    `with --date ${timer.date} for tco delete or --from ${timer.date} for tco move, which take the row of today without it`,
+  [...(await taskLoaderService.loadDay(timer.date, undefined, { strictLog: true })).executions, ...await runningTaskService.listForDate(timer.date)]);
   throw new TcoError('conflict', `The running timer points at ${timer.taskPath}, but the note there now has another taskId than the timer's, ` +
     `so it may be another task's note, and tco did nothing. ${instead}`);
 }

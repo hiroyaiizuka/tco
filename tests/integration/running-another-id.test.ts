@@ -25,6 +25,11 @@ describe('running, where the note of the timer has another taskId (LEV-577)', ()
   const box = new ExecutionSandbox();
 
   beforeEach(async () => {
+    // Only the clock: file locks and the like still run on real timers.
+    jest.useFakeTimers({
+      now: NOW,
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
     await box.setUp();
     // Were a command not refused, it must not reach the Obsidian of this machine.
     process.env.TCO_DISABLE_LIVE_URI = '1';
@@ -32,6 +37,7 @@ describe('running, where the note of the timer has another taskId (LEV-577)', ()
   afterEach(async () => {
     delete process.env.TCO_DISABLE_LIVE_URI;
     delete process.env.TCO_READONLY;
+    jest.useRealTimers();
     await box.tearDown();
   });
 
@@ -80,7 +86,8 @@ describe('running, where the note of the timer has another taskId (LEV-577)', ()
     const error = await refused(args);
 
     expect(error).toBe(POINTS + (instead?.trim() ?? `First run "tco stop ${TIMED} --date ${DAY} --instance <instanceId>" to keep the run in the log, ` +
-    `then give the command the taskId of the note you mean in the place of running. instanceId: ${PLACE}_${DAY}_base`));
+    `then give the command the taskId of the note you mean in the place of running, with --date ${DAY} for tco delete or --from ${DAY} for tco move, ` +
+    `which take the row of today without it. instanceId: ${PLACE}_${DAY}_base`));
   });
 
   it.each([0, 1, 2])('is refused with %i notes that have the taskId of the timer', async others => {
@@ -118,6 +125,27 @@ describe('running, where the note of the timer has another taskId (LEV-577)', ()
         expect(await box.files()).toEqual(stopped);
         expect((await cli(box, 'edit', PRESENT, ...EDIT.slice(2))).body).toMatchObject({ success: true, filePath: PLACE });
       }
+    });
+
+    describe.each([['there', PRESENT], ['of the timer', TIMED]])('and a routine, the note %s', (_which, taskId) => {
+      it.each([
+        ['delete', [], { date }],
+        ['move', ['--date', '2026-03-05'], { movedDate: { from: date, to: '2026-03-05' } }],
+        ['move', ['--slot', '16:00-0:00'], { movedSlot: { date, slot: '16:00-0:00' } }],
+      ])('the stop and the day it names make %s %j take the row of that day', async (command, args, done) => {
+        await apart(1, ['isRoutine: true', 'routine_type: daily', 'routine_start: \'2026-01-01\'']);
+        await writeTimers(timer({ date, instanceId: `${PLACE}_${date}_base`, startTime: at(date, '08:15:00').toISOString() }));
+        const waiting = async (): Promise<unknown[]> =>
+          (await box.list(date)).filter(row => row.taskId === taskId && row.state === 'idle' && row.slotKey === 'none');
+
+        const error = await refused([command, 'running', ...args]);
+        expect((await follow(error)).body).toMatchObject({ success: true });
+        expect(await waiting()).toHaveLength(1);
+        const day = new RegExp(`(--\\w+) (\\S+) for tco ${command}`, 'u').exec(error)?.slice(1) ?? [];
+
+        expect((await cli(box, command, taskId, ...args, ...day)).body).toMatchObject({ success: true, ...done });
+        expect(await waiting()).toEqual([]);
+      });
     });
   });
 
