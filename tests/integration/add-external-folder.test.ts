@@ -37,13 +37,19 @@ describe('tco add --source / --source-id: a task folder another program replaces
   };
 
   describe('a task folder another program replaces while the add waits', () => {
-    const waitingAdd = async (): Promise<Promise<Awaited<ReturnType<typeof addMarked>>>> => {
+    /** An add that waits for the lock, `replace` putting another thing at the folder's path before it looks again. */
+    const addReplacedInWait = async (replace: () => void): Promise<Awaited<ReturnType<typeof addMarked>>> => {
       const holder = holdLock();
       const seen = askedWhetherRuns(holder.pid as number);
-      const run = addMarked('会議', LONG);
+      let over = false;
+      const run = addMarked('会議', LONG).finally(() => {
+        over = true;
+      });
       await seen;
-      // The add saw the live holder and waits; the folder is replaced before it looks again.
+      // The add saw the live holder and waits.
       renameSync(box.path(TASKS), box.path(`${TASKS}.moved`));
+      replace();
+      expect(over).toBe(false);
       return run;
     };
     const expectStopped = (run: Awaited<ReturnType<typeof addMarked>>): void => {
@@ -59,10 +65,7 @@ describe('tco add --source / --source-id: a task folder another program replaces
       const deadLock = `${exitedPid()} ${'cd'.repeat(12)}`;
       writeFileSync(join(outside, '.tco-add.lock'), deadLock);
       try {
-        const run = await waitingAdd();
-        symlinkSync(outside, box.path(TASKS));
-
-        expectStopped(await run);
+        expectStopped(await addReplacedInWait(() => symlinkSync(outside, box.path(TASKS))));
         expect(readdirSync(outside)).toEqual(['.tco-add.lock']);
         expect(readFileSync(join(outside, '.tco-add.lock'), 'utf8')).toBe(deadLock);
       } finally {
@@ -72,11 +75,11 @@ describe('tco add --source / --source-id: a task folder another program replaces
 
     it('by another folder at the same path: its dead lock is not removed, and no note is made', async () => {
       const deadLock = `${exitedPid()} ${'cd'.repeat(12)}`;
-      const run = await waitingAdd();
-      mkdirSync(box.path(TASKS));
-      writeFileSync(box.path(LOCK), deadLock);
 
-      expectStopped(await run);
+      expectStopped(await addReplacedInWait(() => {
+        mkdirSync(box.path(TASKS));
+        writeFileSync(box.path(LOCK), deadLock);
+      }));
       expect(readdirSync(box.path(TASKS))).toEqual(['.tco-add.lock']);
       expect(readFileSync(box.path(LOCK), 'utf8')).toBe(deadLock);
     });

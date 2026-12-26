@@ -71,6 +71,9 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 単体テスト（`npm test`）は `tests/setup-home.ts` が `os.homedir()` を一時フォルダに向ける。jest はテストファイルごとに `process.env` の写しを渡すので、`process.env.HOME` を変えるだけでは `os.homedir()` は本物のホームのままになる（`~/.tcorc` を書くテストが本物に書いてしまう）。
 - 各テストの前に `tests/fixtures/vault` を `os.tmpdir()` の下の一時フォルダ（`tco-e2e-*`）に複製し、終わったら消す。
 - 子プロセスに渡すのは、`--vault <複製のパス>`、`TCO_VAULT_PATH=<複製のパス>`、`HOME=<一時フォルダ>`（`~/.tcorc` を読ませないため）。ほかに渡すのは `PATH`・`USERPROFILE`（`HOME` と同じ一時フォルダ）・`TZ=Asia/Tokyo` だけで、ランナーの環境変数（本物の `HOME` や `TCO_VAULT_PATH`）は持ち込まない（`e2e/tco.ts` の `Sandbox`）。
+- 日本時間の 0 時まで 3 分を切っている時は、テストのファイルを読み込む前に、0 時を過ぎるまで待つ（LEV-741。`e2e/setup-midnight.ts`、待つ長さは `e2e/midnight.ts` の `waitForMidnight`）。「今日」を覚えてから tco を何度か起動するテストが、途中で日付が変わって落ちるため。ファイルの頭や `beforeAll` で「今日」を決めていても効き、テストの時間切れには数えない。それ以外の時刻では待たない。待った時はログに `Waiting … s for midnight in Japan` と出る。何ファイルも流す時は、jest がそのファイルの終わりまでログを溜めるので、待っている間は何も出ず、最長で 3 分ほど止まって見える（1 ファイルだけの時は、待ち始めに出る）。
+  - 3 分は、「今日」を使うファイルのうち一番遅い物（CI で見た中では、Windows の `note-changed` の 92 秒）より長く、待っても CI のジョブの時間切れに当たらない長さ（一番遅かった `e2e` は 548 秒で上限 15 分、`combos` は 133 秒で上限 6 分）。`combos` は時計を止めてあるので待つ必要は無いが、設定が同じなので一緒に待つ。
+  - 1 ファイルが 3 分を超えて「今日」を使うようになると、また落ちうる。その時はファイルを分ける。手で `TCO_PARALLEL_ROUNDS` を増やして長く流す時も、0 時をまたがない時刻に始める。
 - なぜ：`~/.tcorc` の `vaultPath` は本物の Vault（Evergreens）を指していて、Evergreens の bot が毎日 tco を使っている。`--vault` の付け忘れ一つで本物の Vault に書くので、三つとも一時フォルダに向けて二重三重に塞ぐ。
 
 ### E2E ケース一覧
@@ -175,7 +178,7 @@ Linux だけで飛ばすテスト（`tests/birthTime.ts` の `itWhereCaseIsIgnor
 - 時計は、tco を 1 回起動するごとに、決まった日時で止める（`box.ts` の `CLOCK`）。いつ流しても同じ日になり、0 時をまたいでも落ちない。`claims.ts` は、次の時刻を、打つ前の状態とこの時計から作った期待と、幅を持たせずに比べる：`start` の計測の始まり、`stop` の記録の始まり・終わり・長さ（`actualMinutes` も）と `recordedAt`、途中のコメントの時刻。ほかの時刻（コメントの `updatedAt`、`reset` の `recordedAt`、削除と戻しの印、複製の作成時刻、`slotOverridesMeta` の `updatedAt`）は比べていない。遅い実行機でも同じ結果になる（LEV-766。前は時計が進み、60 秒までのずれを通していた）。日時には 0 でない秒とミリ秒を入れてあり、秒を切り捨てる壊れ方も落ちる。1 回の起動の中で時計を 2 度読み、その間に進んだ分だけずれる壊れ方は、この表では見えない。
 - `tco today` の `yesterdayUnfinished` は、打つ前の Vault の昨日の一覧・記録・計測から作った期待と比べる（`claims.ts` の `leftFromYesterday`）。昨日の未着手がある状態は `left from yesterday`。残りが 2 件と、残りに入らない物（今日終えた・今日の一覧に未着手で出ている・昨日の一覧から消した）が 1 件ずつある。並び順は見ない。
 - `tco move --date` は、別の時間帯へ動かしてあった行（`in another slot`）で、時間帯の上書きが行き先の日に付いてきて、元の日に残らない事も見る。
-- `combos` ジョブは、始めから終わりまで 3 分以内に保つ。
+- `combos` ジョブは、始めから終わりまで 3 分以内に保つ。日本時間の 0 時の直前には最長 181 秒の待ち（[CLI E2E](#cli-e2e)）が足されるので、3 分まで伸びると上限の 6 分を超える（今の最長 133 秒なら、余りは 46 秒）。伸びてきたら、`combos` だけ待ちを外す（時計を止めてあるので、待たなくてよい）か、`check.yml` の上限を上げる。
 
 ## 実機 E2E（plugin-e2e）
 
