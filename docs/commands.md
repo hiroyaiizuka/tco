@@ -213,11 +213,13 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 1. **どのノートの事かを確かめてから打ちます。** 1 つはエラーに出た場所のノート、もう 1 つはタイマーの `taskId`（エラーの `tco stop` の後の値）のノートです。後の方の場所は、`tco show <タイマーの taskId> --json` の `filePath` で分かります（`not_found` なら、もうありません）。
 2. エラーに出た `tco stop` の `<instanceId>` を、エラーの終わりの `instanceId:` の後ろの値（引用符で囲みます）に置き換えて打ちます。計測は、タイマーの `taskId` の記録として残ります。`tco stop running` は、この時は失敗します。`tco stop` は計測だけを止め、AI は止めません。
 3. 同じ `taskId` のノートが 2 枚ある時は、先に ID の重なりを直します（上の直し方の 2 と 3）。直さずに `taskId` で打つと、一覧で先頭のノートに書きます。
-4. 目当てのノートの `taskId` を、`running` の代わりに渡して打ち直します。
+4. 目当てのノートの `taskId` を、`running` の代わりに渡して打ち直します。`delete` には `--date <計測の日>`、`move` には `--from <計測の日>` も付けます（エラーに日付が出ます）。付けないと、今日の行が相手になります。その日にそのタスクの終えた行しか無い時は、`move --slot` は断ります（終えた行の時間帯は動かせません）。場所のノートがルーチンの時は、その行を `delete` か `move --date` で外すと、同じ場所で計測したタイマーの記録の行も、その日の一覧から一緒に消えます（実行ログには残ります）。
 
 別のタスクの実行が同じ `instanceId` で残っている時は、止めるとどちらかの記録を上書きするので、エラーは `tco stop` を案内しません。エラーのとおり、両方の時刻とコメントを控えてから、Obsidian で直します。`ai start`・`ai stop`・`ai close` も `tco stop` を案内しません。`ai start` は Obsidian で目当てのノートの ▶ を押し、`ai stop`・`ai close` は `--run <runId>` で指すか、Obsidian で操作します。
 
 タイマーか場所のノートのどちらかに正しい `taskId` が無い時は、この形ではなく、上の表のほかの行のとおりです。
+
+`tco review` は、この形でも断りません（前からの動き）。`tco review running --comment …` は、場所のノートのタスクにその日の終えた実行があると、そのコメントを書き換えて成功と返します。この形の時は、`tco review` を `running` で指しません。
 
 分かっている制限（同じ `taskId` のノートが 2 枚ある時。どれも前からの動きです）：
 
@@ -248,6 +250,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 | どう指した時も | `review`・`start`・`reset`・`ai schedule` | Obsidian で直したコメントが古い値に戻る、終えた実行の時刻を上書きする、今日もう動いた AI タスクを `ai schedule` が予約する、など |
 | 動かす日に、そのタスクの複製がある時 | `move --date` | もう動いた複製まで移り、計測の時間と記録が、本人の物と取り違えられる |
 | そのタスクが計測中の時 | `delete`（`--permanent` も）・`move --date` | 先に打つ `tco stop` を案内し、同じ `instanceId` の別のタスクの終えた記録があると、止めた時に上書きする |
+| `running` で指して、[計測の場所のノートの `taskId` が、タイマーと違う時](#running-が計測中のノートに当たらない時) | タスクを変えるコマンド（`ai start`・`ai stop`・`ai close` を除く） | 先に打つ `tco stop` を案内し、同じ `instanceId` の別のタスクの終えた記録があると、止めた時に上書きする。`taskId` が違う事は、ログを直した後の `error` に出る |
 | どう指した時も | `move --slot` | 終えた行が未着手に見え、動いていないのに成功と返す |
 | いつも | `list`・`today`・`show`（読むだけ。`show` は `taskId`・`running` で指した時も） | 終えたタスクを `idle` と出し、`today` の `yesterdayUnfinished` にも入れる。exit 0 で `warnings` も空なので、AI は終えた仕事をもう一度始める |
 
@@ -281,7 +284,7 @@ tco edit "title:朝のメールチェック" --estimate 20 --json
 
 その月の日の状態ファイル（`TaskChute/Log/YYYY-MM-state.json`）が、壊れた JSON・想定と違う形（ルートや `days` が配列・`null`、日の値が文字列や配列、`metadata` がオブジェクト以外、既知の配列項目 `hiddenRoutines`・`deletedInstances`・`duplicatedInstances`・`comments` が配列以外、既知のマップ項目 `slotOverrides`・`slotOverridesMeta`・`orders`・`ordersMeta`・`recipeProgress` がオブジェクト以外など）・同じ名前のフォルダ・権限エラー・不正な UTF-8 バイト列の時は、ファイルを直したり消したり上書きしたりせず、どのファイルのどこが違うかを出して `code: "io_error"`（exit 1）で止まります。`--dry-run` と `TCO_READONLY=1` でも同じです。
 
-- 読むだけのコマンド（`list`・`today`・`show`）も、状態ファイルを読み書きするコマンド（`comment`・`duplicate`・`move`・`delete`（`--permanent` を含む）・`restore`・`reset`・`review`・`start`・`ai schedule`）も、`title:<表示名>` で指す全部のコマンドも、`io_error` で止まります。`tco doctor` は `state-json` チェックを `ok: false` として理由を出します。ただし `tco doctor` が見るのは今月のファイルだけで、ほかの月のファイルが壊れていても `ok: true` と出ます。`error` の月が今月でない時に直ったかどうかは、読むだけの `tco list <その月の日付> --json` で確かめます。exit 0 になれば直っています。`error` に `Execution log` とある `io_error` が出た時は、上の「実行ログを読めない時」に従います。
+- 読むだけのコマンド（`list`・`today`・`show`）も、状態ファイルを読み書きするコマンド（`comment`・`duplicate`・`move`・`delete`（`--permanent` を含む）・`restore`・`reset`・`review`・`start`・`ai schedule`）も、`title:<表示名>` で指す全部のコマンドも、`io_error` で止まります。計測の場所のノートの `taskId` がタイマーと違う時は、`running` でタスクを変えるほかのコマンド（`edit` など。`ai start`・`ai stop`・`ai close` を除く）も同じです。`tco doctor` は `state-json` チェックを `ok: false` として理由を出します。ただし `tco doctor` が見るのは今月のファイルだけで、ほかの月のファイルが壊れていても `ok: true` と出ます。`error` の月が今月でない時に直ったかどうかは、読むだけの `tco list <その月の日付> --json` で確かめます。exit 0 になれば直っています。`error` に `Execution log` とある `io_error` が出た時は、上の「実行ログを読めない時」に従います。
 - プラグインや tco が書いたことのある互換形式（空の `{}`、`days` や `metadata` や各日の項目が省かれた形、未知のキー、`comments: null`、旧形式の文字列 `hiddenRoutines`）と、ファイルがまだ無い時（`ENOENT`）は、従来どおり通ります。
 - `tco stop <taskId>` は、状態ファイルを読めず「動いているタイマーがタスクそのものの計測か、複製（`duplicatedInstances`）の計測か」を見分けられない時（Obsidian の ▶ で始めたタイマーや複製のタイマーが候補にある時）に、止めずに `code: "io_error"`（exit 1）で断ります。エラーには、状態ファイルを読めない理由に加えて、候補タイマーごとの表示名・`--instance` に渡す `instanceId`・開始時刻を並べます。
   - `tco` で始めた本人のタイマー（`<taskId>::<date>`）や `instanceId` の無い古い記録は、ID の形だけで非複製と分かるため、状態ファイルが読めないままでも `tco stop <taskId>`（および `tco start <taskId>` の `alreadyRunning: true`）が従来どおり通ります。
