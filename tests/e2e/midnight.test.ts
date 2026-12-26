@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 import { NEAR_MS, waitForMidnight } from '../../e2e/midnight';
+import config from '../../jest.e2e.config';
 
 const at = (time: string): number => Date.parse(`${time}+09:00`);
 const MIDNIGHT = at('2026-12-27T00:00:00');
@@ -34,5 +35,26 @@ describe('waitForMidnight, how long a file of the e2e waits before it begins (LE
       console.log(JSON.stringify([offsets, ${JSON.stringify(CASES.map(([, now]) => now))}.map(e2e.waitForMidnight)]));`;
 
     expect(JSON.parse(execFileSync(process.execPath, ['-e', script], { env: { TZ }, encoding: 'utf8' }))).toEqual([offsets, CASES.map(([, , wait]) => wait)]);
+  });
+});
+
+describe('what jest runs before it loads a file of the e2e (LEV-741)', () => {
+  const setup = jest.requireActual<() => Promise<void>>('../../e2e/setup-midnight');
+  afterEach(() => jest.useRealTimers());
+
+  it('is the setup that waits', () => {
+    expect(config.setupFiles).toContain('<rootDir>/e2e/setup-midnight.ts');
+  });
+
+  it.each([['ends at once at noon', at('2026-12-26T12:00:00'), 0], ['ends a second past midnight, a minute before it', MIDNIGHT - 60_000, 61_000]])('%s', async (_what, now, wait) => {
+    jest.useFakeTimers({ now });
+    jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    const ended = jest.fn();
+    void setup().then(ended);
+
+    await jest.advanceTimersByTimeAsync(Math.max(0, wait - 1));
+    expect(ended).toHaveBeenCalledTimes(wait === 0 ? 1 : 0);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 });

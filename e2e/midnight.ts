@@ -4,8 +4,8 @@ const DAY_MS = 24 * HOUR_MS;
 const JAPAN_MS = 9 * HOUR_MS;
 
 /**
- * Longer than any test file that goes by "today" runs (85 s at most on the slowest runner of CI, in 36 jobs), and short
- * enough that a job which waits still ends before its timeout-minutes (docs/harness.md).
+ * Longer than any test file that goes by "today" runs, and short enough that a job which waits still ends before its
+ * timeout-minutes: docs/harness.md has the times of CI.
  */
 export const NEAR_MS = 3 * 60_000;
 
