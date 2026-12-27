@@ -30,7 +30,7 @@ E2E は 2 段ある。ビルド済みの `dist/tco.js` を一時フォルダに�
 - OS の絶対パス（`plannedWrites` の `path` など）は OS の区切りで出る。テストで比べる時は `posixRelative`（`tests/integration/execution-sandbox.ts`）で `/` にそろえるか、期待値を `path.join`・`path.resolve` で組む。`/tmp/...` を絶対パスとして決め打ちしない（Windows では `D:\tmp\...` になる）。Vault の中のパス（`TaskChute/Task/…`）は、どの OS でも `/`。
 - Windows の `chmod` は、ファイルの読み取り専用属性を立て外しするだけ。フォルダは書けて一覧も読め、ファイルは読め、ほかのモードは残らない。フォルダの書き込み・一覧を止める、ファイルを読めなくする、モードが残るかを見る、のどれかのテストは `itWithPosixPermissions`（`tests/permissions.ts`）で書き、root と Windows では飛ばす（Windows で回しても、止めたつもりの道を通らずに緑になるだけ）。ファイルを `0o444` にして書き込みの失敗を見るテストは `itUnlessRoot` で書き、Windows でも回す。本当の書き込みのエラーは Windows では `EACCES` ではなく `EPERM`、`--dry-run` の判定（`permissionDenied`）は OS に依らず `EACCES`。
 
-Windows で飛ばすテストは、`tests/` と `e2e/` を `itWithPosixPermissions` と `'win32' ? it.skip` で探す。飛ばす理由は、権限とモードの物は `tests/permissions.ts` に、リンクと FIFO の物は `posixOnly` のすぐ上にある。
+Windows で飛ばすテストは、`tests/` と `e2e/` を `itWithPosixPermissions` と `'win32' ? it.skip` で探す。権限とモードの物を飛ばす理由は `tests/permissions.ts` にある。リンクの物を飛ばすのは、Windows ではリンクを作るのに特権が要るため。FIFO の物を飛ばすのは、Windows に FIFO が無いため。
 
 macOS だけで回すテスト（`tests/birthTime.ts` の `itOnMac`。Linux と Windows では飛ばす）：`tests/services/vaultBirthTime.test.ts` と `e2e/birth-time.test.ts` の、作成時刻を引き継ぐことを見る物（LEV-520）。ほかの OS では tco が作成時刻を引き継がない。`tests/integration/task-note-changed.test.ts` › running › with one note of the task (LEV-555) › writes it when the timer spells its name in other code points (NFC for NFD) も同じ。Linux と Windows のディスクは、濁点の書き方（NFC と NFD）が違う名前を別のファイルと見る。
 

@@ -3,7 +3,7 @@ import { diskTree } from './externalMarker';
 import { Sandbox } from './tco';
 
 // LEV-708, LEV-750, LEV-751: the built CLI, with the commands a refusal gives typed as they are.
-// Every combination of row, note kind, day and selector is in tests/integration/move-running.test.ts.
+// The combinations of row, note kind, day and selector are in tests/integration/move-running.test.ts.
 
 interface Row { taskId: string; state: string; slotKey: string }
 type Body = Record<string, unknown>;
