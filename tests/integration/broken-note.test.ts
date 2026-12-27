@@ -72,7 +72,7 @@ describe('a note whose frontmatter is not YAML', () => {
   const warned = (saved: string) => [{
     code: 'invalid-frontmatter',
     path: NOTE,
-    message: expect.stringMatching(new RegExp(`^${saved}: do not run the command again\\. .*could not parse the frontmatter of ${NOTE}.*look in its note first`, 'u')) as string,
+    message: expect.stringMatching(new RegExp(`^${saved}: do not run the command again\\. .*could not parse the frontmatter of ${NOTE}.*copied the comment to no project note this time\\. .*look in its note ${saved === REVIEW_SAVED ? 'for' : 'first, and add the comment by hand only if it is not there\\.$'}`, 'u')) as string,
   }];
   const COMMENT_SAVED = 'The comment is saved with the task';
   const RUN_SAVED = 'The run is saved in the execution log with its comment, and its timer is stopped';
@@ -149,6 +149,57 @@ describe('a note whose frontmatter is not YAML', () => {
     expect(await runs()).toEqual([expect.objectContaining({ instanceId: id, executionComment: TEXT, focusLevel: 4 })]);
   });
 
+  // The run of the day is the only one of the project note, so that each ✓ there is a comment of it.
+  describe('the project note, once a person did as the warning of review says', () => {
+    const BEFORE = '前の感想';
+    const line = (comment: string) => `        - ✓ ${comment}\n`;
+    const entries = (projectNote: string) => projectNote.split('\n').filter(text => text.trim().startsWith('- ✓')).map(text => text.trim().slice('- ✓'.length).trim());
+
+    /** What a person makes of the note who knows the comment of before, the new one ('' when cleared) and the message alone. */
+    function follow(message: string, projectNote: string, next: string): string {
+      const forOthers = next ? /^If you cleared the comment/u : /^If you gave a new comment/u;
+      const told = message.split(/(?<=\.) /u).filter(sentence => !forOthers.test(sentence)).join(' ');
+      const hasEarlier = projectNote.includes(line(BEFORE));
+      if (hasEarlier && next && /in place of the earlier one/u.test(told)) return projectNote.replace(line(BEFORE), line(next));
+      if (hasEarlier && !next && /take the earlier one out/u.test(told)) return projectNote.replace(line(BEFORE), '');
+      const there = projectNote.includes(line(next));
+      const mayAdd = /only if neither is there/u.test(told) ? !hasEarlier && !there : /only if it is not there/u.test(told) ? !there : true;
+      return /\badd\b/u.test(told) && mayAdd ? projectNote + line(next) : projectNote;
+    }
+
+    it.each<[string, { earlier?: string; next: string; has?: string; ends: string[] }]>([
+      ['the one of before is there', { earlier: BEFORE, next: TEXT, has: BEFORE, ends: [TEXT] }],
+      ['the new one is there already', { earlier: BEFORE, next: TEXT, has: TEXT, ends: [TEXT] }],
+      ['neither is there', { earlier: BEFORE, next: TEXT, ends: [TEXT] }],
+      ['the run had no comment', { next: TEXT, ends: [TEXT] }],
+      ['the one cleared is there', { earlier: BEFORE, next: '', has: BEFORE, ends: [] }],
+      ['the one cleared is not there', { earlier: BEFORE, next: '', ends: [] }],
+    ])('has the comment of the run as it is saved: %s', async (_name, { earlier, next, has, ends }) => {
+      await box.start(ID, START);
+      await box.stop(ID, NOW, DAY, { comment: earlier });
+      const copied = await box.readText(PROJECT);
+      expect(entries(copied)).toEqual(earlier ? [earlier] : []);
+      await box.write(PROJECT, copied.replace(line(BEFORE), has ? line(has) : ''));
+      await breakNote('no other note');
+
+      const { exitCode, body } = await box.review(ID, NOW, { comment: next });
+
+      expect({ exitCode, success: body.success }).toEqual({ exitCode: undefined, success: true });
+      expect(body.warnings).toEqual(warned(REVIEW_SAVED));
+      const [{ message }] = body.warnings as Array<{ message: string }>;
+      expect(message).toMatch(/the comment of this run only, and leave every other line as it is/u);
+      expect(message).toMatch(/earlier one may still be there/u);
+      expect(entries(follow(message, await box.readText(PROJECT), next))).toEqual(ends);
+    });
+
+    it('is not spoken of when --comment "" has nothing to clear', async () => {
+      await box.start(ID, START);
+      await box.stop(ID, NOW, DAY);
+      await breakNote('no other note');
+      await saves(() => box.review(ID, NOW, { comment: '' }));
+    });
+  });
+
   it.each(['hiddenRoutines', 'deletedInstances'])('comment writes nothing to a timer the board does not show: %s', async key => {
     await timing();
     const state = await box.readJson<{ days: Record<string, Record<string, unknown>> }>(STATE);
@@ -173,18 +224,37 @@ describe('a note whose frontmatter is not YAML', () => {
     expect(shown).not.toContain(OTHER);
   });
 
-  it('a dry run warns too, writes nothing and tells of nothing saved', async () => {
+  /** What a dry run says: only that the run without it would copy nothing either. Nothing is saved yet, nor to be put right by hand. */
+  function warnsOfThePlan(warnings: Array<{ code: string; path: string; message: string }>): void {
+    expect(warnings).toEqual([expect.objectContaining({ code: 'invalid-frontmatter', path: NOTE })]);
+    expect(warnings[0].message).toMatch(/would copy nothing to a project note/u);
+    expect(warnings[0].message).not.toMatch(/saved|stopped|by hand|\badd\b|look in|earlier/u);
+  }
+
+  it('a dry run of comment and stop warns too, writes nothing and leaves nothing to do by hand', async () => {
     await timing();
     const before = await box.files();
     const { commentService, taskExecutionService, vault } = await createServices(box.vault, new WritePlan(true));
 
-    const commented = await commentService.commentOnRunning(ID, DAY, TEXT, NOW, vault);
-    const stopped = await taskExecutionService.stop(ID, DAY, NOW, { executionComment: TEXT });
+    warnsOfThePlan((await commentService.commentOnRunning(ID, DAY, TEXT, NOW, vault)).warnings);
+    warnsOfThePlan((await taskExecutionService.stop(ID, DAY, NOW, { executionComment: TEXT })).warnings);
 
-    for (const { warnings } of [commented, stopped]) {
-      expect(warnings).toEqual([expect.objectContaining({ code: 'invalid-frontmatter', path: NOTE })]);
-      expect(warnings[0].message).not.toMatch(/saved|stopped/u);
-    }
+    expect(await box.files()).toEqual(before);
+  });
+
+  it.each([
+    ['a first comment', undefined, TEXT],
+    ['another comment', 'before', TEXT],
+    ['no comment any more', 'before', ''],
+  ])('a dry run of review warns too, writes nothing and leaves nothing to do by hand: %s', async (_name, comment, next) => {
+    await box.start(ID, START);
+    await box.stop(ID, NOW, DAY, { comment });
+    await breakNote('no other note');
+    const before = await box.files();
+    const { commentService } = await createServices(box.vault, new WritePlan(true));
+
+    warnsOfThePlan((await commentService.review(ID, DAY, { executionComment: next }, NOW)).warnings);
+
     expect(await box.files()).toEqual(before);
   });
 

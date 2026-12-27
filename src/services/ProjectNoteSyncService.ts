@@ -168,7 +168,11 @@ export class ProjectNoteSyncService {
     if (frontmatter === UNPARSED) {
       // A run before this one may have made the copy while the note was whole: not told that the project note lacks it.
       const kept = 'at' in params ? 'The comment is saved with the task' : `The ${params.timer ? 'run is saved in the execution log with its comment, and its timer is stopped' : 'review is saved in the execution log'}`;
-      const message = `${this.vault.planned ? '' : `${kept}: do not run the command again. `}tco could not parse the frontmatter of ${taskPath}, so it cannot tell whether the task has a project, and copied the comment to no project note this time. If the task has a project, look in its note first, and add the comment by hand only if it is not there.`;
+      const byHand = 'at' in params || params.timer
+        ? 'look in its note first, and add the comment by hand only if it is not there.'
+        : 'look in its note for the comment of this run only, and leave every other line as it is: an earlier one may still be there. If you gave a new comment, put it in place of the earlier one, and add it only if neither is there. If you cleared the comment, take the earlier one out.';
+      const why = `tco could not parse the frontmatter of ${taskPath}, so it cannot tell whether the task has a project`;
+      const message = this.vault.planned ? `${why}, and would copy nothing to a project note.` : `${kept}: do not run the command again. ${why}, and copied the comment to no project note this time. If the task has a project, ${byHand}`;
       return { changed: false, projectPath: null, warnings: [{ code: 'invalid-frontmatter', path: taskPath, message }] };
     }
     const fail = (err: unknown): never => this.failAfterSaving(err,
