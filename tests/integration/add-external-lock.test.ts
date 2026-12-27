@@ -15,6 +15,7 @@ const LOCK = `${TASKS}/.tco-add.lock`;
 const QUICK: LockTiming = { waitMs: 150, pollMs: 5 };
 /** Longer than any test runs: a test that waits this long fails on jest's own timeout instead. */
 const LONG: LockTiming = { waitMs: 600_000, pollMs: 5 };
+/** Windows makes a symbolic link only with a privilege, and has no FIFO. The tests of a file's content and of a folder run there too. */
 const posixOnly = process.platform === 'win32' ? it.skip : it;
 const MARKER_OPTIONS = '--source gcal --source-id abc';
 /** The message with the seconds waited, which depend on how fast this machine runs, as N. */

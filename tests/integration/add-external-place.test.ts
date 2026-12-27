@@ -7,6 +7,7 @@ import { cli, diskTree, TASKS } from './externalHarness';
 
 const MON = '2026-12-14';
 const MARKER_OPTIONS = '--source gcal --source-id abc';
+/** Windows makes a symbolic link only with a privilege. */
 const posixOnly = process.platform === 'win32' ? it.skip : it;
 
 /** Where tco add's lookup looks: the plugin's settings, the task folder it chooses, and what it lists there. */
@@ -116,6 +117,7 @@ describe('tco add --source / --source-id: where the lookup looks', () => {
         'JSON in UTF-8, and run the command again.');
     };
 
+    // On Windows, the test below of a settings file that is not JSON runs in place of these two.
     itWithPosixPermissions('stops the add when the settings file cannot be read, not looking in the default place', async () => {
       expect((await addMarked()).body).toMatchObject({ success: true, filePath: `${WORK}/予定.md` });
       const before = diskTree(box);

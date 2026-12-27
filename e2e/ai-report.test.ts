@@ -40,6 +40,7 @@ process.kill = (pid, signal) => {
 };
 `;
 
+// The run ID is typed here or set as TCO_RUN_ID by the test. That the plugin hands its own run the ID is not tested here.
 describe('tco ai report（ビルド済み CLI）', () => {
   let sandbox: Sandbox;
   let taskId: string;

@@ -246,6 +246,7 @@ describe('VaultService', () => {
       }
     });
 
+    // The test above lists with recursive: false on Windows too.
     itWithPosixPermissions('never reads a subfolder with recursive: false', async () => {
       const tempRoot = await mkdtemp(join(tmpdir(), 'tco-vault-list-'));
       const vaultRoot = join(tempRoot, 'vault');
@@ -522,6 +523,7 @@ describe('VaultService', () => {
       expect(await readdir(join(vaultRoot, 'TaskChute', 'Log'))).toEqual(['2026-02-state.json']);
     });
 
+    // The test above replaces a file and looks for a temp file on Windows too.
     itWithPosixPermissions('keeps the mode of the file it replaces', async () => {
       const target = join(vaultRoot, 'TaskChute', 'Log', '2026-02-state.json');
       await writeFile(target, 'old', 'utf-8');

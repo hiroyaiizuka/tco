@@ -33,6 +33,8 @@ describe.each(KINDS)('tco start while another tco writes: %s of yesterday (CLI E
     expect(box.hidden()).toEqual([]);
   };
 
+  // A start held at "timer" keeps the timers lock, so the other waits 2 seconds, breaks the lock and goes on.
+  // The tests that hold both there thus also show that the check of the file's version alone keeps one timer.
   it.each([
     ['the first, without a timers file', 0, false],
     ['the second, without a timers file', 1, false],

@@ -34,6 +34,7 @@ function otherGroup(): number | undefined {
 }
 const OTHER_GROUP = otherGroup();
 
+// Windows keeps neither the mode nor the owning group of a file. The tests of a write that fails halfway and of a read-only file run there too.
 describe('writing ~/.tcorc (LEV-688)', () => {
   let root: string;
   let home: string;

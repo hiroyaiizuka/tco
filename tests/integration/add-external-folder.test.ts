@@ -14,6 +14,7 @@ const GCAL = ['--source', 'gcal', '--source-id', 'abc'];
 const LOCK = `${TASKS}/.tco-add.lock`;
 /** Longer than any test runs: a test that waits this long fails on jest's own timeout instead. */
 const LONG: LockTiming = { waitMs: 600_000, pollMs: 5 };
+/** Windows makes a link to a folder only with a privilege. The test of another folder at the same path runs there too. */
 const posixOnly = process.platform === 'win32' ? it.skip : it;
 const MARKER_OPTIONS = '--source gcal --source-id abc';
 
