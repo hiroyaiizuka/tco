@@ -157,7 +157,8 @@ describe('a note whose frontmatter is not YAML', () => {
     /**
      * What a person makes of the note who has the message and the note alone ('' as `next` when cleared). The message
      * says which lines may be this run's: the ✓ ones, or, when it does not say, any comment. Of one the person thinks
-     * it is the run's; of more, none can be told from the others.
+     * it is the run's; of more, none can be told from the others. The lines indented under it go with it only when the
+     * message says so.
      */
     function follow(message: string, projectNote: string, next: string): string {
       const lines = projectNote.split('\n');
@@ -165,7 +166,14 @@ describe('a note whose frontmatter is not YAML', () => {
       const changes = next ? /\bin (its place|place of)\b/u.test(message) : /\btake the .*\bout\b/u.test(message);
       const ours = changes ? lines.filter(text => mayBeOurs.test(text)) : [];
       if (ours.length > 1 && /If you cannot tell, change nothing/u.test(message)) return projectNote;
-      if (ours.length > 0) return lines.flatMap(text => (text !== ours[0] ? [text] : next ? [line(next).trimEnd()] : [])).join('\n');
+      if (ours.length > 0) {
+        const withLinesUnder = next ? /\bin place of that line and the lines of its comment under it\b/u : /\btake the line out together with them\b/u;
+        const start = lines.indexOf(ours[0]);
+        const indent = (text: string) => text.search(/\S/u);
+        let end = start + 1;
+        while (withLinesUnder.test(message) && indent(lines[end] ?? '') > indent(ours[0])) end += 1;
+        return [...lines.slice(0, start), ...next ? [line(next).trimEnd()] : [], ...lines.slice(end)].join('\n');
+      }
       const adds = /\badd\b/u.test(message) && (next !== '' || !/if you gave/iu.test(message));
       return adds && !projectNote.includes(line(next)) ? projectNote + line(next) : projectNote;
     }
@@ -232,6 +240,26 @@ describe('a note whose frontmatter is not YAML', () => {
       await box.review(ID, NOW, { comment: '' });
 
       expect(await afterReview(() => box.review(ID, NOW, { comment: TEXT }), TEXT)).toEqual([`- ✓ ${TEXT}`]);
+    });
+
+    it('has no line left of a comment of two lines that was cleared, and keeps the memo above it', async () => {
+      const filled = (projectNote: string) => projectNote.split('\n').filter(text => text.trim() !== '');
+      await box.start(ID, START);
+      await box.comment(ID, 'memo', at(DAY, '09:21:00'));
+      const memoAlone = filled(await box.readText(PROJECT));
+      await box.stop(ID, NOW, DAY, { comment: `${BEFORE}\nmore` });
+      const copied = await box.readText(PROJECT);
+      expect(filled(copied).filter(text => !memoAlone.includes(text))).toEqual([`        - ✓ ${BEFORE}`, '            - more']);
+      await breakNote('no other note');
+
+      const { exitCode, body } = await box.review(ID, NOW, { comment: '' });
+
+      expect({ exitCode, success: body.success }).toEqual({ exitCode: undefined, success: true });
+      expect(body.warnings).toEqual(warned(REVIEW_SAVED));
+      expect((await runs()).map(run => run.executionComment || '')).toEqual(['']);
+      expect(await box.readText(PROJECT)).toBe(copied);
+      const [{ message }] = body.warnings as Array<{ message: string }>;
+      expect(filled(follow(message, copied, ''))).toEqual(memoAlone);
     });
 
     it('is not spoken of when --comment "" has nothing to clear', async () => {
