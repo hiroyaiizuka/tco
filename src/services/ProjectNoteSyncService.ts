@@ -15,13 +15,14 @@ import {
 } from './projectNoteLogMarkdown.js';
 import { displayTitle } from '../utils/taskTitle.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
+import { UNPARSED } from '../utils/unreadable.js';
 import { readWikilinkPath } from '../utils/wikilink.js';
 
 /** Heading added when a project note has no log section yet (matches plugin Japanese UI and `tco context --format prompt`). */
 export const PROJECT_LOG_HEADING = '## ログ';
 
 export interface ProjectNoteSyncWarning {
-  code: 'project-not-found' | 'comment-not-in-project-note';
+  code: 'project-not-found' | 'comment-not-in-project-note' | 'invalid-frontmatter';
   path: string;
   message: string;
 }
@@ -164,6 +165,17 @@ export class ProjectNoteSyncService {
     change: (content: string) => string | null,
   ): Promise<ProjectNoteSyncResult> {
     const { taskPath, frontmatter, saved } = params;
+    if (frontmatter === UNPARSED) {
+      // A run before this one may have made the copy while the note was whole: not told that the project note lacks it.
+      const kept = 'at' in params ? 'The comment is saved with the task' : `The ${params.timer ? 'run is saved in the execution log with its comment, and its timer is stopped' : 'review is saved in the execution log'}`;
+      // An emptied comment ('') is not none (undefined): the note may have the one from before it was emptied.
+      const byHand = 'at' in params || params.previousText === undefined
+        ? 'look in its note first, and add the comment by hand only if it is not there.'
+        : 'look in its note for the comment of this run only, and leave every other line as it is: an earlier one may still be there, on a ✓ line. If you can tell which ✓ line is this run\'s, put the new comment in its place if it is not that already, or take the line out if you cleared the comment. If you can tell that no ✓ line is this run\'s, add the new comment, if you gave one. If you cannot tell, change nothing. Leave the HH:MM lines and the comments of other runs as they are.';
+      const why = `tco could not parse the frontmatter of ${taskPath}, so it cannot tell whether the task has a project`;
+      const message = this.vault.planned ? `${why}, and would copy nothing to a project note.` : `${kept}: do not run the command again. ${why}, and copied the comment to no project note this time. If the task has a project, ${byHand}`;
+      return { changed: false, projectPath: null, warnings: [{ code: 'invalid-frontmatter', path: taskPath, message }] };
+    }
     const fail = (err: unknown): never => this.failAfterSaving(err,
       `It failed while copying the comment to the project note. ${('savedOtherwise' in params && params.savedOtherwise?.(err)) || saved}`);
     for (let left = TRIES; ; left -= 1) {

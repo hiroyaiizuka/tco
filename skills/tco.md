@@ -30,6 +30,7 @@ tco doctor --json
   - 両方に共通：`error` に `Execution log`、`Day state file` / `day state file`（大文字小文字を問わない）とある `io_error` は、この表に従います。上の 2 つに当たらない失敗も、この表に従います。
 - `warnings`（または `warning`）があれば、中身を本人に伝えます。成功していても、本人の判断が要ることがあります。伝えなくてよいのは 1 つだけで、自分の実行の途中で打った `tco ai report` に付く、「この実行のログがまだ無い」の `warning` です（見分け方は 5 章の「AI の実行の終わりを報告する」）。
 - `warnings` の `target-date-written`（Windows と Linux の `tco edit`・`tco remind`・`tco ai link`・`tco ai unlink`）は、予定日の無いタスクが今日の一覧へ移らないように、tco がそれまで出ていた日（`targetDate`）を予定日として書いた印です。本人が予定日を消したタスクにも付くので、その日付で予定日が付いた事を伝えます。`--dry-run` の答えにも同じ `code` が付きますが、その時はまだ書いていません。
+- `tco comment`・`tco stop`・`tco review` の `warnings` の `invalid-frontmatter` は、成功していて、コメントは保存済みなので、打ち直しません。`path` のノートの frontmatter が壊れていて、プロジェクトのノートには書き写していません（前の回で書き写し済みのことはあります。`tco review` では、前のコメントが残っていることがあります）。`message` にある、手で直すことと合わせて本人に伝えます。`--dry-run` では、まだ何も保存していません。
 - 例外は 3 つ。`tco skills get <名前>` は `--json` が無ければ Markdown をそのまま出し、`tco context <taskId> --format prompt` と `tco goal talk <goal>` / `tco project talk <project>` は `--json` 無しで依頼文だけを出します。
 
 ```sh

@@ -25,6 +25,7 @@ import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/d
 import { AI_TASK_STOP_WARNING, AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
+import { isUnparsed, UNPARSED } from '../utils/unreadable.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -347,7 +348,8 @@ export class TaskExecutionService {
    * record's file name), whether it is an AI task, and its frontmatter for
    * project-note sync. A note renamed or removed since the timer started keeps
    * the record's name; it is looked up by taskId for the AI warning and
-   * project-note sync.
+   * project-note sync. One that does not parse is still the timer's note: only
+   * the AI warning goes by another with the taskId, and no comment is copied.
    */
   private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{
     title: string;
@@ -358,8 +360,8 @@ export class TaskExecutionService {
   }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
-      .catch(() => null);
-    if (frontmatter) {
+      .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
+    if (frontmatter && frontmatter !== UNPARSED) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -377,6 +379,7 @@ export class TaskExecutionService {
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
       frontmatter: moved?.frontmatter ?? null,
+      ...(frontmatter && { taskPath: record.taskPath, frontmatter }),
     };
   }
 

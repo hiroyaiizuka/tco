@@ -110,14 +110,14 @@ describe('tco comment beside a note with the same taskId', () => {
     });
 
     it.each([
-      ['gone', () => box.remove(NOTES[1])],
-      ['broken', () => box.write(NOTES[1], '---\ntitle: "cut\n---\n')],
-    ])('writes nothing when the project of a third note may be the timed one\'s, which is %s', async (_name, change) => {
+      ['gone', 'conflict', () => box.remove(NOTES[1])],
+      ['broken', 'io_error', () => box.write(NOTES[1], '---\ntitle: "cut\n---\n')],
+    ])('writes nothing when the project of a third note may be the timed one\'s, which is %s: %s', async (_name, code, change) => {
       await timing([undefined, undefined], 1, 'the ID of tco');
       await box.write('TaskChute/Task/O.md', note(ID, two[0]));
       await change();
 
-      await refused(selector);
+      await refused(selector, code);
     });
 
     it('writes nothing for two notes of the same project: the copy would have the title of the other', async () => {
