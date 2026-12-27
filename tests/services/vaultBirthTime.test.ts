@@ -222,6 +222,7 @@ describe('the birth time of a note VaultService rewrites', () => {
       expect(names()).toEqual([NAME]);
     });
 
+    // On Windows, the tests above of a full disk and a refused rename run in place of this one.
     itWithPosixPermissions('stays with the old note when tco may not write to its folder', async () => {
       const before = fileTimes(path);
       chmodSync(join(root, FOLDER), 0o555);

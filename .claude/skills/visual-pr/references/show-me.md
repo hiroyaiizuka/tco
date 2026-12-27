@@ -114,6 +114,6 @@ function expandSkill(command: string): string {
 }
 ```
 
-- HTML artifacts are not used in PR bodies here (GitHub renders Markdown only). For a screen or a drag interaction, attach a screenshot or GIF captured on the real vault or the browser harness and keep it under `artifacts/`.
+- HTML artifacts are not used in PR bodies here (GitHub renders Markdown only). For a screen or a drag interaction, attach a screenshot or GIF captured on a copy of the sample vault or in the CI run on real Obsidian (`plugin-e2e`), never on a real vault or by starting Obsidian on this Mac, and keep it under `artifacts/`.
 
 - Place each visual next to the short text it supports. Keep only the calls, files, props, states, and boundaries needed to answer the user's current question.

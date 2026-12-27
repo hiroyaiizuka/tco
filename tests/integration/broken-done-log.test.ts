@@ -70,6 +70,7 @@ describe('tco today and tco list when the month of done runs cannot be read (LEV
     expect(await box.files()).toEqual(before);
   });
 
+  // On Windows, the tests above of broken content run in place of this one.
   itWithPosixPermissions('does not show a done run as not done when the log cannot be opened', async () => {
     await chmod(box.path(snapshotOf(DAY)), 0o000);
     try {

@@ -126,7 +126,7 @@ AI エージェント（Claude Code・Codex・bot）が、Obsidian を開かず�
 **安全弁**：`tco start` / `tco stop` は人間タスクのつもりで作ったので、AI タスクにそのまま打つと次の 2 つが起きる。
 
 1. `tco start` は計測だけを始める。プラグインは読み直す時に「run の無い AI の計測」を idle に戻す。さらにプラグインの自動実行は、その日のインスタンスが 1 つでも idle でないと「済み」と台帳に記録し、その日はもう起動しない。つまり計測だけの start は、その日の AI の自動実行を潰す。だから既定で拒否し、計測だけが欲しい時は `--timer-only` で明示させる（AI を即時起動するなら `tco ai start` を使う）。
-2. `tco stop` は引き続き計測だけを止め、AI の run（ペインのターミナル）は止まらずタブも残るため `warning` で知らせる。AI の run やタイマーをプラグイン経由で止めたり終了済みタブを閉じる場合は `tco ai stop`（タイマーも止めるなら `--timer`）・`tco ai close` を使う（Evergreens の見回り bot も従来の画面 × → ■ 操作から `tco ai close` / `tco ai stop --timer` へ移行できる）。`tco stop` 自体を拒否しないのは既存フローとの後方互換を保つため。
+2. `tco stop` は引き続き計測だけを止め、AI の run（ペインのターミナル）は止まらずタブも残るため `warning` で知らせる。AI の run やタイマーをプラグイン経由で止めたり終了済みタブを閉じる場合は `tco ai stop`（タイマーも止めるなら `--timer`）・`tco ai close` を使う。`tco stop` 自体を拒否しないのは既存フローとの後方互換を保つため。
 
 **作る（`tco add --ai`）**：プラグインの「タスクを追加」の AI モード（`TaskCreationService.createTaskFile`）と同じ順と書き方で書く。frontmatter は tco add のいつものキーの後に `ai_task: true`、`ai_task_host: <host>`、`ai_task_args:` の下に `  - "<JSON 文字列>"` を 1 行ずつ（無ければ書かない）、`ai_task_cwd: "<JSON 文字列>"`（前後の空白は落とす）、`recipe: "[[<パス>]]"`。本文は `# <名前>`、`## Prompt`、開始マーカー、プロンプトの各行（先頭 0〜3 スペースの後に `\` と `#` が続く行は `\` を 1 つ足す。プラグインの読み戻しが 1 つ外す）、終了マーカー。空白だけのプロンプトはマーカーだけ。`--args` はプラグインが文字列の `ai_task_args` を読む時と同じ規則で区切る。`--recipe` はプラグインと同じく `[[…]]`・`.md` 省略を受け、レシピのフォルダ（`TaskChute/Recipes`）の中の既存のノートだけ通す。Pro かどうかは tco は見ない（判定はプラグイン）。人向けの出力に「tco は起動しない。▶ か予定時刻の自動実行で動く」の 1 行を出す。
 

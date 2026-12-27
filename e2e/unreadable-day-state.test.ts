@@ -175,6 +175,7 @@ describe('the month\'s day state file has the wrong shape or cannot be read (CLI
     expect(readFileSync(box.path(stateRel), 'utf8')).toBe(wrongShape);
   });
 
+  // On Windows, the tests above (wrong shape, broken JSON, a folder, invalid UTF-8) run in place of this one.
   itWithPosixPermissions('refuses commands when the state file or Log folder has mode 0000', () => {
     const dupId = box.json<{ instanceId: string }>('duplicate', taskId).body.instanceId;
     expect(box.json('start', taskId, '--instance', dupId).status).toBe(0);

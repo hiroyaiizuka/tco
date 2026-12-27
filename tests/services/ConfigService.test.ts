@@ -245,6 +245,7 @@ describe('ConfigService', () => {
         expect(await readRc()).toEqual({ vaultPath: '/new' });
       });
 
+      // On Windows, the tests above of broken content run in place of this one.
       itWithPosixPermissions('stops at a file it may not read, though it may write it', async () => {
         await writeFile(rc(), JSON.stringify({ vaultPath: '/v', deviceId: ISSUED_ID }));
         await chmod(rc(), 0o200);

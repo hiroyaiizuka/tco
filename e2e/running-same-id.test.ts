@@ -172,6 +172,7 @@ describe('two notes with one taskId, and the timer on the second of them (CLI E2
     expect([read(FIRST).includes('CHANGED'), read(SECOND)]).toEqual([true, another]);
   });
 
+  // The combinations are in tests/integration/comment-same-id.test.ts.
   it.each(['running', ID])('comment %s is refused when it would be copied to the project of the first note (LEV-708)', selector => {
     twoNotes(['project: "[[Project - 発表準備]]"']);
     write(SECOND, note('SECOND'));
