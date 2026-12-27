@@ -200,8 +200,8 @@ describe('a day state file that has the wrong shape or cannot be read (LEV-569)'
       expect((await (await box.services()).vault.readFileBytes(STATE)).equals(invalidUtf8)).toBe(true);
     });
 
-    // On Windows, the tests of a wrong shape, a folder and invalid UTF-8 above, and of broken JSON below ("cut JSON"),
-    // run in place of this one.
+    // On Windows, the tests above (wrong shape, a folder, invalid UTF-8) run in place of this one, and those of broken
+    // JSON in e2e/unreadable-day-state.test.ts (BAD_SHAPES).
     itWithPosixPermissions('refuses with io_error when the state file or Log folder cannot be read/searched', async () => {
       for (const target of [STATE, LOG]) {
         const abs = box.path(target);
