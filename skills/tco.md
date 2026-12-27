@@ -147,6 +147,7 @@ tco move tc-task-xxx --date tomorrow --json
 - **`tco stop --comment` は、`note_changed` の時と、`error` に `timer is stopped` とある時は、タイマーはもう止まっています。** 実行の記録・コメント・集中度・元気度も保存済みです。確かめるための `tco stop` も打ちません（ほかに計測が動いていれば、それを止めてしまいます）。止まったかは `tco today --json` の `runningTasks` で見ます。`error` に `project note does not have the comment` とあれば、残っているのは、プロジェクトのノートにコメントを手で足すことだけです。この文が無ければ、足す前にノートを見ます。もうあれば足しません（ふつうは書き写してあります。書き写す先のノートが見つからなかった時は、ありません）。
 - 書き写せなかった時は、プロジェクトのノートに書き写しが無いこと（`tco review` なら、前のコメントが残っているかもしれないこと）を、本人に伝えます。コメントは、`tco comment` は `error` に出る `tco list <日付> --json`、`tco review` は `tco log <日付> --json` で見られます。`tco stop` は、付けたコメントをそのまま伝えます。
 - `tco review` が成功しても、`warnings` に `comment-not-in-project-note` があれば、前と同じコメントを渡したのに、プロジェクトのノートにそれがありません。tco は足していないので、本人に伝えます（本人がわざと消したのかもしれません）。
+- `warnings` に `invalid-frontmatter` があれば、コメントは保存済みなので、打ち直しません。`path` のノートの frontmatter が壊れていて、プロジェクトのノートには書き写していません（前の回で書き写し済みのことはあります）。本人に伝えます。
 
 ### `running` が計測中のノートに当たらない時（`error` に `The running timer points at` とある時）
 
