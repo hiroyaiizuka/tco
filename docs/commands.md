@@ -1259,7 +1259,7 @@ tco comment --day "前日の振り返り" --date 2026-02-26
 - 空のコメントは exit 1。前後の空白は取ります。`<taskId>` の後に引用符なしで続けた語は、空白でつないで 1 つのコメントにします（`--day` のコメントは引用符で囲みます）。`-` で始まるコメントは、`tco comment --json -- tc-task-abc12345 "-5分で終わりそう"` のように `--` の後に置きます（オプションは `--` より前に。PowerShell の `tco` では `'--'` と書きます）。
 - 日次状態（`YYYY-MM-state.json`）のその日の `comments` に 1 件足します。ほかのコメントと、tco が知らないプラグインの項目もそのまま保ちます（書く直前にファイルを読み直します）。
 - 実行中コメントでタスクにプロジェクト（`project_path` または `project`）がつながっているときは、プラグインと同じ形でそのプロジェクトノートの `## ログ` 節（見出しが無ければ末尾に作成）にも `        - HH:MM <コメント>` を書き写します（複数行は 2 行目以降を 4 スペース下げた子箇条書き）。リンク先が見つからない、または旧指示ノートのときはコマンドを失敗させず、`warnings`（人向けは `Warning:` の行）に `project-not-found` を出します（`--day` のコメントはプロジェクトノートに書きません）。
-- 計測しているノートの frontmatter が YAML として壊れている時（閉じていない `"`、`title: a: b` など）は、プロジェクトがあるか分からないので、コメントを残して `warnings` に `invalid-frontmatter`（`path` はそのノート）を出し、どこにも書き写しません。`tco stop --comment` と `tco review --comment` も同じです。`tco comment` だけは、同じ `taskId` の別のノートにプロジェクトがあれば、何も書かずに `io_error` で exit 1 です。
+- 計測しているノートの frontmatter が YAML として壊れている時（閉じていない `"`、`title: a: b` など）は、プロジェクトがあるか分からないので、コメントを残して `warnings` に `invalid-frontmatter`（`path` はそのノート）を出し、どこにも書き写しません。AI タスクかどうかも分からないので、AI タスクのノートでも断らず、同じ扱いです。`tco stop --comment` と `tco review --comment` も同じです。`tco comment` だけは、同じ `taskId` の別のノートにプロジェクトがあれば、何も書かずに `io_error` で exit 1 です。
 
 **JSON出力例：**
 
