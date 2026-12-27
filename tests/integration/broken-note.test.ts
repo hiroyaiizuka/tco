@@ -1,0 +1,254 @@
+import { appendFileSync } from 'node:fs';
+import { createServices } from '../../src/cli';
+import { TRIES } from '../../src/services/RunningTaskService';
+import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
+import { WritePlan } from '../../src/utils/writePlan';
+import { at, type CommandRun, ExecutionSandbox, LOG } from './execution-sandbox';
+
+// LEV-780: the note of a timer or of a finished run has frontmatter that is not YAML, so tco cannot tell its project.
+// The command saves what it would save, copies to no project note (nor to that of another note with the taskId), and
+// says so. Only `tco comment` beside a note with a project writes nothing (LEV-708).
+
+const DAY = '2026-02-26';
+const ID = 'tc-task-broken-1';
+const NOTE = 'TaskChute/Task/B.md';
+const OTHER = 'TaskChute/Task/M.md';
+const PROJECT = 'TaskChute/Projects/Record.md';
+const TIMERS = `${LOG}/running-task.json`;
+const STATE = `${LOG}/2026-02-state.json`;
+const TEXT = '確認済み';
+const START = at(DAY, '09:00:00');
+const NOW = at(DAY, '09:30:00');
+
+const note = (title: string, project = true, date = DAY): string =>
+  ['---', `taskId: ${ID}`, `title: ${title}`, `target_date: "${date}"`, ...project ? ['project: "[[Record]]"'] : [], 'tags: [task]', '---', ''].join('\n');
+const GOOD = note('B');
+const BROKEN: Record<string, string> = { 'a quote left open': note('"cut'), 'a colon in the title': note('a: b') };
+const QUOTE = BROKEN['a quote left open'];
+
+/** The notes beside the broken one. */
+const BESIDE = {
+  'no other note': undefined,
+  'a note without a project': note('M', false),
+  'a note of another day without a project': note('M', false, '2026-03-20'),
+  'a copy, broken as it is': QUOTE,
+  'a note with a project': note('M'),
+  'a note of another day with a project': note('M', true, '2026-03-20'),
+};
+type Beside = keyof typeof BESIDE;
+const WITH_PROJECT: Beside[] = ['a note with a project', 'a note of another day with a project'];
+const WITHOUT_PROJECT = (Object.keys(BESIDE) as Beside[]).filter(name => !WITH_PROJECT.includes(name));
+
+describe('a note whose frontmatter is not YAML', () => {
+  const box = new ExecutionSandbox();
+  let id: string;
+
+  beforeEach(async () => {
+    await box.setUp();
+    await box.write(PROJECT, '# Record\n\n## ログ\n\n## 手書き\n');
+    await box.write(NOTE, GOOD);
+  });
+  afterEach(() => box.tearDown());
+
+  async function timing(beside: Beside = 'no other note', broken = QUOTE): Promise<void> {
+    id = (await box.start(ID, START)).body.instanceId as string;
+    expect(id).toEqual(expect.any(String));
+    await breakNote(beside, broken);
+  }
+  async function breakNote(beside: Beside, broken = QUOTE): Promise<void> {
+    await box.write(NOTE, broken);
+    const other = BESIDE[beside];
+    if (other) await box.write(OTHER, other);
+  }
+
+  const comments = async (): Promise<unknown[]> => (await box.readJson<{ days: Record<string, { comments?: unknown[] }> }>(STATE)).days[DAY].comments ?? [];
+  const timers = async () => (await box.services()).runningTaskService.listAll();
+  const runs = async () => (await box.log(DAY, NOW)).body.executions as Array<Record<string, unknown>>;
+  /** The files under the vault that are not as they were. */
+  async function changedSince(before: Awaited<ReturnType<typeof box.files>>): Promise<string[]> {
+    const after = await box.files();
+    return [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path)?.content !== after.get(path)?.content);
+  }
+  const warned = (saved: string) => [{
+    code: 'invalid-frontmatter',
+    path: NOTE,
+    message: expect.stringMatching(new RegExp(`^${saved}: do not run the command again\\. .*could not parse the frontmatter of ${NOTE}.*look in its note first`, 'u')) as string,
+  }];
+  const COMMENT_SAVED = 'The comment is saved with the task';
+  const RUN_SAVED = 'The run is saved in the execution log with its comment, and its timer is stopped';
+  const REVIEW_SAVED = 'The review is saved in the execution log';
+
+  /** The command did what it does, wrote no note, and warned with `warnings` alone. */
+  async function saves(run: () => Promise<CommandRun>, warnings?: unknown): Promise<void> {
+    const before = await box.files();
+    const { exitCode, body } = await run();
+    expect({ exitCode, success: body.success, error: body.error }).toEqual({ exitCode: undefined, success: true, error: undefined });
+    expect(body.warnings).toEqual(warnings);
+    const changed = await changedSince(before);
+    expect(changed).not.toEqual([]);
+    expect(changed.filter(path => /TaskChute\/(Task|Projects)\//u.test(path))).toEqual([]);
+  }
+
+  describe.each(['running', ID, 'title:M'])('given %s', selector => {
+    // A title tells a note only when that note parses.
+    const told = (names: Beside[]) => names.filter(name => selector !== 'title:M' || BESIDE[name]?.includes('title: M'));
+
+    it.each(told(WITHOUT_PROJECT))('comment saves the text once and warns, beside %s', async beside => {
+      await timing(beside);
+
+      await saves(() => box.comment(selector, TEXT, NOW), warned(COMMENT_SAVED));
+
+      expect(await comments()).toEqual([expect.objectContaining({ text: TEXT, instanceId: id })]);
+    });
+
+    it.each(told(WITH_PROJECT))('comment writes nothing, for the project may be the timed one\'s, beside %s', async beside => {
+      await timing(beside);
+      const before = await box.files();
+
+      expect(await box.comment(selector, TEXT, NOW)).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
+
+      expect(await box.files()).toEqual(before);
+    });
+
+    it.each(told(['no other note', ...WITH_PROJECT]))('stop logs the run with its text, drops the timer and warns, beside %s', async beside => {
+      await timing(beside);
+
+      await saves(() => box.stop(selector, NOW, undefined, { comment: TEXT }), warned(RUN_SAVED));
+
+      expect(await runs()).toEqual([expect.objectContaining({ taskId: ID, instanceId: id, executionComment: TEXT })]);
+      expect(await timers()).toEqual([]);
+    });
+
+    it.each(told(['no other note', 'a note with a project']))('stop without a comment warns of nothing, beside %s', async beside => {
+      await timing(beside);
+      await saves(() => box.stop(selector, NOW, undefined, { focus: '4' }));
+      expect(await runs()).toEqual([expect.objectContaining({ instanceId: id, focusLevel: 4 })]);
+      expect(await timers()).toEqual([]);
+    });
+  });
+
+  it.each(Object.keys(BROKEN))('comment warns however often the note was read before: %s', async name => {
+    await timing('a copy, broken as it is', BROKEN[name]);
+    await box.list(DAY);
+
+    await saves(() => box.comment('running', TEXT, NOW), warned(COMMENT_SAVED));
+    await saves(() => box.comment('running', TEXT, NOW), warned(COMMENT_SAVED));
+
+    expect(await comments()).toHaveLength(2);
+  });
+
+  it.each(['no other note', ...WITH_PROJECT] as Beside[])('review changes the run\'s text and warns, beside %s', async beside => {
+    id = (await box.start(ID, START)).body.instanceId as string;
+    await box.stop(ID, NOW, DAY, { comment: 'before' });
+    await breakNote(beside);
+
+    await saves(() => box.review(ID, NOW, { comment: TEXT }), warned(REVIEW_SAVED));
+    expect(await runs()).toEqual([expect.objectContaining({ instanceId: id, executionComment: TEXT })]);
+
+    await saves(() => box.review(ID, NOW, { focus: '4' }));
+    expect(await runs()).toEqual([expect.objectContaining({ instanceId: id, executionComment: TEXT, focusLevel: 4 })]);
+  });
+
+  it.each(['hiddenRoutines', 'deletedInstances'])('comment writes nothing to a timer the board does not show: %s', async key => {
+    await timing();
+    const state = await box.readJson<{ days: Record<string, Record<string, unknown>> }>(STATE);
+    state.days[DAY] = {
+      hiddenRoutines: [], deletedInstances: [], duplicatedInstances: [], slotOverrides: {}, orders: {}, ...state.days[DAY],
+      [key]: [{ path: NOTE, instanceId: id, ...key === 'deletedInstances' ? { deletionType: 'temporary', timestamp: NOW.getTime(), deletedAt: NOW.getTime() } : { hiddenAt: NOW.getTime() } }],
+    };
+    await box.writeJson(STATE, state);
+    const before = await box.files();
+
+    const run = await box.comment(ID, TEXT, NOW);
+
+    expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+    expect(run.body.error).toContain('is hidden or deleted there');
+    expect(await box.files()).toEqual(before);
+  });
+
+  it('is on no list for all that', async () => {
+    await timing('a copy, broken as it is');
+    const shown = JSON.stringify(await box.list(DAY));
+    expect(shown).not.toContain(NOTE);
+    expect(shown).not.toContain(OTHER);
+  });
+
+  it('a dry run warns too, writes nothing and tells of nothing saved', async () => {
+    await timing();
+    const before = await box.files();
+    const { commentService, taskExecutionService, vault } = await createServices(box.vault, new WritePlan(true));
+
+    const commented = await commentService.commentOnRunning(ID, DAY, TEXT, NOW, vault);
+    const stopped = await taskExecutionService.stop(ID, DAY, NOW, { executionComment: TEXT });
+
+    for (const { warnings } of [commented, stopped]) {
+      expect(warnings).toEqual([expect.objectContaining({ code: 'invalid-frontmatter', path: NOTE })]);
+      expect(warnings[0].message).not.toMatch(/saved|stopped/u);
+    }
+    expect(await box.files()).toEqual(before);
+  });
+
+  // The first stop logs the run and then fails to drop the timer, for the file of the timers keeps changing.
+  describe('stop --comment run again after a conflict', () => {
+    const EARLIER = '前の回';
+    const copies = async (text = TEXT) => (await box.readText(PROJECT)).split('\n').filter(line => line.trim() === `- ✓ ${text}`);
+    const stop = () => box.stop(ID, NOW, DAY, { comment: TEXT }, id);
+
+    async function interrupted(): Promise<void> {
+      const write = VaultService.prototype.writeFileIfUnchanged;
+      let conflicts = 0;
+      const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(function (
+        this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
+      ) {
+        if (path === TIMERS) {
+          appendFileSync(box.path(TIMERS), ' ');
+          conflicts++;
+        }
+        return write.call(this, path, content, expected);
+      });
+      const run = await stop();
+      spy.mockRestore();
+      expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'conflict' } });
+      expect(conflicts).toBe(TRIES);
+    }
+
+    /** What each note is at the first stop and at the second, and the copies of the text after each. */
+    it.each<[string, { first: string; second: string; beside?: Beside; copied: [number, number]; warns: boolean }]>([
+      ['broken both times', { first: QUOTE, second: QUOTE, copied: [0, 0], warns: true }],
+      ['put right in between', { first: QUOTE, second: GOOD, copied: [0, 1], warns: false }],
+      ['broken in between', { first: GOOD, second: QUOTE, copied: [1, 1], warns: true }],
+      ['broken beside a note with a project', { first: QUOTE, second: QUOTE, beside: 'a note with a project', copied: [0, 0], warns: true }],
+      ['good both times', { first: GOOD, second: GOOD, copied: [1, 1], warns: false }],
+    ])('logs the run once and copies its text at most once: %s', async (_name, { first, second, beside, copied, warns }) => {
+      await box.start(ID, at(DAY, '08:00:00'));
+      await box.stop(ID, at(DAY, '08:30:00'), DAY, { comment: EARLIER });
+      appendFileSync(box.path(PROJECT), `before\n${TEXT}\nafter\n`);
+      id = (await box.duplicate(ID, START)).body.instanceId as string;
+      expect((await box.start(ID, START, DAY, id)).body).toMatchObject({ success: true, instanceId: id });
+      await breakNote(beside ?? 'no other note', first);
+
+      await interrupted();
+
+      expect((await timers()).map(timer => timer.instanceId)).toEqual([id]);
+      expect(await copies()).toHaveLength(copied[0]);
+      const other = (await box.start('tc-task-daily-001', NOW)).body.instanceId as string;
+      await box.write(NOTE, second);
+
+      const { exitCode, body } = await stop();
+
+      expect({ exitCode, success: body.success }).toEqual({ exitCode: undefined, success: true });
+      expect(body.warnings).toEqual(warns ? warned(RUN_SAVED) : undefined);
+      expect(await copies()).toHaveLength(copied[1]);
+      expect((await timers()).map(timer => timer.instanceId)).toEqual([other]);
+      const logged = await runs();
+      expect(logged).toHaveLength(2);
+      expect(logged).toEqual(expect.arrayContaining([
+        expect.objectContaining({ taskId: ID, executionComment: EARLIER }),
+        expect.objectContaining({ taskId: ID, instanceId: id, executionComment: TEXT }),
+      ]));
+      expect(await copies(EARLIER)).toHaveLength(1);
+      expect(await box.readText(PROJECT)).toContain(`before\n${TEXT}\nafter\n`);
+      expect(await box.readText(NOTE)).toBe(second);
+    });
+  });
+});
