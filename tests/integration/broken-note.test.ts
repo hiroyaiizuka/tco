@@ -69,10 +69,10 @@ describe('a note whose frontmatter is not YAML', () => {
     const after = await box.files();
     return [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path)?.content !== after.get(path)?.content);
   }
-  const warned = (saved: string) => [{
+  const warned = (saved: string, changes = saved === REVIEW_SAVED) => [{
     code: 'invalid-frontmatter',
     path: NOTE,
-    message: expect.stringMatching(new RegExp(`^${saved}: do not run the command again\\. .*could not parse the frontmatter of ${NOTE}.*copied the comment to no project note this time\\. .*look in its note ${saved === REVIEW_SAVED ? 'for' : 'first, and add the comment by hand only if it is not there\\.$'}`, 'u')) as string,
+    message: expect.stringMatching(new RegExp(`^${saved}: do not run the command again\\. .*could not parse the frontmatter of ${NOTE}.*copied the comment to no project note this time\\. .*look in its note ${changes ? 'for' : 'first, and add the comment by hand only if it is not there\\.$'}`, 'u')) as string,
   }];
   const COMMENT_SAVED = 'The comment is saved with the task';
   const RUN_SAVED = 'The run is saved in the execution log with its comment, and its timer is stopped';
@@ -149,22 +149,25 @@ describe('a note whose frontmatter is not YAML', () => {
     expect(await runs()).toEqual([expect.objectContaining({ instanceId: id, executionComment: TEXT, focusLevel: 4 })]);
   });
 
-  // The run of the day is the only one of the project note, so that each ✓ there is a comment of it.
   describe('the project note, once a person did as the warning of review says', () => {
     const BEFORE = '前の感想';
     const line = (comment: string) => `        - ✓ ${comment}\n`;
     const entries = (projectNote: string) => projectNote.split('\n').filter(text => text.trim().startsWith('- ✓')).map(text => text.trim().slice('- ✓'.length).trim());
 
-    /** What a person makes of the note who knows the comment of before, the new one ('' when cleared) and the message alone. */
+    /**
+     * What a person makes of the note who has the message and the note alone ('' as `next` when cleared). The message
+     * says which lines may be this run's: the ✓ ones, or, when it does not say, any comment. Of one the person thinks
+     * it is the run's; of more, none can be told from the others.
+     */
     function follow(message: string, projectNote: string, next: string): string {
-      const forOthers = next ? /^If you cleared the comment/u : /^If you gave a new comment/u;
-      const told = message.split(/(?<=\.) /u).filter(sentence => !forOthers.test(sentence)).join(' ');
-      const hasEarlier = projectNote.includes(line(BEFORE));
-      if (hasEarlier && next && /in place of the earlier one/u.test(told)) return projectNote.replace(line(BEFORE), line(next));
-      if (hasEarlier && !next && /take the earlier one out/u.test(told)) return projectNote.replace(line(BEFORE), '');
-      const there = projectNote.includes(line(next));
-      const mayAdd = /only if neither is there/u.test(told) ? !hasEarlier && !there : /only if it is not there/u.test(told) ? !there : true;
-      return /\badd\b/u.test(told) && mayAdd ? projectNote + line(next) : projectNote;
+      const lines = projectNote.split('\n');
+      const mayBeOurs = /on a ✓ line/u.test(message) ? /^\s+- ✓ /u : /^\s+- (✓|\d\d:\d\d) /u;
+      const changes = next ? /\bin (its place|place of)\b/u.test(message) : /\btake the .*\bout\b/u.test(message);
+      const ours = changes ? lines.filter(text => mayBeOurs.test(text)) : [];
+      if (ours.length > 1 && /If you cannot tell, change nothing/u.test(message)) return projectNote;
+      if (ours.length > 0) return lines.flatMap(text => (text !== ours[0] ? [text] : next ? [line(next).trimEnd()] : [])).join('\n');
+      const adds = /\badd\b/u.test(message) && (next !== '' || !/if you gave/iu.test(message));
+      return adds && !projectNote.includes(line(next)) ? projectNote + line(next) : projectNote;
     }
 
     it.each<[string, { earlier?: string; next: string; has?: string; ends: string[] }]>([
@@ -185,11 +188,50 @@ describe('a note whose frontmatter is not YAML', () => {
       const { exitCode, body } = await box.review(ID, NOW, { comment: next });
 
       expect({ exitCode, success: body.success }).toEqual({ exitCode: undefined, success: true });
-      expect(body.warnings).toEqual(warned(REVIEW_SAVED));
+      expect(body.warnings).toEqual(warned(REVIEW_SAVED, earlier !== undefined));
       const [{ message }] = body.warnings as Array<{ message: string }>;
-      expect(message).toMatch(/the comment of this run only, and leave every other line as it is/u);
-      expect(message).toMatch(/earlier one may still be there/u);
+      if (earlier !== undefined) {
+        expect(message).toMatch(/the comment of this run only, and leave every other line as it is/u);
+        expect(message).toMatch(/earlier one may still be there/u);
+      }
       expect(entries(follow(message, await box.readText(PROJECT), next))).toEqual(ends);
+    });
+
+    /** The comments of the project note, as they are after a person followed the last review. */
+    async function afterReview(review: () => Promise<CommandRun>, next: string): Promise<string[]> {
+      const { exitCode, body } = await review();
+      expect({ exitCode, success: body.success }).toEqual({ exitCode: undefined, success: true });
+      const [{ message }] = body.warnings as Array<{ message: string }>;
+      return follow(message, await box.readText(PROJECT), next).split('\n').filter(text => /^\s+- (✓|\d\d:\d\d) /u.test(text)).map(text => text.trim());
+    }
+
+    it('keeps the comment made while the run went on, beside the first one after it', async () => {
+      await box.start(ID, START);
+      await box.comment(ID, 'memo', at(DAY, '09:21:00'));
+      await box.stop(ID, NOW, DAY);
+      await breakNote('no other note');
+
+      expect(await afterReview(() => box.review(ID, NOW, { comment: TEXT }), TEXT)).toEqual(['- 09:21 memo', `- ✓ ${TEXT}`]);
+    });
+
+    it('keeps the comment of an earlier run of the day, beside the first one of the next', async () => {
+      await box.start(ID, at(DAY, '08:00:00'));
+      await box.stop(ID, at(DAY, '08:30:00'), DAY, { comment: BEFORE });
+      const second = (await box.duplicate(ID, START)).body.instanceId as string;
+      await box.start(ID, START, DAY, second);
+      await box.stop(ID, NOW, DAY, {}, second);
+      await breakNote('no other note');
+
+      expect(await afterReview(() => box.review(ID, NOW, { comment: TEXT, instance: second }), TEXT)).toEqual([`- ✓ ${BEFORE}`, `- ✓ ${TEXT}`]);
+    });
+
+    it('has the new comment alone, when one was cleared before it and nobody took that out', async () => {
+      await box.start(ID, START);
+      await box.stop(ID, NOW, DAY, { comment: BEFORE });
+      await breakNote('no other note');
+      await box.review(ID, NOW, { comment: '' });
+
+      expect(await afterReview(() => box.review(ID, NOW, { comment: TEXT }), TEXT)).toEqual([`- ✓ ${TEXT}`]);
     });
 
     it('is not spoken of when --comment "" has nothing to clear', async () => {
