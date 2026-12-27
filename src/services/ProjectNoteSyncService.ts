@@ -168,9 +168,10 @@ export class ProjectNoteSyncService {
     if (frontmatter === UNPARSED) {
       // A run before this one may have made the copy while the note was whole: not told that the project note lacks it.
       const kept = 'at' in params ? 'The comment is saved with the task' : `The ${params.timer ? 'run is saved in the execution log with its comment, and its timer is stopped' : 'review is saved in the execution log'}`;
-      const byHand = 'at' in params || params.timer
+      // An emptied comment ('') is not none (undefined): the note may have the one from before it was emptied.
+      const byHand = 'at' in params || params.previousText === undefined
         ? 'look in its note first, and add the comment by hand only if it is not there.'
-        : 'look in its note for the comment of this run only, and leave every other line as it is: an earlier one may still be there. If you gave a new comment, put it in place of the earlier one, and add it only if neither is there. If you cleared the comment, take the earlier one out.';
+        : 'look in its note for the comment of this run only, and leave every other line as it is: an earlier one may still be there, on a ✓ line. If you can tell which ✓ line is this run\'s, put the new comment in its place if it is not that already, or take the line out if you cleared the comment. If you can tell that no ✓ line is this run\'s, add the new comment, if you gave one. If you cannot tell, change nothing. Leave the HH:MM lines and the comments of other runs as they are.';
       const why = `tco could not parse the frontmatter of ${taskPath}, so it cannot tell whether the task has a project`;
       const message = this.vault.planned ? `${why}, and would copy nothing to a project note.` : `${kept}: do not run the command again. ${why}, and copied the comment to no project note this time. If the task has a project, ${byHand}`;
       return { changed: false, projectPath: null, warnings: [{ code: 'invalid-frontmatter', path: taskPath, message }] };
