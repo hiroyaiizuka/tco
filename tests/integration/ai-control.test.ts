@@ -527,6 +527,8 @@ describe('tco ai start / stop / close (integration)', () => {
       const stopped = { task, runs: [{ ...a, status: 'stopped' }], timers: [timer] };
       const stopping = { ...a, status: 'stopping', cliEndedAt: null };
       const history = { ...b, status: 'stopped', endedAt: a.startedAt };
+      const beforeRename = { ...history, taskPath: 'TaskChute/Task/Old.md' };
+      const session = sampleRun({ runId: 'ai-run-session', kind: 'session', taskId: null, taskPath: null });
 
       async function stopA(
         before: Partial<AiRequestResponse>,
@@ -591,6 +593,14 @@ describe('tco ai start / stop / close (integration)', () => {
         ['another run with the same taskId', { runs: [stopping, { ...b, taskPath: 'Other.md' }] }],
         ['another run with no taskId', { runs: [stopping, { ...b, taskId: null, taskPath: 'Other.md' }] }],
         ['another run with no path', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: null }] }],
+        ['a task without either task field', { runs: [stopping, { ...b, taskId: null, taskPath: null }] }],
+        ['a session with just a taskId', { runs: [stopping, { ...session, taskId: HUMAN_TASK_ID }] }],
+        ['a session with just a path', { runs: [stopping, { ...session, taskPath: 'Other.md' }] }],
+        ['a session with an invalid start', { runs: [stopping, { ...session, startedAt: 'invalid' }] }],
+        ['a duplicate session ID', { runs: [stopping, session, session] }],
+        ['a pre-rename run with an invalid end', { runs: [stopping, { ...beforeRename, endedAt: 'invalid' }] }],
+        ['a finished run with a blank path', { runs: [stopping, { ...history, taskPath: ' ' }] }],
+        ['an active shell at the old path', { runs: [stopping, { ...b, taskPath: beforeRename.taskPath, cliEndedAt: a.startedAt }] }],
         ['an invalid CLI end on another run', { runs: [stopping, { ...b, cliEndedAt: 'invalid' }] }],
         ['a finished tab with no end', { runs: [stopping, { ...history, endedAt: null }] }],
         ['a finished tab with an invalid end', { runs: [stopping, { ...history, endedAt: 'garbage' }] }],
@@ -678,7 +688,6 @@ describe('tco ai start / stop / close (integration)', () => {
       describe('beside the run and timer of another task', () => {
         const elsewhere = { taskId: 'tc-task-elsewhere', path: 'TaskChute/Task/Elsewhere.md', name: 'Elsewhere' };
         const y = sampleRun({ runId: 'ai-run-Y', taskId: elsewhere.taskId, taskPath: elsewhere.path });
-        const session = sampleRun({ runId: 'ai-run-session', kind: 'session', taskId: null, taskPath: null });
         const yTimer = { ...elsewhere, instanceId: 'inst-y', startedAt: '2026-12-14T01:00:00.000Z' };
         const nameless = { ...yTimer, taskId: null };
         const others = { runs: [y, session], timers: [yTimer, nameless] };
@@ -686,6 +695,9 @@ describe('tco ai start / stop / close (integration)', () => {
         it.each([
           ['an open finished tab of another task', [{ ...y, status: 'succeeded', endedAt: a.startedAt }], []],
           ['a finished run of this task', [history], []],
+          ['a finished run before a rename', [beforeRename], []],
+          ['an open non-task terminal', [{ ...session, host: 'shell', mode: 'terminal' }], []],
+          ['a non-task conversation', [session], []],
           ['an older shell whose CLI exited', [{ ...b, cliEndedAt: a.startedAt }], []],
           ['a running AI of another task', [y], []],
           ['a timer of another task', [], [yTimer]],
