@@ -586,7 +586,12 @@ describe('tco ai start / stop / close (integration)', () => {
 
       it.each([
         ['another run', { runs: [stopping, b] }],
-        ['another task in the lookup', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: 'Other.md' }] }],
+        ['another run with the same path', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID }] }],
+        ['another run with the same taskId', { runs: [stopping, { ...b, taskPath: 'Other.md' }] }],
+        ['another run with no taskId', { runs: [stopping, { ...b, taskId: null, taskPath: 'Other.md' }] }],
+        ['another run with no path', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: null }] }],
+        ['an invalid CLI end on another run', { runs: [stopping, { ...b, cliEndedAt: 'invalid' }] }],
+        ['a later run and its timer', { runs: [stopping, b], timers: [restarted] }],
         ['duplicate A', { runs: [stopping, stopping] }],
         ['different task in reply', { task: { ...task, taskId: HUMAN_TASK_ID } }],
         ['missing timers', { timers: undefined }],
@@ -596,12 +601,21 @@ describe('tco ai start / stop / close (integration)', () => {
         ['invalid lookup time', { handledAt: 'garbage' }],
         ['a running AI', { runs: [a] }],
         ['a starting AI', { runs: [{ ...a, status: 'starting' }] }],
-        ['a timer of another task', { timers: [{ ...timer, taskId: HUMAN_TASK_ID, path: 'Other.md' }] }],
+        ['a timer without a taskId', { timers: [{ ...timer, taskId: null, path: 'Other.md' }] }],
+        ['a timer without a path', { timers: [{ ...timer, taskId: HUMAN_TASK_ID, path: '' }] }],
+        ['an invalid timer taskId', { timers: [{ ...timer, taskId: 'bad', path: 'Other.md' }] }],
+        ['a timer with a conflicting path', { timers: [{ ...timer, path: 'Other.md' }] }],
+        ['a timer with a conflicting taskId', { timers: [{ ...timer, taskId: HUMAN_TASK_ID }] }],
       ] satisfies [string, Partial<AiRequestResponse>][])('does not assume A is already stopped with %s', async (_label, change) => {
+        await sandbox.writeJson('TaskChute/Log/running-task.json', [{
+          taskId: AI_TASK_ID, taskPath: task.path, instanceId: restarted.instanceId, startTime: restarted.startedAt, date: '2026-12-14',
+        }]);
+        const before = await sandbox.files();
         const { ops, body, exitCode } = await stopA({ runs: [stopping], timers: [], ...change });
         expect(ops).toEqual(['ai-status']);
         expect(exitCode).toBe(1);
         expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced' });
+        expect(await sandbox.files()).toEqual(before);
       });
 
       it('keeps a failed lookup even when it lists A as stopping with no timers', async () => {
@@ -661,6 +675,27 @@ describe('tco ai start / stop / close (integration)', () => {
         const yTimer = { ...elsewhere, instanceId: 'inst-y', startedAt: '2026-12-14T01:00:00.000Z' };
         const nameless = { ...yTimer, taskId: null };
         const others = { runs: [y, session], timers: [yTimer, nameless] };
+
+        it.each([
+          ['an open finished tab of another task', [{ ...y, status: 'succeeded', endedAt: a.startedAt }], []],
+          ['a finished run of this task', [{ ...b, status: 'stopped', endedAt: a.startedAt }], []],
+          ['a running AI of another task', [y], []],
+          ['a timer of another task', [], [yTimer]],
+          ['another task and its timer', [y], [yTimer]],
+        ] as const)('reports stopping A as not_running without resending beside %s', async (_label, runs, timers) => {
+          await sandbox.writeJson('TaskChute/Log/running-task.json', [{
+            taskId: elsewhere.taskId, taskPath: elsewhere.path, instanceId: yTimer.instanceId, startTime: yTimer.startedAt, date: '2026-12-14',
+          }]);
+          const before = await sandbox.files();
+          const { ops, body, exitCode } = await stopA({ runs: [...runs, stopping], timers: [...timers] });
+          expect(ops).toEqual(['ai-status']);
+          expect(await sandbox.files()).toEqual(before);
+          expect(body).toMatchObject({
+            success: true, op: 'stop-timer', taskId: AI_TASK_ID, runId: a.runId, alreadyStopped: true,
+            reason: 'not_running', runs: [stopping], timers: [],
+          });
+          expect(exitCode).toBeUndefined();
+        });
 
         it.each([
           ['no timer', { runs: [a], timers: [] }],
