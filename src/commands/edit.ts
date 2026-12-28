@@ -359,6 +359,8 @@ function describe(result: EditResult): string {
       lines.push(`  ${key}: removed`);
     } else if (field) {
       lines.push(`  ${key}: ${shown(result.before[field])} → ${shown(result.after[field])}`);
+    } else if (key === 'target_date') {
+      lines.push(`  ${key}: (none) → ${result.warnings?.find(w => w.code === 'target-date-written')?.targetDate}`);
     } else if (key === 'body') {
       lines.push(`  body: ${result.before.bodyLength} chars → ${result.after.bodyLength} chars`);
       if (result.ai || result.before.promptLength !== result.after.promptLength) {

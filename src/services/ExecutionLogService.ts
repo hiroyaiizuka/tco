@@ -7,7 +7,7 @@ import type { PathService } from './PathService.js';
 import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { isValidDayKey, isValidMonthKey } from '../utils/security.js';
 import { TcoError } from '../utils/tcoError.js';
-import { isValidDeviceId, KEEP_BROKEN_TCORC, type ConfigService } from './ConfigService.js';
+import { isValidDeviceId, type ConfigService } from './ConfigService.js';
 import { isObject } from '../utils/object.js';
 import { isMissing } from '../utils/unreadable.js';
 
@@ -167,7 +167,7 @@ export class ExecutionLogService {
   /**
    * One month's snapshot and tco's unfolded inbox lines. With `strict`, a
    * snapshot that cannot be read or parsed (one cut short as JSON is read once more after a moment), an inbox that
-   * cannot be read or whose last line is cut short (read once more after a moment too), or a ~/.tcorc that does not
+   * cannot be read or whose last line does not parse (read once more after a moment too), or a ~/.tcorc that does not
    * say which inbox is tco's, throws an error naming the file instead of counting as empty. Only a file that is not
    * there is empty then: one in a folder tco may not search, of which existsSync says "not there", throws too.
    */
@@ -310,12 +310,12 @@ export class ExecutionLogService {
     const second = await wait(REREAD_DELAY_MS).then(load);
     if ('deviceId' in second) return second.deviceId;
     const reason = second.error instanceof Error ? second.error.message : String(second.error);
-    throw new TcoError('io_error', `Execution log inbox cannot be read: ${this.config.configPath} (${reason}) ${KEEP_BROKEN_TCORC}`);
+    throw new TcoError('io_error', `Execution log inbox cannot be read: ${this.config.configPath} (${reason})`);
   }
 
   /**
    * Every line that parses as JSON, counted the way the plugin counts its cursor. With `strict`, a last line that does
-   * not parse is read once more after a moment, as a tco may be adding it, and throws when it is still cut short: the
+   * not parse is read once more after a moment, as a tco may be adding it, and throws when it still does not: the
    * plugin skips it as well, so the run it held is not anywhere else.
    */
   private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
@@ -324,7 +324,8 @@ export class ExecutionLogService {
     const second = await wait(REREAD_DELAY_MS).then(() => this.parseDeltaLines(path, strict));
     if (second.cut === undefined && !second.missing) return second.records;
     const reason = second.cut ?? `${first.cut}; then it was gone`;
-    throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (the last line is cut short: ${reason})`);
+    // A broken last line may also be whole up to its newline (NULs, a bad merge), so the words fit both.
+    throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (the last line is cut short or broken: ${reason})`);
   }
 
   private async parseDeltaLines(path: string, strict: boolean): Promise<{ records: unknown[]; cut?: string; missing?: true }> {

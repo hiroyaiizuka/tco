@@ -23,6 +23,7 @@ describe('tco add --source / --source-id: the notes it looks through', () => {
   const note = (lines: string[]): string => ['---', `target_date: ${MON}`, 'taskId: tc-task-hand', ...lines, '---', '', '# 手', ''].join('\n');
 
   describe('a note it cannot read', () => {
+    // The I/O test below makes the read fail on Windows too.
     itWithPosixPermissions('stops the add with io_error, naming it and writing nothing; tco list still skips it', async () => {
       const created = await add('abc');
       const before = diskTree(box);

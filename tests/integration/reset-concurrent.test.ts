@@ -64,7 +64,8 @@ describe('tco reset of a finished run whose timer another writer changes meanwhi
       exitCode: 1,
       body: {
         success: false,
-        error: `${RUNNING} kept changing, so tco took no timer out of it: the timer may still be running.`,
+        error: `${RUNNING} kept changing, so tco took no timer out of it: the timer may still be running.` +
+          ' The run that was in the execution log is out of it already, with any comment.',
         code: 'conflict',
       },
     });

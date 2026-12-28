@@ -1,4 +1,4 @@
-import { readFileSync, statSync, type PathLike, type StatOptions, type Stats } from 'node:fs';
+import { readFileSync, statSync, unlinkSync, writeFileSync, type PathLike, type StatOptions, type Stats } from 'node:fs';
 import fsp from 'node:fs/promises';
 import { basename } from 'node:path';
 import { formatDate } from '../../src/utils/date';
@@ -132,6 +132,20 @@ export const after = (name: Step, path: string, act: () => unknown, nth = 1): { 
     await act();
     return result;
   }, nth);
+
+/** Another writer gets in right before that call of tco's. */
+export const before = (name: Step, path: string, act: () => unknown, nth = 1): { ran: boolean } =>
+  change(name, path, async real => {
+    await act();
+    return real();
+  }, nth);
+
+/** A sync takes running-task.json away, and puts it back as it was a moment later. */
+export const goneForAMoment = (box: ExecutionSandbox) => (): void => {
+  const text = readFileSync(box.path(RUNNING), 'utf-8');
+  unlinkSync(box.path(RUNNING));
+  setTimeout(() => writeFileSync(box.path(RUNNING), text, 'utf-8'), 100);
+};
 
 /** That call of tco's fails, with the disk as it was. */
 export const failing = (name: Step, path: string, nth?: number): { ran: boolean } =>

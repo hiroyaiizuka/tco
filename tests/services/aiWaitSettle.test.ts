@@ -55,7 +55,7 @@ const ownerOf = ({ claim }: AiRunLogEntry): LogOwner => {
   return claim.by === 'nobody' ? 'other' : 'untold';
 };
 const look = (ledgerLook: LedgerLook, logs: AiRunLogEntry[] = [], reportLook: ReportLook = { kind: 'none' }, unread: UnreadLog[] = []): RunLook =>
-  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook });
+  ({ ledger: ledgerLook, logs: logs.map(log => ({ log, owner: ownerOf(log) })), unread, report: reportLook, quietLedgerSince: null });
 
 const waitingRun = {
   taskId: TASK, runId: A, title: 'Digest', done: false, queued: false, status: 'running', outcome: null, summary: null, artifacts: [],
@@ -226,7 +226,7 @@ describe('settle: a terminal', () => {
         ...waitingRun, ...REPORTED, done: true,
         warnings: [{
           code: 'terminal-still-open',
-          message: 'The run reported its work done while its terminal stays open, so its end, time and cost are not known yet: see tco ai logs once its tab is closed.',
+          message: 'The run reported its work done while its terminal was open, so this answer has no end, time or cost: see tco ai logs once its tab is closed.',
         }],
       },
     });
@@ -271,6 +271,59 @@ describe('settle: a terminal', () => {
   it('is not replaced by a newer run once its CLI ended', () => {
     expect(runOf(settle(target, look(ledger(terminal({ cliEndedAt: T1 }), run({ runId: B, startedAt: T2 }))))))
       .toMatchObject({ done: true, newRunId: B });
+  });
+});
+
+describe('settle: a chat', () => {
+  const chat = (more: Partial<LedgerRun> = {}): LedgerRun => run({ mode: 'chat', ...more });
+
+  it('returns a run that reported while its chat stays open, with terminal-still-open and no end, time or cost', () => {
+    expect(settle(target, look(ledger(chat()), [], report('succeeded')))).toEqual({
+      kind: 'done',
+      run: {
+        ...waitingRun, ...REPORTED, done: true,
+        warnings: [{
+          code: 'terminal-still-open',
+          message: 'The run reported its work done while its chat was open, so this answer has no end, time or cost: see tco ai logs once its chat is closed.',
+        }],
+      },
+    });
+  });
+
+  it('waits for a run that did not report while its chat stays open', () => {
+    expect(settle(target, look(ledger(chat())))).toEqual({ kind: 'waiting', run: waitingRun });
+  });
+
+  it('returns a run that reported while it is said to be starting still', () => {
+    expect(settle(target, look(ledger(chat({ status: 'starting' })), [], report('succeeded')))).toMatchObject({ kind: 'done', run: { done: true, status: 'starting' } });
+  });
+
+  it.each([
+    ['with its report', report('failed'), { ...REPORTED, outcome: 'failed' }],
+    ['without a report', undefined, {}],
+  ])('returns a run whose chat was closed %s as its log says, without terminal-still-open', (_name, reported, fields) => {
+    expect(settle(target, look(ledger(chat({ status: 'stopped', endedAt: T1, log: 'saved' })), [logOf('stopped')], reported)))
+      .toEqual({ kind: 'done', run: { ...loggedRun('stopped'), ...fields } });
+  });
+
+  it.each([['with its report', report('succeeded')], ['without a report', undefined]])('waits while the log of a closed chat is being saved, %s', (_name, reported) => {
+    expect(settle(target, look(ledger(chat({ status: 'stopped', endedAt: T1, log: 'saving' })), [], reported)).kind).toBe('waiting');
+  });
+
+  it('returns a chat cut off with no log, waits once its log is being saved after all, then returns with the cost', () => {
+    const cutOff = (log: string): LedgerRun => chat({ status: 'interrupted', endedAt: T1, log });
+
+    expect(settle(target, look(ledger(cutOff('none'))))).toMatchObject({ kind: 'done', run: { costUsd: null, warnings: [MAY_STILL_RUN] } });
+    expect(settle(target, look(ledger(cutOff('saving')))).kind).toBe('waiting');
+    expect(settle(target, look(ledger(cutOff('saved')), [logOf('interrupted')]))).toEqual({ kind: 'done', run: { ...loggedRun('interrupted'), warnings: [MAY_STILL_RUN] } });
+  });
+
+  it('waits by the ledger, not by a log written before the ledger says the chat is over', () => {
+    expect(settle(target, look(ledger(chat()), [logOf('interrupted')]))).toEqual({ kind: 'waiting', run: waitingRun });
+  });
+
+  it('waits past a report for a run of a mode it does not know', () => {
+    expect(settle(target, look(ledger(run({ mode: 'voice' })), [], report('succeeded'))).kind).toBe('waiting');
   });
 });
 

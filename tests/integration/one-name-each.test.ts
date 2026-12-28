@@ -9,11 +9,44 @@ import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox'
 // name. `TCO_WRITE_GOLDEN=1 npx jest <this file>` writes golden/one-name-each.json; run it on that commit only.
 
 const GOLDEN = join(__dirname, 'golden', 'one-name-each.json');
+const STATE = 'vault/TaskChute/Log/2026-03-state.json';
 const DAY = '2026-03-10';
 const YESTERDAY = '2026-03-09';
 const NOW = at(DAY, '20:00');
 const DEVICE = 'tc-dev-tco-test';
 const T = (path: string): string => `TaskChute/Task/${path}`;
+
+/** Tasks b8a5d06 started under the instanceId of a run logged that day, which the stop then replaced (LEV-702). */
+const STARTED_OVER_A_RUN = ['renamed', 'moved-titled', 'moved-between', 'id-only-titled', 'name-only-mixed'];
+
+/** Keep the b8a5d06 answers and edits. Only its exact month notifications, STARTED_OVER_A_RUN and the deletion of the running task (LEV-736) changed. */
+function expectedResults(): Record<string, unknown> {
+  const golden = JSON.parse(readFileSync(GOLDEN, 'utf-8')) as Record<string, { written?: [string, unknown][] }>;
+  const counts = { review: 0, reset: 0, start: 0 };
+  for (const [name, result] of Object.entries(golden)) {
+    const command = name.split(' ')[0];
+    if (command !== 'review' && command !== 'reset' && command !== 'start') continue;
+    for (const entry of result.written ?? []) {
+      const [path, lines] = entry;
+      if (path !== STATE || !Array.isArray(lines) || lines.length !== 2) continue;
+      if (lines[0] !== '"version": "1.0",' || lines[1] !== '"lastUpdated": "-"') continue;
+      entry[1] = { append: '\n' };
+      counts[command]++;
+    }
+  }
+  expect(counts).toEqual({ review: 18, reset: 16, start: 7 });
+  expect(Object.keys(golden)).toHaveLength(236);
+  for (const key of STARTED_OVER_A_RUN) {
+    const id = `tc-task-${key}`;
+    expect(golden[`start ${key}`]).toMatchObject({ exit: 0, body: { instanceId: `${id}::${DAY}` } });
+    golden[`start ${key}`] = JSON.parse(JSON.stringify(golden['start kept']).replaceAll('tc-task-kept', id)) as { written: [] };
+  }
+  expect(golden['delete title:running']).toMatchObject({ exit: 0, gone: ['vault/TaskChute/Task/running.md'] });
+  golden['delete title:running'] = {
+    exit: 1, body: { success: false, code: 'conflict', error: expect.stringContaining('Task tc-task-running is running on 2026-03-10') as string }, written: [], gone: [],
+  } as { written: [] };
+  return golden;
+}
 
 interface Run { path?: string | null; title?: string; id?: string | null; day?: string; hour: string; instanceId?: string | null; more?: Record<string, unknown> }
 interface Task { key: string; path?: string; title?: string; fields?: string[]; noId?: boolean; runs: Run[] }
@@ -140,6 +173,7 @@ describe('a vault where no two tasks share a name (LEV-584)', () => {
     const answer = await run();
     const after = await box.files();
     const written = [...after].filter(([path, { content }]) => before.get(path)?.content !== content).map(([path, { content }]) => {
+      if (path === STATE && content === before.get(path)?.content + '\n') return [path, { append: '\n' }];
       const old = new Set(before.get(path)?.content.split('\n'));
       return [path, content.split('\n').filter(line => !old.has(line)).map(line => line.trim())];
     });
@@ -176,6 +210,6 @@ describe('a vault where no two tasks share a name (LEV-584)', () => {
     const text = `{\n${lines.join(',\n')}\n}\n`;
     if (process.env.TCO_WRITE_GOLDEN === '1') writeFileSync(GOLDEN, text);
     expect(existsSync(GOLDEN)).toBe(true);
-    expect(JSON.parse(text)).toEqual(JSON.parse(readFileSync(GOLDEN, 'utf-8')));
+    expect(JSON.parse(text)).toEqual(expectedResults());
   }, 60_000);
 });

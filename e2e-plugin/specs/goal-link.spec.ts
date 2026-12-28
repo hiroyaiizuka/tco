@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { ensureFolders } from '../helpers/folders';
 import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
 
 // LEV-468: tasks `tco add --goal` / `tco edit --goal` link to a goal show under
@@ -81,13 +82,11 @@ test('tasks tco links with --goal show under their goal in the plugin\'s goal tr
 
   // Notes outside the goals folder that share a goal's note name: deeper than the goal, and in another letter case.
   const launch = 'TaskChute/Projects/Project - Launch.md';
+  await ensureFolders(page, ['TaskChute/Projects', 'TaskChute/Tasks', 'Archive', 'Archive/Old', 'Archive/Old/Notes']);
   await page.evaluate(async projectPath => {
     const app = window.app as unknown as {
-      vault: { getAbstractFileByPath(p: string): unknown; createFolder(p: string): Promise<void>; create(p: string, data: string): Promise<unknown> };
+      vault: { create(p: string, data: string): Promise<unknown> };
     };
-    for (const dir of ['TaskChute/Projects', 'TaskChute/Tasks', 'Archive', 'Archive/Old', 'Archive/Old/Notes']) {
-      if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir);
-    }
     await app.vault.create('Archive/Old/Notes/Goal - Dup Goal.md', '# an old note\n');
     await app.vault.create('Archive/goal - case goal.md', '# another old note\n');
     await app.vault.create(projectPath, '---\nstatus: in-progress\ngoal: "[[Goal - Beta Goal]]"\n---\n# Launch\n');

@@ -8,6 +8,8 @@ import {
   type AiCloseOptions,
   type AiCloseResult,
   type AiControlOptions,
+  aiNotRunningError,
+  NO_RUN_RETURNED_WARNING,
   type AiStartResult,
   type AiStopOptions,
   type AiStopResult,
@@ -66,6 +68,10 @@ export class AiControlService {
     });
     const reason = response.reason ?? null;
     const firstRun = response.runs[0];
+    const noRunReturned = reason === 'already_running' && firstRun === undefined;
+    if (noRunReturned && response.aiRunning === false) {
+      throw attachWarningsToError(aiNotRunningError(response, task), warnings);
+    }
     return withWarnings({
       requestId: response.requestId,
       taskId: response.task?.taskId ?? task.taskId,
@@ -78,7 +84,7 @@ export class AiControlService {
       reason,
       runs: response.runs,
       handledAt: response.handledAt,
-    }, warnings);
+    }, noRunReturned ? [...warnings, NO_RUN_RETURNED_WARNING] : warnings);
   }
 
   async stop(options: AiStopOptions): Promise<AiStopResult> {

@@ -117,7 +117,8 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
       metadata: { version: '1.0', lastUpdated: '2000-01-01T00:00:00.000Z', pluginMeta: 'kept' },
       futureTopLevel: [1, 2],
     };
-    writeFileSync(statePath, JSON.stringify(state, null, 2));
+    const original = JSON.stringify(state, null, 2);
+    writeFileSync(statePath, original);
 
     const added = sandbox.json<{ taskId: string }>('add', 'e2e run', '--date', today);
     expect(added.status).toBe(0);
@@ -126,6 +127,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     const started = sandbox.json<Record<string, unknown>>('start', taskId);
     expect(started.status).toBe(0);
     expect(started.body).toMatchObject({ success: true, action: 'start', taskId, date: today, alreadyRunning: false });
+    expect(readFileSync(statePath, 'utf8')).toBe(original + '\n');
     expect(sandbox.json<Record<string, unknown>>('start', taskId).body).toMatchObject({ success: true, alreadyRunning: true });
 
     const running = sandbox.json<ListBody>('list', today).body.tasks.find(task => task.taskId === taskId) as unknown as Record<string, unknown>;
@@ -150,9 +152,9 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(JSON.parse(lines[0])).toMatchObject({ op: 'upsert', deviceId, dateKey: today, payload: { taskId, durationSec: stopped.body.durationSec } });
     expect(existsSync(join(logDir, `${month}-tasks.json`))).toBe(false);
 
-    const after = JSON.parse(readFileSync(statePath, 'utf8')) as typeof state;
-    expect(after.metadata.lastUpdated).not.toBe(state.metadata.lastUpdated);
-    expect({ ...after, metadata: { ...after.metadata, lastUpdated: 'x' } }).toEqual({ ...state, metadata: { ...state.metadata, lastUpdated: 'x' } });
+    const after = readFileSync(statePath, 'utf8');
+    expect(after).toBe(original + '\n\n');
+    expect(JSON.parse(after)).toEqual(state);
   });
 
   it('add → start → stop → list で done → reset → list で idle、inbox に delete 行が足され tasks.json は作られない', () => {
@@ -211,6 +213,31 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(tombstone.restoredAt).toBeGreaterThan(tombstone.deletedAt);
 
     expect(sandbox.json('restore', taskId, '--date', DATE).body).toMatchObject({ restored: { deletedInstances: 0, hiddenRoutines: 0 } });
+  });
+
+  it('計測中の delete は conflict で何も書かない。stop すれば消え、restore で終えた行に戻る', () => {
+    const { taskId, filePath } = sandbox.json<{ taskId: string; filePath: string }>('add', 'e2e delete running').body;
+    const states = () => sandbox.json<ListBody>('list').body.tasks.filter(task => task.taskId === taskId).map(task => (task as unknown as { state: string }).state);
+    expect(sandbox.json('start', taskId).status).toBe(0);
+    const files = () => [
+      readFileSync(sandbox.path(filePath), 'utf8'),
+      ...readdirSync(sandbox.path('TaskChute', 'Log'), { withFileTypes: true }).filter(entry => entry.isFile())
+        .map(entry => readFileSync(sandbox.path('TaskChute', 'Log', entry.name), 'utf8')),
+    ];
+    const before = files();
+
+    for (const args of [[taskId], ['running'], [taskId, '--permanent'], [taskId, '--dry-run']]) {
+      const refused = sandbox.json<{ code: string; error: string }>('delete', ...args);
+      expect(refused).toMatchObject({ status: 1, body: { success: false, code: 'conflict' } });
+      expect(refused.body.error).toContain(`"tco stop ${taskId} --date `);
+    }
+    expect(files()).toEqual(before);
+
+    expect(sandbox.json('stop', taskId).status).toBe(0);
+    expect(sandbox.json('delete', taskId).status).toBe(0);
+    expect(states()).toEqual([]);
+    expect(sandbox.json('restore', taskId).body).toMatchObject({ restored: { deletedInstances: 1, hiddenRoutines: 0 } });
+    expect(states()).toEqual(['done']);
   });
 
   it('ルーチンを delete → restore で、その日に戻る。--permanent の削除は exit 1 で .trash を案内する', () => {
@@ -427,7 +454,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
     expect(both).toEqual({ status: 1, body: { success: false, error: 'Give either a date or --month, not both.', code: 'invalid_argument' } });
   });
 
-  it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done（元の行はプラグインと同じく出ない）→ reset --instance → 両方 idle', () => {
+  it('add → duplicate → list に 2 行（1 行は isDuplicate）→ start --instance で複製だけ running → stop --instance → 複製が done・元は idle のまま（LEV-747）→ 元も start・stop → start は断る → 両方 reset → 両方 idle', () => {
     const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date());
     const logDir = sandbox.path('TaskChute', 'Log');
     type Row = { taskId: string; instanceId: string; state: string; isDuplicate: boolean };
@@ -454,8 +481,11 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const stopped = sandbox.json<Record<string, unknown>>('stop', taskId, '--instance', dupId);
     expect(stopped.body).toMatchObject({ success: true, instanceId: dupId });
-    // The plugin's loader lists a task that ran that day only through its runs (TaskLoaderService.loadTasksForContext).
-    expect(rows(taskId)).toEqual([[dupId, 'done', true]]);
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'done', true]]);
+
+    expect(sandbox.json('start', taskId).body).toMatchObject({ success: true, instanceId: `${taskId}::${today}` });
+    expect(sandbox.json('stop', taskId).body).toMatchObject({ success: true, instanceId: `${taskId}::${today}` });
+    expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'done', false], [dupId, 'done', true]]);
 
     const again = sandbox.json<{ error: string }>('start', taskId);
     expect(again.status).toBe(1);
@@ -463,6 +493,7 @@ describe('tco CLI（dist/tco.js を見本 Vault の複製に対して動かす�
 
     const reset = sandbox.json<Record<string, unknown>>('reset', taskId, '--instance', dupId);
     expect(reset.status).toBe(0);
+    expect(sandbox.json('reset', taskId).status).toBe(0);
     expect(rows(taskId)).toEqual([[`${taskId}::${today}`, 'idle', false], [dupId, 'idle', true]]);
   });
 

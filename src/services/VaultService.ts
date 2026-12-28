@@ -125,6 +125,12 @@ export interface ListOptions {
 /** The device and inode of a file, which tell it from any other that is at its path later. */
 type FileIdentity = Pick<BigIntStats, 'dev' | 'ino'>;
 
+/** The temp file keeps its identity and mtime when renamed over the note. */
+async function replacementId(path: string): Promise<string | null> {
+  const { dev, ino, mtimeNs } = await stat(path, { bigint: true });
+  return ino ? sha256Hex(`${dev}:${ino}:${mtimeNs}`) : null;
+}
+
 /**
  * Write `absPath` only if it does not exist; a write that fails partway leaves no file behind. Returns which file it
  * wrote, as its open handle has it (not its path, where another may be by now); undefined where there is none to be had.
@@ -214,6 +220,21 @@ export class VaultService {
   /** Read file content as string */
   async readFile(vaultRelativePath: string): Promise<string> {
     return readFile(this.resolve(vaultRelativePath), 'utf-8');
+  }
+
+  /** A private retry file must never direct a write to a linked note. */
+  async readRetryFile(path: string): Promise<VaultFileSnapshot | null> {
+    const info = await lstat(this.resolve(path)).catch((err: unknown) => {
+      if (isMissing(err)) return null;
+      throw err;
+    });
+    if (!info) return null;
+    if (!info.isFile() || info.nlink !== 1) throw new TcoError('conflict', `Expected a regular file at ${path}.`);
+    return this.readFileWithSnapshot(path);
+  }
+
+  async isReplacement(path: string, id: string): Promise<boolean> {
+    return await replacementId(this.resolve(path)) === id;
   }
 
   /**
@@ -374,7 +395,7 @@ export class VaultService {
   async writeFileIfUnchanged(
     vaultRelativePath: string,
     content: string,
-    expected: VaultFileSnapshot | null,
+    expected: (VaultFileSnapshot & { beforeReplace?: (id: string | null) => Promise<void> }) | null,
   ): Promise<VaultFileSnapshot> {
     if (content === expected?.content) {
       await this.assertUnchanged(vaultRelativePath, expected);
@@ -403,6 +424,8 @@ export class VaultService {
       }
       // The rename keeps the time; NaN, as in readNote, where there is none to be had.
       const mtimeMs = await stat(tmpPath).then(info => info.mtimeMs, () => NaN);
+      // Persist the identity before the last comparison, never between that comparison and rename.
+      if (expected?.beforeReplace) await expected.beforeReplace(await replacementId(tmpPath));
       await this.statAsExpected(vaultRelativePath, targetPath, expected);
       // The folder or the note may be a link, which can lead elsewhere by now.
       if (expected !== null && realpathSync(absPath) !== targetPath) throw noteChanged(vaultRelativePath);
@@ -439,6 +462,34 @@ export class VaultService {
       throw changedOnDisk(vaultRelativePath, expected);
     }
     return currentStat;
+  }
+
+  /** Notify the board on an existing month only. Never replace the plugin's concurrent save. */
+  async appendMonthNotification(vaultRelativePath: string, valid: () => Promise<boolean>): Promise<boolean> {
+    const resolve = (): string => this.resolve(vaultRelativePath);
+    try {
+      const target = realpathSync(resolve());
+      const flags = constants.O_RDWR | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+      const handle = await open(target, flags);
+      try {
+        const opened = await handle.stat({ bigint: true });
+        // An in-place append would also change a backup hard-linked to this month.
+        if (!opened.isFile() || !opened.ino || opened.nlink !== 1n) return false;
+        const stillHere = async (): Promise<boolean> => {
+          const current = await stat(resolve(), { bigint: true });
+          return current.dev === opened.dev && current.ino === opened.ino && current.nlink === 1n;
+        };
+        // The path may have changed since the first read, or point elsewhere by the time we append.
+        if (!await valid() || !await stillHere()) return false;
+        await handle.appendFile('\n');
+        return await stillHere();
+      } finally {
+        await handle.close();
+      }
+    } catch (err) {
+      if (isMissing(err)) return false;
+      throw err;
+    }
   }
 
   /**

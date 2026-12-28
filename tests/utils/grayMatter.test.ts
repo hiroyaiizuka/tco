@@ -88,3 +88,20 @@ describe('a note whose first line is --- alone', () => {
     expect(service.parseString('----\ntitle: a\n---\n')).toEqual({ data: {}, content: '----\ntitle: a\n---\n' });
   });
 });
+
+// LEV-780: called without options, gray-matter keeps a note it failed to parse, and the next time gives it out as one
+// without frontmatter.
+describe('a note whose frontmatter is not YAML', () => {
+  it.each([
+    ['a quote left open', '---\ntitle: "cut\nproject: "[[P]]"\n---\n本文\n'],
+    ['a colon in the title', '---\ntitle: a: b\n---\n本文\n'],
+  ])('fails each time it is read, by whichever service: %s', (_name, raw) => {
+    const fails = expect.objectContaining({ name: 'YAMLException' }) as Error;
+
+    for (let times = 0; times < 3; times++) {
+      const service = new FrontmatterService({} as never);
+      expect(() => service.parseString(raw)).toThrow(fails);
+      expect(() => service.noteFromText(raw)).toThrow(fails);
+    }
+  });
+});

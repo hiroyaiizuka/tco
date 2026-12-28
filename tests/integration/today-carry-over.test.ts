@@ -260,7 +260,7 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       }
     });
 
-    it('leaves out a renamed note whose duplicate on today\'s list still has the old path', async () => {
+    it('leaves out a renamed note whose duplicate on today\'s list is saved under the old path', async () => {
       await putNote('renamed', ['taskId: tc-task-one', DATED]);
       await box.writeJson(`${LOG}/2026-12-state.json`, {
         days: {
@@ -275,7 +275,7 @@ describe('tco today yesterdayUnfinished (LEV-527)', () => {
       });
 
       expect(await namesOn(YESTERDAY)).toEqual(['renamed idle']);
-      expect(await namesOn(TODAY)).toEqual(['old-name idle']);
+      expect(await namesOn(TODAY)).toEqual(['renamed idle']);
       expect(await carriedNames()).toEqual([]);
     });
   });

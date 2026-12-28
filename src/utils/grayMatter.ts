@@ -20,10 +20,10 @@ export function hasTaggedOpening(raw: string): boolean {
 
 /**
  * A note split by gray-matter into its YAML frontmatter and its text (without a BOM). One with a tagged opening has no
- * frontmatter. `loadYaml` reads the block in place of gray-matter's own YAML; without it gray-matter keeps each result
- * by the note's text and hands out the same `data` object again.
+ * frontmatter. `loadYaml` reads the block in place of gray-matter's own YAML. Always with options: without them
+ * gray-matter keeps each result by the note's text, that of a block it failed to parse as an empty one (LEV-780).
  */
 export function readGrayMatter(raw: string, loadYaml?: (text: string) => object): { data: unknown; content: string } {
   if (hasTaggedOpening(raw)) return { data: {}, content: raw.replace(/^\uFEFF/, '') };
-  return matter(raw, loadYaml && { engines: { yaml: loadYaml } });
+  return matter(raw, loadYaml ? { engines: { yaml: loadYaml } } : {});
 }

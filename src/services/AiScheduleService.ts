@@ -1,3 +1,4 @@
+import { DayStateService } from './DayStateService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import { noteChanged, type NoteRead, type VaultService } from './VaultService.js';
 import { isRunPlace, taskWithRows, type TaskLoaderService } from './TaskLoaderService.js';
@@ -56,7 +57,8 @@ export class AiScheduleService {
     if (rows.some(row => row.state !== 'idle')) {
       throw new TcoError('conflict', `${title} already has a run today; the plugin starts a scheduled AI task once a day.`);
     }
-    if (isRunPlace(day, filePath)) {
+    // Or its row is taken off the list, by a deletion tco restore does not lift.
+    if (isRunPlace(day, filePath) || day.dayState.deletedInstances.map(DayStateService.marksToLiftWith(day.executions, filePath, date, taskId)).includes(false)) {
       throw new TcoError('conflict', `Another task ran today at the path ${title} has now (${filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
     }
     const routine = task.isRoutine === true;
@@ -68,8 +70,8 @@ export class AiScheduleService {
     if (routine && time === undefined) {
       throw new TcoError('invalid_argument', `${title} is a routine; pass --at HH:mm because the time becomes the routine's daily time, not just today's.`);
     }
-    // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed).
-    if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState)) {
+    // With its row taken off today, the plugin counts the task as run (isAmbientAiPathSuppressed); a mark another task left on its place does so too.
+    if (this.taskLoaderService.isTakenOffOn(task, date, day.dayState) || day.dayState.deletedInstances.some(entry => DayStateService.hidesPluginRow(entry, filePath, date))) {
       throw new TcoError('conflict', `${title} was deleted or hidden from today's list, so the plugin counts it as run today. ` +
         `\`tco restore ${taskId}\` brings back one deleted for the day (not a permanent deletion).`);
     }

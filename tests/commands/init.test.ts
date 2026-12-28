@@ -19,7 +19,7 @@ describe('initCommand', () => {
     mockConsoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
     mockConsoleLog = jest.spyOn(console, 'log').mockImplementation(() => {});
     mockCreateInterface.mockReset();
-    jest.spyOn(ConfigService.prototype, 'saveConfig').mockResolvedValue(undefined);
+    jest.spyOn(ConfigService.prototype, 'saveConfig').mockResolvedValue(null);
     jest.spyOn(ConfigService.prototype, 'validateObsidianVaultPath').mockReturnValue('/tmp/vault');
   });
 

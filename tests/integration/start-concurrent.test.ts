@@ -288,7 +288,8 @@ describe('tco start while others write the timers (LEV-521)', () => {
       const run = await startPast();
 
       expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
-      expect(run.body.error).toContain(`${RUNNING} is empty. A timer of ${task.taskId} may still be running`);
+      expect(run.body.error).toContain(`${RUNNING} is empty.`);
+      expect(run.body.error).toContain(`A timer of ${task.taskId} may still be running`);
     });
   });
 });

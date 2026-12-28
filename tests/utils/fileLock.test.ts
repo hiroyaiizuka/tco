@@ -28,6 +28,14 @@ describe('withFileLock', () => {
   });
 
   const held = (pid: number): string => `${pid} ${RANDOM}`;
+  const pidRuns = (pid: number): boolean => {
+    try {
+      return process.kill(pid, 0);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ESRCH') return false;
+      throw err;
+    }
+  };
 
   it('holds the lock file with its own token while fn runs and removes it after, returning what fn returns', async () => {
     let during = '';
@@ -85,18 +93,21 @@ describe('withFileLock', () => {
     it('is taken once its holder has ended, and not before', async () => {
       const holder = sleeper();
       children.push(holder);
-      writeFileSync(lock, held(holder.pid as number));
-      const seen = askedWhetherRuns(holder.pid as number);
+      const pid = holder.pid as number;
+      writeFileSync(lock, held(pid));
+      const firstLook = askedWhetherRuns(pid);
       let ranWhileHolderRan: boolean | undefined;
-      let holderEnded = false;
 
       const run = withFileLock(lock, async () => {
-        ranWhileHolderRan = !holderEnded;
+        // Asked of the system, not told by the holder's exit event: on Windows the pid can be gone before that event comes.
+        ranWhileHolderRan = pidRuns(pid);
         return 'ran';
       }, LONG);
-      await seen;
+      // End the holder only after a second look: a waiter that wrongly takes the lock after the first takes it while the holder runs.
+      await Promise.race([firstLook, run]);
+      jest.restoreAllMocks();
+      await Promise.race([askedWhetherRuns(pid), run]);
       await ended(holder);
-      holderEnded = true;
 
       expect(await run).toBe('ran');
       expect(ranWhileHolderRan).toBe(false);

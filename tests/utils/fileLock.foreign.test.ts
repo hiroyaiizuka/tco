@@ -9,6 +9,10 @@ import { exitedPid } from '../processes';
 /** Longer than any test runs: a test that waits this long fails on jest's own timeout instead. */
 const LONG: LockTiming = { waitMs: 600_000, pollMs: 5 };
 const RANDOM = 'ab'.repeat(12);
+/**
+ * Windows makes a symbolic link only with a privilege, and has no FIFO.
+ * The tests of a file's content and size, a folder and a hard link run there too.
+ */
 const posixOnly = process.platform === 'win32' ? it.skip : it;
 
 describe('withFileLock and what tco does not make', () => {

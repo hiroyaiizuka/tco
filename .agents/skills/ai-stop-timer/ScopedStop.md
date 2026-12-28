@@ -7,7 +7,8 @@
 `scripts/verify/ai-stop-timer/compare.sh` は一時 HOME に比較用のツリーを作る。`revisions.log` の各 tree と parents を確認する。
 
 - 旧 tco の `src` は #80 の `84a3fadb6091b5f9645afe125192ffbd1c6fc1f3` と `sync` が一致することを検査する。旧版の抽出と故障注入はこの版でのみ行う。
-- #80 のみなら `sender`（#81）との仮合流を作る。合流済みならそのツリーを読む。どちらも `src` と `scripts/verify/stop-run` の全差分が `sender` に対して空であることを要求する。以前の `Recheck sync for src/services/AiControlService.ts` は、旧送信処理に対する置換を新送信処理に使おうとして止まったもの。固定した旧版を進めて回避しない。
+- 送信側は固定版 `sender`（#81）を展開し、`src` と `scripts/verify/stop-run` に差分がないことを検査する。以前の `Recheck sync for src/services/AiControlService.ts` は、旧送信処理に対する置換を新送信処理に使おうとして止まったもの。固定した旧版を進めて回避しない。
+- 待機と台帳・実行ログ・報告の読み取りには `HEAD` を使う。`compare.sh` の `wait_files` に挙げたファイルが `wait` と一致することを検査する。
 - #81 の `load.mjs` と `replay.mjs` を直接使う。旧同士、新送信のみ、新受信のみ、両方をそれぞれ `legacy.log`、`unsupported.log`、`old-sender.log`、`fixed.log` に15行ずつ保存する。未対応の受け手は `unknown_op` で停止も再送もない。旧送信でも runId のある場合は新受信側の照合を通す。#81 の `model.mjs` はこの観測を旧モデルの5条件に当てる。
 - `receiver`（#432）に `legacyLedger`、`beforeAck`、`beforeReady`、`ledger`（#403）を別々に合流する。各組でその版の `AiTaskManager` を使う。合流失敗、未確認のソース、観測の欠落は失敗。実行中の手順やモデルを更新した場合はその版の実行記録を残す。
 
@@ -39,9 +40,11 @@
 
 ## 台帳と待機
 
-[WaitLedger.tla](WaitLedger.tla) は壁打ち、通常端末、通常会話を分ける。各操作は最大1回。時刻は A の開始、CLI 終了、B の開始の順に異なる。`Report`、`Stop`、`CliExit`、`StartNext`、`WriteLog`、`TerminalExit` の順を変える。`SettleLog` はシェル終了後のログ状態の確定。`ReadWait` は `AiWaitService.lookAt` の前後で台帳の対象が一致した1回の観測である。
+[WaitLedger.tla](WaitLedger.tla) は壁打ち（`terminal` + `endsWithProcess`）、通常端末（`terminal`）、非対話（`headless`、モデルの `conversation`）を分ける。`aiWaitSettle.ts` は `chat` も通常端末と同じく報告で完了とするが、この照合では `chat` を実行しない。
 
-`ledger.mjs` は `AiTaskManager.notifyChange` → `ledgerStateOf` → `RunLedger.observe` → `withRunState` → `createLedgerStore.write` を通す。`readCliExit` に終了ファイルを2回読ませ、同じ status でも終了が1回だけ記録されることを調べる。シェル終了は `handleExit` → `queueExitPersist`。実ファイルをプラグインの parseLedger と tco の RunLedgerService で再読し、`AiWaitService.wait` の時間制限を0にして各時点の結果を得る。`stop.mjs` は同じ管理器に対して #81 の送信から #432 の停止を通し、削除中の自然終了、ログ中の交代、保存失敗、ハンドル不在、開始時刻の異なる返答も検査する。
+各操作は最大1回。時刻は A の開始、CLI 終了、B の開始の順に異なる。`Report`、`Stop`、`CliExit`、`StartNext`、`WriteLog`、`TerminalExit` の順を変える。`SettleLog` はシェル終了後のログ状態の確定。`ReadWait` は `AiWaitService.lookAt` の前後で台帳の対象が一致した1回の観測である。
+
+`ledger.mjs` は `AiTaskManager.notifyChange` → `ledgerStateOf` → `RunLedger.observe` → `withRunState` → `createLedgerStore.write` を通す。`readCliExit` に終了ファイルを2回読ませ、同じ status でも終了が1回だけ記録されることを調べる。シェル終了は `handleExit` → `queueExitPersist`。実ファイルをプラグインの parseLedger と現在の HEAD の RunLedgerService で再読し、HEAD の `AiWaitService.wait` の時間制限を0にして各時点の結果を得る。`stop.mjs` は同じ管理器に対して固定版 `sender`（#81）の送信から #432 の停止を通し、削除中の自然終了、ログ中の交代、保存失敗、ハンドル不在、開始時刻の異なる返答も検査する。
 
 | 観測 | 旧 #403 だけに要求する結果 | 修正版 |
 | --- | --- | --- |
@@ -49,7 +52,7 @@
 | silent の exit | ログがあっても未完了 | シェルを残して完了 |
 | silent の shell | saving のまま待ち、newRunId なし | saved で完了、B は running |
 | 通常端末の報告 | terminal-still-open で完了 | 同じ |
-| 会話の報告 | 未完了 | 同じ |
+| 非対話（conversation / headless）の報告 | 未完了 | 同じ |
 
 ## ログ作成後の再読み込み
 

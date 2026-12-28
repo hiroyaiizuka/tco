@@ -14,6 +14,8 @@ import { exampleArgs, exampleLines, listedTasks } from '../../e2e/talkExamples';
 // 2. The Plan A commands, taken out of the prompts as written (`tco --vault <vault>
 //    goal add --parent`, `project edit --instructions`, `add --project`), run with
 //    `--dry-run` first and then live, update the real Obsidian GoalTreeView and AGENTS.md.
+// The wording of the prompt is not compared here: the plugin has no way to give it without launching an AI.
+// tests/services/goalTalkPrompt.test.ts compares it.
 
 test.use({ vaultSeed: 'fresh', language: 'ja' });
 

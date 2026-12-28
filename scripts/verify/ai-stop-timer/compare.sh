@@ -6,6 +6,7 @@ pin() {
   printf '%s\n' "$value"
 }
 base=$(pin sync)
+wait_rev=$(pin wait)
 sender=$(pin sender)
 old=$(pin plugin)
 receiver=$(pin receiver)
@@ -26,25 +27,33 @@ combine() {
   git -C "$1" read-tree --reset -u "$tree"
   git -C "$1" diff --exit-code "$tree" -- src
 }
+wait_files=(
+  src/services/RunLedgerService.ts
+  src/services/AiWaitService.ts
+  src/services/aiWaitSettle.ts
+  src/services/AiRunLogService.ts
+  src/services/aiRunHistory.ts
+  src/services/aiRunReport.ts
+  src/services/aiRunOwner.ts
+  src/services/aiRunTotals.ts
+  src/services/FrontmatterService.ts
+  src/services/VaultService.ts
+  src/utils/security.ts
+)
+git diff --exit-code HEAD -- src
+git diff --exit-code "$wait_rev" "$head" -- "${wait_files[@]}"
 git clone -q --local --no-checkout . "$joined"
 git -C "$joined" fetch -q --no-tags https://github.com/hiroyaiizuka/tco.git "$sender"
 git -C "$joined" worktree add -q --detach "$work/base" 84a3fadb6091b5f9645afe125192ffbd1c6fc1f3
 git -C "$work/base" diff --exit-code "$base" -- src
-if git -C "$joined" diff --quiet "$base" "$head" -- src; then
-  combine "$joined" "$head" "$sender"
-else
-  git -C "$joined" diff --exit-code "$sender" "$head" -- src scripts/verify/stop-run
-  git -C "$joined" read-tree --reset -u "$head"
-  echo "already combined $head with sender $sender"
-fi
-git diff --exit-code HEAD -- src
+git -C "$joined" checkout -q --detach "$sender"
 git -C "$joined" diff --exit-code "$sender" -- src scripts/verify/stop-run
 ln -s "$PWD/node_modules" "$joined/node_modules"
 git init -q "$plugin"
 git -C "$plugin" fetch -q --no-tags --depth=48 https://github.com/hiroyaiizuka/taskchute-for-obsidian.git "$old" "$receiver" "$legacy" "$beforeAck" "$beforeReady" "$ledger"
 git -C "$plugin" worktree add -q --detach "$work/old" "$old"
 git -C "$plugin" checkout -q --detach "$receiver"
-echo "control $base plugin $old sender $sender receiver $receiver"
+echo "control $base wait $wait_rev head $head plugin $old sender $sender receiver $receiver"
 
 # Keep the old extraction, its mutations and its exact 18 traces on the old product.
 (cd "$work/base" && nice -n 15 node "$scripts/replay.mjs" "$plugin") | tee "$out/replay.log"

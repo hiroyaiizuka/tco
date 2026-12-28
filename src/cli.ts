@@ -329,7 +329,7 @@ export function createProgram(): Command {
     .command('show')
     .description('Show one task: its note, routine rule, and rows on a date (reads only)')
     .argument('<taskId>', 'Task selector: tc-task-<id>, "running", or "title:<name>"')
-    .option('--date <date>', 'Date to show the task\'s rows for (default: today)')
+    .option('--date <date>', 'Date to show the task\'s rows for (default: today; for "running" with no timer dated today, the date of its timer)')
     .action(async (taskId: string, cmdOpts: { date?: string }) => {
       await withServices(program, async (services, { json }) => {
         await showCommand(services, taskId, { json, ...cmdOpts });

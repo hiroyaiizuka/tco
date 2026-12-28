@@ -15,7 +15,7 @@ const fixed = mode === 'fixed' || mode === 'races';
 const { loadStop } = await import(join(sender, 'scripts/verify/stop-run/load.mjs'));
 const Service = loadStop(sender, false);
 const api = loadStop(plugin, true);
-const tco = loadFrom(join(sender, 'src/services'));
+const tco = loadFrom(join(process.cwd(), 'src/services'));
 const { RunLedgerService } = tco('RunLedgerService');
 const { AiWaitService } = tco('AiWaitService');
 const { AiRunLogService } = tco('AiRunLogService');
@@ -59,10 +59,12 @@ function fixture(test) {
   const vault = new VaultService(vaultPath);
   const pathService = {
     getAiLogsPath: () => 'Logs', getAiLogsMonthPath: month => 'Logs/' + month,
+    getTaskFolderPath: () => 'TaskChute/Task',
     ensureFolderExists: async path => mkdirSync(vault.resolve(path), { recursive: true }),
   };
   mkdirSync(vault.resolve('Logs'), { recursive: true });
-  const aiRunLogService = new AiRunLogService(vault, pathService, new FrontmatterService(vault));
+  const frontmatterService = new FrontmatterService(vault);
+  const aiRunLogService = new AiRunLogService(vault, pathService, frontmatterService);
   function entry(path) {
     if (!listed) return null;
     const file = vault.resolve(path);
@@ -83,9 +85,11 @@ function fixture(test) {
     pathManager: pathService, getRetentionDays: () => 0,
   });
   const open = () => createRunLedger({ app, home: homedir(), vaultPath, listLogFiles: () => writer.listLogFiles() });
-  const look = runId => new AiWaitService({ runLedgerService: reader, pathService, vault, aiRunLogService }).wait({
+  const look = runId => new AiWaitService({
+    runLedgerService: reader, pathService, vault, frontmatterService, aiRunLogService, note: () => {},
+  }).wait({
     tasks: [{ taskId, title: 'Demo', note: { filePath: 'Demo.md', name: 'Demo' } }],
-    runId, begunAt: new Date(Date.now()), timeoutMs: 0, any: false,
+    runId, begunAt: new Date(Date.now()), timeoutMs: 0, timeoutText: '0ms', any: false,
   });
   return { vaultPath, open, reader, writer, aiRunLogService, vault, look, app, layout };
 }

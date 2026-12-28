@@ -20,7 +20,8 @@ export async function initCommand(
     }
 
     vaultPath = configService.validateObsidianVaultPath(vaultPath);
-    await configService.saveConfig({ vaultPath });
+    const notice = await configService.saveConfig({ vaultPath });
+    if (notice) console.error(notice);
 
     if (options.json) {
       console.log(formatOutput({ success: true, vaultPath }, true));

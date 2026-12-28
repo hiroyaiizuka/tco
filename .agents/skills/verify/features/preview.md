@@ -10,7 +10,20 @@
 
 ## Driving it with scripts/verify/check.sh
 
-`scripts/verify/check.sh preview`。create が1件、`list` に行がなく、HOME と Vault の差分が空なら通る。
+`scripts/verify/check.sh preview` か、`scripts/verify/check.sh map preview`
+
+```tco
+tco add Preview --date 2027-03-10 --dry-run
+  json dryRun true
+  json plannedWrites.0.op create
+tco add Preview --date 2027-03-10 --dry-run
+  text Planned writes (1):
+tco add Preview --date 2027-03-10 --dry-run --source gcal
+  exit 1
+  json code invalid_argument
+```
+
+create が1件、`list` に出ず、HOME と Vault の差分が空なら通る。
 
 ## Gotchas
 

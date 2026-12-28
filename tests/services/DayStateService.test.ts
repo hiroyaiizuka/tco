@@ -113,7 +113,7 @@ describe('DayStateService', () => {
 
         expect(await new DayStateService(vaultService, pathService).touchMonth('2026-12', now)).toBe(true);
 
-        expect(JSON.parse(await readFile(path, 'utf-8'))).toEqual({ ...savedByPlugin, metadata: { version: '1.0', lastUpdated: now.toISOString() } });
+        expect(await readFile(path, 'utf-8')).toBe(JSON.stringify(savedByPlugin) + '\n');
       } finally {
         await rm(workDir, { recursive: true, force: true });
       }
@@ -166,6 +166,7 @@ describe('DayStateService', () => {
       }
     });
 
+    // On Windows, the tests above (wrong shape, a folder, invalid UTF-8) run in place of this one.
     itWithPosixPermissions('returns false without trying to create a file when the Log folder cannot be searched', async () => {
       const workDir = await mkdtemp(join(tmpdir(), 'tco-daystate-touch-perm-'));
       const logDir = join(workDir, 'TaskChute', 'Log');

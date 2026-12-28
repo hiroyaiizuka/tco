@@ -1,5 +1,6 @@
 import { chmod } from 'node:fs/promises';
 import { moveCommand } from '../../src/commands/move';
+import { VaultService } from '../../src/services/VaultService';
 import { itUnlessRoot } from '../permissions';
 import { ExecutionSandbox, LOG, at, type CommandRun } from './execution-sandbox';
 import { cli, diskTree, hiddenInTaskFolder } from './externalHarness';
@@ -221,13 +222,21 @@ describe('tco start from a past day', () => {
     const task = await clearedTask(box);
     const state = `${LOG}/${task.today.slice(0, 7)}-state.json`;
     await box.writeJson(state, { days: {}, metadata: { version: '1.0', lastUpdated: at(task.today, '09:00:00').toISOString() } });
-    failing('rename', task.notePath);
-    failing('writeFile', RUNNING, 2);
-    const stateWrite = failing('writeFile', state);
+    const noteRename = failing('rename', task.notePath);
+    const takeBack = failing('writeFile', RUNNING, 2);
+    let ran = false;
+    const notify = VaultService.prototype.appendMonthNotification;
+    jest.spyOn(VaultService.prototype, 'appendMonthNotification').mockImplementation(async function (this: VaultService, path, valid) {
+      if (path !== state) return notify.call(this, path, valid);
+      ran = true;
+      throw Object.assign(new Error('EIO: i/o error, appendMonthNotification'), { code: 'EIO' });
+    });
 
     const run = await startPast(task);
 
-    expect(stateWrite.ran).toBe(true);
+    expect(noteRename.ran).toBe(true);
+    expect(takeBack.ran).toBe(true);
+    expect(ran).toBe(true);
     expect(run).toMatchObject({ exitCode: 1, body: { success: false, code: 'io_error' } });
     expect(run.body.error).toContain(`A timer of ${task.taskId} may still be running in ${RUNNING}`);
   });

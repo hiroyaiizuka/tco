@@ -126,6 +126,26 @@ function problemsInGuide(markdown: string): string[] {
   return codeLines(markdown).flatMap(problemsInLine);
 }
 
+/** The commands that only read. Leaving one out fails a guide that runs it; a write left out of a list of writes would pass unseen. */
+const READ_COMMANDS = new Set([
+  'tco doctor', 'tco today', 'tco list', 'tco show', 'tco context', 'tco log', 'tco ai logs', 'tco ai wait',
+  'tco goal list', 'tco goal tree', 'tco goal show', 'tco goal talk',
+  'tco project list', 'tco project show', 'tco project talk', 'tco skills list', 'tco skills get',
+]);
+
+/** The runs in a guide's code blocks that write with no earlier `--dry-run` of the same run to show the person. */
+function writesWithoutPreview(markdown: string): string[] {
+  const blocks = (markdown.match(/^```sh\n[\s\S]*?^```$/gm) ?? []).join('\n');
+  const previewed = new Set<string>();
+  const unseen: string[] = [];
+  for (const words of codeIn(blocks).flatMap(invocationsIn)) {
+    const run = words.filter(word => word !== '--dry-run').join(' ');
+    if (words.includes('--dry-run')) previewed.add(run);
+    else if (!READ_COMMANDS.has(walk(words).spec.path) && !previewed.has(run)) unseen.push(`tco ${run}`);
+  }
+  return unseen;
+}
+
 /** Every command a person can run: the ones without subcommands, by their full path. */
 function leafCommands(spec: CommandSpec): string[] {
   if (spec.subcommands.size === 0) return [spec.path];
@@ -136,6 +156,10 @@ describe('the bundled guides', () => {
   it.each(SKILLS.map(skill => [skill.name, skill.body]))('%s names only commands and options this tco has', (_name, body) => {
     expect(codeIn(body).flatMap(invocationsIn).length).toBeGreaterThan(10);
     expect(problemsInGuide(body)).toEqual([]);
+  });
+
+  it.each(['calendar', 'import'])('%s shows the --dry-run of every write in its code blocks before the write', name => {
+    expect(writesWithoutPreview(SKILLS.find(skill => skill.name === name)!.body)).toEqual([]);
   });
 
   it('the tco guide names every command, so a new command shows up in it', () => {
@@ -204,6 +228,16 @@ describe('the guide check', () => {
     expect(problemsInGuide('`tco add --date 2026-12-18 -- \'-x\' --dry-run`')).toEqual(['tco add: option --dry-run after --']);
     expect(problemsInGuide('`tco add --colour -- \'-x\'`')).toEqual(['tco add: no option --colour']);
     expect(problemsInGuide('`tco project -- show \'-x\'`')).toEqual(['tco project: -- before a command']);
+  });
+
+  it('finds a write with no --dry-run of the same run before it', () => {
+    const block = (...lines: string[]): string => ['```sh', ...lines, '```', ''].join('\n');
+    const restore = 'tco restore <taskId> --date 2026-12-14';
+
+    expect(writesWithoutPreview(block(`${restore} --json`))).toEqual([`${restore} --json`]);
+    expect(writesWithoutPreview(block(`${restore} --json`, `${restore} --dry-run --json`))).toEqual([`${restore} --json`]);
+    expect(writesWithoutPreview(block(`${restore} --dry-run --json`) + block('tco list --json', `${restore} --json`))).toEqual([]);
+    expect(writesWithoutPreview(block('tco today --json', 'tco show <taskId>', 'tco context <taskId>', 'tco doctor', 'tco project list'))).toEqual([]);
   });
 
   it('skips words that only contain tco', () => {
