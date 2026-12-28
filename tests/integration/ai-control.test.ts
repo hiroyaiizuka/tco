@@ -525,6 +525,7 @@ describe('tco ai start / stop / close (integration)', () => {
       const restarted = { ...timer, startedAt: '2026-12-14T01:02:00.000Z' };
       const status = { runs: [a], timers: [timer] };
       const stopped = { task, runs: [{ ...a, status: 'stopped' }], timers: [timer] };
+      const stopping = { ...a, status: 'stopping', cliEndedAt: null };
 
       async function stopA(
         before: Partial<AiRequestResponse>,
@@ -538,6 +539,57 @@ describe('tco ai start / stop / close (integration)', () => {
         const requests = dispatcher.dispatched.map(d => d.params);
         return { ...run, requests, ops: requests.map(p => p.op) };
       }
+
+      it('on a second stop of A with no timer, reports not_running after the lookup and leaves later records alone', async () => {
+        const answers = [status, { ...stopped, runs: [stopping] }, { runs: [stopping], timers: [] }];
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          await writeAtomicAnswer(logFolder, params.requestId, { op: params.op, ...answers.shift() });
+        });
+        const stop = () => runCommand(() => aiStopCommand(services, undefined, { json: true, run: a.runId, timer: true }, NOW));
+        const first = await stop();
+        expect(first.exitCode).toBeUndefined();
+        expect(first.body).toMatchObject({ success: true, alreadyStopped: false, runs: [stopping], timers: [timer] });
+
+        await sandbox.writeJson('TaskChute/Log/running-task.json', [{
+          taskId: AI_TASK_ID, taskPath: task.path, instanceId: restarted.instanceId, startTime: restarted.startedAt, date: '2026-12-14',
+        }]);
+        await sandbox.writeJson('TaskChute/Log/2026-12-tasks.json', { taskExecutions: { '2026-12-14': [{ taskId: AI_TASK_ID, taskTitle: task.name }] } });
+        const before = await sandbox.files();
+        const second = await stop();
+        expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status', 'stop-run-timer', 'ai-status']);
+        expect(await sandbox.files()).toEqual(before);
+        expect(second.body).toEqual({
+          success: true, action: 'ai-stop', op: 'stop-timer', requestId: 'tco-req-test-3',
+          taskId: AI_TASK_ID, runId: a.runId, timer: true, alreadyStopped: true,
+          reason: 'not_running', runs: [stopping], timers: [], handledAt: '2026-12-14T01:00:01.000Z',
+        });
+        expect(second.exitCode).toBeUndefined();
+      });
+
+      it.each([
+        ['another run', { runs: [stopping, b] }],
+        ['duplicate A', { runs: [stopping, stopping] }],
+        ['different task in reply', { task: { ...task, taskId: HUMAN_TASK_ID } }],
+        ['missing timers', { timers: undefined }],
+        ['invalid CLI end', { runs: [{ ...stopping, cliEndedAt: 'garbage' }] }],
+        ['invalid start', { runs: [{ ...stopping, startedAt: 'garbage' }] }],
+        ['invalid lookup time', { handledAt: 'garbage' }],
+        ['a running AI', { runs: [a] }],
+        ['a starting AI', { runs: [{ ...a, status: 'starting' }] }],
+        ['a timer of another task', { timers: [{ ...timer, taskId: HUMAN_TASK_ID, path: 'Other.md' }] }],
+      ] satisfies [string, Partial<AiRequestResponse>][])('does not assume A is already stopped with %s', async (_label, change) => {
+        const { ops, body, exitCode } = await stopA({ runs: [stopping], timers: [], ...change });
+        expect(ops).toEqual(['ai-status']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'run_replaced' });
+      });
+
+      it('keeps a failed lookup even when it lists A as stopping with no timers', async () => {
+        const { ops, body, exitCode } = await stopA({ ok: false, reason: 'unlicensed', runs: [stopping], timers: [] });
+        expect(ops).toEqual(['ai-status']);
+        expect(exitCode).toBe(1);
+        expect(body).toMatchObject({ success: false, code: 'conflict', reason: 'unlicensed' });
+      });
 
       it('binds the stop to A and the observed timer start while preserving the public op', async () => {
         const { requests, body, exitCode } = await stopA(status, {
@@ -778,6 +830,23 @@ describe('tco ai start / stop / close (integration)', () => {
         expect(ops).toEqual(['ai-status', 'stop-run-timer']);
         expect(exitCode).toBe(1);
         expect(body).toEqual({ success: false, error: 'Refused.', code, reason, requestId: 'tco-req-test-2', runs: [b] });
+      });
+
+      it.each(['ai-status', 'stop-run-timer'])('warns of a possible stop only when dispatch of the stop times out: %s', async op => {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          if (params.op === op) throw new TcoError('io_error', 'Timed out running open after 50ms.', { details: { reason: 'timeout' } });
+          await writeAtomicAnswer(logFolder, params.requestId, { op: 'ai-status', ...status });
+        });
+        const { body, exitCode } = await runCommand(() => aiStopCommand(services, undefined, { json: true, run: a.runId, timer: true }, NOW));
+        const lookup = op === 'ai-status';
+        expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(lookup ? ['ai-status'] : ['ai-status', 'stop-run-timer']);
+        expect(exitCode).toBe(1);
+        expect(body).toEqual({
+          success: false, code: 'io_error', reason: 'timeout',
+          error: 'Timed out running open after 50ms.' + (lookup
+            ? ''
+            : ' The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.'),
+        });
       });
 
       it.each([null, { ...stopped, op: 'stop-timer' }, { ...stopped, requestId: 'other' }])('does not retry a missing or unrelated reply %#', async answer => {
