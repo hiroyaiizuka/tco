@@ -155,12 +155,22 @@ export function resolveRunTimer(
     // A previous stop can remove the timer before the AI finishes stopping.
     const handledAt = instant(response.handledAt);
     if (run.status === 'stopping' && run.endedAt === null && instant(run.startedAt) <= handledAt) {
+      const validPath = (path: string | null) => !!path && path.trim() === path && isSafeString(path);
       const otherTask = (id: string | null, path: string | null) =>
-        id !== null && isValidTaskId(id) && id !== taskId &&
-        !!path && path.trim() === path && isSafeString(path) && path !== taskPath;
+        id !== null && isValidTaskId(id) && id !== taskId && validPath(path) && path !== taskPath;
       const ids = new Set(response.runs.map(other => other.runId));
-      const noOtherRun = response.runs.every(other => other === run || otherTask(other.taskId, other.taskPath) ||
-        (other.taskId === taskId && other.taskPath === taskPath && endedByLookup(other, handledAt)));
+      const noOtherRun = response.runs.every(other => {
+        if (other === run) return true;
+        if (other.kind === 'session') {
+          if (other.taskId !== null || other.taskPath !== null) return false;
+          return (ACTIVE_AI_RUN_STATUSES.has(other.status) && other.endedAt === null &&
+            other.cliEndedAt == null && instant(other.startedAt) <= handledAt) || endedByLookup(other, handledAt);
+        }
+        if (otherTask(other.taskId, other.taskPath)) return true;
+        // TaskChute keeps the old path on finished runs when the note moves.
+        return other.taskId === taskId && validPath(other.taskPath) &&
+          (other.taskPath === taskPath || FINISHED_STATUSES.has(other.status)) && endedByLookup(other, handledAt);
+      });
       if (ids.size === response.runs.length && noOtherRun && response.timers.every(timer => otherTask(timer.taskId, timer.path))) {
         return { run, target: null };
       }
