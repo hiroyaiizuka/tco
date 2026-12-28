@@ -36,8 +36,8 @@ fetch_package typescript/-/typescript-6.0.2.tgz @typescript/old bGdAIrZ0wiGDo5l8
 nice -n 15 node "$scripts/inspect.mjs" "$out" | tee "$out/results.log"
 nice -n 15 node "$work/joined/scripts/verify/stop-run/model.mjs" "$out" | tee "$out/observed.log"
 if [[ $comparison == tlc ]]; then
-  curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-  echo 'b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7  tla2tools.jar' | sha256sum -c -
+  curl -fsSL --retry 2 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+  echo '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar' | sha256sum -c -
 fi
 nice -n 15 node "$scripts/explore.mjs" "$out" "$comparison" | tee "$out/explored.log"
 exit "$races"
