@@ -66,9 +66,13 @@ export async function aiStopCommand(
     }
 
     const label = result.taskId ?? result.runId ?? 'AI task';
+    const run = result.runs[0];
+    const alreadyStoppedMessage = hasRun && result.timer && run?.status === 'stopping' && run.cliEndedAt == null
+      ? `Run ${run.runId} is stopping. No need to resend the stop request. The AI may still be running.`
+      : `${label} was not running.`;
     const lines = [
       result.alreadyStopped
-        ? `${label} was not running.`
+        ? alreadyStoppedMessage
         : result.timer
           ? `Stopped timer and AI run for ${label}.`
           : `Stopped AI run for ${label}.`,
