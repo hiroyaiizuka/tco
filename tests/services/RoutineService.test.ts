@@ -250,6 +250,25 @@ describe('RoutineService', () => {
     });
   });
 
+  describe('firstDueDay', () => {
+    const rule: RoutineRule = { type: 'monthly_date', interval: 1, monthDay: 15, enabled: true };
+
+    it.each([
+      ['the first day itself', '2027-03-15', '2027-03-31', '2027-03-15'],
+      ['the last day itself', '2027-03-16', '2027-04-15', '2027-04-15'],
+      ['no day up to the last', '2027-03-16', '2027-04-14', undefined],
+      ['no last day', '2027-12-16', undefined, '2028-01-15'],
+    ])('%s', (_name, from, to, expected) => {
+      expect(RoutineService.firstDueDay(rule, from, to)).toBe(expected);
+    });
+
+    it('stops looking after a year', () => {
+      const every24 = { ...rule, interval: 24, start: '2027-03-16' };
+      expect(RoutineService.firstDueDay(every24, '2027-03-16', '2029-03-15')).toBeNull();
+      expect(RoutineService.firstDueDay(every24, '2028-03-15', '2029-03-15')).toBe('2029-03-15');
+    });
+  });
+
   describe('matchesNoDay', () => {
     const days = Array.from({ length: 400 }, (_, i) => {
       const d = new Date(2026, 0, 1 + i);

@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { PLUGIN_ID } from '../obsidian/paths';
+import { ensureFolders } from './folders';
 
 // Notes made through Obsidian, AI tasks turned on, and the prompt the plugin
 // would hand the AI (AiTaskManager.prepareRun, which starts nothing).
@@ -7,7 +8,6 @@ import { PLUGIN_ID } from '../obsidian/paths';
 export interface ObsidianVault {
   vault: {
     getAbstractFileByPath(path: string): unknown;
-    createFolder(path: string): Promise<void>;
     create(path: string, data: string): Promise<unknown>;
     modify(file: unknown, data: string): Promise<void>;
   };
@@ -19,14 +19,13 @@ const FRONTMATTER_START = /^\uFEFF?---\r?\n/;
 
 /** Makes each note (and its folders) through Obsidian, and waits until Obsidian has indexed those with frontmatter. */
 export async function writeNotes(page: Page, files: Array<[string, string]>): Promise<void> {
+  await ensureFolders(page, files.flatMap(([file]) => {
+    const parts = file.split('/').slice(0, -1);
+    return parts.map((_, depth) => parts.slice(0, depth + 1).join('/'));
+  }));
   await page.evaluate(async notes => {
     const app = window.app as unknown as ObsidianVault;
     for (const [file, content] of notes) {
-      const parts = file.split('/').slice(0, -1);
-      for (let depth = 1; depth <= parts.length; depth += 1) {
-        const dir = parts.slice(0, depth).join('/');
-        if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir);
-      }
       await app.vault.create(file, content);
     }
   }, files);

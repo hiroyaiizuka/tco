@@ -14,14 +14,15 @@ import {
   type LogMutationResult,
 } from './projectNoteLogMarkdown.js';
 import { displayTitle } from '../utils/taskTitle.js';
-import { TcoError } from '../utils/tcoError.js';
+import { classifyError, TcoError } from '../utils/tcoError.js';
+import { UNPARSED } from '../utils/unreadable.js';
 import { readWikilinkPath } from '../utils/wikilink.js';
 
 /** Heading added when a project note has no log section yet (matches plugin Japanese UI and `tco context --format prompt`). */
 export const PROJECT_LOG_HEADING = '## ログ';
 
 export interface ProjectNoteSyncWarning {
-  code: 'project-not-found';
+  code: 'project-not-found' | 'comment-not-in-project-note' | 'invalid-frontmatter';
   path: string;
   message: string;
 }
@@ -53,6 +54,8 @@ export interface ExecutionCommentSyncParams {
   nextText: string;
   /** As in RunningCommentSyncParams. */
   saved: string;
+  /** The same for any other failure, when that leaves another state than a note that keeps changing. */
+  savedOtherwise?: (err: unknown) => string;
 }
 
 /**
@@ -133,9 +136,23 @@ export class ProjectNoteSyncService {
       return { changed: false, projectPath: null, warnings: [] };
     }
 
-    return this.sync(params, content => this.applyLogMutation(content, !removing, (body, options) =>
-      setExecutionCommentEntry(body, params.dateKey, params.taskTitle, params.previousText, params.nextText, options),
-    ));
+    let absent: true | undefined;
+    const synced = await this.sync(params, content => this.applyLogMutation(content, !removing, (body, options) => {
+      const result = setExecutionCommentEntry(body, params.dateKey, params.taskTitle, params.previousText, params.nextText, options);
+      absent = result.absent;
+      return result;
+    }));
+    const path = synced.projectPath;
+    if (!absent || !path) return synced;
+    const message = `The project note ${path} does not have this comment, and tco did not add it. If you want it there, add it by hand; the note may still have the comment from before.`;
+    return { ...synced, warnings: [{ code: 'comment-not-in-project-note', path, message }] };
+  }
+
+  /** Fail as `err` does, and say what the command had `saved` by then: nothing when it only plans. */
+  failAfterSaving(err: unknown, saved: string): never {
+    if (this.vault.planned) throw err;
+    const { code, message, details } = classifyError(err);
+    throw new TcoError(code, `${message.replace(/\.$/u, '')}. ${saved}`, { details, cause: err });
   }
 
   async clearStopReceipt(timer: StoppedTimer): Promise<void> {
@@ -148,8 +165,21 @@ export class ProjectNoteSyncService {
     change: (content: string) => string | null,
   ): Promise<ProjectNoteSyncResult> {
     const { taskPath, frontmatter, saved } = params;
+    if (frontmatter === UNPARSED) {
+      // A run before this one may have made the copy while the note was whole: not told that the project note lacks it.
+      const kept = 'at' in params ? 'The comment is saved with the task' : `The ${params.timer ? 'run is saved in the execution log with its comment, and its timer is stopped' : 'review is saved in the execution log'}`;
+      // An emptied comment ('') is not none (undefined): the note may have the one from before it was emptied.
+      const byHand = 'at' in params || params.previousText === undefined
+        ? 'look in its note first, and add the comment by hand only if it is not there.'
+        : 'look in its note for the comment of this run only, and leave every other line as it is: an earlier one may still be there, on a ✓ line with its further lines indented under it. If you can tell which ✓ line is this run\'s, put the new comment in place of that line and the lines of its comment under it, unless they are the new comment already, or take the line out together with them if you cleared the comment. Leave what is under it but not of that comment, such as a line added by hand. If you can tell that no ✓ line is this run\'s, add the new comment, if you gave one. If you cannot tell, change nothing. Leave the HH:MM lines and the comments of other runs as they are.';
+      const why = `tco could not parse the frontmatter of ${taskPath}, so it cannot tell whether the task has a project`;
+      const message = this.vault.planned ? `${why}, and would copy nothing to a project note.` : `${kept}: do not run the command again. ${why}, and copied the comment to no project note this time. If the task has a project, ${byHand}`;
+      return { changed: false, projectPath: null, warnings: [{ code: 'invalid-frontmatter', path: taskPath, message }] };
+    }
+    const fail = (err: unknown): never => this.failAfterSaving(err,
+      `It failed while copying the comment to the project note. ${('savedOtherwise' in params && params.savedOtherwise?.(err)) || saved}`);
     for (let left = TRIES; ; left -= 1) {
-      const { note, warnings } = await this.resolveProjectNote(taskPath, frontmatter);
+      const { note, warnings } = await this.resolveProjectNote(taskPath, frontmatter).catch(fail);
       if (!note) return { changed: false, projectPath: null, warnings };
       const { path, read } = note;
       const next = change(read.content);
@@ -164,7 +194,7 @@ export class ProjectNoteSyncService {
         else await this.vault.writeFileIfUnchanged(path, next, read);
         return { changed: true, projectPath: path, warnings: [] };
       } catch (err) {
-        if (!isNoteChanged(err)) throw err;
+        if (!isNoteChanged(err)) return fail(err);
         if (left > 1) continue;
         throw new TcoError('conflict', `${path} kept changing while tco was copying the comment into it, so tco did not write it. ${saved}`, { details: NOTE_CHANGED });
       }

@@ -42,13 +42,14 @@ tco は、AI エージェントが TaskChute プラグインのデータ（Vault
   - 例外: `tco ai wait` の時間切れ（`reason: "wait_timed_out"`）と置き換わり（`reason: "run_replaced"`）は exit 2（まだ終わっていない、で失敗と分ける。LEV-483）。`process.exit(2)` を直に呼ばず、`TcoError` の `exitCode: 2` で投げる。
 - 何度実行しても壊れない（冪等）。消す・上書きするは既定でやらない（`--permanent` などの明示の指定でだけ）。
   - 例外: `tco ai link` は既存の `obsidian_sync` を既定で置き換える（対象は 1 キーだけで、置き換え時に warning を出す）。
+  - 例外: `tco routinize` は、前の決まりの項目（プラグインの保存が残す `monthly_weeks`・`monthly_weekdays` も。LEV-709）と `target_date` を消し、まだルーチンでないノートでは、`--end` が無ければ残った `routine_end` も消す（プラグインの保存と同じ。出る日が変わる時は warning を出す。LEV-701）。
   - 例外: `tco add --source --source-id` は、止まった tco が残したタスクフォルダの `.tco-add.lock` を、持ち主のプロセスがもう動いていない時だけ消す（`docs/architecture.md` の LEV-474）。
-  - 例外: `tco start`・`tco stop`・`tco reset` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
+  - 例外: `tco start`・`tco stop`・`tco reset`・計測中の行への `tco move --slot` は、`TaskChute/Log` に残ったタイマーのロック `.tco-timers.lock`（一緒に残った `.break` も）を、持ち主が動いていない時と、2 秒見ていて変わらない時に消す（`docs/architecture.md` の LEV-521）。
   - 例外: `tco ask` は Items の `.tco-ask.lock` を既存のファイルロックと同じ手順で回収する。質問ノートは新規作成だけ（LEV-488）。
   - 例外: `tco ai report` は、AI のログのフォルダに残ったロック `.tco-ai-report.lock` を、持ち主が動いていない時だけ消す（`docs/architecture.md` の LEV-482）。
   - 例外: `tco project add` は同じ名前でも、プラグインのボードと同じく `<名前> 1.md` と番号を足して新しいノートを作る。AI の部屋は、同じ名前のフォルダーがどのノートの物でもなければそれを使い（無い物だけ足す）、そうでなければ番号を足して作る（ある物は上書きしない。`docs/architecture.md` の LEV-581）。打ち直す前に `tco project list` で確かめる。途中で失敗した時だけ、その回に作った物を消す（その部屋を別のノートが指しているかもしれない時は、部屋は残す）。
   - 例外: `tco project edit --instructions` は、部屋を作る時に使うフォルダーの `AGENTS.md` が空白だけなら、そこに指示を書く（プラグインの保存と同じ。読んだ版のままの時だけ。後の手順が失敗したら元に戻す）。
-- Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc` と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`）と、プラグインの実行台帳 `~/.taskchute/runtime/<Vault の印>.json` の読み（その 1 ファイルだけ。場所は `src/utils/security.ts` の `runLedgerFolder`・`runLedgerFile` だけが決める。LEV-565））。パスは `src/utils/security.ts` を通す。
+- Vault の外のファイルを読み書きしない（例外は設定 `~/.tcorc`（入れ替えのために隣に作る一時ファイルと、最初の `deviceId` を 1 つにするロック `~/.tcorc.lock` も。どちらも使い終わったら消える。止められた tco が残したロックを消すのは、`deviceId` がまだ無い時に、それを作るか `tco init` を打つ tco だけ。LEV-735）と、利用者がパスで渡すテキストの読み（`--body-file`・`--prompt-file`・`--instructions-file`、`src/utils/textInput.ts`）と、プラグインの実行台帳 `~/.taskchute/runtime/<Vault の印>.json` の読み（その 1 ファイルだけ。場所は `src/utils/security.ts` の `runLedgerFolder`・`runLedgerFile` だけが決める。LEV-565））。パスは `src/utils/security.ts` を通す。
 - ファイルが 200〜300 行を超えたら分割を考える。TypeScript は strict。
 - 依存を足す前に、必要性とバンドルの増え方を PR に書く。
 - 整形は eslint（`@stylistic`、2 スペース・シングルクォート・セミコロンあり）が持つ。編集のたびに Claude のフックが、コミットのたびに pre-commit が `eslint --fix` をかける。まとめて整えるのは `npm run format`。

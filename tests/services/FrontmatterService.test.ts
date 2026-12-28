@@ -122,7 +122,7 @@ describe('FrontmatterService writes', () => {
       }),
     };
     const fms = new FrontmatterService(vault as never);
-    const update = (updates: Record<string, unknown>): Promise<void> =>
+    const update = (updates: Record<string, unknown>): Promise<unknown> =>
       fms.updateFrontmatter(PATH, updates, { content: files.get(PATH)!, mtimeMs: 1, sha256: '' });
     return { fms, update, vault, read: () => files.get(PATH)! };
   }

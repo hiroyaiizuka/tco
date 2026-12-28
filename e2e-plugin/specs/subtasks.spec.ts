@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { ensureFolders } from '../helpers/folders';
 import { createGoalViaModal, enableGoals, openGoalTree, waitForIndexed } from '../helpers/goals';
 
 // LEV-478: subtasks written by `tco add --parent` / `tco edit --no-parent`
@@ -92,17 +93,13 @@ test('tco subtasks nest in GoalTreeView (project, goal-direct, multi-level), mat
 
   const launchProject = 'TaskChute/Projects/Project - Launch.md';
   const duplicateNote = 'Archive/Parent Task.md';
+  await ensureFolders(page, ['TaskChute/Projects', 'TaskChute/Tasks', 'Archive']);
   await page.evaluate(async ([projectPath, dupPath]) => {
     const app = window.app as unknown as {
       vault: {
-        getAbstractFileByPath(p: string): unknown;
-        createFolder(p: string): Promise<void>;
         create(p: string, data: string): Promise<unknown>;
       };
     };
-    for (const dir of ['TaskChute/Projects', 'TaskChute/Tasks', 'Archive']) {
-      if (!app.vault.getAbstractFileByPath(dir)) await app.vault.createFolder(dir);
-    }
     await app.vault.create(projectPath, '---\nstatus: in-progress\ngoal: "[[Goal - Alpha Goal]]"\n---\n# Launch\n');
     await app.vault.create(dupPath, '# duplicate note outside tasks\n');
   }, [launchProject, duplicateNote] as const);

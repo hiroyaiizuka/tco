@@ -242,7 +242,8 @@ describe('tco start from a past day while others write (LEV-516)', () => {
 
       expect(run).toEqual({ exitCode: 1, body: { success: false, error: changedMeanwhile(task), code: 'conflict', reason: 'note_changed' } });
       expect(textOf(task)).toContain('reminder_time: \'13:45\'');
-      expect(targetDates(task)).toEqual([]);
+      // The other tco keeps the task on its day: by the file's birth time on macOS, by target_date elsewhere (LEV-534).
+      expect(targetDates(task)).toEqual(process.platform === 'darwin' ? [] : [`target_date: '${task.madeDay}'`]);
       expect(timers(box)).toEqual([otherTimer(task.today)]);
     });
 

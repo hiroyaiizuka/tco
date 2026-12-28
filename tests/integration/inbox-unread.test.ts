@@ -193,6 +193,7 @@ describe('a run stopped by tco and not folded yet, when tco cannot read its inbo
       ));
     });
 
+    // On Windows, the tests above of a broken ~/.tcorc run in place of this one.
     itWithPosixPermissions('stops tco list and today when tco may not enter the home folder, instead of passing over the inbox', async () => {
       await chmod(box.home, 0o000);
       try {

@@ -4,6 +4,7 @@ import type { FoundTask } from './TaskMutationService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { GoalRef, GoalService, GoalWarning } from './GoalService.js';
 import { PARENT_TASK_KEY } from './goalConfig.js';
+import { rewriteTaskNote, type TargetDateWarning } from './taskCreatedDay.js';
 import { goalRef, ownGoalUpdates, projectGoalWarnings, type TaskGoalChoice } from './taskGoal.js';
 import {
   assertObsidianEditTarget, canonicalVaultPath, parentTaskRef, parentTaskUpdates, readParentTaskPath, vaultFilesWith,
@@ -78,8 +79,8 @@ export interface EditResult {
   ai: EditedAiTask | null;
   /** With --goal / --no-goal: the task's own goal after the edit. */
   goal?: GoalRef | null;
-  /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. */
-  warnings?: GoalWarning[];
+  /** With --goal: a different goal the task's project gives it, which the task's own goal overrides. Then a target_date written to keep the day. */
+  warnings?: Array<GoalWarning | TargetDateWarning>;
   /** With --action-url / --action-ai / --no-action: the start actions after the edit. */
   actions?: TaskAction[];
   /** With --parent / --no-parent: the parent task after the edit, or null. */
@@ -290,8 +291,9 @@ export class TaskEditService {
             ? (!isDeepStrictEqual(before[key], after[key]) || !isDeepStrictEqual(obsidianBefore[key], obsidianAfter[key]))
             : !isDeepStrictEqual(before[key], after[key])));
     if (body !== note.body) changed.push('body');
-    const warnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
-    await this.vault.writeFileIfUnchanged(task.filePath, next, task.read);
+    const goalWarnings = goal && await projectGoalWarnings(this.goalService, goal, task.filePath, after);
+    const dayWritten = await rewriteTaskNote(this.vault, task.filePath, next, task.read);
+    if (dayWritten) changed.push('target_date');
 
     return {
       taskId,
@@ -300,7 +302,8 @@ export class TaskEditService {
       before: noteFields(before, note.body, obsidianBefore),
       after: noteFields(after, body, obsidianAfter),
       ai: editedAiTask(after, body),
-      ...(goal ? { goal: goalRef(goal), warnings } : {}),
+      ...(goal ? { goal: goalRef(goal) } : {}),
+      ...(goalWarnings || dayWritten ? { warnings: [...(goalWarnings ?? []), ...(dayWritten ? [dayWritten] : [])] } : {}),
       ...(request.actions !== undefined ? { actions: obsidianAfterActions } : {}),
       ...(request.parent !== undefined ? { parent: parentTaskRef(request.parent) } : {}),
     };

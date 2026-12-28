@@ -23,7 +23,10 @@ tco ai start tc-task-abc12345 --dry-run --json
 
 - 送信前に Obsidian が起動中かを確認します（macOS: `pgrep -xi Obsidian`、Linux: `pgrep -xi obsidian`、Windows: `tasklist` CSV 判定）。閉じていれば Obsidian を起動せず `code: "conflict"`・`reason: "obsidian_not_running"` で exit 1 になります。
 - 送信前に Vault 内のタスクノートを検証し、不在なら `not_found`、人間タスク（`ai_task: true` でない）なら `ai_task` で URI を送らずに exit 1 になります。
-- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。また、既に実行中（`reason: "already_running"`）に加えてキュー投入（`reason: "queued"`）も exit 0 で正常受理します（`callerRunId` / `callerBotId` の付与と `queued` 受理は将来のリアクティブ起床 LEV-427・直列キュー対応を見据えた前方互換仕様で、現行プラグイン 3.1.3 は余分なクエリを無視し即時起動または `already_running` を返します）。
+- 環境変数 `TCO_RUN_ID` / `TCO_BOT_ID` がある場合は、`callerRunId` / `callerBotId` クエリとして自動で添付します。また、既に実行中（`reason: "already_running"`）に加えてキュー投入（`reason: "queued"`）も exit 0 で正常受理します（例外は、次の項目の `ai_not_running`。`callerRunId` / `callerBotId` の付与と `queued` 受理は将来のリアクティブ起床 LEV-427・直列キュー対応を見据えた前方互換仕様で、現行プラグイン 3.1.3 は余分なクエリを無視し即時起動または `already_running` を返します）。
+- `already_running` なのに `runs` が空の時は、TaskChute は「もう実行中」と答えましたが、動いている AI を返していません。AI が動いているとは限りません。
+  - AI が動いていないと TaskChute が言い切った時は、`code: "conflict"`・`reason: "ai_not_running"` で exit 1 です（`requestId`・`runs` と、返答にあれば `timers` が付きます）。待っても始まりません。Obsidian で、その会話に「続ける」が出ていれば押します。出ていなければ、■ で計測を終えてから始め直します。言い切るのは、対応した版の TaskChute だけです。
+  - 言い切っていない時は、今までどおり exit 0 で、`warnings` に 1 文が付きます。AI は始まる途中かもしれず、動いていないかもしれません。Obsidian で確かめます。
 - Pro ライセンス未有効（`unlicensed`）・TaskChute 設定で AI タスク機能がオフ（`ai_disabled`）・起動失敗（`start_failed`）などは `code: "conflict"`、15 秒以内に返答が届かない時は `code: "io_error"`（`reason: "timeout"`）で exit 1 になります。失敗時も返答ファイルは削除します（削除に一時的な `EPERM` / `EBUSY` が起きた場合は最大 3 回リトライし、それでも失敗した時だけ `warnings` で知らせます）。
 - `--dry-run` は OS プロセス確認も URI 発火もせず `plannedWrites` に `{ op: "uri", path: "obsidian://taskchute?..." }` を出します。`TCO_READONLY=1` は同じく URI を送らず `code: "readonly"` で exit 1 になります。
 
@@ -98,7 +101,7 @@ tco ai stop --run ai-run-001 --timer --json
   - **計測も止めるなら、最初から `--timer` を付けます。** 先に AI だけを止めると、同じ `runId` で後から計測を止められないことがあります。3.2.0 のチャットは止めるとすぐに終わり、後の `--run <runId> --timer` は `run_not_found` か `not_running` か `run_replaced` になって、計測は動いたまま残ります。残った計測は Obsidian の ■ で止めます。ゴール・プロジェクトの壁打ちは例外で、AI だけを止めても、プラグインがそのノートの計測を全部終わらせます。
   - 3.2.0 のチャットは、続きの指示を送っても `runId` が変わりません。最初の `runId` を `--run` で指定すると、続きも含めて会話ごと止まります。
 - 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。3.2.0 以降が入っていると確かめた時だけは付けられます（プラグインが、その回を始めたノートの計測だけを止めます。もう 1 枚も計測中なら、tco が要求を送らずに `run_replaced` で断ります）。
-- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。ゴール・プロジェクトの壁打ちは例外で、そのノートの計測も全部終わります（上の `--timer` を外した時と同じ）。
+- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。計測の場所のノートの `taskId` がタイマーと違う時は、どれも断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。ゴール・プロジェクトの壁打ちは例外で、そのノートの計測も全部終わります（上の `--timer` を外した時と同じ）。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。`--run` の時は、その回が動いていないという意味です。計測が残っていることはあるので、`tco today --json` の `runningTasks` で確かめます。
 
 **JSON出力例：**
@@ -233,8 +236,8 @@ tco ai schedule tc-task-abc12345
 - 走らせるのはプラグインです。Obsidian が開いていて Pro が有効なら、予定時刻を過ぎた次の見回り（60 秒ごと）で始まります。1 日 1 回だけで、その日に一度走った（または済みになった）タスクは、予約し直してもその日はもう走りません。
 - 日付は選べません（今日だけ）。`--at` を省けば今の時刻（秒は切り捨て）です。
 - ルーチンでないタスクは `target_date` を今日にします。別の日（未来の日も）に置いていたタスクは今日へ移り、元の日の一覧からは消えます。
-- ルーチンは予定時刻を 1 つしか持たないので、書き換えた時刻は今日だけでなく、以後の実行日すべてに効きます。そのためルーチンには `--at` が必須で（無ければ exit 1 で何も書きません）、書いた時は `--json` に `warning`、人向けに `Warning:` の 1 行が付きます。ルーチンを今日だけ動かす方法は、プラグインの入口（LEV-459）が入るまでありません。
-- 次の時は exit 1 で何も書きません：AI タスクでない、`obsidian_sync` で人間タスクに連動している（連動先が始まった時に走るので予約できない）、今日すでに実行中か終わった行がある（消した別のタスクが、今このノートのある場所で今日走った時も。プラグインは場所で見るため）、今日が実行日でないルーチン、今日の一覧から消した・隠した（一時削除なら `tco restore` で戻してから）、今日終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない（`ambiguous`。[終えた実行が、どのタスクの物か決められない時](commands.md#終えた実行がどのタスクの物か決められない時)）。
+- ルーチンは予定時刻を 1 つしか持たないので、書き換えた時刻は今日だけでなく、以後の実行日すべてに効きます。そのためルーチンには `--at` が必須で（無ければ exit 1 で何も書きません）、書いた時も `--dry-run` の時も、`--json` に `warning`、人向けに `Warning:` の 1 行が付きます。ルーチンを今日だけ動かす方法は、プラグインの入口（LEV-459）が入るまでありません。
+- 次の時は exit 1 で何も書きません：AI タスクでない、`obsidian_sync` で人間タスクに連動している（連動先が始まった時に走るので予約できない）、今日すでに実行中か、終わった実行がある（消した別のタスクが、今このノートのある場所で今日走った時も。プラグインは場所で見るため）、今日が実行日でないルーチン、今日の一覧から消した・隠した（一時削除なら `tco restore` で戻してから。同じ場所にあった別のタスクの一時削除が残っていて、このタスクの行が画面に出ない時も同じ。ただし、その別のタスクの終えた行がある時は、`restore` では戻らないので、Obsidian で始める）、今日終えた実行が、このタスクの物か同じ名前の別のタスクの物か決められない（`ambiguous`。[終えた実行が、どのタスクの物か決められない時](commands.md#終えた実行がどのタスクの物か決められない時)）。
 - 今日の月の実行ログ（`YYYY-MM-tasks.json` か自分の inbox）が、あるのに読めない・壊れている時は、今日もう動いたかを確かめられないので、何も書かずに exit 1（`code: "io_error"`）で終わります。AI タスクでない・連動している・ノートが無いなど、タスク自体についての断りより先にこのエラーが出ます（`--at` の形の誤りと、`running` をタスクに決める時（`running` の解決）の断りは先です。[実行ログを読めない時](commands.md#実行ログを読めない時)）。
 - 同じ時刻でもう一度打つと、何も書かずに `changed: false` を返します。
 - Evergreens のメンテナー bot が旧方式（画面の × と ■）で見回っている間は、見回りの直前には予約しないでください。走り出したばかりのタブを、終わったと見誤って閉じる恐れがあります。
@@ -300,6 +303,8 @@ obsidian_sync:
 
 `tco ai unlink` は同じ形で `action: "ai-unlink"`、`linked: null`、`matchedHumanTasks: []` を返します。予定時刻のあるノートの連動を外すと、プラグインの自動実行の対象に戻る（その時刻を過ぎていれば 60 秒以内に始まりうる）ので、`warning` が付きます。
 
+Linux と Windows で、予定日の無いタスクを元の日に保つために `target_date` を書いた時は、どちらも `warning` とは別に `warnings` が付きます（[`tco list` の節](commands.md#tco-list---タスク一覧)）。
+
 ---
 
 ## `tco ai logs` - AI の実行ログを一覧する
@@ -319,7 +324,7 @@ tco ai logs --task tc-task-abc12345 --limit 5
 ```
 
 - 対象は 1 か月分のフォルダです。`--month YYYY-MM`、`--date` ならその日の月、どちらも無ければ今月。`--date` はその日（現地時刻）に始まった実行だけです。`--date` と `--month` を両方付けると exit 1。月のフォルダは Obsidian の現地時刻で決まるので、tco は Obsidian と同じ時間帯で動かしてください。
-- `--task` は、そのタスクの実行だけです。`tco show` の `lastAiRun` と同じ決まりで選びます。各行の `taskId` は渡した taskId です。
+- `--task` は、そのタスクの実行だけです。`tco show` の `lastAiRun` と同じ決まりで選びます。各実行の `taskId` は渡した taskId です。
   - `task_id` のあるログ（プラグイン 3.1.7 から）は、それがこのタスクの taskId の物。ノートを移した・改名した後も出ます。ログの `task_path`・`task_name`・ファイル名とは比べません。
   - `task_id` の無いログ（3.1.6 以前）は、`task_path` がノートの今のパスの物（`task_path` も無ければ `task_name` がノートの名前の物）。ノートを移した・改名した後は、前のパスでの実行は出ません。
 - `--limit`（既定 50）は返す件数だけを切ります。`total` はいつも絞った全件の合計です。
@@ -525,17 +530,23 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 | `endedAt` があり、`log` が `failed` | `true` | 費用と `exitCode` は `null`。注意 `log-unavailable` |
 | `endedAt` があり、`log` が `none`（順番待ちの取り消し、会話の読み込み直しなど） | `true` | ログは無いので、時間は台帳の `startedAt`〜`endedAt` |
 | `endedAt` があり、`log` が `saving` か知らない値 | `false` | 待つ |
-| 台帳に `cliEndedAt` がある（台帳の書き出しは未配布。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable`。ほかのプログラムが開いていて読めなかったログがあれば、上と同じく次の回まで待つ |
+| 台帳に `cliEndedAt` がある（台帳の書き出しは未配布。`status` は `running` のまま） | `true` | その時刻を終わりとする。ログが来ていればその費用。まだ来ていなければ（プラグインは台帳の後にログを書く）、費用と `exitCode` は `null` で注意 `log-unavailable`（複数のタスクを待つ時は、返す直前にもう 1 回見る。下）。ほかのプログラムが開いていて読めなかったログがあれば、上と同じく次の回まで待つ |
 | 端末（`mode: "terminal"`）かチャット（`mode: "chat"`）で、開いたまま、その実行の報告が届いた（`endsWithProcess: true` の回は除く） | `true` | `status` は台帳のまま（ふつうは `"running"`）、`endedAt`・`durationSec`・`costUsd`・`exitCode` は `null`。注意 `terminal-still-open` |
 | まだ終わっていない。`startedAt` が無い | `false` | `queued: true` |
 | まだ終わっていない | `false` | 待つ。報告があれば `outcome` などは入る |
 
 - 端末とチャットの AI は、仕事の後も開いたまま残り、人が閉じるまで台帳は `running` のままです。報告で返るのは、レシピか依頼文が最後に `tco ai report` を打つよう書いている時だけです。書いていなければ、タブやチャットを閉じるまで待つので、たいてい時間切れになります。返った時の `status: "running"` は、仕事の成否ではありません（成否は `outcome`）。費用と時間は、閉じた後に `tco ai logs` で見ます。
+- 複数のタスクを待つ時は、返す直前に、先に決まった回のうち次の 2 つを、もう 1 回だけ見ます。
+  - 報告で決まった、開いたままの端末とチャットの回：待つ間に閉じられていれば、終わりの時刻と、保存されたログの費用が入り、`terminal-still-open` は付きません。まだ開いていれば、その時に見た答えを返します（`newRunId` が入ることや、台帳が止まっていて「まだ開いているかは分からない」の文に変わることがあります）。台帳やログが読めない・ログを保存中の時は、先に決まった答えのままです。
+  - ログが無いまま決まった回（`cliEndedAt` がある、`log` が `none` か `failed`、`saved` なのにログが見つからない）：ログが読めれば、その終わりの時刻・`status`・費用・`exitCode` が入り、`log-unavailable` は付きません。読めなければ、先に決まった答えのままです（後でタブを閉じても、終わりの時刻は CLI の終わりから変わりません）。見直しの時に台帳の `log` が `failed` か `saving` なら、ログのファイルが読めても使わず、先に決まった答えのままです。
+  - どちらも、見直しの台帳に、後に始まった同じタスクの回があれば、`newRunId` に入ります。先に決まった答えのまま返す時も同じです。
+  - どちらも、報告は先に読めた物を使います。先に無かった・読めなかった時は、この見直しで読めた報告を使います（`outcome` が入り、`report-unreadable` は付きません）。
+  - ログがあって決まった回と、時間切れ（`wait_timed_out`）・置き換わり（`run_replaced`）の `runs` は見直さないので、`tco ai logs` で確かめます。
 - チャットの `activity`（返事中・人を待っている・待機中）と `activityAt` は、待ち終わりの判定に使いません。返事が終わって待機中になっただけでは返りません。
-- チャットが途中で切れた時（AI 機能を切った・Obsidian が閉じたなど）、台帳の `log` は `none` から `saving` を経て `saved` か `failed` に変わることがあります。`none` の間に待つと費用が `null` のまま返るので、後で `tco ai logs` で見ます。`saving` のまま Obsidian が閉じると、次に開くまで変わらないので、時間切れになります。
+- チャットが途中で切れた時（AI 機能を切った・Obsidian が閉じたなど）、台帳の `log` は `none` から `saving` を経て `saved` か `failed` に変わることがあります。`none` の間に返ると費用は `null` なので、後で `tco ai logs` で見ます（複数のタスクを待つ間に `saved` になれば、返す直前の見直しで費用が入ります）。`saving` のまま Obsidian が閉じると、次に開くまで変わらないので、時間切れになります。
 - `endsWithProcess: true` の回（AI と話すこと自体が仕事の、端末の回）は、報告では返らず、プロセスの終わり（`cliEndedAt`）で返ります。チャットの回には、台帳にこの印が付きません。
 - `status: "interrupted"` は、AI が止まった証拠ではありません（Obsidian が落ちた・読み込み直した後も、AI が動き続けていることがあります）。注意 `may-still-run` が付きます。自動でやり直さず、終わったと確かめて（人に聞くなど）からにしてください。
-- 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。
+- 終わった実行の `newRunId` は、同じタスクでこの実行より後に始まった回のうち、最後に始まった物の ID です（続きの指示や、やり直し）。無ければ `null`。続きを追うなら、その ID を `--run` に渡してもう 1 回待ちます。台帳だけで探すので、別の Mac で始まった回は入りません。ログがあって決まった回は、決まった時の台帳で見るので、その後に始まった回も入りません（`null` でも、新しい回が無いとは言い切れません）。
 - **開いているチャットやターミナル（端末）の続きの指示は、このコマンドでは待てません。** 続きを送っても `runId` は同じままで、`newRunId` は出ません（`newRunId` が `null` でも、続きが無いとは言えません）。報告は 1 つの `runId` に 1 回だけなので、1 回報告した回は、その報告ですぐ返ります。`--run` を付けて打ち直しても同じ報告で返り、注意 `ended-before-wait` が消えるだけです。続きの様子は、本人に聞くか、その画面で見ます。報告で返らない `endsWithProcess: true` の回は除きます（上）。
 - 台帳が無い（台帳を書かない版のプラグイン）・読めない・壊れている・知らない版の時と、台帳にこの実行が載っていない時（2 つ目の Obsidian の窓や別の Mac で始めた回）は、`--run` があれば、同じ `run_id` のログが来るまで待ちます。注意 `not-in-ledger` が付き、置き換わりは分かりません。`--run` が無ければ、台帳が使えない時は `run_record_unavailable` です（3 回読んでから）。待つ間に、それまで読めた台帳が読めなくなった時（プラグインが書き換えている最中など）は、少し置いて読み直し、それでも読めなければその時の中身で決めます。
 - 台帳に無く、最後のログから選んだ回（台帳は終わった回を 1 週間で消す）にも `not-in-ledger` が付きます。
@@ -575,14 +586,14 @@ tco ai wait tc-task-abc12345 "title:Inbox digest" --any --timeout 0.5
 
 | `code` | 付く時 | 待つ側がすること |
 | --- | --- | --- |
-| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した。端末やチャットの実行を、待ち始める前に作られた報告で返した時も | 起こした実行を待つなら、`--run` を付けて打ち直す（開いているチャットやターミナルの続きは待てない。上の「続きの指示」） |
+| `ended-before-wait` | `--run` を省き、待ち始めた時にもう終わっていた実行を返した。端末やチャットの実行を、待ち始める前に作られた報告で返した時も | 起こした実行を待つなら、その実行の `runId` を `--run` に付けて打ち直す。端末やチャットの続きの指示の結果ではない（続きは待てず、`--run` でも同じ報告が返る。上の「続きの指示」） |
 | `may-still-run` | `status` が `interrupted` | 自動でやり直さない。終わったと確かめてから（人に聞くなど） |
-| `terminal-still-open` | 端末かチャットの実行を、開いたまま報告で返した（どちらかは `message` に出る） | 費用と時間は、後で `tco ai logs` で見る |
-| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い。`done: false` の時は、読めなかったログがあり、次の回に読み直す | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る |
+| `terminal-still-open` | 端末かチャットの実行を、閉じたと分かる前に報告で返した（どちらかは `message` に出る）。台帳が 180 秒より前から書かれていなければ、`message` は「まだ開いているかは分からない」になる | 費用と時間は、後で `tco ai logs` で見る |
+| `log-unavailable` | 台帳の `log` が `failed`、または `saved` なのにこの実行のログが無い。`cliEndedAt` で終わったのに、ログがまだ無い。`done: false` の時は、読めなかったログがあり、次の回に読み直す | 費用は分からないと扱う。`cliEndedAt` の時は、少し後に `tco ai logs` で見る。それでもログが無ければ、残らなかったと扱う |
 | `report-unreadable` | 報告のファイルが読めない・別の実行の物 | `TaskChute/AI/Logs/<runId>.report.json` を人に見てもらう |
 | `not-in-ledger` | 台帳が使えない、この実行が台帳に無い、または台帳が別のタスクの回としていてログに従った。ログだけで待った | 置き換わりは分からない。`--run` が正しいか確かめる |
 
-人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末やチャットの回は `reported, still open`、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
+人向けの表示では、実行ごとに 1 行（`Inbox digest (ai-run-…): ended succeeded, 330s, $0.12`。報告で返った端末やチャットの回は `reported, end not known`（報告した時に開いていたか、分からないかは、下の注意に出ます）、`cliEndedAt` で終わってログがまだ無い回は `its CLI ended`）と、その下に報告・新しい実行・注意（`Warning: …`）を出します。台帳・ログ・報告から来た文字のうち、端末を操る制御文字は出しません。
 
 ### 終了コード
 
@@ -1095,9 +1106,9 @@ tco project edit "Launch" --status in-progress --goal "新機能公開" --json
 # ゴールを外す
 tco project edit "Launch" --no-goal --json
 
-# AI への指示を書く・ファイルや stdin から読む・消す
+# AI への指示を書く・ファイルから読む・消す
 tco project edit "Launch" --instructions "日本語で答える。" --json
-cat instructions.md | tco project edit "Launch" --instructions-file - --json
+tco project edit "Launch" --instructions-file instructions.md --json
 tco project edit "Launch" --instructions '' --json
 
 # 何を書くかだけ見る
@@ -1107,7 +1118,7 @@ tco project edit "Launch" --status done --dry-run --json
 - `<プロジェクト>` は `tco project show` と同じく Vault からのパス・ノート名（どちらも `.md` は省略可）・表示名で探します（`taskchute_kind: project-instructions` の旧指示ノートは対象外）。0 件または 2 件以上一致（`candidates` 付き）なら exit 1 で何も書きません。
 - `--status <status>` は `todo`・`in-progress`・`done` のいずれか。既に同じ文字列なら書き換えません。
 - `--goal <goal>` / `--no-goal` は `tco edit` と同じ規則で、`goal: "[[<linktext>]]"` を書く／`goal` 行を消します。ゴール機能がオフ・ゴールが見つからない・2 件以上合う（`candidates`）・`--goal` と `--no-goal` の同時指定は exit 1 で何も書きません。既に同じゴールに解けるリンクがある時は表記が違っても書き換えません。
-- `--instructions <text>` / `--instructions-file <path|->` はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
+- `--instructions <text>` / `--instructions-file <path|->`（`-` は stdin。Windows PowerShell 5.1 では使わず、パスで渡します）はプラグインの `ProjectInstructionsStore` と同じ規則で動きます（改行を LF に揃え前後を trim）：
   - `ai_instructions` が既存のノート（通常の部屋 `AGENTS.md` 等）に解ける時：frontmatter（あれば）を残して本文だけを差し替えます。中身が変わらない時は何も書きません。`--instructions ''` でも部屋と `ai_instructions` リンクは残します。
   - `ai_instructions` が旧指示ノート（`taskchute_kind: project-instructions`）に解ける時：AI の部屋（`AGENTS.md`・`CLAUDE.md`・`MEMORY.md`・`sources/`）を用意し、旧ノートの独自 frontmatter を引き継いで新しい本文を書き、プロジェクトの `ai_instructions` を新しい部屋へ更新してから旧ノートを `.trash/` へ移します。
   - `ai_instructions` が未設定またはリンク先が無い時：本文が空なら部屋を作らず何も書きません。空でなければ AI の部屋を用意して `ai_instructions` を足します。

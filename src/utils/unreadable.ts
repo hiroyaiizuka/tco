@@ -12,3 +12,9 @@ export class UnreadableError extends Error {
 
 /** A path that is not there (or a file in the way of a folder): the one failure a read may take for "nothing there". */
 export const isMissing = (err: unknown): boolean => ['ENOENT', 'ENOTDIR'].includes((err as NodeJS.ErrnoException).code ?? '');
+
+/** A note that is there and was read, but whose frontmatter is not YAML (js-yaml's error, which gray-matter passes on). */
+export const isUnparsed = (err: unknown): boolean => (err as Error | undefined)?.name === 'YAMLException';
+
+/** Stands for the frontmatter of such a note, told by identity: what it holds, a project too, is not known. */
+export const UNPARSED: Readonly<Record<string, unknown>> = Object.freeze({});

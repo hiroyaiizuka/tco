@@ -4,11 +4,13 @@
 
 AI タスクを今すぐ始める。動いている AI を止める。終わった AI のタブを閉じる。どれも、起動中の Obsidian（TaskChute）に `obsidian://taskchute` の依頼を渡し、返事を読む。
 
+`ai start` は、計測だけが残って AI が動いていないと TaskChute が言い切った時だけ、`ai_not_running` で断る。TaskChute が動いている AI を返さず、言い切りもしない時は、成功に注意を付ける。どちらも `tests/integration/ai-control.test.ts` が作り物の返事で見ていて、本物の TaskChute では未確認。
+
 ## How to get to it (user POV)
 
 `add <名前> --ai --prompt <指示>` で AI タスクを作り、返る taskId を使って `ai start <taskId>`、止めるなら `ai stop <taskId>`。終わったタブは `ai close` でまとめて閉じ、`ai close <taskId>` か `ai close --run <runId>` でそのタスクか実行の分だけ閉じる。渡す依頼を先に見るなら `--dry-run --json` の `plannedWrites`。
 
-`ai stop --run <runId> --timer` は、指定した会話とその計測だけを止める。TaskChute 3.2.0 以降が要り、それより前は `unknown_op` で断って、何も止まらない。ゴール・プロジェクトの壁打ちでは、`--timer` が無くても、そのノートの計測が全部終わる。
+`ai stop --run <runId> --timer` は、指定した会話とその計測だけを止める。TaskChute 3.2.0 以降が必要。3.1.x では Pro ライセンスが有効でも停止要求を `unknown_op` で断り、何も止まらない。ゴール・プロジェクトの壁打ちでは、`--timer` が無くても、そのノートの計測が全部終わる。
 
 ## Driving it with scripts/verify/check.sh
 
@@ -52,7 +54,9 @@ tco ai close {ai} --run ai-run-1 --dry-run
   json code invalid_argument
 ```
 
-未確認：`--dry-run` なしで、本当に始まる・止まる・閉じること。この検査は `TCO_DISABLE_LIVE_URI=1` を立て、Obsidian に依頼を渡さない。CI の `plugin-e2e` ジョブの `e2e-plugin/specs/ai-control.spec.ts` が見るのは `ai start` だけ。依頼を本物のプラグインに渡し、ライセンスが無いという返事（`unlicensed`）を tco が読んで exit 1 で終わり、返事のファイルを消すまで。AI が始まるところと、`ai stop`・`ai close` は、実機のテストが無い。`ai stop --run <runId> --timer` も本物の Obsidian では未確認で、比較の workflow（Stop run and timer）が、プラグインの停止のコードを画面や AI の代役につないで、止める途中で別の会話に替わっても指定した会話とその計測だけが止まるかまでを見ている。
+この検査では `TCO_DISABLE_LIVE_URI=1` を設定し、Obsidian に依頼を渡さない。CI の `plugin-e2e`（`e2e-plugin/specs/ai-control.spec.ts`）では、Pro ライセンスのない TaskChute 3.1.3 に `ai start` の開始要求と `ai stop --run <runId> --timer` の照会・停止要求を渡す。停止要求を試す時だけ、照会に対する成功の返事を用意する。いずれも tco が `unlicensed` の返事を読み、返事のファイルを消して、別の要求を送らずに exit 1 で終わることを確かめる。
+
+本物の Obsidian で AI が始まる・止まる・タブが閉じるところは未確認。Actions の「Stop run and timer」では、プラグインの停止処理を画面や AI の代役につなぎ、途中で別の会話に替わっても指定した会話とその計測だけが止まるかを見る。
 
 ## Gotchas
 

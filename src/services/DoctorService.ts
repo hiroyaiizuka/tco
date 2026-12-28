@@ -118,7 +118,7 @@ async function inspect(options: DiagnoseOptions): Promise<DoctorReport> {
     deviceId = await configService.loadDeviceId();
     check('device-id', true, deviceId
       ? `deviceId ${deviceId}`
-      : `No deviceId in ${configService.configPath} yet; the first start/stop/comment/reset creates one`);
+      : `No deviceId in ${configService.configPath} yet; the first stop, or review or reset of a finished run, creates one`);
   } catch (err) {
     configError = errorMessage(err);
     check('device-id', false, configError);

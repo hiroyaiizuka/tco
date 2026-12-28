@@ -136,6 +136,7 @@ describe('title:<name> while the execution log is there but cannot be read (CLI 
     expect(files()).toEqual(before);
   });
 
+  // On Windows, the empty and folder cases above run in place of these.
   itWithPosixPermissions.each<[how: string, what: string, paths: string[], locked: string[]]>([
     ['the snapshot may not be read', BROKEN, SNAPSHOTS, SNAPSHOTS],
     ['its own inbox may not be read', 'inbox cannot be read', INBOXES, INBOXES],

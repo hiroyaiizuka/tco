@@ -27,6 +27,6 @@ description: tco CLI の出力・終了コードと実保存を照合する。�
 
 ## 証拠と片付け
 
-exit 0 と対象ステップの記録を両方見る。`artifacts/verify/run.*/cli.jsonl` に引数、exit、標準出力・エラー、変更パスと前後の指紋、保存内容が順に残る。最後の passed と disposed を確認する。map.jsonl には、わざと壊した例を断った `controls` と、ページごとの passed か failed が残る（1ページ落ちても残りを流すので、最後の行だけで決めない）。失敗時も一時コピーを破棄し、そこまでの証拠を残す。Actions では同じ実行の artifact `verify` を開く。ファイル差分では途中だけ存在した書き込みを網羅できない。
+exit 0 と対象ステップの記録を両方見る。`artifacts/verify/run.*/cli.jsonl` に引数、exit、標準出力・エラー、変更パスと前後の指紋、保存内容が順に残る。最後の passed と disposed を確認する。map.jsonl には、わざと壊した例を断った `controls` と、ページごとの passed か failed が残る（1ページ落ちても残りを流すので、最後の行だけで決めない）。目次・見出し・文のコマンド名の間違いで止まった時は、ページの passed も failed も残らず、`controls` だけが残る（exit は 1）。失敗時も一時コピーを破棄し、そこまでの証拠を残す。Actions では同じ実行の artifact `verify` を開く。ファイル差分では途中だけ存在した書き込みを網羅できない。
 
 毎週 `/maintain-verification-skill` で一覧と `src/commands/` の差分を見て全経路を再実行する。目印の変更は同時に `/maintain-formal-verification-skill` で照合する。

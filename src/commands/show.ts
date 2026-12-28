@@ -1,7 +1,8 @@
 import type { ServiceContainer } from '../cli.js';
-import type { DayComment, RoutineRule, TaskInstance } from '../types/index.js';
+import type { DayComment, RoutineRule, RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import { RoutineService } from '../services/RoutineService.js';
 import { taskWithRows } from '../services/TaskLoaderService.js';
+import { isTimedNote } from '../services/runningNote.js';
 import { readTaskRelations } from '../services/taskHierarchy.js';
 import type { TaskRef } from '../services/taskParent.js';
 import { resolveTaskSelector } from '../services/taskSelector.js';
@@ -30,17 +31,22 @@ export async function showCommand(
   now: Date = new Date(),
 ): Promise<void> {
   try {
-    const dateKey = options.date ? resolveDate(options.date) : formatDate(now);
-    const { taskId: resolvedTaskId } = await resolveTaskSelector(services, taskId, {
-      dateKey,
+    const requestedDate = options.date ? resolveDate(options.date) : formatDate(now);
+    const { taskId: resolvedTaskId, runningDate, timers } = await resolveTaskSelector(services, taskId, {
+      dateKey: requestedDate,
       explicitDate: options.date !== undefined,
       scope: 'task',
       now,
     });
+    // `running`: the day asked for when a timer is dated that day, else the date of the timer found above.
+    // This reads the timers again, of any task: one started in between counts too, and keeps the day asked for.
+    const runsThatDay = runningDate === undefined || (await services.runningTaskService.listForDate(requestedDate)).length > 0;
+    const dateKey = runsThatDay ? requestedDate : runningDate;
     const day = await services.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
     const found = taskWithRows(day, resolvedTaskId);
     if (!found) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
     const { task, rows: instances } = found;
+    warnOfUnlisted(services.vault, task, day.tasks, timers?.filter(({ date }) => date === dateKey) ?? [], instances);
     const raw = await services.vault.readFile(task.filePath);
     const note = services.frontmatterService.noteFromText(raw);
     const ai = readAiTaskView(note.frontmatter, raw);
@@ -93,6 +99,13 @@ export async function showCommand(
   } catch (err) {
     failCommand(err, { json: options.json });
   }
+}
+
+/** One warning on stderr when a timer `running` named has no row among those of `task` shown. A row with the timer's ID is not its row while another of the `notes` with the taskId is the timed one. */
+function warnOfUnlisted(vault: ServiceContainer['vault'], task: TaskData, notes: readonly TaskData[], timers: readonly RunningTaskRecord[], rows: readonly TaskInstance[]): void {
+  const isOfOther = (record: RunningTaskRecord): boolean => notes.some(note => note !== task && note.taskId === task.taskId && isTimedNote(vault, record, note.filePath) === true);
+  const unlisted = timers.find(record => isOfOther(record) || !rows.some(row => row.timers?.some(({ instanceId, startTime }) => instanceId === record.instanceId && startTime === record.startTime)));
+  if (unlisted) console.error(`Warning: The running row of ${task.taskId} on ${unlisted.date}, whose timer points at ${unlisted.taskPath}, is not among the rows shown here.`);
 }
 
 /** The note's last AI run; what could not be read is a warning on stderr, not a failed show. */

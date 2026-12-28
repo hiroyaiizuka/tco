@@ -46,7 +46,7 @@ export async function commentCommand(
       });
       const boardDate = options.date ? dateKey : (resolved.runningDate ?? dateKey);
       const instanceId = options.instance ?? resolved.runningInstanceId;
-      result = await services.commentService.commentOnRunning(resolved.taskId, boardDate, words.join(' '), now, instanceId);
+      result = await services.commentService.commentOnRunning(resolved.taskId, boardDate, words.join(' '), now, services.vault, instanceId);
     }
 
     if (options.json) {

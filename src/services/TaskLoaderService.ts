@@ -15,7 +15,7 @@ import { formatDate, frontmatterDate, timeToSeconds } from '../utils/date.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { readExternalMarker, type MarkerReading } from './externalMarker.js';
 import { frontmatterIsUtf8 } from '../utils/utf8.js';
-import { isMissing } from '../utils/unreadable.js';
+import { isMissing, UNPARSED } from '../utils/unreadable.js';
 import { createdDay, readFileCreated } from './taskCreatedDay.js';
 import type { UndecidedRun } from './runsOfTasks.js';
 import { isPluginTaskFile } from '../utils/taskFile.js';
@@ -95,15 +95,17 @@ export class TaskLoaderService {
    * With `strictLog`, an execution log that is there but cannot be read throws (ExecutionLogService.loadMonth), for a
    * command that writes by what the log says was done, a task chosen by its title, or a list or a task that tells what is done
    * (`list`, `today`, `show`); else the day is shown as if nothing had been.
+   * With `unparsed`, a note that does not parse is a task too, with nothing in its frontmatter (UNPARSED): for a command
+   * that must find the row of a timer, which goes on when a person breaks its note.
    */
-  async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false }: { versions?: boolean; strictLog?: boolean } = {}): Promise<{
+  async loadDay(dateKey: string, now: Date = new Date(), { versions = false, strictLog = false, unparsed = false }: { versions?: boolean; strictLog?: boolean; unparsed?: boolean } = {}): Promise<{
     instances: TaskInstance[]; tasks: TaskData[]; executions: TaskLogEntry[]; dayState: DayState; undecided: UndecidedRun[];
     othersRanAt: Set<string>;
   }> {
     // A stop writes the log and then drops the timer: one made after the log is read and before the timers are is seen in
     // neither, so nothing is read between the two. Of a log and a state tco cannot read, the log is the error told.
     const [stateRead] = await Promise.allSettled([this.dayStateService.loadDay(dateKey)]);
-    const tasks = await this.loadTaskNotes(versions);
+    const tasks = await this.loadTaskNotes(versions, unparsed);
     const executions = await this.executionLogService.loadExecutionsForDate(dateKey, { strict: strictLog });
     if (stateRead.status === 'rejected') throw stateRead.reason;
     const dayState = stateRead.value;
@@ -130,9 +132,9 @@ export class TaskLoaderService {
     return { instances, tasks, executions, dayState, undecided, othersRanAt };
   }
 
-  /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out. */
-  async loadTaskNotes(versions = false): Promise<TaskData[]> {
-    return (await this.readTaskNotes({ versions })).flatMap(note => (note.kind === 'task' ? [note.task] : []));
+  /** Every task note in the task folder, due on any day; a note that cannot be read or parsed is left out (`unparsed` as in loadDay). */
+  async loadTaskNotes(versions = false, unparsed = false): Promise<TaskData[]> {
+    return (await this.readTaskNotes({ versions })).flatMap(note => (note.kind === 'task' ? [note.task] : unparsed && note.kind === 'unparsed' ? [this.buildTaskData(note.filePath, UNPARSED)] : []));
   }
 
   /**
@@ -228,10 +230,10 @@ export class TaskLoaderService {
     return createdDay(taskData) === dateKey;
   }
 
-  /** The day's state took the note's own row off the day: a hidden routine, or a deletion of that row. */
+  /** The day's state took the note's own row off the day: a hidden routine (not a duplicate of it), or a deletion of that row. */
   isTakenOffOn(taskData: TaskData, dateKey: string, dayState: DayState): boolean {
-    if (taskData.isRoutine === true && this.isHiddenInDayState(taskData.filePath, dayState)) return true;
     const instanceId = generateInstanceId(taskData.taskId || taskData.filePath, dateKey);
+    if (taskData.isRoutine === true && DayStateService.isInstanceHidden(dayState, taskData.filePath, instanceId, dateKey)) return true;
     return DayStateService.isInstanceDeleted(dayState, taskData.filePath, instanceId, taskData.taskId, dateKey);
   }
 
@@ -288,13 +290,6 @@ export class TaskLoaderService {
       return data['開始時刻'];
     }
     return undefined;
-  }
-
-  private isHiddenInDayState(filePath: string, dayState: DayState): boolean {
-    return dayState.hiddenRoutines.some(h => {
-      if (h.path !== filePath) return false;
-      return DayStateService.isHidden(h);
-    });
   }
 
   /** The time slot the task is planned in that day, not where its timer runs. */

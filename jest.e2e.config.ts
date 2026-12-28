@@ -7,6 +7,7 @@ const config: Config = {
   testEnvironment: 'node',
   roots: ['<rootDir>/e2e'],
   testMatch: ['**/*.test.ts'],
+  setupFiles: ['<rootDir>/e2e/setup-midnight.ts'],
   moduleFileExtensions: ['ts', 'js', 'json'],
   transform: {
     '^.+\\.ts$': ['ts-jest', {

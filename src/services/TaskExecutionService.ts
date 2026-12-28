@@ -16,6 +16,7 @@ import {
   type ProjectNoteSyncService,
   type ProjectNoteSyncWarning,
 } from './ProjectNoteSyncService.js';
+import { StopReceiptConflict } from './stopCommentReceipt.js';
 import { isNoteChanged } from './VaultService.js';
 import { generateInstanceId } from '../utils/id.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
@@ -24,6 +25,7 @@ import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/d
 import { AI_TASK_STOP_WARNING, AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
+import { isUnparsed, UNPARSED } from '../utils/unreadable.js';
 
 /** `title` is the name TaskChute shows: the note's frontmatter title, else its file name. */
 export interface StartResult {
@@ -111,7 +113,7 @@ export class TaskExecutionService {
     // Any date: a timer started before midnight is still running, and a second one would double-count.
     // A duplicate's timer is its own row's and does not count.
     const allRecords = await this.runningTaskService.listAll();
-    const byTaskId = await this.ownTimerFrom(allRecords.filter(record => record.taskId === taskId), taskId, allRecords);
+    const byTaskId = await this.ownTimerFrom(allRecords.filter(record => record.taskId === taskId), taskId);
     if (byTaskId) return await this.alreadyRunning(taskId, byTaskId);
 
     const target = await this.findStartableInstance(taskId, boardDate, now);
@@ -119,7 +121,6 @@ export class TaskExecutionService {
     const byPath = await this.ownTimerFrom(
       allRecords.filter(record => !record.taskId && record.taskPath === target.task.filePath),
       taskId,
-      allRecords,
     );
     if (byPath) return await this.alreadyRunning(taskId, byPath, target.task);
 
@@ -199,7 +200,7 @@ export class TaskExecutionService {
     const findRunning = this.timerOfRow(taskId, instanceId, todayKey, task);
     const running = await this.runningTaskService.add(record, findRunning);
     if (running) return await this.alreadyRunning(taskId, running, running.taskId ? undefined : task);
-    if (move) await this.pastDayStart.move(move, record, target.date, now, findRunning);
+    if (move) await this.pastDayStart.move(move, this.executionLogService, record, target.date, now, findRunning);
     await this.dayStateService.touchMonth(todayKey.slice(0, 7), now);
 
     return {
@@ -265,6 +266,15 @@ export class TaskExecutionService {
       instanceId: loggedId,
       startTime: record.startTime,
     };
+    const logged = 'The run is in the execution log already, with any comment.';
+    const saved = 'The run is saved in the execution log with any comment and levels';
+    const timerLeft = `${saved}, but tco did not stop its timer.`;
+    // An id the plugin made holds the note's path: outside the command, spaces in it do no harm.
+    const stopAgain = `${timerLeft} Once that is put right, run "tco stop ${taskId} --date ${record.date}${record.instanceId ? ' --instance <instanceId>' : ''}"` +
+      ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.' +
+      (record.instanceId ? ` instanceId: ${record.instanceId}` : '');
+    const aiGoesOn = aiTask ? ` ${AI_TASK_STOP_WARNING}` : '';
+    const notThere = 'The project note does not have the comment, for it kept changing while tco was copying it there.';
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
     if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
@@ -280,7 +290,11 @@ export class TaskExecutionService {
         previousText: undefined,
         nextText: review.executionComment,
         saved: 'The run is saved in the execution log with its comment and any levels, and its timer is stopped: do not run the command again. ' +
-          `Only the project note does not have the comment: add it there by hand.${aiTask ? ` ${AI_TASK_STOP_WARNING}` : ''}`,
+          `Only the project note does not have the comment: add it there by hand.${aiGoesOn}`,
+        savedOtherwise: err => err instanceof StopReceiptConflict
+          ? `${timerLeft} Do not run the same command again, for it would most likely stop here too. ` +
+          '"tco skills get tco" says how to end the run from there.'
+          : stopAgain,
       }).catch((err: unknown) => {
         if (!isNoteChanged(err)) throw err;
         notCopied = err;
@@ -290,21 +304,25 @@ export class TaskExecutionService {
     }
 
     try {
-      await this.runningTaskService.removeRecords([record], ' The run is in the execution log already, with any comment.');
+      await this.runningTaskService.removeRecords([record], ` ${logged}`).catch((err: unknown) => {
+        if (classifyError(err).message.includes(logged)) throw err;
+        this.projectNoteSyncService.failAfterSaving(err, `${notCopied ? `${notThere} ` : ''}${stopAgain}`);
+      });
       const notification = await this.dayStateService.touchMonth(record.date.slice(0, 7), now)
+        .catch((err: unknown) => this.projectNoteSyncService.failAfterSaving(err, `${saved}, and its timer is stopped: do not run the command again.${aiGoesOn}`))
         .then(() => null, (error: unknown) => ({ error }));
       try {
         await this.projectNoteSyncService.clearStopReceipt(timer);
       } catch (cleanup) {
-        if (!notification) throw cleanup;
+        if (!notification) this.projectNoteSyncService.failAfterSaving(cleanup, `${saved}.${aiGoesOn}`);
         const { code, message, details } = classifyError(notification.error);
         throw new TcoError(code, `${message} ${classifyError(cleanup).message}`, { details });
       }
       if (notification) throw notification.error;
     } catch (err) {
-      if (!notCopied) throw err;
       const { code, message, details } = classifyError(err);
-      throw new TcoError(code, `${message} The project note does not have the comment, for it kept changing while tco was copying it there.`, { details });
+      if (!notCopied || message.includes(notThere)) throw err;
+      throw new TcoError(code, `${message} ${notThere}`, { details });
     }
     if (notCopied) throw notCopied;
 
@@ -330,7 +348,8 @@ export class TaskExecutionService {
    * record's file name), whether it is an AI task, and its frontmatter for
    * project-note sync. A note renamed or removed since the timer started keeps
    * the record's name; it is looked up by taskId for the AI warning and
-   * project-note sync.
+   * project-note sync. One that does not parse is still the timer's note: only
+   * the AI warning goes by another with the taskId, and no comment is copied.
    */
   private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{
     title: string;
@@ -341,8 +360,8 @@ export class TaskExecutionService {
   }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
-      .catch(() => null);
-    if (frontmatter) {
+      .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
+    if (frontmatter && frontmatter !== UNPARSED) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -360,6 +379,7 @@ export class TaskExecutionService {
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
       frontmatter: moved?.frontmatter ?? null,
+      ...(frontmatter && { taskPath: record.taskPath, frontmatter }),
     };
   }
 
@@ -398,37 +418,35 @@ export class TaskExecutionService {
   /**
    * The task's own timer among records already known to match it (by taskId or note path). A record without an
    * instanceId or with `<taskId>::<date>` is unmistakably the task's own; any other needs its day's state file to rule
-   * out a duplicate, and throws io_error when that file cannot be read. `among` as in withoutDuplicates.
+   * out a duplicate, and throws io_error when that file cannot be read.
    */
-  private async ownTimerFrom(candidates: RunningTaskRecord[], taskId: string, among: RunningTaskRecord[]): Promise<RunningTaskRecord | undefined> {
+  private async ownTimerFrom(candidates: RunningTaskRecord[], taskId: string): Promise<RunningTaskRecord | undefined> {
     if (candidates.length === 0) return undefined;
     const knownOwn = candidates.find(record => isOwnNonDuplicateRecord(record, taskId));
     if (knownOwn) return knownOwn;
-    const own = await this.withoutDuplicates(candidates, { strict: true, among });
+    const own = await this.withoutDuplicates(candidates, { strict: true });
     return own[0];
   }
 
   /**
    * The timers of the tasks' own rows: a record whose instanceId is a duplicate's is left out. The duplicates are those
-   * of every day a record of `among` is on, for `tco move` registers a running one on the day moved to while its timer
-   * keeps its date. A month whose state file cannot be read names no duplicates, and its timers count as the tasks' own,
-   * unless `strict`: then it throws when one of `records` is on that day.
+   * of the day each record is on and, for a record neither they nor its own instanceId tell apart, those of every month.
+   * A month whose state file cannot be read names no duplicates, and its timers count as the tasks' own, unless
+   * `strict`: then it throws when one of `records` is on that day.
    */
-  private async withoutDuplicates(
-    records: RunningTaskRecord[],
-    { strict = false, among = records }: { strict?: boolean; among?: RunningTaskRecord[] } = {},
-  ): Promise<RunningTaskRecord[]> {
-    const datesOf = (timers: RunningTaskRecord[]): Set<string> =>
-      new Set(timers.filter(record => record.instanceId).map(record => record.date));
-    const ownDates = datesOf(records);
-    const perDate = await Promise.all([...datesOf(among)].map(date => this.dayStateService.loadDay(date)
+  private async withoutDuplicates(records: RunningTaskRecord[], { strict = false } = {}): Promise<RunningTaskRecord[]> {
+    const dates = new Set(records.filter(record => record.instanceId).map(record => record.date));
+    const perDate = await Promise.all([...dates].map(date => this.dayStateService.loadDay(date)
       .then(day => day.duplicatedInstances.map(entry => entry.instanceId))
       .catch((err: unknown): string[] => {
-        if (strict && ownDates.has(date)) throw err;
+        if (strict) throw err;
         return [];
       })));
-    const duplicates = new Set(perDate.flat());
-    return records.filter(record => !record.instanceId || !duplicates.has(record.instanceId));
+    const onTheirDays = new Set(perDate.flat());
+    const left = records.filter(record => !record.instanceId || !onTheirDays.has(record.instanceId));
+    if (left.every(record => isOwnNonDuplicateRecord(record, record.taskId ?? ''))) return left;
+    const anywhere = await this.dayStateService.duplicateIdsOfAllMonths();
+    return left.filter(record => !record.instanceId || !anywhere.has(record.instanceId));
   }
 
   /** A task moved from a past day, `boardDate`, must not already have run or be running on today's board. */
@@ -450,7 +468,7 @@ export class TaskExecutionService {
 
   /** The task's own idle row on that day (not a duplicate), or an error saying why there is none. */
   private async findStartableInstance(taskId: string, boardDate: string, now: Date): Promise<TaskInstance> {
-    const { instances, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
+    const { instances, executions, undecided } = await this.taskLoaderService.loadDay(boardDate, now, { strictLog: true });
     const rows = instances.filter(inst => inst.task.taskId === taskId);
     const isRunning = rows.some(inst => inst.state === 'running' && inst.isDuplicate !== true);
     const waiting = waitingDuplicate(rows);
@@ -458,8 +476,10 @@ export class TaskExecutionService {
     if (rows.length > 0 && !isRunning) refuseUndecidedRun(undecided, taskId, boardDate, maybeDoneAlready(taskId, boardDate, formatDate(now), { waiting }));
     const baseId = generateInstanceId(taskId, boardDate);
     const idle = rows.find(inst => inst.state === 'idle' && inst.instanceId === baseId);
-    if (idle) return idle;
-    if (rows.some(inst => inst.state === 'done')) {
+    // A note renamed since its run has an idle row beside the done one; a timer under the run's instanceId would replace the run in the log.
+    const timerId = generateInstanceId(taskId, formatDate(now));
+    if (idle && !executions.some(entry => entry.instanceId === timerId)) return idle;
+    if (idle || rows.some(inst => inst.state === 'done')) {
       throw new TcoError('conflict', `Task ${taskId} is already done on ${boardDate}. ${runOnceMore(taskId, boardDate, formatDate(now), { waiting })}`);
     }
     if (isRunning) {
@@ -520,10 +540,9 @@ export class TaskExecutionService {
     if (duplicates.length > 0) {
       throw new TcoError('ambiguous', `Only a duplicate of ${taskId} is running on ${boardDate}; pass --instance ${duplicates.map(record => record.instanceId).join(' or ')}.`);
     }
-    const everyDate = await this.runningTaskService.listAll();
-    const otherDateCandidates = everyDate
+    const otherDateCandidates = (await this.runningTaskService.listAll())
       .filter(record => record.date !== boardDate && (record.taskId === taskId || (!record.taskId && !!task && record.taskPath === task.filePath)));
-    const elsewhere = [...new Set((await this.withoutDuplicates(otherDateCandidates, { among: everyDate })).map(record => record.date))];
+    const elsewhere = [...new Set((await this.withoutDuplicates(otherDateCandidates)).map(record => record.date))];
     throw new TcoError('conflict', elsewhere.length > 0
       ? `Task ${taskId} is not running on ${boardDate}; it is running on ${elsewhere.join(', ')}. Pass --date ${elsewhere[0]}.`
       : `Task ${taskId} is not running on ${boardDate}.`);

@@ -1,5 +1,6 @@
 import type { ServiceContainer } from '../cli.js';
 import { normalizeReminderTime } from '../services/FrontmatterService.js';
+import type { TargetDateWarning } from '../services/taskCreatedDay.js';
 import { parseTaskSelector, resolveTaskSelector } from '../services/taskSelector.js';
 import { formatOutput } from '../utils/output.js';
 import { failCommand, TcoError } from '../utils/tcoError.js';
@@ -9,6 +10,9 @@ interface RemindOptions {
   time?: string;
   clear: boolean;
 }
+
+const warningsOf = (dayWritten?: TargetDateWarning): { warnings?: TargetDateWarning[] } => (dayWritten ? { warnings: [dayWritten] } : {});
+const withWarning = (line: string, dayWritten?: TargetDateWarning): string => (dayWritten ? `${line}\nWarning: ${dayWritten.message}` : line);
 
 export async function remindCommand(
   services: ServiceContainer,
@@ -30,14 +34,14 @@ export async function remindCommand(
     }
 
     if (options.clear) {
-      await services.frontmatterService.updateFrontmatter(task.filePath, {
+      const dayWritten = await services.frontmatterService.updateFrontmatter(task.filePath, {
         reminder_time: undefined,
       }, task.read);
 
       if (options.json) {
-        console.log(formatOutput({ success: true, taskId: resolvedTaskId, action: 'clear_reminder', filePath: task.filePath }, true));
+        console.log(formatOutput({ success: true, taskId: resolvedTaskId, action: 'clear_reminder', filePath: task.filePath, ...warningsOf(dayWritten) }, true));
       } else {
-        console.log(`Cleared reminder for task ${resolvedTaskId}`);
+        console.log(withWarning(`Cleared reminder for task ${resolvedTaskId}`, dayWritten));
       }
       return;
     }
@@ -48,7 +52,7 @@ export async function remindCommand(
       throw new TcoError('invalid_argument', `Invalid time format: "${options.time}". Use HH:mm.`);
     }
 
-    await services.frontmatterService.updateFrontmatter(task.filePath, {
+    const dayWritten = await services.frontmatterService.updateFrontmatter(task.filePath, {
       reminder_time: normalized,
     }, task.read);
 
@@ -59,9 +63,10 @@ export async function remindCommand(
         action: 'set_reminder',
         reminderTime: normalized,
         filePath: task.filePath,
+        ...warningsOf(dayWritten),
       }, true));
     } else {
-      console.log(`Set reminder for task ${resolvedTaskId} at ${normalized}`);
+      console.log(withWarning(`Set reminder for task ${resolvedTaskId} at ${normalized}`, dayWritten));
     }
   } catch (err) {
     failCommand(err, { json: options.json });

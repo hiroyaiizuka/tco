@@ -29,6 +29,7 @@
     "dev": "node esbuild.config.mjs --watch",
     "test": "jest",
     "test:e2e": "npm run build && jest -c jest.e2e.config.ts",
+    "test:combos": "npm run build && jest -c jest.e2e.config.ts --testMatch '**/e2e/combos/*.spec.ts' --maxConcurrency=16",
     "test:plugin-e2e": "playwright test -c e2e-plugin",
     "lint": "eslint .",
     "format": "eslint . --fix",

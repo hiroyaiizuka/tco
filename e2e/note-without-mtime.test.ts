@@ -82,6 +82,8 @@ describe('a note whose text tco can read, but not its modification time (CLI E2E
     ['delete --permanent', ['delete', '<task>', '--permanent', '--date', TODAY]],
   ];
   const refuses = (stats: string, task: string, args: string[], failure: object): void => {
+    // A running task is not deleted, whatever its note says (LEV-736).
+    if (args[0] === 'delete') expect(run('ok', ['stop', ID]).status).toBe(0);
     const before = files();
 
     expect(run(stats, args.map(arg => (arg === '<task>' ? task : arg)))).toMatchObject({ status: 1, body: failure });
@@ -90,9 +92,10 @@ describe('a note whose text tco can read, but not its modification time (CLI E2E
   };
 
   describe.each([ID, 'running', 'title:下書き'])('a command that writes the note of %s', task => {
-    it.each(WRITES)('%s writes nothing when no stat of the note works', (_name, args) => refuses('EIO', task, args, FAILED));
+    const writes = WRITES.filter(([, args]) => task !== 'running' || args[0] !== 'delete');
+    it.each(writes)('%s writes nothing when no stat of the note works', (_name, args) => refuses('EIO', task, args, FAILED));
 
-    it.each(WRITES)('%s writes nothing when the note has no modification time, neither as read nor at the check', (_name, args) =>
+    it.each(writes)('%s writes nothing when the note has no modification time, neither as read nor at the check', (_name, args) =>
       refuses('NaN', task, args, CHANGED));
   });
 

@@ -1,7 +1,7 @@
 import type { RunningTaskRecord, TaskData, TaskInstance } from '../types/index.js';
 import type { VaultService } from './VaultService.js';
 import { isRunPlace, rowsOfNote, type TaskLoaderService } from './TaskLoaderService.js';
-import type { DayStateService } from './DayStateService.js';
+import { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { LastAiRun, LastAiRunService } from './LastAiRunService.js';
@@ -325,6 +325,8 @@ export class TodayService {
         : rows.some(r => r.state === 'done')
           ? 'done'
           : 'idle';
+      // As tco ai schedule refuses it.
+      if (state === 'idle' && dayState.deletedInstances.some(entry => DayStateService.hidesPluginRow(entry, task.filePath, todayKey))) continue;
       if (state === 'idle' && isRunPlace(day, task.filePath)) {
         onAiRunWarning?.(`Warning: another task ran today at the path ${displayTitle(task)} has now (${task.filePath}), and the plugin starts nothing there again today. Start it in Obsidian.`);
       }

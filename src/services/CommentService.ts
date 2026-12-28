@@ -1,4 +1,4 @@
-import type { DayComment, ExecutionReview, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { DayComment, ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
@@ -9,6 +9,7 @@ import {
   type ProjectNoteSyncService,
   type ProjectNoteSyncWarning,
 } from './ProjectNoteSyncService.js';
+import { noteOfTimers, type TimerNoteServices } from './runningNote.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { TaskExecutionService } from './TaskExecutionService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
@@ -22,6 +23,7 @@ import { isAiTask } from '../utils/aiTask.js';
 import { isValidTaskId } from '../utils/security.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
+import { isMissing, isUnparsed, UNPARSED } from '../utils/unreadable.js';
 
 export interface CommentResult {
   taskId?: string;
@@ -63,15 +65,15 @@ export class CommentService {
   ) {}
 
   /** Comment on the timer `taskId` runs on `boardDate` (the plugin's leave-running-comment). */
-  async commentOnRunning(taskId: string, boardDate: string, input: string, now: Date, instanceId?: string): Promise<CommentResult> {
+  async commentOnRunning(taskId: string, boardDate: string, input: string, now: Date, vault: TimerNoteServices['vault'], instanceId?: string): Promise<CommentResult> {
     const body = requireText(input);
     const record = await this.taskExecutionService.findRunningRecord(taskId, boardDate, instanceId);
     if (!record.instanceId) {
       throw new TcoError('conflict', `The running record of ${taskId} has no instanceId (started in an older plugin); comment on it in Obsidian.`);
     }
     // canCommentWhileRunning: only a row the board shows as running, and not an AI
-    // task's (its run keeps its own log). A hidden or deleted timer has no row.
-    const rows = await this.taskLoaderService.loadTasksForDate(record.date, now);
+    // task's (its run keeps its own log). A hidden or deleted timer has no row; one whose note does not parse has.
+    const { instances: rows } = await this.taskLoaderService.loadDay(record.date, now, { unparsed: true });
     const row = rows.find(inst => inst.state === 'running' && inst.instanceId === record.instanceId);
     if (!row) {
       throw new TcoError('conflict', `Task ${taskId} is not shown as running on ${record.date} (its timer is hidden or deleted there).`);
@@ -79,6 +81,7 @@ export class CommentService {
     if (isAiTask(row.task.frontmatter)) {
       throw new TcoError('ai_task', `Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
     }
+    const unparsed = await this.refuseOtherNote(vault, taskId, record, row.task);
     const comment = createDayComment(body, now, record.instanceId);
     await this.appendComment(record.date, comment);
 
@@ -87,6 +90,7 @@ export class CommentService {
     const synced = await this.projectNoteSyncService.syncRunningComment({
       taskPath: row.task.filePath,
       frontmatter: row.task.frontmatter,
+      ...(unparsed && { taskPath: record.taskPath, frontmatter: UNPARSED }),
       dateKey: logDate,
       taskTitle: resolveTaskDisplayTitle(row.task, record.taskTitle),
       at: comment.at,
@@ -95,6 +99,19 @@ export class CommentService {
         `The note does not have it. Copy it there by hand; "tco list ${record.date} --json" shows it.`,
     });
     return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: synced.warnings };
+  }
+
+  /** Refuse a comment that would be copied to the project of another note than the timed one, as noteOfTimers tells them apart. Without a project there is no copy; a timed note that is gone, or not to be read, may have been any of the notes. True when the timed note does not parse: beside no note with a project it is no reason to refuse, but there is no copy. */
+  private async refuseOtherNote(vault: TimerNoteServices['vault'], taskId: string, { taskPath }: RunningTaskRecord, row: TaskData): Promise<boolean> {
+    const { data, error }: { data?: Record<string, unknown>; error?: unknown } = await this.frontmatterService.parseFrontmatter(taskPath).catch((failed: unknown) => ({ error: failed }));
+    const isAnothers = data !== undefined && !canBeOf({ taskId }, { taskId: text(data.taskId) });
+    const unparsed = isUnparsed(error);
+    if (taskPath === row.filePath && !isAnothers && !unparsed) return false;
+    const notes = text(data?.taskId) === taskId ? [] : await this.taskMutationService.findTasksByTaskId(taskId);
+    const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
+    if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed;
+    await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);
+    return false;
   }
 
   /** The day's comment ("today's comments"), kept on `dateKey`. */
@@ -133,7 +150,8 @@ export class CommentService {
     const recordedAt = recordedAfter(typeof target.recordedAt === 'string' ? target.recordedAt : undefined, now);
     const deviceId = await this.configService.getOrCreateDeviceId();
     await this.executionLogService.appendUpsert(deviceId, dateKey, payload, recordedAt);
-    await this.dayStateService.touchMonth(dateKey.slice(0, 7), now);
+    await this.dayStateService.touchMonth(dateKey.slice(0, 7), now).catch((err: unknown) => this.projectNoteSyncService.failAfterSaving(err,
+      `The review is saved in the execution log: do not run the command again. With --comment, the task's project note, if any, is as it was: change it by hand; "tco log ${dateKey} --json" shows the review.`));
 
     let warnings: ProjectNoteSyncWarning[] = [];
     if (review.executionComment !== undefined) {
@@ -171,6 +189,7 @@ export class CommentService {
   /**
    * Resolves the task note's frontmatter for project-note sync: reads `entry.taskPath`
    * first, then falls back to `findTaskByTaskId` when the note was moved or deleted, or another task's is there now.
+   * A note that does not parse is there (UNPARSED): the comment is not another's note to have.
    */
   private async taskNoteFor(
     entry: TaskLogEntry,
@@ -180,7 +199,7 @@ export class CommentService {
     if (taskPath) {
       const parsed = await this.frontmatterService.parseFrontmatter(taskPath)
         .then(note => note.data)
-        .catch(() => null);
+        .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
       if (parsed && canBeOf(entry, { taskId: text(parsed.taskId) })) {
         return { filePath: taskPath, name: taskNoteName(taskPath), frontmatter: parsed };
       }

@@ -13,6 +13,9 @@ function createMockServices(): ServiceContainer {
     frontmatterService: {
       createFile: jest.fn(),
     },
+    dayStateService: {
+      isPlaceHidden: () => Promise.resolve(false),
+    },
   } as unknown as ServiceContainer;
 }
 

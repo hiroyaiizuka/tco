@@ -45,9 +45,11 @@ tco list {yesterday} --slot 16:00-0:00
   json tasks.0.state running
 tco show running
   json taskId {late}
-  json shownOnDate false
-tco show running --date {yesterday}
+  json date {yesterday}
   json instances.0.state running
+tco show {late}
+  json date {today}
+  json shownOnDate false
 tco edit {late} --title 資料
   file TaskChute/Task/見直し.md title: 資料
 tco show title:資料 --date {tomorrow}
@@ -57,4 +59,4 @@ tco show title:資料 --date {tomorrow}
 
 ## Gotchas
 
-実行中のタスクは `today --json` の `runningTasks` で見る。`list` に出る running はその日の計測だけで、前日に始めたままの計測は今日の `list` に出ない。`show running` もタスクは見つけるが、状態は今日の分なので、前日からの計測は `--date` にその日を付ける。`title:` は全部の日のノートから探すので、同じ表示名が2つあると `--date` を付けても ambiguous で断る。`yesterdayUnfinished` は前日1日分だけで、ルーチンと計測中のタスクは入らない。
+実行中のタスクは `today --json` の `runningTasks` で見る。`list` に出る running はその日の計測だけで、前日に始めたままの計測は今日の `list` に出ない。`show running` は、今日の日付のタイマーが無ければタイマーの日付の状態を出すので、前日からの計測も `--date` 無しで見られる。`show <taskId>` は、計測中でも今日の状態を出す。`title:` は全部の日のノートから探すので、同じ表示名が2つあると `--date` を付けても ambiguous で断る。`yesterdayUnfinished` は前日1日分だけで、ルーチンと計測中のタスクは入らない。

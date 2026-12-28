@@ -8,7 +8,7 @@ import { runLedgerFile } from '../utils/security.js';
 /**
  * The run ledger the TaskChute plugin keeps of its AI runs, one JSON file per vault outside it (LEV-563, plugin PR 403, not released yet):
  * which runs are at work, and how the latest ones ended. The plugin writes it; tco only reads it. The form here is the
- * plugin's `runLedgerFormat.ts` of PR 403 (`f5be493c`).
+ * plugin's `runLedgerFormat.ts` of PR 403 (`30e4959d`).
  */
 
 /** The one version of the ledger's form this tco reads. */

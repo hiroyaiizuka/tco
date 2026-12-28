@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { runCli } from '../../src/cli';
 import { addCommand } from '../../src/commands/add';
 import { editCommand } from '../../src/commands/edit';
+import { VaultService } from '../../src/services/VaultService';
 import { ExecutionSandbox } from './execution-sandbox';
 
 const DAY = '2026-02-26';
@@ -223,6 +224,21 @@ describe('tco add / edit --goal, --no-goal (LEV-468)', () => {
 
     expect(edited.body).toMatchObject({ success: true, changed: [], goal: { path: BETA, name: 'Beta' } });
     expect(await box.readText(path)).toBe(before);
+  });
+
+  it('warns of the project\'s goal and then of a target_date written to keep the task on its day (LEV-534)', async () => {
+    const { taskId, path } = await add('Undated', '--project', 'Project - Launch');
+    await box.write(path, (await box.readText(path)).replace(/^target_date: .*\n/mu, ''));
+    jest.spyOn(VaultService.prototype, 'birthtimeMs').mockResolvedValue(new Date(2026, 1, 20, 12).getTime());
+    const real = process.platform;
+    Object.defineProperty(process, 'platform', { value: 'linux' });
+
+    const edited = await tco('edit', taskId, '--goal', 'Alpha').finally(() => Object.defineProperty(process, 'platform', { value: real }));
+
+    expect(edited.body).toMatchObject({
+      changed: ['goal', 'target_date'],
+      warnings: [{ code: 'project-goal-not-inherited' }, { code: 'target-date-written', path, targetDate: '2026-02-20' }],
+    });
   });
 
   it('warns when the task\'s project gives it a different goal, and still writes', async () => {
