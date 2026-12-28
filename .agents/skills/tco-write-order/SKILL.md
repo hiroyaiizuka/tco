@@ -60,6 +60,7 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 - unfixed の反例は転記成功 → タイマー競合 → 他の計測開始 → 再試行（#84 で直した不具合）。印を残さないため、inbox の2行が同じ instanceId に集約されても、ノートに同じ文が2件残る。ExecutionLogService.loadExecutionsForDate で読み直す。fault は転記を飛ばす。
 - 範囲外：AI 停止、別端末での集約、確定失敗の後の手編集（競合で止まる）、強制終了、別の計測の同文、印の消失。印の区別は `tests/integration/stop-project-retry.test.ts` が持つ。印を pending で用意した後、ノートを置き換える前にノートが変わり、印を片付けて転記をやり直す経路も、モデルと再生に無い。
 - 計測中のタスクのノートの frontmatter が壊れている時に転記せず成功する経路（`tests/integration/broken-note.test.ts`）と、`running-task.json` が空、書きかけ、または一度見た後に消えた時に1回読み直す経路（`tests/integration/unsettled-timers.test.ts`）も範囲外。
+- プロジェクトのノートだけが変わり続ける場合も範囲外。`stop --comment` はコメントをログに残し、転記せずに計測を削除してから exit 1 で終わる。再試行しない（`tests/integration/stop-note-changed.test.ts`）。
 
 ### 06 月またぎの移動
 
