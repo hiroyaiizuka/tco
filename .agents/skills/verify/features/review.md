@@ -61,4 +61,4 @@ tco list 2026-03-10
 
 プロジェクトのノートが変わり続けた時や、権限がなくて書き写せなかった時は exit 1 で、感想は保存済みと文に出る。同じ感想で打ち直すと exit 0 だが、ノートは直らず、`warnings` に `comment-not-in-project-note` が出る（`e2e/project-note-log-denied.test.ts` で見る）。
 
-タスクのノートの frontmatter が YAML として壊れている時は、感想を保存してもプロジェクトのノートには書き写さず、exit 0 で `warnings` に `invalid-frontmatter` を出す（[実行中のコメント](comment.md)）。前に書き写した感想がプロジェクトのノートに残っていることがあるので、警告の `message` に従って手で直す。
+タスクのノートが計測開始時と同じ場所にあり、frontmatter が YAML として壊れている時は、感想を保存してもプロジェクトのノートには書き写さず、exit 0 で `warnings` に `invalid-frontmatter` を出す（[実行中のコメント](comment.md)）。前に書き写した感想がプロジェクトのノートに残っていることがあるので、警告の `message` に従って手で直す。

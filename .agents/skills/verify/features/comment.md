@@ -56,6 +56,6 @@ Actions の `scripts/verify/check.sh save` は、`YYYY-MM-state.json` の当日�
 
 プロジェクトのノートが変わり続けたり、書き込む権限がなかったりして `comment` が書き写せなかった時は exit 1 で、コメントは保存済みと文に出る。打ち直すと2件になるので、打ち直さない。
 
-タスクのノートが計測開始時と同じ場所にあれば、frontmatter が YAML として壊れていても、`comment`・`stop --comment`・`review --comment` は記録を残し、どのプロジェクトのノートにも書き写さない。exit 0 で `warnings` に `invalid-frontmatter` が出る。この時も打ち直さない。ただし、同じ `taskId` の別のノートにプロジェクトがあれば、`comment` だけは何も書かずに `io_error` で exit 1 になる（`tests/integration/broken-note.test.ts`）。壊れたノートの名前も変えた検証では、`comment` は `conflict` で exit 1、`stop --comment` と `review --comment` は警告も転記もなく exit 0 だった。
+タスクのノートが計測開始時と同じ場所にあれば、frontmatter が YAML として壊れていても、`comment`・`stop --comment`・`review --comment` は記録を残し、どのプロジェクトのノートにも書き写さない。exit 0 で `warnings` に `invalid-frontmatter` が出る。この時も打ち直さない。ただし、同じ `taskId` の別のノートにプロジェクトがあれば、`comment` だけは何も書かずに `io_error` で exit 1 になる（`tests/integration/broken-note.test.ts`）。同じ `taskId` のノートがほかに無く、壊れたノートの名前も変えた検証では、`comment` は `conflict` で exit 1、`stop --comment` と `review --comment` は警告も転記もなく exit 0 だった。
 
 同じ `taskId` のノートが2枚あり、計測していない方として書き写すことになる時と、計測の場所に今は別のタスクのノートがあり、そのプロジェクトに書き写すことになる時は、何も書かずに `conflict` で断る（`tests/integration/comment-same-id.test.ts`）。
