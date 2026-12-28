@@ -28,7 +28,7 @@ bash scripts/tco-write-order/run.sh "$HOME/orca/taskchute-for-obsidian" preview 
 ## 同期点と対象
 
 ```text
-sync: 01984daea0df9dd0c4643f9a014444a14dd44153
+sync: 4f3d9db05a67f5e83bbffc9bce85aa03d3144ad2
 plugin: 0edb7751a54a7ed994716b9c9e2fc229692d8968
 candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 ```
@@ -44,7 +44,7 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 
 ### 01 別日のコメント
 
-- `src/services/DayStateService.ts:168–206` の touchMonth から `VaultService.ts:319–341`（新規月の作成）と `468–493`（既存月の通知）へ。既存月は、読んだ月を書き戻さず、開いたファイルを読み直して末尾に改行を1つ足す。読み直しの直前（recheck）と、確認が全部済んだ実際の appendFile の直前（between・reopen）で別日の保存を待つ。追記の前後の本文の差が改行1つだけかも見る。書き込みの順は `write` に残す。今のコードが #83 の前の順（読んだ月で置換）に戻れば違反、モデルに無い順なら未到達とする。新規の競合は link の前で待つ。EEXIST 後の再読も数える。読取拒否だけは TCO 単独の対照。
+- `src/services/DayStateService.ts` の `touchMonth` から `VaultService.ts` の `createFile`（新規月の作成）と `appendMonthNotification`（既存月の通知）へ。既存月は、読んだ月を書き戻さず、開いたファイルを読み直して末尾に改行を1つ足す。読み直しの直前（recheck）と、確認が全部済んだ実際の appendFile の直前（between・reopen）で別日の保存を待つ。追記の前後の本文の差が改行1つだけかも見る。書き込みの順は `write` に残す。今のコードが #83 の前の順（読んだ月で置換）に戻れば違反、モデルに無い順なら未到達とする。新規の競合は link の前で待つ。EEXIST 後の再読も数える。読取拒否だけは TCO 単独の対照。
 - `payload` は書き込みの前に tco が最後に読んだ月の内容（unfixed と fault では書き戻す内容）。between は `payload` が0件で、保存後の `after` が1件になる。
 - TaskChute の `src/services/DayStateStoreService.ts:187,341` の addCommentTo から persist 完了まで待つ。両版の DayStatePersistenceService.saveDay と mergeExternalChange を使う。別バンドルの TCO と共有するのは見本 Vault のファイルだけ。
 - `beforeNotify` と `afterNotify` は通知前と処理完了直後のファイル、`saved` は追記完了時のファイル。last と create はこの順で 0 → 0 → 1 件。ビューを先に読むとキャッシュが変わるため、この2経路の `beforeNotifyLive` と `afterNotifyLive` は未取得を示す null。追記後の `live` と再作成後の `reopened` はどちらも読む。
@@ -54,16 +54,18 @@ candidate: a929e6f137242f56aa3a87bfef2b995879132eec
 
 ### 05 停止の再試行
 
-- `src/services/TaskExecutionService.ts:260–320` の upsert → `ProjectNoteSyncService.ts:162–190` の転記 → `RunningTaskService.ts:113–165` の削除 → 印の片付け。転記は `stopCommentReceipt.ts:63–101` が、置換の直前に印を用意し（pending）、置換の後で確定する（done）。再試行は印があれば転記しない。比較直前に内容の末尾に空白を足し、実際の比較を10回競合させる。転記前の I/O 失敗と、転記後の印の確定失敗（unconfirmed）だけは例外を注入する。
+- `src/services/TaskExecutionService.ts` の `stop` は、ログの upsert → `ProjectNoteSyncService.ts` の `sync` で転記 → `RunningTaskService.ts` の `removeRecords` で計測を削除 → 月の通知 → 印の片付けの順。転記時は `stopCommentReceipt.ts` の `StopCommentReceipt` の `copy` が、置換の直前に印を用意し（pending）、置換の後で確定する（done）。再試行は印があれば転記しない。比較直前に内容の末尾に空白を足し、実際の比較を10回競合させる。転記前の I/O 失敗と、転記後の印の確定失敗（unconfirmed）だけは例外を注入する。
 - `receipt` は Vault に残った印のファイルを読んだ値。初回の失敗直後は before・blocked が none、unconfirmed が pending、after・edit が done で、再試行後は全経路で none。
 - 初回の `first.error` を対象版の文面と照合し、報告内容を `report`、実際の保存を `partial` に残す。before の「cannot copy」と unconfirmed の「cannot confirm」は、その後ろに、ログ保存済み・計測未削除と、打ち直すコマンドを報告する（LEV-560）。ノートに書けたかは、どちらも報告していない。blocked はログ保存済み・計測未削除・転記なし、after と edit はログ保存済み・計測未削除を報告する。`unreported` は未報告を表す。文面変更時は推測せず、表示と保存の対応を再確認する。
 - unfixed の反例は転記成功 → タイマー競合 → 他の計測開始 → 再試行（#84 で直した不具合）。印を残さないため、inbox の2行が同じ instanceId に集約されても、ノートに同じ文が2件残る。ExecutionLogService.loadExecutionsForDate で読み直す。fault は転記を飛ばす。
 - 範囲外：AI 停止、別端末での集約、確定失敗の後の手編集（競合で止まる）、強制終了、別の計測の同文、印の消失。印の区別は `tests/integration/stop-project-retry.test.ts` が持つ。印を pending で用意した後、ノートを置き換える前にノートが変わり、印を片付けて転記をやり直す経路も、モデルと再生に無い。
+- 計測中のタスクのノートの frontmatter が壊れている時に転記せず成功する経路（`tests/integration/broken-note.test.ts`）と、`running-task.json` が空、書きかけ、または一度見た後に消えた時に1回読み直す経路（`tests/integration/unsettled-timers.test.ts`）も範囲外。
 
 ### 06 月またぎの移動
 
-- `src/services/TaskMutationService.ts:150–242` の移動先→元の確定後、ノート比較直前に別サービスで追記する。競合時はノートも手編集する。取消は元→先の順。移動先の複製を変更した場合は `src/utils/undoDaySave.ts:16–36` が取消を拒む。両月に複製が残った時のエラーと、再試行後の両月・ノートを新しいサービスで照合する。
+- `src/services/TaskMutationService.ts` の `moveToDate` で複製を移動先→元の順に保存した後、ノート比較直前に別サービスで追記する。競合時はノートも手編集する。取消は元→先の順。移動先の複製を変更した場合は `src/utils/undoDaySave.ts` の `undoDaySave` が取消を拒む。両月に複製が残った時のエラーと、再試行後の両月・ノートを新しいサービスで照合する。
 - 故障対照は差分取消を以前の状態の丸ごと復元に変え、追記の消失を検出する。ルーチン、スロット移動、同時に3人以上が書く順は扱わない。
+- 計測か実行記録がある複製を元の日に残す処理は範囲外（`tests/integration/move-duplicates.test.ts`）。計測中の行を別の日に移すのを断る処理と、`--slot` で計測の時間帯を書き換え、ノートの保存に失敗したら日ごとの状態より先に時間帯を戻す処理も範囲外（`tests/integration/move-running.test.ts`）。
 
 05・06 は見本 Vault でコマンド関数の JSON と CliExit を観測する。CLI の引数解析、子プロセスの終了、OS ごとの挙動は既存 E2E の範囲。各モデルは上記の確定点でのみ割り込み、コメント本文・複製一式・ID の一致は実処理側が検査する。全入力の安全性は示さない。
 

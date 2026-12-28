@@ -27,10 +27,35 @@ tco comment {id} Memo
   json comment.text Memo
   save comment.id {comment}
   file TaskChute/Log/{month}-state.json "id": "{comment}"
+given TaskChute/Task/資料.md
+  ---
+  taskId: {id}
+  title: "切れた引用
+  ---
+tco comment {id} Second
+  json comment.text Second
+  json warnings.0.code invalid-frontmatter
+  file TaskChute/Log/{month}-state.json Second
+tco stop {id} --comment 終わり
+  json warnings.0.code invalid-frontmatter
+  file TaskChute/Log/running-task.json []
+  file TaskChute/Log/{month}-state.json lastUpdated
+  file TaskChute/Log/inbox/*/{month}.jsonl "executionComment":"終わり"
+  file ~/.tcorc deviceId
+tco review {id} --comment 直した
+  json warnings.0.code invalid-frontmatter
+  file TaskChute/Log/inbox/*/{month}.jsonl "executionComment":"直した"
+  file TaskChute/Log/{month}-state.json lastUpdated
 ```
 
 Actions の `scripts/verify/check.sh save` は、`YYYY-MM-state.json` の当日の comments が1件で、本文・ID・時刻・instanceId が一致し、終了前後の `list` にも残ることを見る。
 
 ## Gotchas
 
-日全体への `--day` とは保存先の項目が違う（[実行の記録とレビュー](review.md)）。タイマーがなければ exit 1 で、何も書かない。プロジェクトのノートに書き写せなかった時も exit 1 だが、コメントは保存済みで、文にそう出る。打ち直すと2件になる。同じ `taskId` のノートが2枚あり、計測していない方として書き写すことになる時と、計測の場所に今は別のタスクのノートがあり、そのプロジェクトに書き写すことになる時は、何も書かずに `conflict` で断る（`tests/integration/comment-same-id.test.ts`）。
+日全体への `--day` とは保存先の項目が違う（[実行の記録とレビュー](review.md)）。タイマーがなければ exit 1 で、何も書かない。
+
+プロジェクトのノートが変わり続けたり、書き込む権限がなかったりして `comment` が書き写せなかった時は exit 1 で、コメントは保存済みと文に出る。打ち直すと2件になるので、打ち直さない。
+
+タスクのノートの frontmatter が YAML として壊れていても、`comment`・`stop --comment`・`review --comment` は記録を残し、どのプロジェクトのノートにも書き写さない。exit 0 で `warnings` に `invalid-frontmatter` が出る。この時も打ち直さない。ただし、同じ `taskId` の別のノートにプロジェクトがあれば、`comment` だけは何も書かずに `io_error` で exit 1 になる（`tests/integration/broken-note.test.ts`）。
+
+同じ `taskId` のノートが2枚あり、計測していない方として書き写すことになる時と、計測の場所に今は別のタスクのノートがあり、そのプロジェクトに書き写すことになる時は、何も書かずに `conflict` で断る（`tests/integration/comment-same-id.test.ts`）。
