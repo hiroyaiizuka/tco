@@ -15,7 +15,7 @@ source "$scripts/compare.sh" | tee "$out/revisions.log"
 # Collect the independent model evidence even when the product loses a timer.
 races=0
 nice -n 15 node "$scripts/ledger.mjs" "$work/joined" "$work/plugin" races | tee "$out/races.log" || races=$?
-reference=a4ffc05201423a26dd4aab848e9b3629ace15979
+reference=e382ec6493c60db756ec127972ad06f9b2b23ecf
 comparison=snapshot
 if ! git diff --quiet "$reference" -- '.agents/skills/ai-stop-timer/*.tla' '.agents/skills/ai-stop-timer/*.cfg' \
      scripts/verify/ai-stop-timer/explore.mjs ||

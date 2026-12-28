@@ -18,7 +18,7 @@
 
 | 操作 | 実装と待ち位置 |
 | --- | --- |
-| ReadTimers、ReadRuns、Send | TaskChute の `AiRequestHandler.status` が保存一覧と会話を順に読み、tco の `AiControlService.stopRunWithTimer` が `resolveRunTimer` を呼ぶ。終了後に古い行がなければ not_running。交代や複数行は拒否する。送信は stop-run-timer に taskId、runId、instanceId、timerStartedAt を付ける。 |
+| ReadTimers、ReadRuns、Send | TaskChute の `AiRequestHandler.status` が保存一覧と会話を順に読み、tco の固定版 `sender`（#81）の `AiControlService.stopRunWithTimer` が `resolveRunTimer` を呼ぶ。終了後に古い行がなければ not_running。交代や複数行は拒否する。送信は stop-run-timer に taskId、runId、instanceId、timerStartedAt を付ける。 |
 | Resolve、Inspect、Claim | `parseAiRequest` → `stopRunTimer`。ノートと回を照合し、`inspectTimers` の前後で対応を確かめて pendingTimerStopRunId を置く。タスク全体への停止予約とは区別する。 |
 | PrepareView、Select、Commit | `aiRequestHost.inView` は背景画面の準備を待つ。`TaskChuteView.stopRunTimerForRequest` は画面と開始時刻を確認。`RunningTasksService.completeTimerIf` の書き込み中にも保有者は変わる。照合が崩れれば同じキュー内で元の一覧に戻す。 |
 | Exit、ReserveStart、StartB、SaveB | CLI 終了で holdsTask から外れ、次の開始予約と登録、B の同日保存が別に進む。保存は直列。B が表示される前に保存される場合もある。 |
@@ -66,6 +66,8 @@
 CLI 終了は開始4秒後、復元直後のブローカー不在は5秒後、シェル終了は65秒後とする。準備前は Obsidian 側だけファイルを未発見にして、`onLayoutReady` を保留する。修正版は `RunLedger.whenVaultListed` が解決してから `findRunLog` を呼ぶ。実機でこの通知順になるかは未確認。この検査は台帳モデルの WriteLog の内側にある保存応答を扱う。モデルの探索数には含めない。接続、終了マーカー、シェル終了が同一処理内で続く場合の通知順も検査しない。
 
 ## 証拠と限界
+
+現在の比較基準は [e382ec64 の成功記録](https://github.com/hiroyaiizuka/tco/actions/runs/52321045437)（`e382ec6493c60db756ec127972ad06f9b2b23ecf`）。`comparison tlc` で TLA-ts と TLC 1.7.4 の最短手順16件が一致した。モデルと実装の照合も、固定版の停止15件、台帳側の停止10件、台帳の読み取り49時点で一致した。HEAD の停止処理は未検証。
 
 [監視と引き継ぎを追加した a4ffc052 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50880921296)では、停止は生成3,538・異なる状態1,394、台帳は生成619・異なる状態296。両方とも未探索0。16件の最短手順と状態集合の SHA-256 が TLA-ts と TLC で一致した。製品照合は `afterExitB` の計測消失で失敗している。[監視追加前の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)は対象が異なる。
 
