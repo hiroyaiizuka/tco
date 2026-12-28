@@ -65,7 +65,7 @@ const FINISHED_STATUSES = new Set(['interrupted', 'succeeded', 'failed', 'stoppe
 
 // Date.parse also accepts local times and normalizes invalid days such as February 30.
 function instant(value: string | null | undefined): number {
-  if (!value || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
   const day = value.slice(0, 10);
   const time = Date.parse(value);
   return Number.isFinite(time) && new Date(day).toISOString().startsWith(day) ? time : NaN;
@@ -73,6 +73,18 @@ function instant(value: string | null | undefined): number {
 
 function hasCliEnd(run: AiRequestRunInfo): boolean {
   return Number.isFinite(instant(run.cliEndedAt));
+}
+
+function endedByLookup(run: AiRequestRunInfo, handledAt: number): boolean {
+  const startedAt = instant(run.startedAt);
+  const cliEnd = instant(run.cliEndedAt);
+  if (FINISHED_STATUSES.has(run.status)) {
+    const end = instant(run.endedAt);
+    return startedAt <= end && end <= handledAt &&
+      (run.cliEndedAt == null || (startedAt <= cliEnd && cliEnd <= end));
+  }
+  // A goal or project shell can stay open after its CLI has exited.
+  return ACTIVE_AI_RUN_STATUSES.has(run.status) && run.endedAt === null && startedAt <= cliEnd && cliEnd <= handledAt;
 }
 
 function replaced(
@@ -141,10 +153,17 @@ export function resolveRunTimer(
   }
   if (timers.length === 0) {
     // A previous stop can remove the timer before the AI finishes stopping.
-    if (run.status === 'stopping' && response.runs.length === 1 && response.timers.length === 0 &&
-      run.endedAt === null && typeof run.startedAt === 'string' && Number.isFinite(instant(run.startedAt)) &&
-      Number.isFinite(instant(response.handledAt))) {
-      return { run, target: null };
+    const handledAt = instant(response.handledAt);
+    if (run.status === 'stopping' && run.endedAt === null && instant(run.startedAt) <= handledAt) {
+      const otherTask = (id: string | null, path: string | null) =>
+        id !== null && isValidTaskId(id) && id !== taskId &&
+        !!path && path.trim() === path && isSafeString(path) && path !== taskPath;
+      const ids = new Set(response.runs.map(other => other.runId));
+      const noOtherRun = response.runs.every(other => other === run || otherTask(other.taskId, other.taskPath) ||
+        (other.taskId === taskId && other.taskPath === taskPath && endedByLookup(other, handledAt)));
+      if (ids.size === response.runs.length && noOtherRun && response.timers.every(timer => otherTask(timer.taskId, timer.path))) {
+        return { run, target: null };
+      }
     }
     throw conflict(`TaskChute reported no timer of the task (${taskId}). Look at runningTasks in "tco today --json": one may still be running. ` +
       `Leaving out --timer stops the AI of run ${runId}, but ` +

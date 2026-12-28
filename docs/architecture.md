@@ -326,7 +326,7 @@ AI タスク（`ai_task: true`）の落とし穴の出どころ（`docs/product-
   - `ambiguous` と `candidates` にしない理由：手引きは候補の `taskId` での打ち直しを勧めるが、ここでは候補のどれも同じ `taskId` で、打ち直すと先頭のノートに書く。`reason` も足さず、手引きは文の `The running timer points at` で見分ける。この語を変える時は `skills/tco.md` も変える。
   - タイマーの指すノートに書く形にしない理由は、下の LEV-535 と同じ（一覧に出ないファイルを書き換える穴があった）。
   - `ai start`・`ai stop`・`ai close` は、同じ `taskId` のノートが 2 枚以上なら、どれを計測していても断る（`pluginInstead`。開発マスターの決定）。プラグイン 3.1.5 は、`taskId` を Obsidian のフォルダの順で探し、最初に見つけたノートを相手にする（`AiRequestHandler.ts`・`findTaskFileByTaskId`）。その順は tco の名前の順と同じとは限らず、tco からは分からない。違うノートに当たると、計測していない方の AI を止めるか、動いている AI を残して「もう止まっている」と成功する。`stop-timer` は `runId` を渡しても `taskId` しか見ない。
-  - 3.2.0 以降では、`ai stop --run <runId> --timer` は専用の `stop-run-timer` で実行と計測（`instanceId` と開始時刻）を指定する（LEV-660）。未対応の版でも `stop-timer` には切り替えない。`ai-status` の返事が指定した停止中の実行だけで、計測が明示的に 0 件なら、停止要求を再送せず `not_running` を返す。
+  - 3.2.0 以降では、`ai stop --run <runId> --timer` は専用の `stop-run-timer` で実行と計測（`instanceId` と開始時刻）を指定する（LEV-660）。未対応の版でも `stop-timer` には切り替えない。`ai-status` は全タスクを返す。指定した回が停止中で、そのタスクにほかの活動中の回がなく、返された一覧でそのタスクの計測が 0 件なら、再送せず `not_running` を返す。各 `runId` が重複せず、同じタスクの別の回は開始から照会までの間に終了したと確かめられることが条件。別タスクとして除くには `taskId` とノートの場所の両方が違う必要がある。
   - 断らない物（`show`・`goal log --task`・`--parent`・`--action-ai`・`restore`・`ai report` など）の動きは `docs/commands.md` の制限に書いた。`taskId` と `title:` が先頭のノートに書くのも前のまま。
   - 崩れる条件：タスクを変えるコマンドを足して `changesTask` を渡さないと、また別のノートに書く。`taskSelector.ts` の外でタイマーから `taskId` を取って探し直した時も同じ。計測中のノートを消して、複製だけが残った時は、名前を変えた時と見分けられず、複製に書く。
 - 2026-12-26 計測の場所のノートの `taskId` がタイマーと違う時は、`changesTask` を渡すコマンドはいつも断る（LEV-577 の 1 つ目。開発マスターの決定）。前は、場所のノートの `taskId` を採ってからノートを探したので、別のタスクのノートがその名前を取っていると、そのノートを書き換えて成功と返した。

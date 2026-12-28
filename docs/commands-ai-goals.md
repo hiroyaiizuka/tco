@@ -89,7 +89,9 @@ tco ai stop --run ai-run-001 --timer --json
 - `--run <runId> --timer` は指定した回とその計測だけを止めます。**TaskChute Plus 3.2.0 以降が必要です。見回りには使いません。**
   - 公開版の 3.1.x と `3.2.0-beta.14` までの試用版は、この停止要求に対応していません（3.2.0 は 2026-12-24 の時点で未公開）。`code: "invalid_argument"`・`reason: "unknown_op"` で exit 1 になり、AI も計測も何も止まりません。tco はタスク全体や AI だけの停止に切り替えません。Obsidian で、止めたい回がまだ動いているのを見てから、そのタスクの ■ を押します（新しい回に替わっていると、■ はその回を止めます）。`<taskId>` の指定で打ち直すのも、新しい回を止めることがあるのでやめます。3.2.0 が公開されたら、動いている AI が無い時に更新します（更新すると、動いている AI が全部止まることがあります）。入っている版は `tco doctor` の `plugin-installed` に出ます。
   - 先に `ai-status` で照会します。実行が終了済みなら `alreadyStopped: true, reason: "not_running"` で exit 0、活動中で `taskId` が無ければ `conflict`・`not_ai_task` で exit 1 です。どちらも停止要求は送りません。
-  - 同じ回をもう一度指定し、照会の返事がその回（`stopping`）だけで `timers: []` なら、停止要求を再送せず `alreadyStopped: true, reason: "not_running"` で exit 0 になります。停止の再送は不要ですが、AI の終了までは保証しません。`running-task.json` が空か途中で切れていても、計測が 0 件に見えます。`tco today --json` の `runningTasks` と Obsidian で確かめます。
+  - 停止中（`stopping`）の回をもう一度指定しても、同じタスクでほかの回が動いておらず、照会でそのタスクの計測が 0 件と分かれば、`alreadyStopped: true, reason: "not_running"` で exit 0 になります。停止要求の再送は不要です。AI はまだ動いていることがあります。
+    - 終了を確認できた同じタスクの履歴や、`taskId` とノートの場所の両方で別タスクと分かる実行・計測は除きます。`runId` が重複する時、履歴の終了日時が不正な時、計測一覧がない時、どのタスクの計測か分からない時は断ります。
+    - `running-task.json` が空か途中で切れていても、計測が 0 件に見えます。`tco today --json` の `runningTasks` と Obsidian で確かめます。
   - 壁打ちの CLI が終了してもシェルは `running` のまま残ることがあります。`cliEndedAt` までに始まった計測が残っていなければ終了済みとして扱います。残っていれば、tco が停止要求を送らずに `run_replaced` で断ります（AI がもう終わっているので、3.2.0 のプラグインも断ります）。壁打ちの計測は、CLI の終了を検知したプラグインが自分で止めるので、その途中のこともあります。同じタスクの新しい回が動いていないのを Obsidian で見てから、まだ残っていれば ■ で止めます。照会の後に CLI が終わった時は、プラグインが断ります。
   - ノートと計測を一意に確認できた時だけ、`stop-run-timer` に `taskId`、`runId`、`instanceId`、計測の開始時刻 `timerStartedAt` を渡します。AI と計測は、この 1 回の要求で一緒に止まります。成功時の JSON は従来どおり `op: "stop-timer"` です。`--dry-run` は照会の予定だけを示します。
   - 上の終了済み・停止中の例外を除き、TaskChute が計測を 1 件も返さなかった時、2 件以上返した時、同じタスクの別の回も動いている時は、停止要求を送らずに `run_replaced` で断り、次の手を `error` に書きます。CLI が終わって端末だけが残っている回は、閉じている途中でも「動いている」と数えません。

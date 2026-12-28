@@ -526,6 +526,7 @@ describe('tco ai start / stop / close (integration)', () => {
       const status = { runs: [a], timers: [timer] };
       const stopped = { task, runs: [{ ...a, status: 'stopped' }], timers: [timer] };
       const stopping = { ...a, status: 'stopping', cliEndedAt: null };
+      const history = { ...b, status: 'stopped', endedAt: a.startedAt };
 
       async function stopA(
         before: Partial<AiRequestResponse>,
@@ -591,6 +592,12 @@ describe('tco ai start / stop / close (integration)', () => {
         ['another run with no taskId', { runs: [stopping, { ...b, taskId: null, taskPath: 'Other.md' }] }],
         ['another run with no path', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: null }] }],
         ['an invalid CLI end on another run', { runs: [stopping, { ...b, cliEndedAt: 'invalid' }] }],
+        ['a finished tab with no end', { runs: [stopping, { ...history, endedAt: null }] }],
+        ['a finished tab with an invalid end', { runs: [stopping, { ...history, endedAt: 'garbage' }] }],
+        ['a finished tab ending before it started', { runs: [stopping, { ...history, endedAt: '2026-12-14T00:59:00Z' }] }],
+        ['a finished tab ending after the lookup', { runs: [stopping, { ...history, endedAt: '2026-12-14T01:02:00Z' }] }],
+        ['a finished tab with an invalid CLI end', { runs: [stopping, { ...history, cliEndedAt: 'garbage' }] }],
+        ['duplicate history IDs', { runs: [stopping, history, history] }],
         ['a later run and its timer', { runs: [stopping, b], timers: [restarted] }],
         ['duplicate A', { runs: [stopping, stopping] }],
         ['different task in reply', { task: { ...task, taskId: HUMAN_TASK_ID } }],
@@ -678,7 +685,8 @@ describe('tco ai start / stop / close (integration)', () => {
 
         it.each([
           ['an open finished tab of another task', [{ ...y, status: 'succeeded', endedAt: a.startedAt }], []],
-          ['a finished run of this task', [{ ...b, status: 'stopped', endedAt: a.startedAt }], []],
+          ['a finished run of this task', [history], []],
+          ['an older shell whose CLI exited', [{ ...b, cliEndedAt: a.startedAt }], []],
           ['a running AI of another task', [y], []],
           ['a timer of another task', [], [yTimer]],
           ['another task and its timer', [y], [yTimer]],
