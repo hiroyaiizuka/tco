@@ -567,6 +567,24 @@ describe('tco ai start / stop / close (integration)', () => {
       });
 
       it.each([
+        ['still stopping', stopping, 'Run ai-run-A is stopping. No need to resend the stop request. The AI may still be running.'],
+        ['stopped', stopped.runs[0], `${AI_TASK_ID} was not running.`],
+        ['CLI already exited', { ...stopping, cliEndedAt: '2026-12-14T01:00:01.000Z' }, `${AI_TASK_ID} was not running.`],
+      ] as const)('reports a repeated stop without --json when A has no timer: %s', async (_label, run, message) => {
+        const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+          await writeAtomicAnswer(logFolder, params.requestId, { op: 'ai-status', runs: [run], timers: [] });
+        });
+        const log = jest.mocked(console.log);
+        const exit = jest.mocked(process.exit);
+        log.mockClear();
+        exit.mockClear();
+        await aiStopCommand(services, undefined, { json: false, run: a.runId, timer: true }, NOW);
+        expect(dispatcher.dispatched.map(d => d.params.op)).toEqual(['ai-status']);
+        expect(exit).not.toHaveBeenCalled();
+        expect(log.mock.calls).toEqual([[message]]);
+      });
+
+      it.each([
         ['another run', { runs: [stopping, b] }],
         ['another task in the lookup', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: 'Other.md' }] }],
         ['duplicate A', { runs: [stopping, stopping] }],
