@@ -38,13 +38,42 @@ wait_files=(
   src/services/aiRunTotals.ts
   src/services/FrontmatterService.ts
   src/services/VaultService.ts
+  src/services/taskCreatedDay.ts
+  src/utils/date.ts
+  src/utils/fileLock.ts
+  src/utils/folderIdentity.ts
+  src/utils/grayMatter.ts
+  src/utils/lockFileLook.ts
+  src/utils/logKeys.ts
+  src/utils/noteText.ts
+  src/utils/number.ts
+  src/utils/object.ts
+  src/utils/obsidianFrontmatter.ts
   src/utils/security.ts
+  src/utils/table.ts
+  src/utils/taskFile.ts
+  src/utils/taskTitle.ts
+  src/utils/tcoError.ts
+  src/utils/unreadable.ts
+  src/utils/utf8.ts
+  src/utils/writable.ts
+  src/utils/yamlAsWritten.ts
 )
 git diff --exit-code HEAD -- src
-git diff --exit-code "$wait_rev" "$head" -- "${wait_files[@]}"
 git clone -q --local --no-checkout . "$joined"
 git -C "$joined" fetch -q --no-tags https://github.com/hiroyaiizuka/tco.git "$sender"
+stop_changes=$(git -C "$joined" diff --name-only "$sender" "$head" -- \
+  src/services/AiControlService.ts src/services/aiControlExchange.ts src/services/aiControlProtocol.ts)
+if [[ -n "$stop_changes" ]]; then
+  echo "HEAD の停止処理は未検証。送信側の固定版 $sender と HEAD $head の差分:"
+  echo "$stop_changes"
+else
+  echo "HEAD $head の停止3ファイルは固定版 $sender と一致。実行する送信側は固定版。"
+fi
+git diff --exit-code "$wait_rev" "$head" -- "${wait_files[@]}"
 git -C "$joined" worktree add -q --detach "$work/base" 84a3fadb6091b5f9645afe125192ffbd1c6fc1f3
+diff -u <(grep -E '^(sync|plugin): ' "$work/base/.agents/skills/ai-stop-timer/SKILL.md") \
+        <(grep -E '^(sync|plugin): ' "$models/SKILL.md")
 git -C "$work/base" diff --exit-code "$base" -- src
 git -C "$joined" checkout -q --detach "$sender"
 git -C "$joined" diff --exit-code "$sender" -- src scripts/verify/stop-run

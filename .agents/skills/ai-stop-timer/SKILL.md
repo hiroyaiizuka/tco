@@ -1,11 +1,13 @@
 ---
 name: ai-stop-timer
-description: tco ai stop --run A --timer、ai wait、TaskChute の停止予約・計測保存・台帳を変える時に、後続 B の誤停止と完了の誤判定を調べる。
+description: 固定版の tco ai stop --run A --timer と TaskChute で後続 B の誤停止を調べ、HEAD の ai wait で台帳の完了判定を確かめる。
 ---
 
 # 指定した回だけを止められるか
 
 交代がなければ A の計測を完了し、会話 A に停止を要求する。交代後の B にどちらも行わない。壁打ち中の報告だけで完了せず、シェルが残っても CLI の終了を認識する。[修正版の探索と台帳照合](ScopedStop.md)と旧版の反例を同じ実行で確認する。
+
+停止の送受信は固定版で実行する。最初に `revisions.log` で `sender` と `HEAD` の停止3ファイルを照合した結果を読む。「HEAD の停止処理は未検証」と出たら、ジョブが成功しても HEAD の停止処理の合格には使えない。待機と台帳の読み取りは HEAD で実行する。
 
 ## 再実行
 
@@ -15,10 +17,11 @@ description: tco ai stop --run A --timer、ai wait、TaskChute の停止予約�
 gh workflow run ai-stop-timer.yml --ref "$(git branch --show-current)"
 ```
 
-main 登録前は手動起動できない。専用枝で検査済みのコミットを再実行するには、GitHub の再実行可能期間内に次を使う。
+main 登録前は手動起動できない。再実行可能期間内なら、同じ HEAD の「AI stop timer」のうち実行 ID が最大の1件を再実行できる。該当がなければ起動しない。
 
 ```sh
-gh run rerun "$(gh run list --commit "$(git rev-parse HEAD)" --json name,databaseId --jq '.[] | select(.name=="AI stop timer") | .databaseId')"
+run_id=$(gh run list --commit "$(git rev-parse HEAD)" --json name,databaseId --jq '[.[] | select(.name=="AI stop timer")] | max_by(.databaseId) | .databaseId // empty')
+test -n "$run_id" && gh run rerun "$run_id"
 ```
 
 Actions の入口は `bash scripts/verify/ai-stop-timer/run.sh`。Linux、Node 22、履歴を含む checkout、`npm ci --ignore-scripts` が必要。手元で実行しない。検査用の一時 HOME に見本 Vault を複製する。固定版プラグインのソースと SHA-512 固定の npm `tla@0.0.24`、`@typescript/typescript6@6.0.2`、`typescript@6.0.2` は検査中だけ取得する。
@@ -73,6 +76,10 @@ ledger: a686ea727c64c4accf4b9fa272cba06bfe8705dc
 
 [同一モデルの比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50852495435)（`d9cbbebab55edfaef85d4ca1e166b08320c43cc6`）では TLC 1.8.0 と TLA-ts の最短反例6件の順序と状態、現行6,444状態、仮説4,426状態と各状態集合の SHA-256 が一致した。TLA-ts のみを再実行する。
 
-未知の違反、探索数・状態集合・最短経路の差、実関数との不一致は失敗。最初に異なる時点を上表の実装と突き合わせる。実装で起きる場合は操作順と影響を報告する。モデルが誤っていれば前提と反例の試験を直す。対象変更時は `/maintain-formal-verification-skill` で差分と新しい呼び先を確認し、照合したコミットだけを sync・wait・plugin に記す（旧停止対照は sync で固定し、現ツリーの待機・台帳読取は wait で照合する）。プラグインの取得先、抽出関数、期待経路と状態集合の更新後は故障対照から再実行する。
+未知の違反、探索数・状態集合・最短経路の差、実関数との不一致は失敗。最初に異なる時点を上表の実装と突き合わせる。実装で起きる場合は操作順と影響を報告する。モデルが誤っていれば前提と反例の試験を直す。
 
-[週次保守](../verify/SKILL.md#週次保守)では毎週、最終同期版と比較する。対象コードや検証定義の変更、新しい書き込み経路、同期不明、月初の最初の週次回に実行する。通常週で変更がなければ証拠を確認して再実行を省略する。未確認・失敗時は sync・wait・plugin を進めない。
+[週次保守](../verify/SKILL.md#週次保守)では毎週、`/maintain-formal-verification-skill` で対象ごとに差分と新しい呼び先を確認する。対象コードや検証定義の変更、新しい書き込み経路、同期不明、月初の最初の週次回に実行する。通常週で変更がなければ証拠を確認して再実行を省略する。
+
+- 旧対照の `sync` と `plugin` は `84a3fadb` 内の定義に固定する。通常の同期では変更しない。
+- 待機側は `wait` と HEAD を比較する。読み込むファイルが変わったら `compare.sh` の `wait_files` も見直す。実装との対応を確認したコミットを `wait` に指定し、台帳の49時点と再読み込みを再検証する。
+- 停止側は HEAD と `sender` の差分を読み、送信と受信の組を見直す。対象版を変更する場合は抽出関数、故障対照、期待経路と状態集合を照合し、15例と台帳・競合の検査を再実行する。未確認・失敗時は同期版を進めない。

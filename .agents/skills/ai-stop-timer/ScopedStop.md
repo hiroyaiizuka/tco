@@ -6,9 +6,9 @@
 
 `scripts/verify/ai-stop-timer/compare.sh` は一時 HOME に比較用のツリーを作る。`revisions.log` の各 tree と parents を確認する。
 
-- 旧 tco の `src` は #80 の `84a3fadb6091b5f9645afe125192ffbd1c6fc1f3` と `sync` が一致することを検査する。旧版の抽出と故障注入はこの版でのみ行う。
-- 送信側は固定版 `sender`（#81）を展開し、`src` と `scripts/verify/stop-run` に差分がないことを検査する。以前の `Recheck sync for src/services/AiControlService.ts` は、旧送信処理に対する置換を新送信処理に使おうとして止まったもの。固定した旧版を進めて回避しない。
-- 待機と台帳・実行ログ・報告の読み取りには `HEAD` を使う。`compare.sh` の `wait_files` に挙げたファイルが `wait` と一致することを検査する。
+- 旧版の抽出と故障注入は #80 の `84a3fadb6091b5f9645afe125192ffbd1c6fc1f3` で行う。`sources.mjs` はこの版の `SKILL.md` を読む。`compare.sh` はその `sync` と `plugin` が現在の定義と一致し、旧版の `src` が `sync` と一致することを検査する。
+- 送信側は固定版 `sender`（#81）を展開し、`src` と `scripts/verify/stop-run` に差分がないことを検査する。HEAD とは `src/services/` の `AiControlService.ts`、`aiControlExchange.ts`、`aiControlProtocol.ts` を比較する。違えば `revisions.log` に「HEAD の停止処理は未検証」と差分のあるファイル名を記録する。一致しても実行するのは固定版で、HEAD の依存先全体の一致は調べない。
+- 待機と台帳・実行ログ・報告の読み取りには HEAD を使う。`compare.sh` の `wait_files` は `ledger.mjs` が `tco()` で読み込む6モジュールと、そこから直接・間接に読み込む `src/services/`・`src/utils/` の TypeScript ファイルを列挙する。どれかが `wait` と異なれば検査を止める。外部パッケージはこの比較に含めない。
 - #81 の `load.mjs` と `replay.mjs` を直接使う。旧同士、新送信のみ、新受信のみ、両方をそれぞれ `legacy.log`、`unsupported.log`、`old-sender.log`、`fixed.log` に15行ずつ保存する。未対応の受け手は `unknown_op` で停止も再送もない。旧送信でも runId のある場合は新受信側の照合を通す。#81 の `model.mjs` はこの観測を旧モデルの5条件に当てる。
 - `receiver`（#432）に `legacyLedger`、`beforeAck`、`beforeReady`、`ledger`（#403）を別々に合流する。各組でその版の `AiTaskManager` を使う。合流失敗、未確認のソース、観測の欠落は失敗。実行中の手順やモデルを更新した場合はその版の実行記録を残す。
 
@@ -67,7 +67,9 @@ CLI 終了は開始4秒後、復元直後のブローカー不在は5秒後、�
 
 ## 証拠と限界
 
-[監視と引き継ぎを追加した a4ffc052 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50880921296)では、停止は生成3,538・異なる状態1,394、台帳は生成619・異なる状態296。両方とも未探索0。16件の最短手順と状態集合の SHA-256 が TLA-ts と TLC で一致した。製品照合は `afterExitB` の計測消失で失敗している。通常は TLA-ts の結果を `explore.mjs` の paths と snapshots に照合する。`.tla`、`.cfg`、検査用 npm パッケージに差分があれば TLC との比較も行う。[監視追加前の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)は対象が異なる。
+[監視と引き継ぎを追加した a4ffc052 の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50880921296)では、停止は生成3,538・異なる状態1,394、台帳は生成619・異なる状態296。両方とも未探索0。16件の最短手順と状態集合の SHA-256 が TLA-ts と TLC で一致した。製品照合は `afterExitB` の計測消失で失敗している。[監視追加前の比較記録](https://github.com/hiroyaiizuka/tco/actions/runs/50877189267)は対象が異なる。
+
+TLA-ts の結果を `explore.mjs` の paths と snapshots に照合する。`run.sh` の `reference` と比べて `.tla`、`.cfg`、不変条件や故障を定義する `explore.mjs`、検査用 npm パッケージの指定に差分があれば TLC とも比較する。旧検証と同じ TLC 1.8.0 の jar を使い、SHA-256 が一致しなければ中止する。
 
 `explore.mjs` は1ワーカーの幅優先探索で、故障ごとに指定条件の違反と終了コード12を要求する。`shortest` が最短手順。停止無効化、別の行・会話への作用、停止予約、同日上書き、例外の成功扱い、応答照合抜け、自然終了の消失、旧台帳、同じ status の更新漏れ、B への終了混入を分ける。復元後は全条件、終了コード0、残りキュー0、全状態の変数名、実観測との一致を確認する。新モデル導入時は SHA-256 固定の TLC 1.8.0 でも最短長と完走時の生成数・状態数・状態集合の指紋を比較する。既存の対照は従来どおり TLA-ts で実行する。
 
