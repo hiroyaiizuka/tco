@@ -568,11 +568,13 @@ describe('tco ai start / stop / close (integration)', () => {
 
       it.each([
         ['another run', { runs: [stopping, b] }],
+        ['another task in the lookup', { runs: [stopping, { ...b, taskId: HUMAN_TASK_ID, taskPath: 'Other.md' }] }],
         ['duplicate A', { runs: [stopping, stopping] }],
         ['different task in reply', { task: { ...task, taskId: HUMAN_TASK_ID } }],
         ['missing timers', { timers: undefined }],
         ['invalid CLI end', { runs: [{ ...stopping, cliEndedAt: 'garbage' }] }],
         ['invalid start', { runs: [{ ...stopping, startedAt: 'garbage' }] }],
+        ['an end time while stopping', { runs: [{ ...stopping, endedAt: a.startedAt }] }],
         ['invalid lookup time', { handledAt: 'garbage' }],
         ['a running AI', { runs: [a] }],
         ['a starting AI', { runs: [{ ...a, status: 'starting' }] }],

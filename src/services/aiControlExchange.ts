@@ -140,6 +140,12 @@ export function resolveRunTimer(
       'in a goal or project session it also ends every timer of the task and can stop the other run. Stop its timer in Obsidian after the other run ends.');
   }
   if (timers.length === 0) {
+    // A previous stop can remove the timer before the AI finishes stopping.
+    if (run.status === 'stopping' && response.runs.length === 1 && response.timers.length === 0 &&
+      run.endedAt === null && typeof run.startedAt === 'string' && Number.isFinite(instant(run.startedAt)) &&
+      Number.isFinite(instant(response.handledAt))) {
+      return { run, target: null };
+    }
     throw conflict(`TaskChute reported no timer of the task (${taskId}). Look at runningTasks in "tco today --json": one may still be running. ` +
       `Leaving out --timer stops the AI of run ${runId}, but ` +
       'in a goal or project session it also ends every timer of the task.');
@@ -212,6 +218,8 @@ async function consumeResponseFile(
   return `Failed to delete response file ${responseRelPath} after reading: ${detail}`;
 }
 
+const STOP_TIMEOUT_ADVICE = 'The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.';
+
 async function waitForResponse(
   vault: VaultService,
   pathService: PathService,
@@ -242,7 +250,7 @@ async function waitForResponse(
     }
     if (Date.now() >= deadline) {
       const advice = expectedOp === 'stop-run-timer'
-        ? 'The run or its timer may have stopped, or may still stop. Check both in Obsidian before trying again.'
+        ? STOP_TIMEOUT_ADVICE
         : `Check that the vault "${vaultName}" is open in Obsidian and TaskChute Plus 3.1.2+ is enabled.`;
       throw new TcoError(
         'io_error',
@@ -273,7 +281,14 @@ export async function exchangeAiRequest(
   const uri = buildTaskchuteUri(vaultName, { op, requestId, ...params });
   const deadline = Date.now() + config.timeoutMs;
 
-  await uriDispatchService.dispatch(uri, { timeoutMs: Math.max(1, deadline - Date.now()) });
+  try {
+    await uriDispatchService.dispatch(uri, { timeoutMs: Math.max(1, deadline - Date.now()) });
+  } catch (err) {
+    if (op !== 'stop-run-timer' || !(err instanceof TcoError) || err.details?.reason !== 'timeout') throw err;
+    throw new TcoError(err.code, `${err.message} ${STOP_TIMEOUT_ADVICE}`, {
+      exitCode: err.exitCode, details: err.details, cause: err.cause,
+    });
+  }
 
   if (uriDispatchService.isPlanned) {
     return {
