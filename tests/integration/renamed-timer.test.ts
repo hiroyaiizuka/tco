@@ -115,7 +115,9 @@ describe('comments after a timed note moves', () => {
     const first = await stop();
     spy.mockRestore();
     expect(first).toMatchObject({ exitCode: 1, body: { code: when === 'before' ? 'io_error' : 'conflict' } });
-    expect(first.body.error).toMatch(/saved.*did not stop.*same --comment/u);
+    expect(first.body.error).toMatch(when === 'before'
+      ? /saved.*did not stop.*same --comment/u
+      : /took no timer out.*in the execution log already/u);
     expect(await logs()).toMatchObject([saved()]);
     expect(await box.readJson(TIMERS)).toMatchObject([{ taskId: A, instanceId: id, startTime: START.toISOString() }]);
     const copies = async () => (await box.readText(FIRST)).split('\n').filter(line => line.trim() === '- ✓ memo');

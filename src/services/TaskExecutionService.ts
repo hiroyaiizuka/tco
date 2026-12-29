@@ -5,7 +5,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
-import { isAnothersPlace } from './notesOfRecords.js';
+import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { SectionConfigService } from './SectionConfigService.js';
@@ -19,6 +19,7 @@ import {
 import { StopReceiptConflict } from './stopCommentReceipt.js';
 import { isNoteChanged } from './VaultService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
@@ -233,11 +234,15 @@ export class TaskExecutionService {
     }
 
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
-    const deviceId = await this.configService.getOrCreateDeviceId();
     const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
+    const startDateKey = formatDate(start);
+    const entries = await this.executionLogService.loadExecutionsForDate(startDateKey, { strict: true });
+    if (entries.some(entry => computeExecutionInstanceKey(entry) === text(loggedId) && !canBeOf(entry, { taskId }))) {
+      throw new TcoError('conflict', `Another task on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
+    }
+    const deviceId = await this.configService.getOrCreateDeviceId();
     const note = await this.noteOf(record, taskId);
     const { title, isAiTask: aiTask } = note;
-    const startDateKey = formatDate(start);
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -361,7 +366,7 @@ export class TaskExecutionService {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
-    if (frontmatter && frontmatter !== UNPARSED) {
+    if (frontmatter && frontmatter !== UNPARSED && canBeOf(record, { taskId: text(frontmatter.taskId) })) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -379,7 +384,7 @@ export class TaskExecutionService {
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
       frontmatter: moved?.frontmatter ?? null,
-      ...(frontmatter && { taskPath: record.taskPath, frontmatter }),
+      ...(frontmatter === UNPARSED && { taskPath: record.taskPath, frontmatter }),
     };
   }
 
