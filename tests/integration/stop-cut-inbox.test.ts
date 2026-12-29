@@ -101,6 +101,48 @@ describe('stop after an interrupted write', () => {
     expect(await box.files()).toEqual(before);
   });
 
+  itWithPosixPermissions.each(['ordinary', 'duplicate', 'lookalike', 'wrong owner'])('checks ownership of the %s timer when the snapshot is unreadable', async kind => {
+    let id = await start(kind === 'ordinary' ? kind : 'duplicate');
+    if (kind === 'lookalike' || kind === 'wrong owner') {
+      const state = `${LOG}/2026-02-state.json`;
+      const original = await box.readText(state);
+      if (kind === 'lookalike') {
+        const changed = id + '-another';
+        await box.write(state, original.replaceAll(id, changed));
+        await box.write(TIMERS, (await box.readText(TIMERS)).replace(id, changed));
+        id = changed;
+      } else {
+        const changed = original.replace(/("originalTaskId"\s*:\s*")[^"]+"/u, '$1tc-task-another"');
+        expect(changed).not.toBe(original);
+        await box.write(state, changed);
+      }
+    }
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [] } });
+    const before = await box.files();
+    await chmod(box.path(SNAPSHOT), 0o000);
+    let result;
+    try {
+      result = await stop(id);
+    } finally {
+      await chmod(box.path(SNAPSHOT), 0o644);
+    }
+    if (kind === 'lookalike' || kind === 'wrong owner') {
+      expect(result).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+      expect(await box.files()).toEqual(before);
+      return;
+    }
+    expect(result).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
+    expect((await box.files()).get(`vault/${SNAPSHOT}`)).toEqual(before.get(`vault/${SNAPSHOT}`));
+    expect(await box.readJson(TIMERS)).toEqual([]);
+    expect((await box.log(DAY, NOW)).body.executions).toMatchObject([
+      { taskId: TASK, instanceId: id, startTime: '09:00:00', executionComment: 'memo' },
+    ]);
+    expect((await box.readText(PROJECT)).match(/- ✓ memo/gu)).toHaveLength(1);
+    const done = await box.files();
+    expect((await stop(id)).exitCode).toBe(1);
+    expect(await box.files()).toEqual(done);
+  });
+
   itWithPosixPermissions.each([false, true])('retains a path timer until the snapshot can rule out a collision (collision %s)', async collision => {
     const id = await start('path');
     const other = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };

@@ -114,6 +114,51 @@ describe('comments after a timed note moves', () => {
     expect(await box.files()).toEqual(before);
   });
 
+  it.each(['known', 'lost', 'replaced'])('warns about AI without borrowing another note after the id is %s', async kind => {
+    const ai = note(B, 'Second').replace('title: Second task', 'title: Nightly report\nai_task: true');
+    await box.write(OTHER, ai);
+    expect((await box.start(B, START, DAY, undefined, true)).body.success).toBe(true);
+    const before = await box.readJson<object[]>(TIMERS);
+    if (kind !== 'known') {
+      const current = kind === 'lost' ? ai : note(A, 'First');
+      await box.write(OTHER, current.replace(/^taskId: .*\n/mu, ''));
+    }
+    const result = await box.stop(B, NOW);
+    expect(result.body).toMatchObject({
+      success: true, title: kind === 'known' ? 'Nightly report' : 'Other',
+      warning: expect.stringMatching(kind === 'known' ? /AI run .*is still running/u : /If .*AI .*Obsidian/u) as string,
+    });
+    expect(await logs()).toMatchObject([{ taskId: B, taskTitle: result.body.title }]);
+    expect(await box.readJson(TIMERS)).toEqual([before[0]]);
+  });
+
+  it.each(['lost', 'replaced'])('saves only the selected running comment when the id is %s', async kind => {
+    const current = note(A, kind === 'lost' ? 'First' : 'Second').replace(`taskId: ${A}\n`, '');
+    await box.write(OLD, current);
+    const timers = await box.readText(TIMERS);
+    const result = await box.comment(A, 'memo', NOW);
+    expect({ result, first: await box.readText(FIRST), second: await box.readText(SECOND) }).toMatchObject({
+      result: { exitCode: undefined, body: { success: true, instanceId: id, warnings: [expect.objectContaining({
+        code: 'project-not-found', path: OLD, message: expect.stringMatching(/saved.*do not run.*taskId/u) as string,
+      })] } },
+      first: PROJECT, second: PROJECT,
+    });
+    expect(await box.readJson(`${LOG}/2026-02-state.json`)).toMatchObject({ days: { [DAY]: { comments: [{ text: 'memo', instanceId: id }] } } });
+    expect(await box.readText(TIMERS)).toBe(timers);
+    expect(await box.readText(OLD)).toBe(current);
+  });
+
+  it('refuses an ambiguous comment when two timers have the id of the same row', async () => {
+    await box.write(OLD, note(A, 'First').replace(`taskId: ${A}\n`, ''));
+    const [timer] = await box.readJson<object[]>(TIMERS);
+    await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, startTime: NOW.toISOString() }]);
+    const before = await box.files();
+    expect(await box.comment(A, 'memo', NOW)).toMatchObject({
+      exitCode: 1, body: { code: 'conflict', error: expect.stringContaining('taskId') as string },
+    });
+    expect(await box.files()).toEqual(before);
+  });
+
   it('stop keeps the timer title and copies only to the moved task', async () => {
     await move();
     await box.write(OLD, note(B, 'Second'));
