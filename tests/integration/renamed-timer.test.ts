@@ -236,6 +236,27 @@ describe('comments after a timed note moves', () => {
     expect(await box.readText(SECOND)).toBe(PROJECT);
   });
 
+  itWithPosixPermissions.each(['timer', 'execution'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
+    await move();
+    await box.write(OTHER, note(B, 'Second'));
+    const [timer] = await box.readJson<object[]>(TIMERS);
+    if (kind === 'timer') {
+      await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, startTime: NOW.toISOString() }]);
+    } else {
+      await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: [{
+        instanceId: id, taskId: B, taskPath: OTHER, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep',
+      }] } });
+    }
+    const before = await box.files();
+    await chmod(box.path(OTHER), 0o000);
+    try {
+      expect(await box.comment(A, 'memo', NOW)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    } finally {
+      await chmod(box.path(OTHER), 0o644);
+    }
+    expect(await box.files()).toEqual(before);
+  });
+
   describe.each(['comment', 'stop', 'review'])('%s after a move or beside a copy', command => {
     const run = () => command === 'comment'
       ? box.comment(A, 'memo', NOW)
@@ -272,31 +293,40 @@ describe('comments after a timed note moves', () => {
       }
     });
 
-    async function checkUnknown(unreadable: boolean) {
+    async function checkUnknown(comment: 'save' | 'refuse', unreadable?: string) {
       const before = await box.files();
-      if (unreadable) await chmod(box.path(MOVED), 0o000);
+      if (unreadable) await chmod(box.path(unreadable), 0o000);
       let result: CommandRun;
       try {
         result = await run();
       } finally {
-        if (unreadable) await chmod(box.path(MOVED), 0o644);
+        if (unreadable) await chmod(box.path(unreadable), 0o644);
       }
       const after = await box.files();
-      expect({ result, second: await box.readText(SECOND) }).toMatchObject({
-        result: command === 'comment'
+      expect({ result, first: await box.readText(FIRST), second: await box.readText(SECOND) }).toMatchObject({
+        result: command === 'comment' && comment === 'refuse'
           ? { exitCode: 1, body: { success: false, code: 'conflict' } }
           : { exitCode: undefined, body: { success: true, warnings: [expect.objectContaining({
               code: 'project-not-found', path: OLD,
               message: expect.stringMatching(/saved.*do not run.*copied/u) as string,
             })] } },
-        second: PROJECT,
+        first: PROJECT, second: PROJECT,
       });
-      if (command === 'comment') {
+      if (command === 'comment' && comment === 'refuse') {
         expect(after).toEqual(before);
         return;
       }
       const changed = [...new Set([...before.keys(), ...after.keys()])].filter(path =>
         before.get(path)?.content !== after.get(path)?.content);
+      if (command === 'comment') {
+        expect(changed).toEqual([`vault/${LOG}/2026-02-state.json`]);
+        expect(await box.readJson(`${LOG}/2026-02-state.json`)).toMatchObject({ days: { [DAY]: {
+          comments: [{ text: 'memo', instanceId: id }],
+        } } });
+        expect(result.body).toMatchObject({ taskId: A, instanceId: id });
+        expect(JSON.stringify(result.body.warnings)).not.toContain('has no taskId');
+        return;
+      }
       const device = (await box.readTcorc()).deviceId as string;
       expect(changed.sort()).toEqual([
         `vault/${LOG}/inbox/${device}/2026-02.jsonl`,
@@ -307,34 +337,46 @@ describe('comments after a timed note moves', () => {
       expect(await box.readJson(TIMERS)).toEqual([]);
     }
 
+    itWithPosixPermissions('saves the selected record without copying beside an unrelated unreadable note', async () => {
+      await move();
+      await box.write(OTHER, note(B, 'Second'));
+      await checkUnknown('save', OTHER);
+    });
+
+    it('saves the selected record without copying beside unrelated broken YAML with escapes', async () => {
+      await move();
+      await box.write(OTHER, '---\ntitle: "folder\\\\memo"\nbroken: a: b\n---\n');
+      await checkUnknown('save');
+    });
+
     it('does not copy to the other project when the moved note has broken YAML', async () => {
       await move();
       await box.write(MOVED, note(A, 'First').replace('First task', '"cut'));
-      await checkUnknown(false);
+      await checkUnknown('save');
     });
 
     it('does not rule out an escaped taskId in broken YAML', async () => {
       await move();
       await box.write(MOVED, '---\ntaskId: "\\x74c-task-timed-a"\ntitle: a: b\n---\n');
-      await checkUnknown(false);
+      await checkUnknown('save');
     });
 
     it('does not trust a note without a taskId at the old path beside a matching note', async () => {
       await move();
       await box.write(OTHER, note(B, 'Second'));
       await box.write(OLD, '---\ntitle: Second task\nproject: "[[Second]]"\n---\n');
-      await checkUnknown(false);
+      await checkUnknown('refuse');
       if (command === 'stop') expect(await logs()).toMatchObject([{ taskTitle: 'Original' }]);
     });
 
     it('does not guess between two readable notes after a move', async () => {
       await move();
-      await checkUnknown(false);
+      await checkUnknown('refuse');
     });
 
     itWithPosixPermissions('does not copy to the other project when the moved note is unreadable', async () => {
       await move();
-      await checkUnknown(true);
+      await checkUnknown('save', MOVED);
     });
   });
 });

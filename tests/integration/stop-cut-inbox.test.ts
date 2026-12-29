@@ -101,6 +101,39 @@ describe('stop after an interrupted write', () => {
     expect(await box.files()).toEqual(before);
   });
 
+  itWithPosixPermissions.each(['readable', 'unreadable', 'conflicting'])('stops a duplicate moved to another day with a %s snapshot', async kind => {
+    const issued = '2026-02-25';
+    const created = at(issued, '11:00:00');
+    await box.write(NOTE, (await box.readText(NOTE)).replace(DAY, issued));
+    const duplicate = await box.duplicate(TASK, created);
+    expect(duplicate.body.success).toBe(true);
+    const id = duplicate.body.instanceId as string;
+    expect(id).toContain(`${TASK}_${issued}_dup-`);
+    expect((await box.move(TASK, issued, DAY, created)).body.success).toBe(true);
+    expect((await box.start(TASK, START, DAY, id)).body).toMatchObject({ success: true, instanceId: id, date: DAY });
+    expect(await box.readJson(`${LOG}/2026-02-state.json`)).toMatchObject({ days: {
+      [issued]: { duplicatedInstances: [] },
+      [DAY]: { duplicatedInstances: [{ instanceId: id, originalTaskId: TASK, createdMillis: created.getTime() }] },
+    } });
+    const other = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: kind === 'conflicting' ? [other] : [] } });
+    const before = await box.files();
+    if (kind === 'unreadable') await chmod(box.path(SNAPSHOT), 0o000);
+    let result;
+    try {
+      result = await stop(id);
+    } finally {
+      if (kind === 'unreadable') await chmod(box.path(SNAPSHOT), 0o644);
+    }
+    if (kind === 'conflicting') {
+      expect(result).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+      expect(await box.files()).toEqual(before);
+      return;
+    }
+    expect((await box.files()).get(`vault/${SNAPSHOT}`)).toEqual(before.get(`vault/${SNAPSHOT}`));
+    await succeeds(id, result);
+  });
+
   itWithPosixPermissions.each(['ordinary', 'duplicate', 'lookalike', 'wrong owner'])('checks ownership of the %s timer when the snapshot is unreadable', async kind => {
     let id = await start(kind === 'ordinary' ? kind : 'duplicate');
     if (kind === 'lookalike' || kind === 'wrong owner') {
