@@ -382,7 +382,7 @@ export class TaskExecutionService {
 
   /** Match the full id issued by tco against the duplicate registered on the timer's day. */
   private async isOwnDuplicate({ taskId: owner, date, instanceId }: RunningTaskRecord, taskId: string): Promise<boolean> {
-    if (owner !== taskId || !instanceId?.startsWith(`${taskId}_`)) return false;
+    if (owner !== taskId || typeof instanceId !== 'string' || !instanceId.startsWith(`${taskId}_`)) return false;
     // Moving a duplicate changes its registration day but preserves the issued id.
     const issued = instanceId.slice(taskId.length + 1, taskId.length + 11);
     if (!isValidDayKey(issued)) return false;
