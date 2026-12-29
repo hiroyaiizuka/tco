@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { DayState, RunningTaskRecord } from '../types/index.js';
+import type { DayState, RunningTaskRecord, TaskLogEntry } from '../types/index.js';
 import type { NoteRead, VaultService } from './VaultService.js';
 import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
@@ -8,7 +8,7 @@ import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf } from './notesOfRecords.js';
 import { loggedPath, noteShownByPlugin, refuseUndecidedRun, tasksOfRuns, type TaskRun } from './runsOfTasks.js';
-import { generateInstanceId } from '../utils/id.js';
+import { generateInstanceId, isOwnRowId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { isValidTaskId, isSafeKey } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
@@ -27,6 +27,25 @@ type RowServices = Pick<TaskSelectorServices, 'taskLoaderService' | 'runningTask
 
 /** What tells whether a row ran that day: its run in the log, or its timer. */
 type RunServices = { executionLogService: RunLog; runningTaskService: Pick<RunningTaskService, 'listForDate'> };
+
+/**
+ * What to do first about a timer a command is refused for, and `then`. tco stop goes by the timer's own taskId, `timerTaskId`; `canReset`
+ * offers tco reset too. Neither is offered while a run `ofDay`, logged or timed, is another task's and has the timer's instanceId: a stop,
+ * in tco or in Obsidian, logs by that id alone, over the run that has it. A run without a taskId counts as the same task's.
+ */
+export function stopFirst({ date, instanceId }: RunningTaskRecord, timerTaskId: string, then: string, ofDay: Array<Pick<TaskLogEntry, 'instanceId' | 'taskId'>>, canReset = false): string {
+  const id = text(instanceId);
+  if (id && ofDay.some(run => text(run.instanceId) === id && (text(run.taskId) ?? timerTaskId) !== timerTaskId)) {
+    return `A run of another task than the timer's (${timerTaskId}) on ${date} has the same instanceId, so a stop would write over the record of one of the two. ` +
+      `First note the times and the comments of both, from "tco log ${date}", "tco list ${date} --json" and "tco today", then put them right in Obsidian. instanceId: ${id}`;
+  }
+  if (!isValidTaskId(timerTaskId)) return 'tco does not take that one: stop it in Obsidian first.';
+  const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
+  return `First run "tco stop ${row}" to keep the run in the log${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then ${then}.` +
+    (instanceId ? ` instanceId: ${instanceId}` : '');
+}
+
+const isNamedDay = (named: readonly RunningTaskRecord[] | undefined, date: string): boolean => named?.some(timer => timer.date === date) === true;
 
 function cloneDayState(state: DayState): DayState {
   return JSON.parse(JSON.stringify(state)) as DayState;
@@ -79,20 +98,20 @@ export class TaskMutationService {
     return found;
   }
 
-  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `timersOfAnyDay` as in deleteTask; a one-off task has one row, which would leave a timer of any day but `toDate`. `setSlot`, of the timers on `toDate`, returns what puts them back. */
+  /** Move task to a different date. `chosen` is its note when a title chose it: the one written, not looked for again. `named` as in deleteTask; a one-off task has one row, which would leave a timer of any day but `toDate`. `setSlot`, of the timers on `toDate`, returns what puts them back. */
   async moveToDate(
     taskId: string,
     fromDate: string,
     toDate: string,
     chosen?: FoundTask,
     runs?: RunServices & RowServices,
-    timersOfAnyDay = false,
+    named?: readonly RunningTaskRecord[],
     setSlot?: () => Promise<() => Promise<unknown>>,
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || timersOfAnyDay || task.frontmatter.isRoutine !== true), false, runs), runs);
+    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || isNamedDay(named, date) || task.frontmatter.isRoutine !== true), false, runs), runs, named);
     if (fromDate === toDate) return;
 
     const { filePath, frontmatter, read } = task;
@@ -281,8 +300,8 @@ export class TaskMutationService {
     const runs = allRuns.filter(run => isOwn(run) && !duplicates.has(text(run.entry.instanceId) ?? ''));
     for (const { entry, mayBeOf } of runs) {
       const runId = text(entry.instanceId);
-      if (unreadable.length > 0 && runId && runId !== generateInstanceId(taskId, dateKey) && !runId.endsWith(DayStateService.pluginRowId('', dateKey))) {
-        throw new TcoError('io_error', `tco cannot tell whether the execution ${runId} of ${taskId} on ${dateKey} is a duplicate's, so it deleted nothing. ${classifyError(unreadable[0]).message} Repair that file, or wait for the sync to finish, then delete it again.`);
+      if (unreadable.length > 0 && runId && !isOwnRowId(runId, taskId)) {
+        throw new TcoError('io_error', `tco cannot tell whether the execution ${runId} of ${taskId} on ${dateKey} is a duplicate's, so it deleted nothing. ${classifyError(unreadable[0]).message.replace(/\.$/u, '')}. Repair that file, or wait for the sync to finish, then delete it again.`);
       }
       if (isRoutine && noteShownByPlugin(entry, tasks)?.filePath === filePath) continue;
       if (mayBeOf) refuseUndecidedRun([{ entry, instanceId: '', mayBeOf }], taskId, dateKey, `First look which task Obsidian shows it under. ${IN_OBSIDIAN}`);
@@ -315,32 +334,44 @@ export class TaskMutationService {
     return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
   }
 
-  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, timer: RunningTaskRecord | undefined, services: RowServices): Promise<void> {
+  private async areDuplicates(timers: readonly RunningTaskRecord[]): Promise<boolean> {
+    const duplicates = await this.dayStateService.duplicateIdsOfAllMonths();
+    return timers.every(({ instanceId }) => duplicates.has(text(instanceId) ?? ''));
+  }
+
+  /** Refuse to move a row of the task that no timer `running` named is of: the task's own is of the day the row would go to, or duplicates alone run. */
+  async refuseOtherRow(task: FoundTask, named: readonly RunningTaskRecord[], fromDate: string, toDate: string, services: RowServices): Promise<void> {
+    if (fromDate !== toDate && isNamedDay(named, toDate) && !await this.timerOf(task, date => date === fromDate, false, services)) throw new TcoError('conflict', `running names a timer of ${toDate}, whose row is on that day already, so tco moved nothing. Only if "tco list ${fromDate}" has a row of ${task.taskId} that is not a duplicate, move that one: give ${task.taskId} in the place of running and --from ${fromDate}.`);
+    if (await this.areDuplicates(named)) await this.refuseRunning('move', task, named[0], services, named);
+  }
+
+  /** With `named`, the error gives the taskId to go on with: `running` finds no timer once it is stopped, and never named a duplicate's row. */
+  private async refuseRunning(verb: 'delete' | 'move', { taskId, filePath }: FoundTask, timer: RunningTaskRecord | undefined, services: RowServices, named?: readonly RunningTaskRecord[]): Promise<void> {
     if (!timer) return;
 
     const { date, instanceId } = timer;
-    // tco stop goes by the timer's own taskId.
     const timerTaskId = timer.taskId || taskId;
     const refused = `Task ${taskId} is running on ${date}, and ${verb.slice(0, -1)}ing it would leave the timer, so tco ${verb}d nothing.` +
       (timerTaskId === taskId ? '' : ` The timer of its note, ${filePath}, has another taskId, ${timerTaskId}.`);
-    if (!isValidTaskId(timerTaskId)) throw new TcoError('conflict', `${refused} tco does not take that one: stop it in Obsidian first.`);
-    const row = `${timerTaskId} --date ${date}${instanceId ? ' --instance <instanceId>' : ''}`;
     // tco reset goes by the rows on the list, and takes a done run too: the task's without an instanceId, else the one a stop logged before it failed to drop the timer.
-    const { instances, executions } = await services.taskLoaderService.loadDay(date);
+    // A log it cannot read may have the run of another task that a stop would write over (stopFirst).
+    const { instances, executions } = await services.taskLoaderService.loadDay(date, undefined, { strictLog: true });
     const canReset = !!instanceId && instances.some(listed => listed.instanceId === instanceId && listed.task.taskId === taskId) &&
       timerTaskId === taskId && !executions.some(run => run.instanceId === instanceId);
-    throw new TcoError('conflict', `${refused} First run "tco stop ${row}" to keep the run in the log` +
-      `${canReset ? `, or "tco reset ${row}" to cancel it` : ''}, then ${verb} it again.${instanceId ? ` instanceId: ${instanceId}` : ''}`);
+    const ofDay = [...executions, ...await services.runningTaskService.listForDate(date)];
+    const ownDay = named && await this.areDuplicates(named) ? '<date> (a day its own row is on the list)' : date;
+    const again = named ? ` with ${taskId} in the place of running and --${verb === 'move' ? 'from' : 'date'} ${ownDay}, which names the task, not a duplicate` : '';
+    throw new TcoError('conflict', `${refused} ${stopFirst(timer, timerTaskId, `${verb} it again${again}`, ofDay, canReset)}`);
   }
 
-  /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. `timersOfAnyDay` for `running`. */
+  /** Delete a task (temporary or permanent). `chosen` as in moveToDate, for a permanent deletion: only that one touches the note. `named` are the timers `running` named, of any day: one of them is the task's own, or a duplicate's, which tco does not delete, so it is always refused. */
   async deleteTask(
     taskId: string,
     dateKey: string,
     permanent: boolean,
     services: RowServices,
     chosen?: FoundTask,
-    timersOfAnyDay = false,
+    named?: readonly RunningTaskRecord[],
   ): Promise<void> {
     this.validateTaskId(taskId);
     const task = (permanent && chosen) || await this.findTaskByTaskId(taskId);
@@ -348,7 +379,7 @@ export class TaskMutationService {
 
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
-    await this.refuseRunning('delete', task, await this.timerOf(task, date => permanent || timersOfAnyDay || date === dateKey, permanent, services), services);
+    await this.refuseRunning('delete', task, await this.timerOf(task, date => permanent || isNamedDay(named, date) || date === dateKey, permanent, services) ?? named?.[0], services, named);
     // Validate day state first so an unreadable/malformed state file leaves the note and .trash/ untouched.
     await this.dayStateService.loadDay(dateKey);
     const rowIds = permanent ? [] : await this.ownRowIds(task, dateKey, services);

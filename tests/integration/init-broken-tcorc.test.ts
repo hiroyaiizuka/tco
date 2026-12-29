@@ -106,6 +106,7 @@ describe('a ~/.tcorc that is not a JSON object (LEV-646)', () => {
         expect(await readFile(rc())).toEqual(Buffer.from(content));
       });
 
+      // On Windows, the tests above of broken content run in place of this one.
       itWithPosixPermissions('stops at a file it may not read', async () => {
         await writeFile(rc(), saved({ deviceId: ISSUED_ID }));
         await chmod(rc(), 0o200);

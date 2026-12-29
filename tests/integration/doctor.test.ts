@@ -207,6 +207,7 @@ describe('tco doctor', () => {
     ]);
   });
 
+  // The inbox file alone is also in the test above, which runs on Windows too.
   itWithPosixPermissions('flags this device\'s inbox file and a task folder tco cannot write to', async () => {
     await sandbox.writeTcorc({ deviceId: DEVICE });
     const inboxFile = `${LOG}/inbox/${DEVICE}/2026-02.jsonl`;

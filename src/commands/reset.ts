@@ -27,7 +27,7 @@ export async function resetCommand(
     });
     const dateKey = options.date ? requestedDate : (resolved.runningDate ?? requestedDate);
     const instanceId = options.instance ?? resolved.runningInstanceId;
-    const result = await services.taskResetService.reset(resolved.taskId, dateKey, now, instanceId);
+    const result = await services.taskResetService.reset(resolved.taskId, dateKey, now, instanceId, resolved.runningDate !== undefined);
 
     if (options.json) {
       console.log(formatOutput({

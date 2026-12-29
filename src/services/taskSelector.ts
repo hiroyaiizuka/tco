@@ -2,8 +2,9 @@ import type { RunningTaskRecord, TaskData } from '../types/index.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
-import type { FoundTask, TaskMutationService } from './TaskMutationService.js';
+import { stopFirst, type FoundTask, type TaskMutationService } from './TaskMutationService.js';
 import type { VaultService } from './VaultService.js';
+import { canBeOf } from './notesOfRecords.js';
 import { noteOfTimers, type TimerNote } from './runningNote.js';
 import { candidateDetails, describeTasks, hasUsableTaskId, type NamedTask, type TaskCandidate } from './taskCandidates.js';
 import { formatDate } from '../utils/date.js';
@@ -51,6 +52,8 @@ export interface ResolvedTaskSelector {
   runningDate?: string;
   /** Instance ID of the resolved timer when `running` was used. */
   runningInstanceId?: string;
+  /** Every timer `running` named, for a task-level command: all of the one task. */
+  timers?: RunningTaskRecord[];
   /** The task's note as read to choose it by `title:`, or by `running` with `changesTask`: the one a command writes, never looked for again by taskId. */
   chosen?: FoundTask;
 }
@@ -144,6 +147,8 @@ async function resolveRunning(
   const scope = options.scope ?? 'task';
 
   if (scope === 'task') {
+    const anothers = options.changesTask ? records.find((_, i) => described[i].note.isAnothers) : undefined;
+    if (anothers) await refuseAnothers(services, anothers, options.pluginInstead);
     const byTaskId = new Map<string, TaskCandidate>();
     for (const entry of entries) {
       if (!byTaskId.has(entry.taskId)) byTaskId.set(entry.taskId, entry);
@@ -154,7 +159,7 @@ async function resolveRunning(
       const chosen = options.changesTask
         ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.pluginInstead)
         : undefined;
-      return { taskId, runningDate: date, runningInstanceId: instanceId, ...(chosen ? { chosen } : {}) };
+      return { taskId, runningDate: date, runningInstanceId: instanceId, timers: records, ...(chosen ? { chosen } : {}) };
     }
     throw new TcoError(
       'ambiguous',
@@ -178,6 +183,15 @@ async function resolveRunning(
   throw new TcoError('ambiguous', message, { details: { candidates: entries } });
 }
 
+/** Refuse a timer whose place has a note of another taskId: another task's, or its own with a new taskId, which look the same. */
+async function refuseAnothers({ taskLoaderService, runningTaskService }: TaskSelectorServices, timer: RunningTaskRecord, pluginInstead?: string): Promise<never> {
+  const instead = pluginInstead ?? stopFirst(timer, timer.taskId!, 'give the command the taskId of the note you mean in the place of running, ' +
+    `with --date ${timer.date} for tco delete or --from ${timer.date} for tco move, which take the row of today without it`,
+  [...(await taskLoaderService.loadDay(timer.date, undefined, { strictLog: true })).executions, ...await runningTaskService.listForDate(timer.date)]);
+  throw new TcoError('conflict', `The running timer points at ${timer.taskPath}, but the note there now has another taskId than the timer's, ` +
+    `so it may be another task's note, and tco did nothing. ${instead}`);
+}
+
 async function describeRunningRecord(
   services: TaskSelectorServices,
   record: RunningTaskRecord,
@@ -193,6 +207,7 @@ async function describeRunningRecord(
   const fmTaskId = typeof fm?.taskId === 'string' && isValidTaskId(fm.taskId) ? fm.taskId : undefined;
   const recTaskId = typeof record.taskId === 'string' && isValidTaskId(record.taskId) ? record.taskId : undefined;
   const taskId = fmTaskId ?? recTaskId;
+  note.isAnothers = !canBeOf({ taskId: recTaskId }, { taskId: fmTaskId });
 
   if (!taskId) {
     throw new TcoError(

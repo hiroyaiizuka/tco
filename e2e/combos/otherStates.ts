@@ -32,6 +32,15 @@ export const OTHER_STATES = {
       return made(ID, { yesterday: 'own idle', tomorrow: 'own idle' });
     },
   },
+  // The timer is left without a row (LEV-708).
+  'a routine hidden in Obsidian while it runs': {
+    make: async box => {
+      written(box, null, ...DAILY);
+      pressStart(box, ID, PATH, box.days.today);
+      hideRoutine(box, ID, PATH, box.days.today);
+      return made(ID, { yesterday: 'own idle', tomorrow: 'own idle' });
+    },
+  },
   'a routine deleted by tco': {
     make: async box => {
       written(box, null, ...DAILY);

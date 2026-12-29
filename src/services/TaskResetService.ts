@@ -7,7 +7,8 @@ import type { TaskLoaderService } from './TaskLoaderService.js';
 import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import { isInstanceVisible } from './TaskStateService.js';
-import { generateInstanceId } from '../utils/id.js';
+import { stopFirst } from './TaskMutationService.js';
+import { generateInstanceId, isOwnRowId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 
@@ -52,7 +53,8 @@ export class TaskResetService {
     private readonly dayStateService: DayStateService,
   ) {}
 
-  async reset(taskId: string, dateKey: string, now: Date, rawInstanceId?: string): Promise<ResetResult> {
+  /** `isRunning`: the task was named by `running`, which goes by the timer. */
+  async reset(taskId: string, dateKey: string, now: Date, rawInstanceId?: string, isRunning = false): Promise<ResetResult> {
     const instanceId = rawInstanceId?.trim();
     const { instances, tasks, executions, undecided } = await this.taskLoaderService.loadDay(dateKey, now, { strictLog: true });
     refuseUndecidedRun(undecided, taskId, dateKey, 'Reset it in Obsidian. --instance names another run of the task.', instanceId);
@@ -70,6 +72,8 @@ export class TaskResetService {
       return { taskId, instanceId: idle?.instanceId ?? null, date: dateKey, was: 'idle', resetInstances: [] };
     }
 
+    const then = instanceId !== undefined ? 'nothing is left to reset under that instanceId' : isRunning ? 'nothing is left to reset as "running"' : 'reset it again';
+    await this.refuseTimerOfOther(taskId, dateKey, targets, executions, then);
     const plans = targets.map(row => planReset(taskId, dateKey, row, executions, now));
 
     const deletes = plans.filter(plan => plan.deleteAt);
@@ -136,13 +140,12 @@ export class TaskResetService {
   }
 
   /**
-   * The task's own rows, by their ids from tco (`<taskId>::<date>`) and Obsidian (`…_<date>_base`), whatever the date: a run moved
-   * since keeps its id. Another may be a duplicate's, registered on any day by an older tco move; an unreadable month may have it.
+   * The task's own rows, by the form of their ids (isOwnRowId). Another id may be a duplicate's, registered on any day by an older
+   * tco move; an unreadable month may have it.
    */
   private async withoutDuplicates(rows: TaskInstance[], taskId: string, dateKey: string): Promise<TaskInstance[]> {
     const own = rows.filter(row => row.isDuplicate !== true);
-    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined &&
-      id !== generateInstanceId(taskId, /\d{4}-\d{2}-\d{2}$/u.exec(id)?.[0] ?? dateKey) && !/_\d{4}-\d{2}-\d{2}_base$/u.test(id));
+    const unknown = own.filter(({ state, instanceId: id }) => state !== 'idle' && text(id) !== undefined && !isOwnRowId(id, taskId));
     if (unknown.length === 0) return own;
     const unreadable: unknown[] = [];
     const duplicates = await this.dayStateService.duplicateIdsOfAllMonths(error => unreadable.push(error));
@@ -168,6 +171,19 @@ export class TaskResetService {
       // tco restore leaves a hide alone: a routine moved to another day, or one instance hidden in Obsidian.
       throw new TcoError('conflict', `Task ${taskId} is hidden on ${dateKey} (moved to another day, or hidden in Obsidian); nothing there to reset.`);
     }
+  }
+
+  /**
+   * Refuse rows that run by a timer of another taskId, which the board gives to the note at the timer's place. A timer without a
+   * taskId (an older plugin's), or whose taskId is no string, counts as the task's. Once stopped, a row named with `--instance`,
+   * or by `running`, is not there to reset any more: `then` as in stopFirst.
+   */
+  private async refuseTimerOfOther(taskId: string, dateKey: string, rows: TaskInstance[], executions: TaskLogEntry[], then: string): Promise<void> {
+    const timer = rows.flatMap(row => row.timers ?? []).find(({ taskId: id }) => (text(id) ?? taskId) !== taskId);
+    if (!timer?.taskId) return;
+    const ofDay = [...executions, ...await this.runningTaskService.listForDate(dateKey)];
+    throw new TcoError('conflict', `Task ${taskId} shows as running on ${dateKey} by the timer of another task, and resetting it would lose that time, so tco reset nothing. ` +
+      `That timer has the taskId ${timer.taskId}. ${stopFirst(timer, timer.taskId, then, ofDay)}`);
   }
 
   /** A timer started before midnight runs on the day it started; idle here is not "nothing to undo". */
@@ -198,8 +214,9 @@ function planReset(taskId: string, dateKey: string, row: TaskInstance, execution
     // One delete line removes the first entry with its instanceId, which may be the other one.
     throw new TcoError('ambiguous', `Two executions of ${taskId} on ${dateKey} share the instanceId ${row.instanceId}; reset them in Obsidian.`);
   }
-  // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer).
-  const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId);
+  // A running row's own execution, if any, carries its instanceId (a stop that logged it but did not drop the timer). One of another
+  // taskId is left: Obsidian makes the id of the place, and that task was there before.
+  const logged = row.state === 'done' ? entry : executions.find(candidate => text(candidate.instanceId) === row.instanceId && (text(candidate.taskId) ?? taskId) === taskId);
   const deleteAt = logged ? recordedAfter(text(logged.recordedAt), now) : undefined;
   return { row, timers, deleteAt };
 }

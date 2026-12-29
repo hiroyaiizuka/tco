@@ -73,6 +73,16 @@ export const ONE_OFF_STATES = {
       return made(own, { today: 'copy running, own idle' }, copies);
     },
   },
+  'only the duplicate running since yesterday': {
+    make: async box => {
+      const { own, copies } = await yesterday(box, async () => {
+        const made = await withCopy(box);
+        await box.tco('start', made.own, ...made.onCopy);
+        return made;
+      });
+      return made(own, { yesterday: 'copy running, own idle' }, copies);
+    },
+  },
   // Each timer has a start of its own, the duplicate's a STEP later, and a comment of its own (LEV-766).
   'both started': {
     make: async box => {

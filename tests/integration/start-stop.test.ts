@@ -327,6 +327,21 @@ describe('tco start / stop', () => {
       expect(delta).toMatchObject({ monthKey: '2026-02', dateKey: DAY });
     });
 
+    // docs/commands.md, tco show: the timer goes on without a row on the list, and this is what stops it (LEV-708).
+    it.each([`TaskChute/Task/routine-task.md_${DAY}_base`, `tc-task-routine-001::${DAY}`])('running stops the timer of a routine hidden while it runs, and logs the run: %s', async instanceId => {
+      const [taskId, taskPath] = ['tc-task-routine-001', 'TaskChute/Task/routine-task.md'];
+      await box.writeJson(RUNNING, [{ date: DAY, taskTitle: 'routine-task', taskPath, startTime: at(DAY, '09:00:00').toISOString(), slotKey: '8:00-12:00', instanceId, isRoutine: true, taskId }]);
+      const state = await box.readJson<{ days: Record<string, Record<string, unknown>> }>(STATE);
+      state.days[DAY].hiddenRoutines = [{ path: taskPath, instanceId: null, hiddenAt: 5 }];
+      await box.writeJson(STATE, state);
+      expect((await box.list(DAY)).filter(row => row.taskId === taskId)).toEqual([]);
+
+      expect((await box.stop('running', at(DAY, '09:20:00'))).body).toMatchObject({ success: true, taskId, instanceId });
+
+      expect(await box.readJson(RUNNING)).toEqual([]);
+      expect((await box.log(DAY, at(DAY, '09:21:00'))).body.executions).toMatchObject([{ taskId, instanceId, startTime: '09:00:00', durationSec: 1200 }]);
+    });
+
     it('stops a timer the plugin started (random instanceId) by taskId', async () => {
       await box.writeJson(RUNNING, [{
         date: DAY,

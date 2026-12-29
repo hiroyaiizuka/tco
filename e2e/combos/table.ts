@@ -8,8 +8,8 @@ type Cells = Partial<Record<CommandName, Expected | StillFails>>;
 const ok = (...may: Pattern[]): Expected => ({ code: 'ok', may });
 /** The command refuses with this `code` and writes nothing. */
 const no = (code: string): Expected => ({ code, may: [] });
-/** Today it comes to something else than `expected`, by a bug that has an issue: `breaks` is the whole list of what the check says. */
-const stillFails = (issue: string, expected: Expected, ...breaks: string[]): StillFails => ({ issue, expected, breaks });
+/** Today it comes to something else than `expected`, by a bug that has an issue: `breaks` is the whole list of what the check says. Exported to be here for the next bug while no combination has one. */
+export const stillFails = (issue: string, expected: Expected, ...breaks: string[]): StillFails => ({ issue, expected, breaks });
 
 const READS: Cells = { list: ok(), today: ok(), show: ok(), log: ok() };
 /** No timer to stop or to comment on. */
@@ -18,8 +18,10 @@ const NOT_RUNNING: Cells = { stop: no('conflict'), comment: no('conflict') };
 const NOT_THERE: Cells = { ...NOT_RUNNING, start: no('conflict'), review: no('not_found'), duplicate: no('conflict') };
 /** Deleting would leave the timer (#109). */
 const KEEPS_THE_TIMER: Cells = { 'delete': no('conflict'), 'delete running': no('conflict'), 'delete --permanent': no('conflict') };
-/** A timer of the day before is found by its day. */
-const NOT_TODAY: Cells = { stop: no('conflict'), comment: no('conflict'), reset: no('conflict') };
+/** `running` names the duplicate's timer, and these commands change the task's own row (LEV-708). */
+const NAMES_THE_COPY: Cells = { 'show running': ok(), 'delete running': no('conflict'), 'move running --slot': no('conflict'), 'move running to tomorrow': no('conflict') };
+/** A timer of the day before is found by its day, and its row is there already: `running` names no row of today to move there (LEV-708). */
+const NOT_TODAY: Cells = { 'stop': no('conflict'), 'comment': no('conflict'), 'reset': no('conflict'), 'move running to yesterday': no('conflict') };
 
 /** What moves a duplicate that has not run along with its task (#110). */
 const WITH_THE_COPY: Pattern[] = ['-row today copy', '+row tomorrow copy', '-mark today duplicate copy', '+mark tomorrow duplicate copy'];
@@ -47,6 +49,7 @@ export const TABLE: Record<StateName, Cells> = {
     'start': ok(), 'stop': ok(), 'stop running': ok(), 'comment': ok(), 'review': no('not_found'), 'reset': ok(), 'reset running': ok(), 'duplicate': ok(),
     // A running row is in the slot of its timer (LEV-751).
     'move to tomorrow': no('conflict'), 'move --slot': ok('~timer own slotKey'),
+    'show running': ok(), 'move running to tomorrow': no('conflict'), 'move running to yesterday': no('conflict'), 'move running --slot': ok('~timer own slotKey'),
     'edit --title': ok(), 'edit --estimate': ok(), 'remind': ok(), 'routinize': ok(), 'add the same name': ok(),
   },
   'done in Obsidian': {
@@ -88,11 +91,15 @@ export const TABLE: Record<StateName, Cells> = {
     'edit --title': ok(), 'remind': ok(), 'routinize': ok(),
   },
   'only the duplicate started': {
-    ...READS,
+    ...READS, ...NAMES_THE_COPY,
     'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': ok(), 'comment': no('ambiguous'), 'comment copy': ok(),
     'stop running, the duplicate': ok(),
     'reset': no('ambiguous'), 'reset copy': ok(), 'reset running, the duplicate': ok(), 'duplicate': ok(),
-    'move to tomorrow': ok(), 'delete': ok(), 'delete running': ok(), 'delete --permanent': no('conflict'), 'edit --title': ok(),
+    'move to tomorrow': ok(), 'move --slot': ok(), 'delete': ok(), 'delete --permanent': no('conflict'), 'edit --title': ok(),
+  },
+  'only the duplicate running since yesterday': {
+    ...READS, ...NAMES_THE_COPY, ...NOT_TODAY,
+    'move yesterday to today': ok(), 'delete yesterday': ok(), 'delete --permanent': no('conflict'),
   },
   // Rule 2 has the timer of the other one: each field of it stays, its start too.
   'both started': {
@@ -100,6 +107,7 @@ export const TABLE: Record<StateName, Cells> = {
     'start': ok(), 'start copy': ok(), 'stop': LEAVES_THE_COPY, 'stop copy': ok(), 'stop running': no('ambiguous'), 'comment': ok(), 'comment copy': ok(),
     'reset': LEAVES_THE_COPY, 'reset copy': ok(), 'reset running': no('ambiguous'), 'duplicate': ok(),
     'move to tomorrow': no('conflict'), 'move --slot': ok('~timer own slotKey'),
+    'show running': ok(), 'move running to tomorrow': no('conflict'), 'move running --slot': ok('~timer own slotKey'),
   },
   'only the duplicate done': {
     ...READS, ...NOT_RUNNING,
@@ -124,7 +132,7 @@ export const TABLE: Record<StateName, Cells> = {
     'move yesterday to today': ok('-row tomorrow own'),
   },
   'duplicated in Obsidian, the duplicate started there': {
-    ...READS,
+    ...READS, ...NAMES_THE_COPY,
     'start': ok(), 'start copy': ok(), 'stop': no('ambiguous'), 'stop copy': ok(), 'comment copy': ok(), 'reset': no('ambiguous'), 'reset copy': ok(),
     'move to tomorrow': ok(), 'delete': ok(), 'delete --permanent': no('conflict'),
   },
@@ -159,7 +167,8 @@ export const TABLE: Record<StateName, Cells> = {
   'done in Obsidian from yesterday\'s board, a far month broken': {
     ...READS, ...NOT_RUNNING,
     'start': no('conflict'), 'review': ok(), 'reset': ok(), 'move to tomorrow': ok(),
-    'delete': stillFails('LEV-746', ok(), '① the answer is io_error'),
+    // One mark for each id of its rows: tco's, Obsidian's of today, and that of the run, which is of yesterday (LEV-711).
+    'delete': ok('+mark today deleted own #3'),
   },
 
   'renamed while running': {
@@ -188,8 +197,7 @@ export const TABLE: Record<StateName, Cells> = {
     'reset': ok('~row today own title', '~row today own #2 title'),
   },
   'at the place of a task that is still timed': {
-    ...READS, ...NOT_RUNNING, delete: no('conflict'),
-    reset: stillFails('LEV-745', no('conflict'), '① the answer is ok', '② timer gone is gone'),
+    ...READS, ...NOT_RUNNING, 'stop running': no('conflict'), 'reset': no('conflict'), 'reset running': no('conflict'), 'delete': no('conflict'),
   },
 
   'a routine': {
@@ -216,6 +224,11 @@ export const TABLE: Record<StateName, Cells> = {
     'reset': no('conflict'), 'delete': ok(), 'restore': ok(), 'edit --title': ok(), 'add the same name': ok(),
     'start yesterday': ok('~mark today hidden own isOn', '~mark today deleted own isOn'),
     'move yesterday to today': ok('+mark yesterday hidden own', '~mark today hidden own isOn', '~mark today deleted own isOn'),
+  },
+  // No 'list' and no 'stop': their rules ask for the running row, which the mark takes off the list.
+  'a routine hidden in Obsidian while it runs': {
+    'today': ok(), 'show': ok(), 'log': ok(), 'show running': ok(), 'comment': no('conflict'),
+    'move running to tomorrow': no('conflict'), 'delete': no('conflict'), 'delete running': no('conflict'),
   },
   'a routine deleted by tco': {
     ...READS, ...NOT_THERE,

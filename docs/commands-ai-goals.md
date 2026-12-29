@@ -91,7 +91,7 @@ tco ai stop --run ai-run-001 --timer --json
   - `cliEndedAt` を確認する版の tco では、その時刻までに始まった計測が無ければ `alreadyStopped: true` で返ります。新旧の計測が混在する時や、計測があって開始・終了時刻を読めない時は、送信前に `code: "conflict"`・`reason: "run_replaced"` で断ります。古い計測だけが残っている時も送信することがあります。その場合、計測の終了時刻は `stop-timer` で止めた時刻になります。
   - 古い計測だけが見えても、新しい回の計測が保存されず AI が動いていることがあります。2 つの URI の間に新しい回が始まることもあります。停止後の応答に実行があるのに指定の `runId` が無い場合や、計測の ID を比較できて `ai-status` になかった `instanceId` が返った場合も `run_replaced`（exit 1）です。すでに止めた回は元に戻りません。`runs: []` で計測の ID でも区別できない時などは、入れ替わりを検出できません。
 - 同じ `taskId` のノートが 2 枚ある時は、`--run` と一緒でも `--timer` を付けません。プラグイン 3.1.5 の `op=stop-timer` は、`taskId` で最初に見つけたノートのタイマーを止め、渡した `runId` を見ないので、別のノートのタイマーに当たることがあります。
-- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
+- `running` で指して、同じ `taskId` のノートが 2 枚以上ある時は、Obsidian に頼まずに断ります（`ai start`・`ai close` も同じ。`ai schedule`・`ai link`・`ai unlink` は、計測中のノートと別のノートに当たる時に断ります。計測の場所のノートの `taskId` がタイマーと違う時は、どれも断ります。[`running` が計測中のノートに当たらない時](commands.md#running-が計測中のノートに当たらない時)）。`runId` が分かっていれば、`tco ai stop --run <runId>` で、その実行だけを止められます。
 - すでに止まっていた場合は `alreadyStopped: true, reason: "not_running"` で exit 0 です。
 
 **JSON出力例：**

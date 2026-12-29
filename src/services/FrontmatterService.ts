@@ -93,11 +93,7 @@ export class FrontmatterService {
   }
 }
 
-/**
- * gray-matter caches its result per input string and hands back the same
- * object, so mutating `data` would change what the next parse of that text
- * returns. Work on a copy; tco only ever sets top-level keys.
- */
+/** gray-matter's `data` as an object of its own, which is empty when the block holds none (`null`). */
 function cloneData(data: unknown): Record<string, unknown> {
   return { ...(data as Record<string, unknown> | undefined) };
 }
