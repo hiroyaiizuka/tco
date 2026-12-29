@@ -5,7 +5,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
-import { movedCommentNote } from './movedCommentNote.js';
+import { missingRecordedId, movedCommentNote } from './movedCommentNote.js';
 import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
@@ -373,7 +373,8 @@ export class TaskExecutionService {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
-    if (frontmatter && frontmatter !== UNPARSED && (use === 'display' || canBeOf(record, { taskId: text(frontmatter.taskId) }))) {
+    const withoutId = frontmatter && missingRecordedId(record, frontmatter) ? frontmatter : undefined;
+    if (frontmatter && frontmatter !== UNPARSED && (use === 'display' || (!withoutId && canBeOf(record, { taskId: text(frontmatter.taskId) })))) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -384,7 +385,7 @@ export class TaskExecutionService {
     }
     const id = record.taskId || taskId;
     // Only for the warning and project-note sync: a folder tco cannot read must not keep a timer from stopping.
-    const found = use === 'stop' && frontmatter !== UNPARSED ? await movedCommentNote(this.taskLoaderService, id) : null;
+    const found = use === 'stop' && frontmatter !== UNPARSED ? await movedCommentNote(this.taskLoaderService, id, withoutId) : null;
     const moved = found === 'uncertain' ? null : found;
     const forWarning = !moved && isValidTaskId(id)
       ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)

@@ -100,6 +100,20 @@ describe('comments after a timed note moves', () => {
     await refused(stop);
   });
 
+  it('comment refuses an ID-less note at the path of an Obsidian timer', async () => {
+    const instance = `${OLD}_${DAY}_base`;
+    const [timer] = await box.readJson<object[]>(TIMERS);
+    await box.writeJson(TIMERS, [{ ...timer, instanceId: instance }]);
+    await move();
+    await box.write(OLD, note(B, 'Second').replace(`taskId: ${B}\n`, ''));
+    const before = await box.files();
+    const result = await box.comment(A, 'memo', NOW, DAY, instance);
+    expect({ result, second: await box.readText(SECOND) }).toMatchObject({
+      result: { exitCode: 1, body: { code: 'conflict' } }, second: PROJECT,
+    });
+    expect(await box.files()).toEqual(before);
+  });
+
   it('stop keeps the timer title and copies only to the moved task', async () => {
     await move();
     await box.write(OLD, note(B, 'Second'));

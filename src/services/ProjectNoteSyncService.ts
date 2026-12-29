@@ -80,7 +80,7 @@ export function resolveTaskDisplayTitle(
   return 'Untitled task';
 }
 
-function configuredProjectLabel(frontmatter: Record<string, unknown> | null | undefined): string | null {
+export function configuredProjectLabel(frontmatter: Record<string, unknown> | null | undefined): string | null {
   if (!frontmatter) return null;
   const explicit = typeof frontmatter.project_path === 'string' ? frontmatter.project_path.trim() : '';
   if (explicit.length > 0) return explicit;

@@ -3,7 +3,7 @@ import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
-import { movedCommentNote } from './movedCommentNote.js';
+import { missingRecordedId, movedCommentNote } from './movedCommentNote.js';
 import { canBeOf } from './notesOfRecords.js';
 import {
   resolveTaskDisplayTitle,
@@ -102,17 +102,19 @@ export class CommentService {
   }
 
   /** Refuse a comment that would be copied to the project of another note than the timed one, as noteOfTimers tells them apart. Without a project there is no copy; a timed note that is gone, or not to be read, may have been any of the notes. True when the timed note does not parse: beside no note with a project it is no reason to refuse, but there is no copy. */
-  private async refuseOtherNote(vault: TimerNoteServices['vault'], taskId: string, { taskPath }: RunningTaskRecord, row: TaskData): Promise<boolean> {
+  private async refuseOtherNote(vault: TimerNoteServices['vault'], taskId: string, record: RunningTaskRecord, row: TaskData): Promise<boolean> {
+    const { taskPath } = record;
     const { data, error }: { data?: Record<string, unknown>; error?: unknown } = await this.frontmatterService.parseFrontmatter(taskPath).catch((failed: unknown) => ({ error: failed }));
     const isAnothers = data !== undefined && !canBeOf({ taskId }, { taskId: text(data.taskId) });
+    const withoutId = data && missingRecordedId(record, data);
     const unparsed = isUnparsed(error);
-    if (taskPath === row.filePath && !isAnothers && !unparsed) return false;
+    if (taskPath === row.filePath && !withoutId && !isAnothers && !unparsed) return false;
     const notes = text(data?.taskId) === taskId ? [] : await this.taskMutationService.findTasksByTaskId(taskId);
     const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
     if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed;
     await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);
-    if (isAnothers || (error !== undefined && isMissing(error))) {
-      const moved = await movedCommentNote(this.taskLoaderService, taskId);
+    if (withoutId || isAnothers || (error !== undefined && isMissing(error))) {
+      const moved = await movedCommentNote(this.taskLoaderService, taskId, withoutId ? data : undefined);
       if (moved === 'uncertain' || moved?.filePath !== row.filePath) {
         throw new TcoError('conflict', `Cannot identify the moved note of ${taskId} uniquely. No comment was saved or copied. Check the task notes in Obsidian.`);
       }
@@ -160,7 +162,7 @@ export class CommentService {
       `The review is saved in the execution log: do not run the command again. With --comment, the task's project note, if any, is as it was: change it by hand; "tco log ${dateKey} --json" shows the review.`));
 
     let warnings: ProjectNoteSyncWarning[] = [];
-    if (review.executionComment !== undefined) {
+    if (review.executionComment !== undefined && (review.executionComment.trim() || previousText?.trim())) {
       const note = await this.taskNoteFor(target, taskId);
       if (note === 'uncertain') {
         warnings = [this.projectNoteSyncService.uncertainProject(text(target.taskPath) ?? taskId, 'review')];
@@ -208,6 +210,9 @@ export class CommentService {
       const parsed = await this.frontmatterService.parseFrontmatter(taskPath)
         .then(note => note.data)
         .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
+      if (parsed && missingRecordedId(entry, parsed)) {
+        return movedCommentNote(this.taskLoaderService, taskId, parsed);
+      }
       if (parsed && canBeOf(entry, { taskId: text(parsed.taskId) })) {
         return { filePath: taskPath, name: taskNoteName(taskPath), frontmatter: parsed };
       }
