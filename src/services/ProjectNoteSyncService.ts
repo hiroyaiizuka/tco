@@ -119,8 +119,8 @@ export class ProjectNoteSyncService {
     private readonly frontmatterService: FrontmatterService,
   ) {}
 
-  uncertainProject(path: string, action: 'stop' | 'review' | 'comment'): ProjectNoteSyncWarning {
-    const saved = action === 'comment'
+  uncertainProject(path: string, action: 'stop' | 'review' | 'comment' | 'moved-comment'): ProjectNoteSyncWarning {
+    const saved = action === 'comment' || action === 'moved-comment'
       ? 'The comment is saved with the timer'
       : action === 'stop' ? 'The run is saved and its timer is stopped' : 'The review is saved in the execution log';
     const why = action === 'comment' ? 'the note at the timer path has no taskId' : 'tco could not identify the task note uniquely after it moved';

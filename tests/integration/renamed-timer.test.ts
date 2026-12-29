@@ -236,22 +236,26 @@ describe('comments after a timed note moves', () => {
     expect(await box.readText(SECOND)).toBe(PROJECT);
   });
 
-  itWithPosixPermissions.each(['timer', 'execution'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
+  itWithPosixPermissions.each(['timer', 'execution', 'unreadable execution'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
     await move();
     await box.write(OTHER, note(B, 'Second'));
+    const snapshot = `${LOG}/2026-02-tasks.json`;
     const [timer] = await box.readJson<object[]>(TIMERS);
     if (kind === 'timer') {
       await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, startTime: NOW.toISOString() }]);
     } else {
-      await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: [{
+      await box.writeJson(snapshot, { taskExecutions: { [DAY]: [{
         instanceId: id, taskId: B, taskPath: OTHER, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep',
       }] } });
     }
     const before = await box.files();
     await chmod(box.path(OTHER), 0o000);
     try {
-      expect(await box.comment(A, 'memo', NOW)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+      if (kind === 'unreadable execution') await chmod(box.path(snapshot), 0o000);
+      const code = kind === 'unreadable execution' ? 'io_error' : 'conflict';
+      expect(await box.comment(A, 'memo', NOW)).toMatchObject({ exitCode: 1, body: { code } });
     } finally {
+      if (kind === 'unreadable execution') await chmod(box.path(snapshot), 0o644);
       await chmod(box.path(OTHER), 0o644);
     }
     expect(await box.files()).toEqual(before);

@@ -84,9 +84,8 @@ export class CommentService {
     const target = await this.runningCommentTarget(vault, taskId, record, row);
     const comment = createDayComment(body, now, record.instanceId);
     await this.appendComment(record.date, comment);
-    if (target === 'uncertain') {
-      const warning = this.projectNoteSyncService.uncertainProject(record.taskPath, 'comment');
-      return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: [warning] };
+    if (typeof target !== 'string') {
+      return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: [target] };
     }
 
     const parsedStart = new Date(record.startTime);
@@ -106,7 +105,9 @@ export class CommentService {
   }
 
   /** A comment belongs to a timer by instanceId. Copying it also requires identifying the note. */
-  private async runningCommentTarget(vault: TimerNoteServices['vault'], taskId: string, record: RunningTaskRecord, { task: row, timers }: TaskInstance): Promise<'row' | 'unparsed' | 'uncertain'> {
+  private async runningCommentTarget(
+    vault: TimerNoteServices['vault'], taskId: string, record: RunningTaskRecord, { task: row, timers }: TaskInstance,
+  ): Promise<'row' | 'unparsed' | ProjectNoteSyncWarning> {
     const { taskPath } = record;
     const { data, error }: { data?: Record<string, unknown>; error?: unknown } = await this.frontmatterService.parseFrontmatter(taskPath).catch((failed: unknown) => ({ error: failed }));
     const isAnothers = data !== undefined && !canBeOf({ taskId }, { taskId: text(data.taskId) });
@@ -115,18 +116,28 @@ export class CommentService {
     if (taskPath === row.filePath && !withoutId && !isAnothers && !unparsed) return 'row';
     const notes = text(data?.taskId) === taskId ? [] : await this.taskMutationService.findTasksByTaskId(taskId);
     const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
+    const timer = timers?.length === 1 ? timers[0] : undefined;
+    const sameTimer = timer && timer.taskId === taskId && record.taskId === taskId && timer.taskPath === taskPath &&
+      timer.instanceId === record.instanceId && timer.startTime === record.startTime;
     if (withoutId && notes.length === 0) {
-      const timer = timers?.length === 1 ? timers[0] : undefined;
-      if (row.filePath !== taskPath || !timer || timer.taskId !== taskId || timer.taskPath !== taskPath ||
-        timer.instanceId !== record.instanceId || timer.startTime !== record.startTime) {
+      if (row.filePath !== taskPath || !sameTimer) {
         throw new TcoError('conflict', `The note at ${taskPath} has no taskId and the timer is ambiguous. No comment was saved or copied.`);
       }
-      return hasProject ? 'uncertain' : 'row';
+      return hasProject ? this.projectNoteSyncService.uncertainProject(taskPath, 'comment') : 'row';
     }
     if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed ? 'unparsed' : 'row';
     await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);
-    if (withoutId || isAnothers || (error !== undefined && isMissing(error))) {
+    const missing = error !== undefined && isMissing(error);
+    if (withoutId || isAnothers || missing) {
       const moved = await movedCommentNote(this.taskLoaderService, taskId, withoutId ? data : undefined);
+      if (moved === 'uncertain' && missing && sameTimer && row.taskId === taskId &&
+        notes.length === 1 && notes[0].filePath === row.filePath) {
+        // A day comment is shared by every run of this instanceId. loadDay can omit an unreadable log.
+        const executions = await this.executionLogService.loadExecutionsForDate(record.date, { strict: true });
+        if (!executions.some(entry => text(entry.instanceId) === record.instanceId)) {
+          return this.projectNoteSyncService.uncertainProject(taskPath, 'moved-comment');
+        }
+      }
       if (moved === 'uncertain' || moved?.filePath !== row.filePath) {
         throw new TcoError('conflict', `Cannot identify the moved note of ${taskId} uniquely. No comment was saved or copied. Check the task notes in Obsidian.`);
       }
