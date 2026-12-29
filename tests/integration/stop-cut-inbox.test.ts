@@ -134,13 +134,14 @@ describe('stop after an interrupted write', () => {
     await succeeds(id, result);
   });
 
-  itWithPosixPermissions.each(['ordinary', 'duplicate', 'lookalike', 'wrong owner'])('checks ownership of the %s timer when the snapshot is unreadable', async kind => {
+  itWithPosixPermissions.each(['ordinary', 'duplicate', 'lookalike', 'invalid date', 'wrong owner'])('checks ownership of the %s timer when the snapshot is unreadable', async kind => {
     let id = await start(kind === 'ordinary' ? kind : 'duplicate');
-    if (kind === 'lookalike' || kind === 'wrong owner') {
+    const unverified = kind !== 'ordinary' && kind !== 'duplicate';
+    if (unverified) {
       const state = `${LOG}/2026-02-state.json`;
       const original = await box.readText(state);
-      if (kind === 'lookalike') {
-        const changed = id + '-another';
+      if (kind !== 'wrong owner') {
+        const changed = kind === 'invalid date' ? id.replace(DAY, '2026-02-30') : id + '-another';
         await box.write(state, original.replaceAll(id, changed));
         await box.write(TIMERS, (await box.readText(TIMERS)).replace(id, changed));
         id = changed;
@@ -159,7 +160,7 @@ describe('stop after an interrupted write', () => {
     } finally {
       await chmod(box.path(SNAPSHOT), 0o644);
     }
-    if (kind === 'lookalike' || kind === 'wrong owner') {
+    if (unverified) {
       expect(result).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
       expect(await box.files()).toEqual(before);
       return;

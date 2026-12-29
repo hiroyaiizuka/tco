@@ -25,7 +25,7 @@ import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AI_TASK_STOP_WARNING, AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
-import { isValidTaskId } from '../utils/security.js';
+import { isValidDayKey, isValidTaskId } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 import { isUnparsed, UNPARSED } from '../utils/unreadable.js';
 
@@ -361,13 +361,16 @@ export class TaskExecutionService {
 
   /** Match the full id issued by tco against the duplicate registered on the timer's day. */
   private async isOwnDuplicate({ taskId: owner, date, instanceId }: RunningTaskRecord, taskId: string): Promise<boolean> {
-    if (owner !== taskId || !instanceId?.startsWith(`${taskId}_${date}_dup-`)) return false;
+    if (owner !== taskId || !instanceId?.startsWith(`${taskId}_`)) return false;
+    // Moving a duplicate changes its registration day but preserves the issued id.
+    const issued = instanceId.slice(taskId.length + 1, taskId.length + 11);
+    if (!isValidDayKey(issued)) return false;
     const day = await this.dayStateService.loadDay(date).catch(() => null);
     const matches = day?.duplicatedInstances.filter(entry => entry.instanceId === instanceId);
     if (matches?.length !== 1) return false;
     const { originalTaskId, createdMillis } = matches[0];
     if (originalTaskId !== taskId || typeof createdMillis !== 'number' || !Number.isSafeInteger(createdMillis)) return false;
-    return instanceId.slice(0, -8) === `${taskId}_${date}_dup-${createdMillis.toString(36)}-` && /^[0-9a-f]{8}$/u.test(instanceId.slice(-8));
+    return instanceId.slice(0, -8) === `${taskId}_${issued}_dup-${createdMillis.toString(36)}-` && /^[0-9a-f]{8}$/u.test(instanceId.slice(-8));
   }
 
   /**
