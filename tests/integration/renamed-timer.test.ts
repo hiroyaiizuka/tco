@@ -236,16 +236,47 @@ describe('comments after a timed note moves', () => {
     expect(await box.readText(SECOND)).toBe(PROJECT);
   });
 
-  itWithPosixPermissions.each(['timer', 'execution', 'unreadable execution'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
+  itWithPosixPermissions.each(['unreadable', 'broken'])('saves only the timed comment when another task took the old path (third note %s)', async kind => {
     await move();
-    await box.write(OTHER, note(B, 'Second'));
+    await box.write(OLD, note(B, 'Second'));
+    expect((await box.start(B, at(DAY, '09:05:00'))).body.success).toBe(true);
+    expect((await box.stop(B, at(DAY, '09:10:00'), DAY, { comment: 'keep' })).body.success).toBe(true);
+    await box.write(OTHER, kind === 'unreadable' ? '# Other\n' : '---\ntitle: "folder\\\\memo"\nbroken: a: b\n---\n');
+    const before = await box.files();
+    if (kind === 'unreadable') await chmod(box.path(OTHER), 0o000);
+    let result;
+    try {
+      result = await box.comment(A, 'memo', NOW);
+    } finally {
+      if (kind === 'unreadable') await chmod(box.path(OTHER), 0o644);
+    }
+    const state = `${LOG}/2026-02-state.json`;
+    expect({ result, state: await box.readJson(state), first: await box.readText(FIRST) }).toMatchObject({
+      result: { exitCode: undefined, body: { success: true, taskId: A, instanceId: id, warnings: [expect.objectContaining({
+        code: 'project-not-found', path: OLD, message: expect.stringMatching(/saved.*do not run.*copied/u) as string,
+      })] } },
+      state: { days: { [DAY]: { comments: [{ text: 'memo', instanceId: id }] } } },
+      first: PROJECT,
+    });
+    const after = await box.files();
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter(path =>
+      before.get(path)?.content !== after.get(path)?.content);
+    expect(changed).toEqual([`vault/${state}`]);
+    expect(await logs()).toMatchObject([{ taskId: B, startTime: '09:05:00', stopTime: '09:10:00', executionComment: 'keep' }]);
+  });
+
+  itWithPosixPermissions.each(['timer', 'execution', 'unreadable execution', 'timer at old path', 'execution at old path'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
+    await move();
+    const taskPath = kind.endsWith('at old path') ? OLD : OTHER;
+    await box.write(taskPath, note(B, 'Second'));
+    if (taskPath === OLD) await box.write(OTHER, '# Other\n');
     const snapshot = `${LOG}/2026-02-tasks.json`;
     const [timer] = await box.readJson<object[]>(TIMERS);
-    if (kind === 'timer') {
-      await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, startTime: NOW.toISOString() }]);
+    if (kind.startsWith('timer')) {
+      await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, taskPath, startTime: NOW.toISOString() }]);
     } else {
       await box.writeJson(snapshot, { taskExecutions: { [DAY]: [{
-        instanceId: id, taskId: B, taskPath: OTHER, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep',
+        instanceId: id, taskId: B, taskPath, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep',
       }] } });
     }
     const before = await box.files();
