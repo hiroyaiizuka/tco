@@ -1,11 +1,14 @@
 import { chmod } from 'node:fs/promises';
 import { join } from 'node:path';
 import { doctorCommand } from '../../src/commands/doctor';
+import { RunningTaskService } from '../../src/services/RunningTaskService';
 import { VaultService } from '../../src/services/VaultService';
+import type { RunningTaskRecord } from '../../src/types';
 import { itWithPosixPermissions } from '../permissions';
 import { at, ExecutionSandbox, LOG } from './execution-sandbox';
 
 const DAY = '2026-02-26';
+const NEXT = '2026-02-27';
 const START = at(DAY, '09:00:00');
 const NOW = at(DAY, '09:30:00');
 const TASK = 'tc-task-daily-001';
@@ -49,8 +52,8 @@ describe('stop after an interrupted write', () => {
     await box.writeJson(TIMERS, [{ ...timer, instanceId: PATH_ID }]);
     return PATH_ID;
   }
-  const stop = (id: string) => box.stop(TASK, NOW, DAY, { comment: 'memo' }, id);
-  async function succeeds(id: string, result: Awaited<ReturnType<typeof stop>>) {
+  const stop = (id: string, date = DAY) => box.stop(TASK, NOW, date, { comment: 'memo' }, id);
+  async function succeeds(id: string, result: Awaited<ReturnType<typeof stop>>, date = DAY) {
     expect(result).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
     expect(await box.readJson(TIMERS)).toEqual([]);
     expect((await box.log(DAY, NOW)).body.executions).toMatchObject([
@@ -60,7 +63,7 @@ describe('stop after an interrupted write', () => {
     expect(project.match(/- ✓ memo/gu)).toHaveLength(1);
     expect(project).toContain('before\nmemo\nafter\n');
     const done = await box.files();
-    expect((await stop(id)).exitCode).toBe(1);
+    expect((await stop(id, date)).exitCode).toBe(1);
     expect(await box.files()).toEqual(done);
   }
 
@@ -98,6 +101,74 @@ describe('stop after an interrupted write', () => {
     }
     const before = await box.files();
     expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    expect(await box.files()).toEqual(before);
+  });
+
+  async function moveRunningTask() {
+    const id = await start('ordinary');
+    expect(id).toBe(`${TASK}::${DAY}`);
+    const [timer] = await box.readJson<RunningTaskRecord[]>(TIMERS);
+    expect(timer).toMatchObject({ date: DAY, taskId: TASK, instanceId: id, taskPath: NOTE, startTime: START.toISOString() });
+    // TaskChute e980e095 moves a running ordinary row by changing only these two dates.
+    const moved = { ...timer, date: NEXT, instanceId: id };
+    await box.writeJson(TIMERS, [moved]);
+    await box.write(NOTE, (await box.readText(NOTE)).replace(DAY, NEXT));
+    return moved;
+  }
+
+  itWithPosixPermissions.each([
+    'readable', 'unreadable', 'retry', 'snapshot collision', 'inbox collision', 'unknown owner collision', 'other start collision',
+  ])('stops a moved ordinary timer: %s', async kind => {
+    const { instanceId: id } = await moveRunningTask();
+    const taskId = kind === 'unknown owner collision' ? undefined : kind === 'other start collision' ? TASK : 'tc-task-other';
+    const other = { taskId, instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: kind === 'snapshot collision' ? [other] : [] } });
+    const unreadable = kind !== 'readable' && kind !== 'snapshot collision';
+    if (unreadable && kind.endsWith('collision')) await box.write(INBOX, JSON.stringify({ op: 'upsert', dateKey: DAY, payload: other }) + '\n');
+    const before = await box.files();
+    if (unreadable) await chmod(box.path(SNAPSHOT), 0o000);
+    let result;
+    try {
+      if (kind === 'retry') {
+        jest.spyOn(RunningTaskService.prototype, 'removeRecords').mockRejectedValueOnce(new Error('interrupted'));
+        expect((await stop(id, NEXT)).exitCode).toBe(1);
+        expect(await box.readText(TIMERS)).toEqual(before.get(`vault/${TIMERS}`)?.content);
+        expect(await box.readText(INBOX)).toContain(id);
+        expect(await box.readText(PROJECT)).toContain('- ✓ memo');
+      }
+      result = await box.stop(TASK, NOW, NEXT, { comment: 'memo' });
+    } finally {
+      if (unreadable) await chmod(box.path(SNAPSHOT), 0o644);
+    }
+    const after = await box.files();
+    if (kind.endsWith('collision')) {
+      expect(result).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+      expect(after).toEqual(before);
+      return;
+    }
+    for (const path of [NOTE, SNAPSHOT]) expect(after.get(`vault/${path}`)).toEqual(before.get(`vault/${path}`));
+    await succeeds(id, result, NEXT);
+  });
+
+  itWithPosixPermissions.each([
+    ['path', PATH_ID],
+    ['other id', `tc-task-other::${DAY}`],
+    ['invalid date', `${TASK}::2026-02-30`],
+    ['different start day', `${TASK}::2026-02-25`],
+    ['missing owner', `${TASK}::${DAY}`],
+    ['second timer', `${TASK}::${DAY}`],
+  ])('retains an unverified moved ordinary timer: %s', async (kind, id) => {
+    const moved = await moveRunningTask();
+    const timer = { ...moved, instanceId: id, taskId: kind === 'missing owner' ? undefined : TASK };
+    await box.writeJson(TIMERS, kind === 'second timer' ? [timer, { ...timer, date: DAY, startTime: at(DAY, '08:00:00').toISOString() }] : [timer]);
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: [] } });
+    const before = await box.files();
+    await chmod(box.path(SNAPSHOT), 0o000);
+    try {
+      expect((await stop(id, NEXT)).exitCode).toBe(1);
+    } finally {
+      await chmod(box.path(SNAPSHOT), 0o644);
+    }
     expect(await box.files()).toEqual(before);
   });
 
