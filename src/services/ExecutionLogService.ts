@@ -161,10 +161,10 @@ export class ExecutionLogService {
     return this.entriesForDate(month, dateKey, options.strict === true);
   }
 
-  /** Stop appends on a fresh line after a cut tail. It still needs the snapshot and every complete inbox record. */
-  async loadExecutionsForStop(dateKey: string): Promise<TaskLogEntry[]> {
-    const month = await this.readMonth(dateKey.slice(0, 7), 'stop');
-    return this.entriesForDate(month, dateKey, true);
+  /** Only a verified tco duplicate may skip an unreadable snapshot here. Still check every complete inbox record. */
+  async loadExecutionsForStop(dateKey: string, ownDuplicate: boolean): Promise<TaskLogEntry[]> {
+    const month = await this.readMonth(dateKey.slice(0, 7), 'stop', !ownDuplicate);
+    return this.entriesForDate(month, dateKey, !ownDuplicate);
   }
 
   private entriesForDate(month: MonthLog, dateKey: string, strict: boolean): TaskLogEntry[] {
@@ -186,9 +186,9 @@ export class ExecutionLogService {
     return this.readMonth(monthKey, options.strict === true ? 'strict' : 'lenient');
   }
 
-  private async readMonth(monthKey: string, mode: ReadMode): Promise<MonthLog> {
+  private async readMonth(monthKey: string, mode: ReadMode, strictSnapshot = mode !== 'lenient'): Promise<MonthLog> {
     if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
-    const snapshot = await this.readSnapshot(monthKey, mode !== 'lenient');
+    const snapshot = await this.readSnapshot(monthKey, strictSnapshot);
     const deviceId = await this.deviceId(mode !== 'lenient');
     if (!deviceId) return { snapshot, unfolded: [] };
     const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), mode);

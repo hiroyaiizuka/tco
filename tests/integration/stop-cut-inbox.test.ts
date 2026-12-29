@@ -50,8 +50,8 @@ describe('stop after an interrupted write', () => {
     return PATH_ID;
   }
   const stop = (id: string) => box.stop(TASK, NOW, DAY, { comment: 'memo' }, id);
-  async function succeeds(id: string) {
-    expect(await stop(id)).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
+  async function succeeds(id: string, result: Awaited<ReturnType<typeof stop>>) {
+    expect(result).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
     expect(await box.readJson(TIMERS)).toEqual([]);
     expect((await box.log(DAY, NOW)).body.executions).toMatchObject([
       { taskId: TASK, instanceId: id, startTime: '09:00:00', executionComment: 'memo' },
@@ -78,12 +78,12 @@ describe('stop after an interrupted write', () => {
     expect(await box.readText(TIMERS)).toBe(timers);
     expect(await box.readText(PROJECT)).toBe(ORIGINAL);
     expect(box.exists(SNAPSHOT)).toBe(false);
-    await succeeds(id);
+    await succeeds(id, await stop(id));
     expect((await box.readText(INBOX)).startsWith(cut + '\n')).toBe(true);
   });
 
-  it.each(['before a cut tail', 'completed on reread'])('protects a different task in a line %s', async when => {
-    const id = await start('path');
+  it.each(['before a cut tail', 'completed on reread', 'beside a verified duplicate'])('protects a different task in a line %s', async when => {
+    const id = await start(when === 'beside a verified duplicate' ? 'duplicate' : 'path');
     const payload = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
     const line = JSON.stringify({ op: 'upsert', dateKey: DAY, payload });
     await box.write(INBOX, when === 'before a cut tail' ? line + '\n{"cut":' : line);
@@ -131,16 +131,8 @@ describe('stop after an interrupted write', () => {
       expect(await box.files()).toEqual(before);
       return;
     }
-    expect(result).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
     expect((await box.files()).get(`vault/${SNAPSHOT}`)).toEqual(before.get(`vault/${SNAPSHOT}`));
-    expect(await box.readJson(TIMERS)).toEqual([]);
-    expect((await box.log(DAY, NOW)).body.executions).toMatchObject([
-      { taskId: TASK, instanceId: id, startTime: '09:00:00', executionComment: 'memo' },
-    ]);
-    expect((await box.readText(PROJECT)).match(/- ✓ memo/gu)).toHaveLength(1);
-    const done = await box.files();
-    expect((await stop(id)).exitCode).toBe(1);
-    expect(await box.files()).toEqual(done);
+    await succeeds(id, result);
   });
 
   itWithPosixPermissions.each([false, true])('retains a path timer until the snapshot can rule out a collision (collision %s)', async collision => {
@@ -159,7 +151,7 @@ describe('stop after an interrupted write', () => {
       expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
       expect(await box.files()).toEqual(before);
     } else {
-      await succeeds(id);
+      await succeeds(id, await stop(id));
     }
   });
 });

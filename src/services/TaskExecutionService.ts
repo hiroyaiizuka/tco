@@ -241,7 +241,7 @@ export class TaskExecutionService {
     const startDateKey = formatDate(start);
     const entries = loggedId === ownId
       ? await this.executionLogService.loadExecutionsForDate(startDateKey)
-      : await this.executionLogService.loadExecutionsForStop(startDateKey);
+      : await this.executionLogService.loadExecutionsForStop(startDateKey, await this.isOwnDuplicate(record, taskId));
     if (entries.some(entry => computeExecutionInstanceKey(entry) === text(loggedId) && !canBeOf(entry, { taskId }))) {
       throw new TcoError('conflict', `Another task on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
     }
@@ -357,6 +357,17 @@ export class TaskExecutionService {
       aiWarning,
       warnings,
     };
+  }
+
+  /** Match the full id issued by tco against the duplicate registered on the timer's day. */
+  private async isOwnDuplicate({ taskId: owner, date, instanceId }: RunningTaskRecord, taskId: string): Promise<boolean> {
+    if (owner !== taskId || !instanceId?.startsWith(`${taskId}_${date}_dup-`)) return false;
+    const day = await this.dayStateService.loadDay(date).catch(() => null);
+    const matches = day?.duplicatedInstances.filter(entry => entry.instanceId === instanceId);
+    if (matches?.length !== 1) return false;
+    const { originalTaskId, createdMillis } = matches[0];
+    if (originalTaskId !== taskId || typeof createdMillis !== 'number' || !Number.isSafeInteger(createdMillis)) return false;
+    return instanceId.slice(0, -8) === `${taskId}_${date}_dup-${createdMillis.toString(36)}-` && /^[0-9a-f]{8}$/u.test(instanceId.slice(-8));
   }
 
   /**
