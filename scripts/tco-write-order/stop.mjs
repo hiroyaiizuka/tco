@@ -18,7 +18,7 @@ export const stopOrders = { current: [...routes, 'unconfirmed'], unfixed: routes
 export const stopUnfixed = ['TaskExecutionService',
   ['syncExecutionComment({\n        timer,\n        taskPath:', 'syncExecutionComment({\n        taskPath:'],
   'syncExecutionComment({\n        taskPath:'];
-export const stopFault = ['TaskExecutionService', 'if (review.executionComment &&', 'if (false && review.executionComment &&'];
+export const stopFault = ['TaskExecutionService', '&& note.taskPath && note.frontmatter) {', '&& note.taskPath && note.frontmatter && false) {'];
 
 // Only interpret the messages emitted by the pinned execution paths.
 function failureReport({ order, first, initial, partial }) {
