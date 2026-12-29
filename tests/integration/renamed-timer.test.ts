@@ -265,6 +265,20 @@ describe('comments after a timed note moves', () => {
     expect(await logs()).toMatchObject([{ taskId: B, startTime: '09:05:00', stopTime: '09:10:00', executionComment: 'keep' }]);
   });
 
+  itWithPosixPermissions('refuses a moved comment when the old path has only a similar name and an invalid id', async () => {
+    await move();
+    await box.write(OLD, note('invalid', 'First'));
+    await box.write(OTHER, '# Other\n');
+    const before = await box.files();
+    await chmod(box.path(OTHER), 0o000);
+    try {
+      expect(await box.comment(A, 'memo', NOW)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    } finally {
+      await chmod(box.path(OTHER), 0o644);
+    }
+    expect(await box.files()).toEqual(before);
+  });
+
   itWithPosixPermissions.each(['timer', 'execution', 'unreadable execution', 'timer at old path', 'execution at old path'])('refuses a moved comment sharing a row with another %s beside an unreadable note', async kind => {
     await move();
     const taskPath = kind.endsWith('at old path') ? OLD : OTHER;
@@ -273,7 +287,7 @@ describe('comments after a timed note moves', () => {
     const snapshot = `${LOG}/2026-02-tasks.json`;
     const [timer] = await box.readJson<object[]>(TIMERS);
     if (kind.startsWith('timer')) {
-      await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, taskPath, startTime: NOW.toISOString() }]);
+      await box.writeJson(TIMERS, [timer, { ...timer, taskId: B, startTime: NOW.toISOString() }]);
     } else {
       await box.writeJson(snapshot, { taskExecutions: { [DAY]: [{
         instanceId: id, taskId: B, taskPath, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep',

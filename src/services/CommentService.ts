@@ -20,6 +20,7 @@ import { createDayComment } from '../utils/dayComments.js';
 import { formatDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { hasReview } from '../utils/review.js';
+import { isValidTaskId } from '../utils/security.js';
 import { isAiTask } from '../utils/aiTask.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
@@ -130,7 +131,8 @@ export class CommentService {
     const missing = error !== undefined && isMissing(error);
     if (withoutId || isAnothers || missing) {
       const moved = await movedCommentNote(this.taskLoaderService, taskId, withoutId ? data : undefined);
-      if (moved === 'uncertain' && missing && sameTimer && row.taskId === taskId &&
+      const movedFromPath = missing || (isAnothers && isValidTaskId(text(data?.taskId) ?? ''));
+      if (moved === 'uncertain' && movedFromPath && sameTimer && row.taskId === taskId &&
         notes.length === 1 && notes[0].filePath === row.filePath) {
         // A day comment is shared by every run of this instanceId. loadDay can omit an unreadable log.
         const executions = await this.executionLogService.loadExecutionsForDate(record.date, { strict: true });
