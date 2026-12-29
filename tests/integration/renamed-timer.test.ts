@@ -149,7 +149,35 @@ describe('comments after a timed note moves', () => {
     expect(await box.readText(SECOND)).toBe(PROJECT);
   });
 
-  describe.each(['comment', 'stop', 'review'])('%s with a second note of the same taskId', command => {
+  it.each(['stop', 'review'])('%s gives no warning when neither candidate has a project', async command => {
+    const unlinked = note(A, 'First').replace('project: "[[First]]"\n', '');
+    await box.write(OLD, unlinked);
+    if (command === 'review') expect((await box.stop(A, NOW)).body.success).toBe(true);
+    await move();
+    await box.write(OTHER, unlinked);
+    const result = command === 'stop' ? await stop() : await box.review(A, NOW, { comment: 'memo', instance: id });
+    expect(result.body.success).toBe(true);
+    expect(await logs()).toMatchObject([saved()]);
+    expect(result.body.warnings).toBeUndefined();
+    expect(await box.readText(FIRST)).toBe(PROJECT);
+    expect(await box.readText(SECOND)).toBe(PROJECT);
+  });
+
+  it('review warns only when an old comment could need removing', async () => {
+    expect((await box.stop(A, NOW)).body.success).toBe(true);
+    await move();
+    await box.write(OTHER, note(A, 'Second'));
+    const clear = () => box.review(A, NOW, { comment: '  ', instance: id });
+    const empty = await clear();
+    expect(empty.body.success).toBe(true);
+    expect(empty.body.warnings).toBeUndefined();
+    expect((await box.review(A, NOW, { comment: 'memo', instance: id })).body.success).toBe(true);
+    expect((await clear()).body).toMatchObject({ success: true, warnings: [{ code: 'project-not-found' }] });
+    expect(await box.readText(FIRST)).toBe(PROJECT);
+    expect(await box.readText(SECOND)).toBe(PROJECT);
+  });
+
+  describe.each(['comment', 'stop', 'review'])('%s after a move or beside a copy', command => {
     const run = () => command === 'comment'
       ? box.comment(A, 'memo', NOW)
       : command === 'review' ? box.review(A, NOW, { comment: 'memo', instance: id }) : stop();
@@ -164,6 +192,25 @@ describe('comments after a timed note moves', () => {
       expect(result.body.success).toBe(true);
       expect(await box.readText(FIRST)).toContain(command === 'comment' ? '- 09:30 memo' : '- ✓ memo');
       expect(await box.readText(SECOND)).toBe(PROJECT);
+    });
+
+    it.each(['', `taskId: ${B}\n`])('copies past unrelated broken YAML with %j', async otherId => {
+      await move();
+      const broken = `---\n${otherId}title: a: b\n---\n`;
+      await box.write(OTHER, broken);
+      const result = await run();
+      expect(result.body.success).toBe(true);
+      expect(result.body.warnings).toBeUndefined();
+      expect(await box.readText(OTHER)).toBe(broken);
+      expect(await box.readText(MOVED)).toBe(note(A, 'First'));
+      expect(await box.readText(FIRST)).toContain(command === 'comment' ? '- 09:30 memo' : '- ✓ memo');
+      expect(await box.readText(SECOND)).toBe(PROJECT);
+      if (command === 'comment') {
+        expect(await box.readJson(TIMERS)).toMatchObject([{ instanceId: id }]);
+        expect(await box.readJson(`${LOG}/2026-02-state.json`)).toMatchObject({ days: { [DAY]: { comments: [{ text: 'memo', instanceId: id }] } } });
+      } else {
+        expect(await logs()).toMatchObject([saved()]);
+      }
     });
 
     async function checkUnknown(unreadable: boolean) {
@@ -205,6 +252,20 @@ describe('comments after a timed note moves', () => {
       await move();
       await box.write(MOVED, note(A, 'First').replace('First task', '"cut'));
       await checkUnknown(false);
+    });
+
+    it('does not rule out an escaped taskId in broken YAML', async () => {
+      await move();
+      await box.write(MOVED, '---\ntaskId: "\\x74c-task-timed-a"\ntitle: a: b\n---\n');
+      await checkUnknown(false);
+    });
+
+    it('does not trust a note without a taskId at the old path beside a matching note', async () => {
+      await move();
+      await box.write(OTHER, note(B, 'Second'));
+      await box.write(OLD, '---\ntitle: Second task\nproject: "[[Second]]"\n---\n');
+      await checkUnknown(false);
+      if (command === 'stop') expect(await logs()).toMatchObject([{ taskTitle: 'Original' }]);
     });
 
     it('does not guess between two readable notes after a move', async () => {

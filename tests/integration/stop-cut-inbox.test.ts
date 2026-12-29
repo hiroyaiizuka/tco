@@ -1,0 +1,113 @@
+import { chmod } from 'node:fs/promises';
+import { join } from 'node:path';
+import { doctorCommand } from '../../src/commands/doctor';
+import { VaultService } from '../../src/services/VaultService';
+import { itWithPosixPermissions } from '../permissions';
+import { at, ExecutionSandbox, LOG } from './execution-sandbox';
+
+const DAY = '2026-02-26';
+const START = at(DAY, '09:00:00');
+const NOW = at(DAY, '09:30:00');
+const TASK = 'tc-task-daily-001';
+const NOTE = 'TaskChute/Task/daily-task.md';
+const PROJECT = 'TaskChute/Projects/First.md';
+const ORIGINAL = '# First\n\n## ログ\n\n## 手書き\nbefore\nmemo\nafter\n';
+const TIMERS = `${LOG}/running-task.json`;
+const SNAPSHOT = `${LOG}/2026-02-tasks.json`;
+const DEVICE = 'tc-dev-tco-fixed';
+const INBOX = `${LOG}/inbox/${DEVICE}/2026-02.jsonl`;
+const PATH_ID = `${NOTE}_${DAY}_base`;
+
+describe('stop after an interrupted write', () => {
+  const box = new ExecutionSandbox();
+  const originalVault = process.env.TCO_VAULT_PATH;
+  beforeEach(async () => {
+    await box.setUp();
+    process.env.TCO_VAULT_PATH = box.vault;
+    await box.writeJson('.obsidian/plugins/taskchute-plus/manifest.json', { id: 'taskchute-plus', version: '3.0.9' });
+    await doctorCommand({ json: true, vault: box.vault }, NOW);
+    const report = JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as { checks: { ok: boolean }[] };
+    expect(report).toMatchObject({ success: true, vault: { path: box.vault, configPath: join(box.home, '.tcorc') } });
+    expect(report.checks.filter(check => !check.ok)).toEqual([]);
+    await box.writeTcorc({ deviceId: DEVICE, vaultPath: box.vault });
+    await box.write(PROJECT, ORIGINAL);
+    await box.write(NOTE, (await box.readText(NOTE)).replace('tags:', 'project: "[[First]]"\ntags:'));
+  });
+  afterEach(async () => {
+    if (originalVault === undefined) delete process.env.TCO_VAULT_PATH;
+    else process.env.TCO_VAULT_PATH = originalVault;
+    await box.tearDown();
+  });
+
+  async function start(kind: string) {
+    const duplicate = kind === 'duplicate' ? (await box.duplicate(TASK, START)).body.instanceId as string : undefined;
+    if (kind === 'duplicate') expect(duplicate).toContain('_dup-');
+    const result = await box.start(TASK, START, DAY, duplicate);
+    expect(result.body).toMatchObject({ success: true, alreadyRunning: false });
+    if (kind !== 'path') return result.body.instanceId as string;
+    const [timer] = await box.readJson<object[]>(TIMERS);
+    await box.writeJson(TIMERS, [{ ...timer, instanceId: PATH_ID }]);
+    return PATH_ID;
+  }
+  const stop = (id: string) => box.stop(TASK, NOW, DAY, { comment: 'memo' }, id);
+  async function succeeds(id: string) {
+    expect(await stop(id)).toMatchObject({ exitCode: undefined, body: { success: true, instanceId: id } });
+    expect(await box.readJson(TIMERS)).toEqual([]);
+    expect((await box.log(DAY, NOW)).body.executions).toMatchObject([
+      { taskId: TASK, instanceId: id, startTime: '09:00:00', executionComment: 'memo' },
+    ]);
+    const project = await box.readText(PROJECT);
+    expect(project.match(/- ✓ memo/gu)).toHaveLength(1);
+    expect(project).toContain('before\nmemo\nafter\n');
+    const done = await box.files();
+    expect((await stop(id)).exitCode).toBe(1);
+    expect(await box.files()).toEqual(done);
+  }
+
+  it.each(['path', 'duplicate', 'ordinary'])('retries the same %s timer after a cut inbox line', async kind => {
+    const id = await start(kind);
+    const timers = await box.readText(TIMERS);
+    const append = VaultService.prototype.appendFile;
+    jest.spyOn(VaultService.prototype, 'appendFile').mockImplementationOnce(async function (this: VaultService, path: string, line: string) {
+      await append.call(this, path, line.slice(0, -10));
+      throw Object.assign(new Error('interrupted'), { code: 'EIO' });
+    });
+    expect((await stop(id)).exitCode).toBe(1);
+    const cut = await box.readText(INBOX);
+    expect(cut).toContain(id);
+    expect(await box.readText(TIMERS)).toBe(timers);
+    expect(await box.readText(PROJECT)).toBe(ORIGINAL);
+    expect(box.exists(SNAPSHOT)).toBe(false);
+    await succeeds(id);
+    expect((await box.readText(INBOX)).startsWith(cut + '\n')).toBe(true);
+  });
+
+  it('protects a different task in the complete line before a cut tail', async () => {
+    const id = await start('path');
+    const payload = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
+    await box.write(INBOX, JSON.stringify({ op: 'upsert', dateKey: DAY, payload }) + '\n{"cut":');
+    const before = await box.files();
+    expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    expect(await box.files()).toEqual(before);
+  });
+
+  itWithPosixPermissions.each([false, true])('retains a path timer until the snapshot can rule out a collision (collision %s)', async collision => {
+    const id = await start('path');
+    const other = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
+    await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: collision ? [other] : [] } });
+    const before = await box.files();
+    await chmod(box.path(SNAPSHOT), 0o000);
+    try {
+      expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'io_error' } });
+    } finally {
+      await chmod(box.path(SNAPSHOT), 0o644);
+    }
+    expect(await box.files()).toEqual(before);
+    if (collision) {
+      expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+      expect(await box.files()).toEqual(before);
+    } else {
+      await succeeds(id);
+    }
+  });
+});
