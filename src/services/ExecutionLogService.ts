@@ -14,6 +14,7 @@ import { isMissing } from '../utils/unreadable.js';
 const INBOX_FOLDER = 'inbox';
 const DELTA_SCHEMA_VERSION = 1;
 const REREAD_DELAY_MS = 300;
+type ReadMode = 'strict' | 'lenient' | 'stop';
 
 /** 8 random characters of [0-9a-z], like the plugin's Math.random().toString(36).slice(2, 10). */
 function randomBase36(length: number): string {
@@ -157,8 +158,18 @@ export class ExecutionLogService {
    */
   async loadExecutionsForDate(dateKey: string, options: { strict?: boolean } = {}): Promise<TaskLogEntry[]> {
     const month = await this.loadMonth(dateKey.slice(0, 7), options);
+    return this.entriesForDate(month, dateKey, options.strict === true);
+  }
+
+  /** Stop appends on a fresh line after a cut tail. It still needs the snapshot and every complete inbox record. */
+  async loadExecutionsForStop(dateKey: string): Promise<TaskLogEntry[]> {
+    const month = await this.readMonth(dateKey.slice(0, 7), 'stop');
+    return this.entriesForDate(month, dateKey, true);
+  }
+
+  private entriesForDate(month: MonthLog, dateKey: string, strict: boolean): TaskLogEntry[] {
     const executions = month.snapshot?.taskExecutions ?? {};
-    if (options.strict && !(isObject(executions) && Array.isArray(executions[dateKey] ?? []))) {
+    if (strict && !(isObject(executions) && Array.isArray(executions[dateKey] ?? []))) {
       throw new TcoError('io_error', `Execution log snapshot is broken: ${this.getSnapshotPath(dateKey.slice(0, 7))} (the executions of ${dateKey} are not a list)`);
     }
     return executionsOf(month, dateKey).entries;
@@ -172,11 +183,15 @@ export class ExecutionLogService {
    * there is empty then: one in a folder tco may not search, of which existsSync says "not there", throws too.
    */
   async loadMonth(monthKey: string, options: { strict?: boolean } = {}): Promise<MonthLog> {
+    return this.readMonth(monthKey, options.strict === true ? 'strict' : 'lenient');
+  }
+
+  private async readMonth(monthKey: string, mode: ReadMode): Promise<MonthLog> {
     if (!isValidMonthKey(monthKey)) throw new TcoError('invalid_argument', `Invalid month key: "${monthKey}"`);
-    const snapshot = await this.readSnapshot(monthKey, options.strict === true);
-    const deviceId = await this.deviceId(options.strict === true);
+    const snapshot = await this.readSnapshot(monthKey, mode !== 'lenient');
+    const deviceId = await this.deviceId(mode !== 'lenient');
     if (!deviceId) return { snapshot, unfolded: [] };
-    const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), options.strict === true);
+    const records = await this.readDeltaLines(this.getDeltaPath(deviceId, monthKey), mode);
     return { snapshot, unfolded: unfoldedRecords(records, this.cursorOf(snapshot, deviceId)) };
   }
 
@@ -189,7 +204,7 @@ export class ExecutionLogService {
     folder: string; path: string; lines: number; processedCursor: number; unfoldedLines: number;
   }> {
     const path = this.getDeltaPath(deviceId, monthKey);
-    const records = await this.readDeltaLines(path, true);
+    const records = await this.readDeltaLines(path, 'strict');
     const processedCursor = this.cursorOf(await this.readSnapshot(monthKey, false), deviceId);
     return {
       folder: posix.dirname(path),
@@ -318,11 +333,11 @@ export class ExecutionLogService {
    * not parse is read once more after a moment, as a tco may be adding it, and throws when it still does not: the
    * plugin skips it as well, so the run it held is not anywhere else.
    */
-  private async readDeltaLines(path: string, strict = false): Promise<unknown[]> {
-    const first = await this.parseDeltaLines(path, strict);
-    if (!strict || first.cut === undefined) return first.records;
-    const second = await wait(REREAD_DELAY_MS).then(() => this.parseDeltaLines(path, strict));
-    if (second.cut === undefined && !second.missing) return second.records;
+  private async readDeltaLines(path: string, mode: ReadMode): Promise<unknown[]> {
+    const first = await this.parseDeltaLines(path, mode !== 'lenient');
+    if (mode === 'lenient' || first.cut === undefined) return first.records;
+    const second = await wait(REREAD_DELAY_MS).then(() => this.parseDeltaLines(path, true));
+    if (!second.missing && (second.cut === undefined || mode === 'stop')) return second.records;
     const reason = second.cut ?? `${first.cut}; then it was gone`;
     // A broken last line may also be whole up to its newline (NULs, a bad merge), so the words fit both.
     throw new TcoError('io_error', `Execution log inbox cannot be read: ${path} (the last line is cut short or broken: ${reason})`);

@@ -238,8 +238,9 @@ export class TaskExecutionService {
     const ownId = generateInstanceId(taskId, record.date);
     const loggedId = record.instanceId ?? ownId;
     const startDateKey = formatDate(start);
-    // A path-based id can belong to a different task. A taskId-based stop can still append past a cut inbox line.
-    const entries = await this.executionLogService.loadExecutionsForDate(startDateKey, { strict: loggedId !== ownId });
+    const entries = loggedId === ownId
+      ? await this.executionLogService.loadExecutionsForDate(startDateKey)
+      : await this.executionLogService.loadExecutionsForStop(startDateKey);
     if (entries.some(entry => computeExecutionInstanceKey(entry) === text(loggedId) && !canBeOf(entry, { taskId }))) {
       throw new TcoError('conflict', `Another task on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
     }

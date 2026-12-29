@@ -82,10 +82,20 @@ describe('stop after an interrupted write', () => {
     expect((await box.readText(INBOX)).startsWith(cut + '\n')).toBe(true);
   });
 
-  it('protects a different task in the complete line before a cut tail', async () => {
+  it.each(['before a cut tail', 'completed on reread'])('protects a different task in a line %s', async when => {
     const id = await start('path');
     const payload = { taskId: 'tc-task-other', instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
-    await box.write(INBOX, JSON.stringify({ op: 'upsert', dateKey: DAY, payload }) + '\n{"cut":');
+    const line = JSON.stringify({ op: 'upsert', dateKey: DAY, payload });
+    await box.write(INBOX, when === 'before a cut tail' ? line + '\n{"cut":' : line);
+    if (when === 'completed on reread') {
+      const read = VaultService.prototype.readFile;
+      let first = true;
+      jest.spyOn(VaultService.prototype, 'readFile').mockImplementation(async function (this: VaultService, path: string) {
+        if (path !== INBOX || !first) return read.call(this, path);
+        first = false;
+        return line.slice(0, -10);
+      });
+    }
     const before = await box.files();
     expect(await stop(id)).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
     expect(await box.files()).toEqual(before);
