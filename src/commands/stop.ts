@@ -2,7 +2,6 @@ import type { ServiceContainer } from '../cli.js';
 import { resolveTaskSelector } from '../services/taskSelector.js';
 import { formatDate, resolveDate } from '../utils/date.js';
 import { formatOutput } from '../utils/output.js';
-import { AI_TASK_STOP_WARNING } from '../utils/aiTask.js';
 import { parseReviewFlags, type ReviewFlags } from '../utils/review.js';
 import { failCommand } from '../utils/tcoError.js';
 
@@ -47,12 +46,12 @@ export async function stopCommand(
         executionComment: result.executionComment ?? null,
         focusLevel: result.focusLevel ?? null,
         energyLevel: result.energyLevel ?? null,
-        ...(result.isAiTask ? { warning: AI_TASK_STOP_WARNING } : {}),
+        ...(result.aiWarning ? { warning: result.aiWarning } : {}),
         ...(result.warnings.length > 0 ? { warnings: result.warnings } : {}),
       }, true));
     } else {
       const lines = [`Stopped ${result.title} at ${result.stopTime.slice(0, 5)} (${result.actualMinutes} min)`];
-      if (result.isAiTask) lines.push(`Warning: ${AI_TASK_STOP_WARNING}`);
+      if (result.aiWarning) lines.push(`Warning: ${result.aiWarning}`);
       for (const warning of result.warnings) lines.push(`Warning: ${warning.message}`);
       console.log(lines.join('\n'));
     }

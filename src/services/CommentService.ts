@@ -1,4 +1,4 @@
-import type { DayComment, ExecutionReview, RunningTaskRecord, TaskData, TaskInstance, TaskLogEntry } from '../types/index.js';
+import type { DayComment, ExecutionReview, RunningTaskRecord, TaskInstance, TaskLogEntry } from '../types/index.js';
 import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
@@ -81,16 +81,20 @@ export class CommentService {
     if (isAiTask(row.task.frontmatter)) {
       throw new TcoError('ai_task', `Task ${taskId} is an AI task; the plugin takes comments only on human tasks.`);
     }
-    const unparsed = await this.refuseOtherNote(vault, taskId, record, row.task);
+    const target = await this.runningCommentTarget(vault, taskId, record, row);
     const comment = createDayComment(body, now, record.instanceId);
     await this.appendComment(record.date, comment);
+    if (target === 'uncertain') {
+      const warning = this.projectNoteSyncService.uncertainProject(record.taskPath, 'comment');
+      return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: [warning] };
+    }
 
     const parsedStart = new Date(record.startTime);
     const logDate = !Number.isNaN(parsedStart.getTime()) ? formatDate(parsedStart) : record.date;
     const synced = await this.projectNoteSyncService.syncRunningComment({
       taskPath: row.task.filePath,
       frontmatter: row.task.frontmatter,
-      ...(unparsed && { taskPath: record.taskPath, frontmatter: UNPARSED }),
+      ...(target === 'unparsed' && { taskPath: record.taskPath, frontmatter: UNPARSED }),
       dateKey: logDate,
       taskTitle: resolveTaskDisplayTitle(row.task, record.taskTitle),
       at: comment.at,
@@ -101,17 +105,25 @@ export class CommentService {
     return { taskId, instanceId: record.instanceId, date: record.date, comment, warnings: synced.warnings };
   }
 
-  /** Refuse a comment that would be copied to the project of another note than the timed one, as noteOfTimers tells them apart. Without a project there is no copy; a timed note that is gone, or not to be read, may have been any of the notes. True when the timed note does not parse: beside no note with a project it is no reason to refuse, but there is no copy. */
-  private async refuseOtherNote(vault: TimerNoteServices['vault'], taskId: string, record: RunningTaskRecord, row: TaskData): Promise<boolean> {
+  /** A comment belongs to a timer by instanceId. Copying it also requires identifying the note. */
+  private async runningCommentTarget(vault: TimerNoteServices['vault'], taskId: string, record: RunningTaskRecord, { task: row, timers }: TaskInstance): Promise<'row' | 'unparsed' | 'uncertain'> {
     const { taskPath } = record;
     const { data, error }: { data?: Record<string, unknown>; error?: unknown } = await this.frontmatterService.parseFrontmatter(taskPath).catch((failed: unknown) => ({ error: failed }));
     const isAnothers = data !== undefined && !canBeOf({ taskId }, { taskId: text(data.taskId) });
     const withoutId = data && missingRecordedId(record, data);
     const unparsed = isUnparsed(error);
-    if (taskPath === row.filePath && !withoutId && !isAnothers && !unparsed) return false;
+    if (taskPath === row.filePath && !withoutId && !isAnothers && !unparsed) return 'row';
     const notes = text(data?.taskId) === taskId ? [] : await this.taskMutationService.findTasksByTaskId(taskId);
     const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
-    if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed;
+    if (withoutId && notes.length === 0) {
+      const timer = timers?.length === 1 ? timers[0] : undefined;
+      if (row.filePath !== taskPath || !timer || timer.taskId !== taskId || timer.taskPath !== taskPath ||
+        timer.instanceId !== record.instanceId || timer.startTime !== record.startTime) {
+        throw new TcoError('conflict', `The note at ${taskPath} has no taskId and the timer is ambiguous. No comment was saved or copied.`);
+      }
+      return hasProject ? 'uncertain' : 'row';
+    }
+    if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed ? 'unparsed' : 'row';
     await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);
     if (withoutId || isAnothers || (error !== undefined && isMissing(error))) {
       const moved = await movedCommentNote(this.taskLoaderService, taskId, withoutId ? data : undefined);
@@ -119,7 +131,7 @@ export class CommentService {
         throw new TcoError('conflict', `Cannot identify the moved note of ${taskId} uniquely. No comment was saved or copied. Check the task notes in Obsidian.`);
       }
     }
-    return false;
+    return 'row';
   }
 
   /** The day's comment ("today's comments"), kept on `dateKey`. */

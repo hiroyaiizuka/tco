@@ -56,6 +56,7 @@ export interface StopResult {
   energyLevel?: number;
   /** The timer's note is an AI task: stopping the timer leaves the AI run going. */
   isAiTask: boolean;
+  aiWarning?: string;
   warnings: ProjectNoteSyncWarning[];
 }
 
@@ -282,7 +283,10 @@ export class TaskExecutionService {
     const stopAgain = `${timerLeft} Once that is put right, run "tco stop ${taskId} --date ${record.date}${record.instanceId ? ' --instance <instanceId>' : ''}"` +
       ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.' +
       (record.instanceId ? ` instanceId: ${record.instanceId}` : '');
-    const aiGoesOn = aiTask ? ` ${AI_TASK_STOP_WARNING}` : '';
+    const aiWarning = note.missingId
+      ? 'If this was an AI task, its run may still be active. Check the terminal in Obsidian and stop it with ■ or the tab’s ×.'
+      : aiTask ? AI_TASK_STOP_WARNING : undefined;
+    const aiGoesOn = aiWarning ? ` ${aiWarning}` : '';
     const notThere = 'The project note does not have the comment, for it kept changing while tco was copying it there.';
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
@@ -350,6 +354,7 @@ export class TaskExecutionService {
       focusLevel: payload.focusLevel,
       energyLevel: payload.energyLevel,
       isAiTask: aiTask,
+      aiWarning,
       warnings,
     };
   }
@@ -369,6 +374,7 @@ export class TaskExecutionService {
     name: string | null;
     frontmatter: Record<string, unknown> | null;
     uncertain?: boolean;
+    missingId?: boolean;
   }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
@@ -387,12 +393,13 @@ export class TaskExecutionService {
     // Only for the warning and project-note sync: a folder tco cannot read must not keep a timer from stopping.
     const found = use === 'stop' && frontmatter !== UNPARSED ? await movedCommentNote(this.taskLoaderService, id, withoutId) : null;
     const moved = found === 'uncertain' ? null : found;
-    const forWarning = !moved && isValidTaskId(id)
+    const forWarning = !withoutId && !moved && isValidTaskId(id)
       ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)
       : moved;
     return {
-      title: record.taskTitle,
+      title: withoutId ? resolveTaskDisplayTitle(null, record.taskTitle) : record.taskTitle,
       isAiTask: isAiTask(forWarning?.frontmatter),
+      missingId: !!withoutId,
       uncertain: found === 'uncertain',
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
