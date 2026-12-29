@@ -1,0 +1,198 @@
+import { appendFile, chmod } from 'node:fs/promises';
+import { join } from 'node:path';
+import { doctorCommand } from '../../src/commands/doctor';
+import { VaultService, type VaultFileSnapshot } from '../../src/services/VaultService';
+import { itWithPosixPermissions } from '../permissions';
+import { at, ExecutionSandbox, LOG, type CommandRun } from './execution-sandbox';
+
+const DAY = '2026-02-26';
+const START = at(DAY, '09:00:00');
+const NOW = at(DAY, '09:30:00');
+const A = 'tc-task-timed-a';
+const B = 'tc-task-other-b';
+const OLD = 'TaskChute/Task/Original.md';
+const MOVED = 'TaskChute/Task/Moved.md';
+const OTHER = 'TaskChute/Task/Other.md';
+const FIRST = 'TaskChute/Projects/First.md';
+const SECOND = 'TaskChute/Projects/Second.md';
+const TIMERS = `${LOG}/running-task.json`;
+const PROJECT = '# Project\n\n## ログ\n\n## 手書き\nbefore\nmemo\nafter\n';
+const note = (id: string, project: string) =>
+  `---\ntaskId: ${id}\ntags: [task]\ntarget_date: "${DAY}"\ntitle: ${project} task\nproject: "[[${project}]]"\n---\n`;
+
+describe('comments after a timed note moves', () => {
+  const box = new ExecutionSandbox();
+  const vaultEnv = process.env.TCO_VAULT_PATH;
+  let id: string;
+  beforeEach(async () => {
+    await box.setUp();
+    process.env.TCO_VAULT_PATH = box.vault;
+    await box.writeJson('.obsidian/plugins/taskchute-plus/manifest.json', { id: 'taskchute-plus', version: '3.0.9' });
+    await doctorCommand({ json: true, vault: box.vault }, NOW);
+    const report = JSON.parse(jest.mocked(console.log).mock.calls.at(-1)?.[0] as string) as { checks: { ok: boolean }[] };
+    expect(report).toMatchObject({ success: true, vault: { path: box.vault, configPath: join(box.home, '.tcorc') } });
+    expect(report.checks.filter(check => !check.ok)).toEqual([]);
+    await box.write(FIRST, PROJECT);
+    await box.write(SECOND, PROJECT);
+    await box.write(OLD, note(A, 'First'));
+    const started = await box.start(A, START);
+    expect(started.body).toMatchObject({ success: true, instanceId: expect.any(String) });
+    id = started.body.instanceId as string;
+  });
+  afterEach(async () => {
+    if (vaultEnv === undefined) delete process.env.TCO_VAULT_PATH;
+    else process.env.TCO_VAULT_PATH = vaultEnv;
+    await box.tearDown();
+  });
+
+  async function move() {
+    await box.write(MOVED, await box.readText(OLD));
+    await box.remove(OLD);
+  }
+  const logs = async () => (await box.services()).executionLogService.loadExecutionsForDate(DAY, { strict: true });
+  const stop = () => box.stop(A, NOW, DAY, { comment: 'memo' }, id);
+  const saved = () => ({ taskId: A, instanceId: id, startTime: '09:00:00', executionComment: 'memo' });
+  async function refused(run: () => Promise<CommandRun>) {
+    const before = await box.files();
+    const result = await run();
+    expect({ result, logs: await logs(), project: await box.readText(SECOND) }).toMatchObject({
+      result: { exitCode: 1, body: { success: false, code: 'conflict' } },
+      logs: [{ taskId: B, startTime: '07:00:00', stopTime: '07:10:00', executionComment: 'keep' }],
+      project: PROJECT,
+    });
+    expect(await box.files()).toEqual(before);
+    expect(await run()).toEqual(result);
+    expect(await box.files()).toEqual(before);
+  }
+  async function finishedB(instanceId: string) {
+    await move();
+    await box.write(OLD, note(B, 'Second'));
+    await box.writeJson(`${LOG}/2026-02-tasks.json`, { taskExecutions: { [DAY]: [{
+      taskId: B, taskTitle: 'Second task', taskPath: OLD, instanceId,
+      startTime: '07:00:00', stopTime: '07:10:00', durationSec: 600, executionComment: 'keep',
+    }] } });
+  }
+
+  it('review running leaves the finished task at the old path alone', async () => {
+    await finishedB(`${B}::${DAY}`);
+    await refused(() => box.review('running', NOW, { comment: 'memo' }));
+  });
+
+  it('stop preserves another task logged with the same path-based instanceId', async () => {
+    id = `${OLD}_${DAY}_base`;
+    const [timer] = await box.readJson<object[]>(TIMERS);
+    await box.writeJson(TIMERS, [{ ...timer, instanceId: id }]);
+    await finishedB(id);
+    await refused(stop);
+  });
+
+  it('stop keeps the timer title and copies only to the moved task', async () => {
+    await move();
+    await box.write(OLD, note(B, 'Second'));
+    const result = await stop();
+    expect({ result, logs: await logs(), second: await box.readText(SECOND) }).toMatchObject({
+      result: { exitCode: undefined, body: { success: true, title: 'Original' } },
+      logs: [{ ...saved(), taskTitle: 'Original' }], second: PROJECT,
+    });
+    expect(await box.readText(FIRST)).toContain('- ✓ memo');
+    expect(await box.readJson(TIMERS)).toEqual([]);
+  });
+
+  it.each(['before', 'after'])('retries the moved timer after interruption %s the copy', async when => {
+    await move();
+    await box.write(OLD, note(B, 'Second'));
+    const write = VaultService.prototype.writeFileIfUnchanged;
+    let copied = false;
+    const spy = jest.spyOn(VaultService.prototype, 'writeFileIfUnchanged').mockImplementation(async function (
+      this: VaultService, path: string, content: string, expected: VaultFileSnapshot | null,
+    ) {
+      if (path === FIRST && when === 'before') throw Object.assign(new Error('permission denied'), { code: 'EACCES' });
+      if (path === TIMERS && copied) await appendFile(box.path(TIMERS), ' ');
+      const result = await write.call(this, path, content, expected);
+      if (path === FIRST) copied = true;
+      return result;
+    });
+    const first = await stop();
+    spy.mockRestore();
+    expect(first).toMatchObject({ exitCode: 1, body: { code: when === 'before' ? 'io_error' : 'conflict' } });
+    expect(first.body.error).toMatch(/saved.*did not stop.*same --comment/u);
+    expect(await logs()).toMatchObject([saved()]);
+    expect(await box.readJson(TIMERS)).toMatchObject([{ taskId: A, instanceId: id, startTime: START.toISOString() }]);
+    const copies = async () => (await box.readText(FIRST)).split('\n').filter(line => line.trim() === '- ✓ memo');
+    expect(await copies()).toHaveLength(when === 'before' ? 0 : 1);
+    expect(await box.readText(SECOND)).toBe(PROJECT);
+
+    await appendFile(box.path(FIRST), 'added by hand\n');
+    const other = await box.start('tc-task-daily-001', NOW);
+    expect(other.body.success).toBe(true);
+    expect((await stop()).body).toMatchObject({ success: true, instanceId: id });
+    expect(await box.readJson(TIMERS)).toMatchObject([{ instanceId: other.body.instanceId }]);
+    expect(await logs()).toMatchObject([saved()]);
+    expect(await copies()).toHaveLength(1);
+    expect(await box.readText(FIRST)).toContain('before\nmemo\nafter\nadded by hand\n');
+    expect(await box.readText(SECOND)).toBe(PROJECT);
+  });
+
+  describe.each(['comment', 'stop', 'review'])('%s with a second note of the same taskId', command => {
+    const run = () => command === 'comment'
+      ? box.comment(A, 'memo', NOW)
+      : command === 'review' ? box.review(A, NOW, { comment: 'memo', instance: id }) : stop();
+
+    beforeEach(async () => {
+      if (command === 'review') expect((await box.stop(A, NOW)).body.success).toBe(true);
+      await box.write(OTHER, note(A, 'Second'));
+    });
+
+    it('uses the known path even beside a copy', async () => {
+      const result = await run();
+      expect(result.body.success).toBe(true);
+      expect(await box.readText(FIRST)).toContain(command === 'comment' ? '- 09:30 memo' : '- ✓ memo');
+      expect(await box.readText(SECOND)).toBe(PROJECT);
+    });
+
+    async function checkUnknown(unreadable: boolean) {
+      const before = await box.files();
+      if (unreadable) await chmod(box.path(MOVED), 0o000);
+      let result: CommandRun;
+      try {
+        result = await run();
+      } finally {
+        if (unreadable) await chmod(box.path(MOVED), 0o644);
+      }
+      const after = await box.files();
+      expect({ result, second: await box.readText(SECOND) }).toMatchObject({
+        result: command === 'comment'
+          ? { exitCode: 1, body: { success: false } }
+          : { exitCode: undefined, body: { success: true, warnings: [expect.objectContaining({
+              message: expect.stringMatching(/saved.*do not run.*copied/u) as string,
+            })] } },
+        second: PROJECT,
+      });
+      if (command === 'comment') {
+        expect(after).toEqual(before);
+        return;
+      }
+      for (const [path, file] of before) {
+        if (!path.startsWith(`vault/${LOG}/`)) expect(after.get(path)).toEqual(file);
+      }
+      expect(await logs()).toMatchObject([saved()]);
+      expect(await box.readJson(TIMERS)).toEqual([]);
+    }
+
+    it('does not copy to the other project when the moved note has broken YAML', async () => {
+      await move();
+      await box.write(MOVED, note(A, 'First').replace('First task', '"cut'));
+      await checkUnknown(false);
+    });
+
+    it('does not guess between two readable notes after a move', async () => {
+      await move();
+      await checkUnknown(false);
+    });
+
+    itWithPosixPermissions('does not copy to the other project when the moved note is unreadable', async () => {
+      await move();
+      await checkUnknown(true);
+    });
+  });
+});
