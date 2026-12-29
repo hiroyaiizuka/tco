@@ -6,8 +6,7 @@ import { createProgram, runCli } from '../../src/cli';
 import { VaultService } from '../../src/services/VaultService';
 import { PlannedVaultService } from '../../src/services/PlannedVaultService';
 import { UriDispatchService } from '../../src/services/UriDispatchService';
-import { formatDate } from '../../src/utils/date';
-import { ExecutionSandbox, posixRelative } from './execution-sandbox';
+import { ExecutionSandbox, at, posixRelative } from './execution-sandbox';
 import { itUnlessRoot, itWithPosixPermissions } from '../permissions';
 
 const ASYNC_FS_WRITES = ['writeFile', 'appendFile', 'mkdir', 'rename', 'link', 'unlink', 'open', 'chmod', 'rm', 'copyFile', 'cp'] as const;
@@ -25,12 +24,18 @@ interface Run {
 
 describe('--dry-run and TCO_READONLY', () => {
   const sandbox = new ExecutionSandbox();
+  const today = '2026-12-16';
 
   beforeEach(async () => {
+    jest.useFakeTimers({
+      now: at(today, '12:00:00'),
+      doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+    });
     await sandbox.setUp();
   });
 
   afterEach(async () => {
+    jest.useRealTimers();
     delete process.env.TCO_READONLY;
     await sandbox.tearDown();
   });
@@ -104,7 +109,7 @@ describe('--dry-run and TCO_READONLY', () => {
     });
   }
 
-  const month = (): string => formatDate(new Date()).slice(0, 7);
+  const month = (): string => today.slice(0, 7);
   const LOG = 'vault/TaskChute/Log';
   let aiStartTaskId = '';
   let aiStopTaskId = '';
