@@ -114,7 +114,8 @@ function isJson(text) {
 
 function run(name, text) {
   const box = new Sandbox();
-  const workshop = /\{(today|yesterday|tomorrow|month)\}/.test(text) ? new Workshop() : undefined;
+  const needsClock = /\{(today|yesterday|tomorrow|month)\}/.test(text) || /^tco start /m.test(text);
+  const workshop = needsClock ? new Workshop() : undefined;
   let now = noon;
   const values = { today: day(0), yesterday: day(-1), tomorrow: day(1), month: day(0).slice(0, 7), vault: box.vault };
   const fill = line => line.replace(/\{(\w+)\}/g, (whole, key) => values[key] ?? assert.fail(`${name}: nothing saved as ${whole}: ${line}`));
@@ -149,7 +150,8 @@ function run(name, text) {
     const args = words(fill(line.slice(4)));
     if (!checks.some(check => check.startsWith('text '))) args.push('--json');
     const before = diskTree(box);
-    const env = workshop ? { NODE_OPTIONS: `--require ${JSON.stringify(workshop.clock)}`, COMBO_NOW: String(now) } : {};
+    const aiControl = args[0] === 'ai' && ['start', 'stop', 'close'].includes(args[1]);
+    const env = workshop && !aiControl ? { NODE_OPTIONS: `--require ${JSON.stringify(workshop.clock)}`, COMBO_NOW: String(now) } : {};
     const result = args[0] === 'init' ? runTcoAsWritten(box, args) : box.runWithEnv(env, ...args);
     now += 1000;
     const after = diskTree(box);
