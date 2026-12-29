@@ -121,7 +121,8 @@ describe('stop after an interrupted write', () => {
   ])('stops a moved ordinary timer: %s', async kind => {
     const { instanceId: id } = await moveRunningTask();
     const taskId = kind === 'unknown owner collision' ? undefined : kind === 'other start collision' ? TASK : 'tc-task-other';
-    const other = { taskId, instanceId: id, startTime: '07:00:00', stopTime: '07:30:00', executionComment: 'keep' };
+    const startTime = kind === 'other start collision' ? '07:00:00' : '09:00:00';
+    const other = { taskId, instanceId: id, startTime, stopTime: '09:15:00', executionComment: 'keep' };
     await box.writeJson(SNAPSHOT, { taskExecutions: { [DAY]: kind === 'snapshot collision' ? [other] : [] } });
     const unreadable = kind !== 'readable' && kind !== 'snapshot collision';
     if (unreadable && kind.endsWith('collision')) await box.write(INBOX, JSON.stringify({ op: 'upsert', dateKey: DAY, payload: other }) + '\n');
@@ -131,7 +132,7 @@ describe('stop after an interrupted write', () => {
     try {
       if (kind === 'retry') {
         jest.spyOn(RunningTaskService.prototype, 'removeRecords').mockRejectedValueOnce(new Error('interrupted'));
-        expect((await stop(id, NEXT)).exitCode).toBe(1);
+        expect((await box.stop(TASK, NOW, NEXT, { comment: 'memo' })).exitCode).toBe(1);
         expect(await box.readText(TIMERS)).toEqual(before.get(`vault/${TIMERS}`)?.content);
         expect(await box.readText(INBOX)).toContain(id);
         expect(await box.readText(PROJECT)).toContain('- ✓ memo');

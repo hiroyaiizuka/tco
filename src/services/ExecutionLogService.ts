@@ -161,10 +161,10 @@ export class ExecutionLogService {
     return this.entriesForDate(month, dateKey, options.strict === true);
   }
 
-  /** Only a verified tco duplicate may skip an unreadable snapshot here. Still check every complete inbox record. */
-  async loadExecutionsForStop(dateKey: string, ownDuplicate: boolean): Promise<TaskLogEntry[]> {
-    const month = await this.readMonth(dateKey.slice(0, 7), 'stop', !ownDuplicate);
-    return this.entriesForDate(month, dateKey, !ownDuplicate);
+  /** Only a verified moved row or tco duplicate may skip an unreadable snapshot. Still check every complete inbox record. */
+  async loadExecutionsForStop(dateKey: string, verifiedId: boolean): Promise<TaskLogEntry[]> {
+    const month = await this.readMonth(dateKey.slice(0, 7), 'stop', !verifiedId);
+    return this.entriesForDate(month, dateKey, !verifiedId);
   }
 
   private entriesForDate(month: MonthLog, dateKey: string, strict: boolean): TaskLogEntry[] {

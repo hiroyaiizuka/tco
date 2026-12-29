@@ -239,11 +239,16 @@ export class TaskExecutionService {
     const ownId = generateInstanceId(taskId, record.date);
     const loggedId = record.instanceId ?? ownId;
     const startDateKey = formatDate(start);
+    const moved = loggedId !== ownId && await this.isMovedOwnTimer(record, taskId, start);
     const entries = loggedId === ownId
       ? await this.executionLogService.loadExecutionsForDate(startDateKey)
-      : await this.executionLogService.loadExecutionsForStop(startDateKey, await this.isOwnDuplicate(record, taskId));
-    if (entries.some(entry => computeExecutionInstanceKey(entry) === text(loggedId) && !canBeOf(entry, { taskId }))) {
-      throw new TcoError('conflict', `Another task on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
+      : await this.executionLogService.loadExecutionsForStop(startDateKey, moved || await this.isOwnDuplicate(record, taskId));
+    if (entries.some(entry => {
+      if (computeExecutionInstanceKey(entry) !== text(loggedId)) return false;
+      if (moved) return entry.taskId !== taskId || entry.startTime !== formatTimeHMS(start);
+      return !canBeOf(entry, { taskId });
+    })) {
+      throw new TcoError('conflict', `Another ${moved ? 'run' : 'task'} on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
     }
     const deviceId = await this.configService.getOrCreateDeviceId();
     const note = await this.noteOf(record, taskId, 'stop');
@@ -357,6 +362,22 @@ export class TaskExecutionService {
       aiWarning,
       warnings,
     };
+  }
+
+  /** TaskChute moves a running row to another board but keeps the id issued on its start day. */
+  private async isMovedOwnTimer(record: RunningTaskRecord, taskId: string, start: Date): Promise<boolean> {
+    const day = formatDate(start);
+    if (record.taskId !== taskId || !isValidTaskId(taskId) || record.startTime !== start.toISOString() ||
+      !isValidDayKey(day) || record.instanceId !== generateInstanceId(taskId, day)) return false;
+
+    // A timer on another board could still claim the same log row on the start day.
+    const matches = (await this.runningTaskService.listAll()).filter(timer => timer.instanceId === record.instanceId);
+    const [current] = matches;
+    if (matches.length !== 1 || current.taskId !== taskId || current.date !== record.date ||
+      current.startTime !== record.startTime || current.taskPath !== record.taskPath) {
+      throw new TcoError('conflict', `Cannot identify a single timer for ${record.instanceId} on ${record.date}. Check the timers in Obsidian.`);
+    }
+    return true;
   }
 
   /** Match the full id issued by tco against the duplicate registered on the timer's day. */
