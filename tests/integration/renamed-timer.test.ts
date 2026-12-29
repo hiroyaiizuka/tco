@@ -78,6 +78,20 @@ describe('comments after a timed note moves', () => {
     await refused(() => box.review('running', NOW, { comment: 'memo' }));
   });
 
+  it('keeps a second task started and stopped by tco at the old path', async () => {
+    await move();
+    await box.write(OLD, note(B, 'Second'));
+    expect((await box.start(B, at(DAY, '09:05:00'))).body).toMatchObject({ success: true, alreadyRunning: false });
+    expect((await box.stop(B, at(DAY, '09:10:00'), DAY, { comment: 'keep' })).body.success).toBe(true);
+    const before = await box.files();
+    expect(await box.review('running', NOW, { comment: 'memo' })).toMatchObject({ exitCode: 1, body: { code: 'conflict' } });
+    expect(await box.files()).toEqual(before);
+    expect((await stop()).body.success).toBe(true);
+    expect(await logs()).toMatchObject([{ taskId: B, executionComment: 'keep' }, saved()]);
+    expect(await box.readText(FIRST)).toContain('- ✓ memo');
+    expect((await box.files()).get(`vault/${SECOND}`)).toEqual(before.get(`vault/${SECOND}`));
+  });
+
   it('stop preserves another task logged with the same path-based instanceId', async () => {
     id = `${OLD}_${DAY}_base`;
     const [timer] = await box.readJson<object[]>(TIMERS);
@@ -164,8 +178,9 @@ describe('comments after a timed note moves', () => {
       const after = await box.files();
       expect({ result, second: await box.readText(SECOND) }).toMatchObject({
         result: command === 'comment'
-          ? { exitCode: 1, body: { success: false } }
+          ? { exitCode: 1, body: { success: false, code: 'conflict' } }
           : { exitCode: undefined, body: { success: true, warnings: [expect.objectContaining({
+              code: 'project-not-found', path: OLD,
               message: expect.stringMatching(/saved.*do not run.*copied/u) as string,
             })] } },
         second: PROJECT,
@@ -174,9 +189,14 @@ describe('comments after a timed note moves', () => {
         expect(after).toEqual(before);
         return;
       }
-      for (const [path, file] of before) {
-        if (!path.startsWith(`vault/${LOG}/`)) expect(after.get(path)).toEqual(file);
-      }
+      const changed = [...new Set([...before.keys(), ...after.keys()])].filter(path =>
+        before.get(path)?.content !== after.get(path)?.content);
+      const device = (await box.readTcorc()).deviceId as string;
+      expect(changed.sort()).toEqual([
+        `vault/${LOG}/inbox/${device}/2026-02.jsonl`,
+        `vault/${LOG}/2026-02-state.json`,
+        ...command === 'stop' ? ['home/.tcorc', `vault/${TIMERS}`] : [],
+      ].sort());
       expect(await logs()).toMatchObject([saved()]);
       expect(await box.readJson(TIMERS)).toEqual([]);
     }

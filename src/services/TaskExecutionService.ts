@@ -5,6 +5,7 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
+import { movedCommentNote } from './movedCommentNote.js';
 import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
@@ -234,14 +235,16 @@ export class TaskExecutionService {
     }
 
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
-    const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
+    const ownId = generateInstanceId(taskId, record.date);
+    const loggedId = record.instanceId ?? ownId;
     const startDateKey = formatDate(start);
-    const entries = await this.executionLogService.loadExecutionsForDate(startDateKey, { strict: true });
+    // A path-based id can belong to a different task. A taskId-based stop can still append past a cut inbox line.
+    const entries = await this.executionLogService.loadExecutionsForDate(startDateKey, { strict: loggedId !== ownId });
     if (entries.some(entry => computeExecutionInstanceKey(entry) === text(loggedId) && !canBeOf(entry, { taskId }))) {
       throw new TcoError('conflict', `Another task on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
     }
     const deviceId = await this.configService.getOrCreateDeviceId();
-    const note = await this.noteOf(record, taskId);
+    const note = await this.noteOf(record, taskId, 'stop');
     const { title, isAiTask: aiTask } = note;
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
@@ -282,7 +285,9 @@ export class TaskExecutionService {
     const notThere = 'The project note does not have the comment, for it kept changing while tco was copying it there.';
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
-    if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
+    if (review.executionComment?.trim() && note.uncertain) {
+      warnings = [this.projectNoteSyncService.uncertainProject(record.taskPath, 'stop')];
+    } else if (review.executionComment?.trim() && note.taskPath && note.frontmatter) {
       const synced = await this.projectNoteSyncService.syncExecutionComment({
         timer,
         taskPath: note.taskPath,
@@ -356,17 +361,18 @@ export class TaskExecutionService {
    * project-note sync. One that does not parse is still the timer's note: only
    * the AI warning goes by another with the taskId, and no comment is copied.
    */
-  private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{
+  private async noteOf(record: RunningTaskRecord, taskId: string, use: 'display' | 'stop' = 'display'): Promise<{
     title: string;
     isAiTask: boolean;
     taskPath: string | null;
     name: string | null;
     frontmatter: Record<string, unknown> | null;
+    uncertain?: boolean;
   }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
-    if (frontmatter && frontmatter !== UNPARSED && canBeOf(record, { taskId: text(frontmatter.taskId) })) {
+    if (frontmatter && frontmatter !== UNPARSED && (use === 'display' || canBeOf(record, { taskId: text(frontmatter.taskId) }))) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -377,10 +383,15 @@ export class TaskExecutionService {
     }
     const id = record.taskId || taskId;
     // Only for the warning and project-note sync: a folder tco cannot read must not keep a timer from stopping.
-    const moved = isValidTaskId(id) ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null) : null;
+    const found = use === 'stop' && frontmatter !== UNPARSED ? await movedCommentNote(this.taskLoaderService, id) : null;
+    const moved = found === 'uncertain' ? null : found;
+    const forWarning = !moved && isValidTaskId(id)
+      ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)
+      : moved;
     return {
       title: record.taskTitle,
-      isAiTask: isAiTask(moved?.frontmatter),
+      isAiTask: isAiTask(forWarning?.frontmatter),
+      uncertain: found === 'uncertain',
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
       frontmatter: moved?.frontmatter ?? null,

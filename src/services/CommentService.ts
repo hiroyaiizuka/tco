@@ -3,6 +3,7 @@ import type { ConfigService } from './ConfigService.js';
 import type { DayStateService } from './DayStateService.js';
 import { entryOfRow, recordedAfter, type ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
+import { movedCommentNote } from './movedCommentNote.js';
 import { canBeOf } from './notesOfRecords.js';
 import {
   resolveTaskDisplayTitle,
@@ -20,7 +21,6 @@ import { formatDate, timeToSeconds } from '../utils/date.js';
 import { text } from '../utils/logKeys.js';
 import { hasReview } from '../utils/review.js';
 import { isAiTask } from '../utils/aiTask.js';
-import { isValidTaskId } from '../utils/security.js';
 import { taskNoteName } from '../utils/taskTitle.js';
 import { TcoError } from '../utils/tcoError.js';
 import { isMissing, isUnparsed, UNPARSED } from '../utils/unreadable.js';
@@ -111,6 +111,12 @@ export class CommentService {
     const hasProject = [row, { frontmatter: data }, ...notes].some(({ frontmatter }) => text(frontmatter?.project_path) ?? text(frontmatter?.project));
     if (!hasProject && (error === undefined || isMissing(error) || unparsed)) return unparsed;
     await noteOfTimers({ vault, taskMutationService: this.taskMutationService }, taskId, [{ taskPath, error, isAnothers }], undefined, row.filePath);
+    if (isAnothers || (error !== undefined && isMissing(error))) {
+      const moved = await movedCommentNote(this.taskLoaderService, taskId);
+      if (moved === 'uncertain' || moved?.filePath !== row.filePath) {
+        throw new TcoError('conflict', `Cannot identify the moved note of ${taskId} uniquely. No comment was saved or copied. Check the task notes in Obsidian.`);
+      }
+    }
     return false;
   }
 
@@ -156,7 +162,9 @@ export class CommentService {
     let warnings: ProjectNoteSyncWarning[] = [];
     if (review.executionComment !== undefined) {
       const note = await this.taskNoteFor(target, taskId);
-      if (note) {
+      if (note === 'uncertain') {
+        warnings = [this.projectNoteSyncService.uncertainProject(text(target.taskPath) ?? taskId, 'review')];
+      } else if (note) {
         const synced = await this.projectNoteSyncService.syncExecutionComment({
           taskPath: note.filePath,
           frontmatter: note.frontmatter,
@@ -188,13 +196,13 @@ export class CommentService {
 
   /**
    * Resolves the task note's frontmatter for project-note sync: reads `entry.taskPath`
-   * first, then falls back to `findTaskByTaskId` when the note was moved or deleted, or another task's is there now.
+   * first, then looks for a unique match when the note was moved or deleted, or another task's is there now.
    * A note that does not parse is there (UNPARSED): the comment is not another's note to have.
    */
   private async taskNoteFor(
     entry: TaskLogEntry,
     taskId: string,
-  ): Promise<{ filePath: string; name: string; frontmatter: Record<string, unknown> } | null> {
+  ): Promise<{ filePath: string; name: string; frontmatter: Record<string, unknown> } | 'uncertain' | null> {
     const taskPath = text(entry.taskPath);
     if (taskPath) {
       const parsed = await this.frontmatterService.parseFrontmatter(taskPath)
@@ -204,12 +212,7 @@ export class CommentService {
         return { filePath: taskPath, name: taskNoteName(taskPath), frontmatter: parsed };
       }
     }
-    const id = text(entry.taskId) ?? taskId;
-    const moved = isValidTaskId(id)
-      ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)
-      : null;
-    if (!moved) return null;
-    return { filePath: moved.filePath, name: taskNoteName(moved.filePath), frontmatter: moved.frontmatter };
+    return movedCommentNote(this.taskLoaderService, text(entry.taskId) ?? taskId);
   }
 
   private async appendComment(dateKey: string, comment: DayComment): Promise<void> {

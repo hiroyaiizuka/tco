@@ -119,6 +119,15 @@ export class ProjectNoteSyncService {
     private readonly frontmatterService: FrontmatterService,
   ) {}
 
+  uncertainProject(path: string, action: 'stop' | 'review'): ProjectNoteSyncWarning {
+    const saved = action === 'stop' ? 'The run is saved and its timer is stopped' : 'The review is saved in the execution log';
+    const why = 'tco could not identify the task note uniquely after it moved';
+    const message = this.vault.planned
+      ? `${why}, so it would copy nothing to a project note.`
+      : `${saved}: do not run the command again. ${why}, so it copied nothing to a project note this time. Check the project note before editing it by hand.`;
+    return { code: 'project-not-found', path, message };
+  }
+
   /** Copies a running task comment (`HH:MM ...`) into the linked project note. */
   async syncRunningComment(params: RunningCommentSyncParams): Promise<ProjectNoteSyncResult> {
     const lines = formatRunningCommentLines(params.at, params.text);
