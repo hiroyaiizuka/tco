@@ -5,6 +5,7 @@ import { aiStartCommand } from '../../src/commands/aiStart';
 import { aiStopCommand } from '../../src/commands/aiStop';
 import { aiCloseCommand } from '../../src/commands/aiClose';
 import { AiControlService } from '../../src/services/AiControlService';
+import { resolveTaskSelector } from '../../src/services/taskSelector';
 import { UriDispatchService, type DispatchCallOptions } from '../../src/services/UriDispatchService';
 import type { AiRequestResponse, AiRequestRunInfo } from '../../src/services/aiControlProtocol';
 import { TcoError } from '../../src/utils/tcoError';
@@ -176,6 +177,47 @@ describe('tco ai start / stop / close (integration)', () => {
       body: printed ? JSON.parse(printed) as Record<string, unknown> : {},
     };
   }
+
+  describe('running with another note bearing a legacy taskchuteId (LEV-577)', () => {
+    const legacy = 'TaskChute/Task/archive/Old.md';
+    const timed = 'TaskChute/Task/AI Digest.md';
+    const oldKeys = `taskchuteId: " ${AI_TASK_ID} "\nai_task: true`;
+
+    beforeEach(async () => {
+      await sandbox.writeJson('TaskChute/Log/running-task.json', [{
+        taskTitle: 'AI Digest', taskPath: timed, taskId: AI_TASK_ID,
+        startTime: '2026-12-14T09:50:00.000Z', date: '2026-12-14', instanceId: 'inst-ai-1',
+      }]);
+      await sandbox.write(legacy, `---\n${oldKeys}\n---\n`);
+    });
+
+    it.each([
+      ['start-ai', aiStartCommand, { json: true }],
+      ['stop-ai', aiStopCommand, { json: true }],
+      ['stop-timer', aiStopCommand, { json: true, timer: true }],
+      ['close-ai-tabs', aiCloseCommand, { json: true }],
+    ] as const)('refuses %s before dispatch until the other note has its own taskId', async (op, command, options) => {
+      const { services, dispatcher } = await createHarness(async ({ params }, logFolder) => {
+        await writeAtomicAnswer(logFolder, params.requestId, { op, runs: [sampleRun()] });
+      });
+      const run = () => runCommand(() => command(services, 'running', options, NOW));
+      const before = await sandbox.files();
+      const refused = await run();
+      expect({ sent: dispatcher.dispatched.length, exit: refused.exitCode, code: refused.body.code }).toEqual({ sent: 0, exit: 1, code: 'conflict' });
+      expect(refused.body.error).toContain(legacy);
+      expect(await sandbox.files()).toEqual(before);
+
+      await sandbox.write(legacy, `---\ntaskId: tc-task-other\n${oldKeys}\n---\n`);
+      await sandbox.write('TaskChute/TaskArchive/Old.md', `---\n${oldKeys}\n---\n`);
+      expect((await run()).body.success).toBe(true);
+      expect(dispatcher.dispatched.map(call => call.params)).toEqual([expect.objectContaining({ op, taskId: AI_TASK_ID })]);
+    });
+
+    it('keeps the timed note for commands that choose the file themselves', async () => {
+      const result = await resolveTaskSelector(await sandbox.services(), 'running', { changesTask: true });
+      expect(result.chosen?.filePath).toBe(timed);
+    });
+  });
 
   describe('tco ai start', () => {
     it('starts an AI task, reads atomic answer, deletes answer file, and returns full JSON', async () => {
