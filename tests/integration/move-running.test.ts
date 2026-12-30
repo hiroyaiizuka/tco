@@ -62,6 +62,48 @@ describe('tco move of a row that is running or done', () => {
   }
 
   describe('when the timer and the listed row disagree (LEV-767)', () => {
+    it.each([
+      [ONE_OFF, undefined],
+      [ONE_OFF, EVENING],
+      [ROUTINE, EVENING],
+    ] as const)('the running hint repairs a start cut short for %s, slot %s', async (taskId, slot) => {
+      if (taskId === ROUTINE) {
+        await box.write(PATHS[taskId], (await box.readText(PATHS[taskId])).replace('isRoutine: true', 'isRoutine: true\nroutine_enabled: false'));
+      }
+      const own = timer(taskId, baseOf(taskId, NEXT), { date: NEXT, startTime: at(NEXT, '00:05:00').toISOString() });
+      await writeTimers(own);
+      const error = await refused(() => box.move('running', undefined, NEXT, PAST_MIDNIGHT, slot));
+      const selector = /give (\S+) in the place of running/u.exec(error)?.[1] ?? 'running';
+      const from = /--from (\d{4}-\d{2}-\d{2})/u.exec(error)?.[1];
+      expect(from).toBe(DAY);
+      const again = await box.move(selector, from, NEXT, PAST_MIDNIGHT, slot);
+      expect(again.body).toEqual({
+        success: true, taskId, movedDate: { from: DAY, to: NEXT },
+        ...(slot ? { movedSlot: { date: NEXT, slot } } : {}),
+      });
+      expect(await rows(taskId, DAY)).toEqual([]);
+      expect(await rows(taskId, NEXT)).toEqual([`running ${slot ?? MORNING}`]);
+      expect(await timers()).toEqual([{ ...own, slotKey: slot ?? MORNING }]);
+
+      expect((await box.move('running', undefined, NEXT, PAST_MIDNIGHT, NOON)).body).toMatchObject({
+        success: true, movedDate: { from: NEXT, to: NEXT }, movedSlot: { date: NEXT, slot: NOON },
+      });
+      expect(await timers()).toEqual([{ ...own, slotKey: NOON }]);
+    });
+
+    it.each([true, false])('finds the previous timer at a reused path, other task first: %s', async otherFirst => {
+      const other = timer(ONE_OFF, 'another-row', { taskId: 'tc-task-before-000' });
+      const own = timer(ONE_OFF, baseOf(ONE_OFF));
+      const records = otherFirst ? [other, own] : [own, other];
+      await writeTimers(...records);
+      const error = await refused(async () => {
+        const result = await box.move(ONE_OFF, undefined, undefined, PAST_MIDNIGHT, EVENING);
+        expect(await timers()).toEqual(records);
+        return result;
+      });
+      expect(error).toContain(`--from ${DAY}`);
+    });
+
     it('refuses to leave a disabled routine running yesterday', async () => {
       await box.write(PATHS[ROUTINE], (await box.readText(PATHS[ROUTINE])).replace('isRoutine: true', 'isRoutine: true\nroutine_enabled: false'));
       await writeTimers(timer(ROUTINE, baseOf(ROUTINE)));

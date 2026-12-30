@@ -78,6 +78,25 @@ describe('the row of a routine whose duplicate was deleted in Obsidian (LEV-754)
     expect(await rowsOf(ROUTINE)).toEqual(['idle']);
   });
 
+  it.each(['legacy-random', `TaskChute/Task/old.md_${DAY}_base`])('restores the original %s without a taskId, leaving both kinds of deleted copy alone', async instanceId => {
+    const path = PATHS[ROUTINE];
+    const registered = await duplicate(ROUTINE);
+    const removed = await duplicate(ROUTINE);
+    const mark = (id: string) => ({ path, instanceId: id, deletionType: 'temporary', deletedAt: DELETED });
+    const copyHide = { path, instanceId: removed, hiddenAt: DELETED };
+    await editDay(day => {
+      day.duplicatedInstances = day.duplicatedInstances.filter(entry => entry.instanceId !== removed);
+      day.deletedInstances.push(mark(instanceId), mark(registered), mark(removed));
+      day.hiddenRoutines.push({ path, instanceId: null, hiddenAt: DELETED }, copyHide);
+    });
+    expect(await rowsOf(ROUTINE)).toEqual([]);
+    expect((await box.restore(ROUTINE, LATER)).body.restored).toEqual({ deletedInstances: 1, hiddenRoutines: 1 });
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+    const day = (await box.readJson<{ days: Record<string, Day> }>(STATE)).days[DAY];
+    expect(day.deletedInstances.slice(1)).toEqual([mark(registered), mark(removed)]);
+    expect(day.hiddenRoutines[1]).toEqual(copyHide);
+  });
+
   it('a path hide in NFC hides a routine named in NFD', async () => {
     const path = 'TaskChute/Task/ガイド.md'.normalize('NFD');
     await box.write(path, (await box.readText(PATHS[ROUTINE])).replace(ROUTINE, 'tc-task-nfd'));
