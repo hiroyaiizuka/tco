@@ -106,9 +106,10 @@ function append(facts: Facts, key: string, fields: Json): void {
   facts.set(`${key} ${n}`, fields);
 }
 
-/** The fields of a mark that hides a row, its times left out: the later one says whether it is on. */
-function mark({ deletedAt, timestamp, hiddenAt, restoredAt, ...rest }: Json): Json {
-  return { ...rest, isOn: Number(restoredAt ?? 0) <= Number(deletedAt ?? timestamp ?? hiddenAt ?? 0) };
+/** The fields of a mark that hides a row, including which time wins. */
+function mark(entry: Json): Json {
+  const { deletedAt, timestamp, hiddenAt, restoredAt } = entry;
+  return { ...entry, isOn: Number(restoredAt ?? 0) <= Number(deletedAt ?? timestamp ?? hiddenAt ?? 0) };
 }
 
 const DAY_KEYS = ['hiddenRoutines', 'deletedInstances', 'duplicatedInstances', 'comments', 'slotOverrides', 'slotOverridesMeta', 'orders', 'ordersMeta'];
@@ -125,7 +126,7 @@ function addDayFacts(facts: Facts, state: Json, names: Names, day: string): void
     add(facts, `place ${day} ${names.key(id)} ${slot}`, { order: map('orders')[key], meta: map('ordersMeta')[key]?.order });
   }
   for (const id of new Set([...Object.keys(map('slotOverrides')), ...Object.keys(map('slotOverridesMeta'))])) {
-    add(facts, `slot ${day} ${names.key(id)}`, { slotKey: map('slotOverrides')[id], meta: map('slotOverridesMeta')[id]?.slotKey });
+    add(facts, `slot ${day} ${names.key(id)}`, { slotKey: map('slotOverrides')[id], meta: map('slotOverridesMeta')[id]?.slotKey, updatedAt: map('slotOverridesMeta')[id]?.updatedAt });
   }
   const rest = Object.entries(state).filter(([key]) => !DAY_KEYS.includes(key));
   if (rest.length > 0) facts.set(`mark ${day} of the plugin's own`, Object.fromEntries(rest));
