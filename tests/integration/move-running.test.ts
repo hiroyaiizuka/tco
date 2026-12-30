@@ -122,6 +122,12 @@ describe('tco move of a row that is running or done', () => {
     it('asks for the source when a one-off is still on another day', async () => {
       expect(await refused(() => box.move(ONE_OFF, undefined, NEXT, PAST_MIDNIGHT))).toContain(`--from ${DAY}`);
     });
+
+    it('asks for the day a one-off was created on when it has no target date', async () => {
+      await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(`target_date: "${DAY}"`, `createdMillis: ${NOW.getTime()}`));
+      expect(await rows(ONE_OFF, NEXT)).toEqual([]);
+      expect(await refused(() => box.move(ONE_OFF, undefined, NEXT, PAST_MIDNIGHT))).toContain(`--from ${DAY}`);
+    });
   });
 
   describe('to another day (LEV-750)', () => {
@@ -380,6 +386,7 @@ describe('tco move of a row that is running or done', () => {
         expect(await rows(ROUTINE)).toEqual([]);
 
         expect((await none(selector === 'running' ? undefined : DAY, NOW, selector)).body).toMatchObject({ success: true, movedSlot: { date: DAY } });
+        expect(await timers()).toEqual([timer(ROUTINE, baseOf(ROUTINE), { slotKey: 'none' })]);
       });
 
       it('says nothing of the day it looked at, for a renamed note whose start was cut short', async () => {
@@ -388,6 +395,7 @@ describe('tco move of a row that is running or done', () => {
         await box.remove(PATHS[ONE_OFF]);
 
         expect((await none(NEXT, PAST_MIDNIGHT)).body).toMatchObject({ success: true, movedSlot: { date: NEXT } });
+        expect(await timers()).toEqual([timer(ONE_OFF, `${ONE_OFF}::${NEXT}`, { date: NEXT, slotKey: 'none' })]);
       });
 
       it('says nothing of a timer at its place that names another taskId', async () => {
