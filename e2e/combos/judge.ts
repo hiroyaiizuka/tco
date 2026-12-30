@@ -1,3 +1,4 @@
+import { relative, sep } from 'node:path';
 import type { RunResult } from '../tco';
 import { STEP, type Box, type Days, type Json } from './box';
 import type { Cast, Facts } from './facts';
@@ -55,10 +56,21 @@ const inWords = ({ key, field, sign }: Change): string => `${key}${field} ${SAYS
 const changedKeys = (before: Map<string, string>, after: Map<string, string>): string[] =>
   [...new Set([...before.keys(), ...after.keys()])].filter(key => before.get(key) !== after.get(key)).sort();
 
-const changes = (before: Facts, after: Facts): Change[] => [...new Set([...before.keys(), ...after.keys()])].sort().flatMap<Change>(key => {
+const changes = (before: Facts, after: Facts, now: number): Change[] => [...new Set([...before.keys(), ...after.keys()])].sort().flatMap<Change>(key => {
   const [was, is] = [before.get(key), after.get(key)];
-  if (!was || !is) return [{ key, field: '', sign: is ? '+' : '-' }];
-  return [...new Set([...Object.keys(was), ...Object.keys(is)])].filter(field => JSON.stringify(was[field]) !== JSON.stringify(is[field]))
+  if (!is) return [{ key, field: '', sign: '-' }];
+  const stamp = key.startsWith('slot ') ? 'updatedAt' : /^mark \S+ deleted /u.test(key) ? 'deletedAt' : /^mark \S+ hidden /u.test(key) ? 'hiddenAt' : undefined;
+  if (!was) {
+    const added: Change[] = [{ key, field: '', sign: '+' }];
+    if (stamp && is[stamp] !== now) added.push({ key, field: ` ${stamp}`, sign: '~' });
+    return added;
+  }
+  return [...new Set([...Object.keys(was), ...Object.keys(is)])].filter(field => {
+    // A repeated move or deletion can refresh its stamp. A restore has to lift the mark as well.
+    if (stamp && is[field] === now && (field === stamp || (field === 'timestamp' && stamp === 'deletedAt') ||
+      (field === 'restoredAt' && was.isOn && !is.isOn))) return false;
+    return JSON.stringify(was[field]) !== JSON.stringify(is[field]);
+  })
     .map(field => ({ key, field: ` ${field}`, sign: '~' }));
 });
 
@@ -98,7 +110,8 @@ function outcome({ status, stdout, stderr }: RunResult): { code: string; answer:
     return { code: `no JSON (exit ${status}): ${stdout}${stderr}`, answer: {} };
   }
   if (status === 0 && answer.success !== false) return { code: 'ok', answer };
-  return { code: status === 0 ? 'a failure with exit 0' : String(answer.code ?? 'a failure without a code'), answer };
+  if (status !== 1) return { code: `a failure with exit ${status}`, answer };
+  return { code: String(answer.code ?? 'a failure without a code'), answer };
 }
 
 const wrote = (before: Map<string, string>, box: Box): string[] => changedKeys(before, filesOf(box));
@@ -127,9 +140,12 @@ export async function judge(built: Built, command: Command, expected: Expected):
   else if (rehearsed) broken.push(...differences(rehearsed.answer, answer, [...command.makes ?? [], ...expected.says ? ['error'] : []]).map(text => `⑥ --dry-run answers ${text}`));
   if (command.reads) {
     if (files.length > 0) broken.push(`⑥ wrote ${files.join(', ')}`);
-    if (code === 'ok') broken.push(...claimed(command, answer, built.world, built));
+    if (code === 'ok') broken.push(...claimed(command, answer, built.world, { ...built, box }));
     return judged;
   }
+
+  const outside = (path: string): boolean => !path.startsWith(relative(box.root, box.vault) + sep);
+  for (const path of files.filter(outside)) broken.push(`③ wrote outside the vault: ${path}`);
 
   // ④ A refusal wrote nothing, unless its error says what it did write.
   const may = [...expected.may, ...code === 'ok' ? command.may ?? [] : []];
@@ -141,7 +157,7 @@ export async function judge(built: Built, command: Command, expected: Expected):
 
   const after = files.length === 0 ? built.world : await worldOf(box, built.cast);
   // ② ③ Nothing else changed: not a record of the user's, not another task, day or row.
-  const found = changes(built.world.facts, after.facts);
+  const found = changes(built.world.facts, after.facts, box.now);
   broken.push(...unexpected(found, may, box.now).map(change => `${isRecord(change) ? '②' : '③'} ${inWords(change)}`));
   // ① The files, list, show and log say what the answer says, and the same as each other.
   broken.push(...after.disagreements.filter(text => !built.world.disagreements.includes(text)).map(text => `① ${text}`));
@@ -157,10 +173,13 @@ export async function judge(built: Built, command: Command, expected: Expected):
   const second = outcome(await box.run(...args));
   const again = expected.again ?? command.again ?? 'ok';
   if (second.code !== again) broken.push(`⑤ the second time, the answer is ${second.code}`);
-  if (wrote(between, box).length > 0) {
-    const more = second.code === 'ok' ? may.filter(pattern => command.adds?.test(pattern)) : [];
+  const repeated = wrote(between, box);
+  if (repeated.length > 0 && second.code !== 'ok') broken.push(`⑤ the second time, failed and wrote ${repeated.join(', ')}`);
+  else if (repeated.length > 0) {
+    for (const path of repeated.filter(outside)) broken.push(`⑤ the second time, wrote outside the vault: ${path}`);
+    const more = may.filter(pattern => command.adds?.test(pattern));
     // A second duplicate is `#2`, by design.
-    const twice = changes(after.facts, (await worldOf(box, built.cast)).facts).map(change => (command.adds ? { ...change, key: change.key.replace(/ #\d+$/u, '') } : change));
+    const twice = changes(after.facts, (await worldOf(box, built.cast)).facts, box.now).map(change => (command.adds ? { ...change, key: change.key.replace(/ #\d+$/u, '') } : change));
     broken.push(...unexpected(twice, more, box.now).map(change => `⑤ the second time, ${inWords(change)}`));
   }
   return judged;

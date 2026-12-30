@@ -51,3 +51,29 @@ describe.each(Object.keys(TABLE) as StateName[])('%s', name => {
     if (wrong !== null) throw new Error(wrong);
   }, 60_000);
 });
+
+it('detects a moved copy that lost its slot or scheduled time', async () => {
+  const built = await stateOf('with a duplicate');
+  const box = built.box.copy();
+  const move = COMMANDS['move to tomorrow'];
+  const answer = await box.tco(...move.args(built));
+  const after = await worldOf(box, built.cast);
+  const copy = after.rows.tomorrow.find(row => row.instanceId === built.cast.copies!.copy)!;
+  const failures = () => move.claims!(answer, after, built).filter(Boolean);
+  expect(failures()).toEqual([]);
+  for (const field of ['slotKey', 'scheduledTime']) {
+    const value = copy[field];
+    delete copy[field];
+    expect(failures()).toEqual([expect.stringContaining(field)]);
+    copy[field] = value;
+  }
+});
+
+it('keeps a running copy on its day without bringing back the original', async () => {
+  const built = await stateOf('only the duplicate started');
+  const box = built.box.copy();
+  await box.tco(...COMMANDS['move to tomorrow'].args(built));
+  const after = await worldOf(box, built.cast);
+  expect(after.boards.today).toContain(`copy ${built.cast.tasks.own}`);
+  expect(after.boards.today).not.toContain(`idle ${built.cast.tasks.own}`);
+});

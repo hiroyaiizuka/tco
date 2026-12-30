@@ -1,5 +1,6 @@
+import { basename, join } from 'node:path';
 import { onBoard } from './board';
-import { DAY_NAMES, STEP, type Days, type Json } from './box';
+import { DAY_NAMES, LOG, STEP, TASKS, type Days, type Json } from './box';
 import type { Built, Claims } from './judge';
 import { slotAt } from './obsidian';
 import type { Row, World } from './world';
@@ -18,7 +19,7 @@ const unless = (held: boolean, text: string): string | false => !held && text;
 const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 /** Each field of `wanted` that is another in `found`. */
-const differs = (what: string, found: Json | undefined, wanted: Json): Array<string | false> => found === undefined
+const differs = (what: string, found: Json | undefined, wanted: Json): Array<string | false> => found == null
   ? [`${what} is not there`]
   : Object.entries(wanted).map(([key, value]) => unless(isSame(found[key], value), `${what} has ${key} ${JSON.stringify(found[key])}, not ${JSON.stringify(value)}`));
 
@@ -76,7 +77,10 @@ export const logged: Claims = (answer, _after, built) => {
 function leftFromYesterday({ world: { rows, runs, timers }, box }: Built): Json[] {
   const elsewhere = [...runs.yesterday, ...runs.today, ...timers, ...rows.today.filter(({ state }) => state === 'idle')].map(({ taskId }) => taskId);
   return rows.yesterday.filter(row => row.state === 'idle' && row.isDuplicate !== true && row.isRoutine !== true && !elsewhere.includes(row.taskId))
-    .map(({ taskId, title, filePath }) => ({ taskId, title, filePath, targetDate: box.days.yesterday }));
+    .map(({ taskId, name, title, filePath, scheduledTime, estimatedMinutes, project, isAiTask }) => ({
+      taskId, name, title, filePath, targetDate: box.days.yesterday,
+      scheduledTime: scheduledTime ?? null, estimatedMinutes: estimatedMinutes ?? null, project: project ?? null, isAiTask,
+    }));
 }
 
 /** `tco today` has the rows of today by goal and project, every timer, and what is left from yesterday. */
@@ -84,11 +88,12 @@ export const overview: Claims = ({ date, yesterdayDate, groups, taskCount, runni
   const rows = (groups as Array<{ projects: Array<{ tasks: Row[] }> }>).flatMap(({ projects }) => projects.flatMap(({ tasks }) => tasks));
   const ids = (list: Json[]): unknown[] => list.map(({ instanceId }) => instanceId).sort();
   const byTask = (list: Json[]): Json[] => list.sort((a, b) => String(a.taskId).localeCompare(String(b.taskId)));
-  const left = byTask((yesterdayUnfinished as Json[]).map(({ taskId, title, filePath, targetDate }) => ({ taskId, title, filePath, targetDate })));
+  const left = byTask(yesterdayUnfinished as Json[]);
   const wanted = byTask(leftFromYesterday(built));
   return [
     unless(date === built.box.days.today && yesterdayDate === built.box.days.yesterday, 'the answer has another date'),
-    unless(isSame(left, wanted), `today has ${JSON.stringify(left)} left from yesterday, not ${JSON.stringify(wanted)}`),
+    unless(left.length === wanted.length, `today has ${left.length} left from yesterday, not ${wanted.length}`),
+    ...wanted.flatMap((task, i) => differs('yesterdayUnfinished', left[i], task)),
     shows(built, 'today', rows, ' in today'),
     unless(taskCount === built.world.rows.today.length && isSame(ids(rows), ids(built.world.rows.today)), 'today and list differ on the rows'),
     unless(isSame(ids(runningTasks as Json[]), ids(built.world.timers)), 'today does not have the timers'),
@@ -139,7 +144,7 @@ export const commented = (who: Who): Claims => (answer, after, built) => {
   const kept = [...after.facts].filter(([key]) => key.startsWith(`comment ${dayOf(date, built)} ${who} `)).at(-1)?.[1];
   return [
     ...names(answer, built, date),
-    ...differs('the comment in the file', kept, { instanceId, text: COMMENT, at: nowOf(built) }),
+    ...differs('the comment in the file', kept, { instanceId, text: COMMENT, at: nowOf(built), updatedAt: nowOf(built) }),
     unless(comments?.at(-1) === COMMENT, 'the row does not have the comment'),
   ];
 };
@@ -179,6 +184,9 @@ export const duplicated = (day: Day): Claims => (answer, after, built) => {
     ...names(answer, built, built.box.days[day]),
     ...differs('the answer', answer, { slotKey, scheduledTime: scheduledTime ?? null }),
     ...differs('the duplicate', rowOf(after, day, answer.instanceId), { taskId: own(built), state: 'idle', isDuplicate: true, slotKey, scheduledTime }),
+    ...differs('the saved duplicate', after.facts.get(`mark ${day} duplicate new copy of own`), {
+      instanceId: answer.instanceId, originalTaskId: own(built), slotKey, originalSlotKey: slotKey, timestamp: nowOf(built), createdMillis: nowOf(built),
+    }),
     unless(after.facts.has(`place ${day} new copy of own ${slotKey}`), 'the duplicate has no place in the order'),
   ];
 };
@@ -194,13 +202,20 @@ export const moved = (to: Day, from: Day, slotKey?: string): Claims => (answer, 
   unless(rowsOf(after, to, built, 'own').length === 1, `${to} does not have the row once`),
   // No task a state moves has a time, so a row that was moved to no slot is in none.
   ...differs(`the row of ${to}`, rowsOf(after, to, built, 'own')[0], { slotKey: slotKey ?? slotKept(built.world, from) ?? 'none' }),
+  ...slotKey || slotKept(built.world, from)
+    ? differs('the moved slot', after.facts.get(`slot ${to} own`), {
+        slotKey: slotKey ?? slotKept(built.world, from), meta: slotKey ?? slotKept(built.world, from), updatedAt: nowOf(built),
+      })
+    : [],
   unless(slotKept(after, from) === undefined, `${from} still keeps a slot for the row`),
   unless(rowsOf(after, from, built, 'own').every(({ state }) => state !== 'idle'), `${from} still has the row to do`),
-  // board.ts has the row to do for any timer of the task, its duplicate's too.
-  unless(!after.boards[from].includes(`idle ${own(built)}`) || after.rows[from].some(row => row.taskId === own(built) && row.state === 'running'), `the board of ${from} still has the row to do`),
+  unless(!after.boards[from].includes(`idle ${own(built)}`), `the board of ${from} still has the row to do`),
   // Its duplicates to do go along (docs/commands.md, tco move).
   ...built.world.rows[from].filter(row => row.taskId === own(built) && row.isDuplicate === true && row.state === 'idle')
-    .map(row => unless(rowOf(after, to, row.instanceId) !== undefined, `${to} does not have the duplicate`)),
+    .flatMap(({ instanceId, slotKey, scheduledTime }) => [
+      ...differs(`the duplicate on ${to}`, rowOf(after, to, instanceId), { taskId: own(built), isDuplicate: true, state: 'idle', slotKey, scheduledTime }),
+      ...differs('the saved duplicate', after.facts.get(`mark ${to} duplicate copy`), built.world.facts.get(`mark ${from} duplicate copy`)!),
+    ]),
 ];
 
 const copiesDone = (world: World, day: Day, built: Built): string[] =>
@@ -242,10 +257,63 @@ export const restored: Claims = (answer, after, built) => {
 export const inSlot = (slotKey: string): Claims => (answer, after, built) => [
   ...differs('the answer', answer, { taskId: own(built), movedSlot: { date: built.box.days.today, slot: slotKey } }),
   unless(rowsOf(after, 'today', built, 'own').every(row => row.slotKey === slotKey), 'the row is in another slot'),
-  unless(slotKept(after, 'today') === slotKey, 'the day keeps another slot for the row'),
+  ...differs('the saved slot', after.facts.get('slot today own'), { slotKey, meta: slotKey, updatedAt: nowOf(built) }),
 ];
 
 /** `tco show` has the task with these fields. */
-export const showing = (wanted: Json): Claims => (answer, after, built) => [
-  ...differs('the answer', answer, { taskId: own(built) }), ...differs('show', after.shown ?? undefined, wanted),
+export const showing = (wanted: Json, reply: Json = {}): Claims => (answer, after, built) => [
+  ...differs('the answer', answer, { taskId: own(built), ...reply }), ...differs('show', after.shown ?? undefined, wanted),
 ];
+
+export const context: Claims = (answer, { shown }, built) => {
+  const hasProject = !!shown?.project;
+  return [
+    ...differs('context task', answer.task as Json, {
+      taskId: own(built), name: shown?.title, path: shown?.filePath, targetDate: shown?.targetDate, isAiTask: shown?.isAiTask,
+    }),
+    ...differs('context', answer, {
+      project: hasProject ? { path: 'TaskChute/Projects/Project - 発表準備.md', name: '発表準備', status: 'todo' } : null,
+      goal: hasProject ? { path: 'TaskChute/Goals/Goal - 講座で見せる.md', name: '講座で見せる', source: 'task' } : null,
+    }),
+    unless(isSame((answer.goalPath as Json[])?.map(entry => entry.name), hasProject ? ['講座で見せる'] : []), 'context has another goal path'),
+  ];
+};
+
+export const diagnosed: Claims = (answer, { timers }, { box }) => [
+  ...differs('doctor vault', answer.vault as Json, { path: box.vault, source: '--vault', configPath: join(box.home, '.tcorc') }),
+  ...differs('doctor log', answer.log as Json, { month: box.days.today.slice(0, 7), runningRecords: timers.length }),
+  ...differs('doctor task folder', (answer.plugin as Json)?.taskFolder as Json, { path: TASKS }),
+  ...differs('doctor log folder', (answer.plugin as Json)?.logDataPath as Json, { path: LOG }),
+  unless((answer.checks as Json[])?.some(check => check.id === 'vault-exists' && check.ok === true), 'doctor did not find the vault'),
+];
+
+export const aiLogged: Claims = (answer, { shown }, built) => {
+  const start = Date.parse(`${built.box.days.yesterday}T07:00:00+09:00`);
+  const runs = answer.runs as Json[];
+  return [
+    ...differs('ai logs', answer, { month: built.box.days.today.slice(0, 7), count: 1 }),
+    ...differs('ai logs total', answer.total as Json, { runs: 1, succeeded: 1 }),
+    unless(runs?.length === 1, 'ai logs does not have one run'),
+    ...differs('the AI run', runs?.[0], {
+      taskId: own(built), taskPath: shown?.filePath, taskName: shown?.name, host: 'claude', status: 'succeeded', exitCode: 0,
+      startedAt: new Date(start).toISOString(), runId: `ai-run-${start}-1`,
+    }),
+  ];
+};
+
+export const addedTask = (name: string): Claims => (answer, after, built) => {
+  const date = built.box.days.today;
+  const note = after.facts.get('note new task');
+  const rows = after.rows.today.filter(row => row.taskId === answer.taskId);
+  const title = basename(String(note?.path), '.md');
+  return [
+    ...differs('the answer', answer, { name, date, filePath: note?.path }),
+    unless(rows.length === 1, 'the new task is not on the list once'),
+    ...differs('the new row', rows[0], {
+      name: title, title, filePath: note?.path, date, state: 'idle', slotKey: 'none', isDuplicate: false, isRoutine: false, isAiTask: false,
+      scheduledTime: undefined, estimatedMinutes: undefined, reminderTime: undefined, project: undefined,
+    }),
+    ...differs('the new note', note, { body: `\n# ${name}\n`, taskId: `taskId: ${answer.taskId}\n`, target_date: `target_date: '${date}'\n` }),
+    unless(isSame(Object.keys(note ?? {}).sort(), ['body', 'path', 'tags', 'target_date', 'taskId']), 'the new note has other fields'),
+  ];
+};

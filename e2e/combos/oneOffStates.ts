@@ -9,7 +9,8 @@ export const ONE_OFF_STATES = {
   'started in Obsidian': {
     make: async box => {
       written(box, box.days.today);
-      pressStart(box, ID, PATH, box.days.today);
+      // A stop rounds up by a second if it uses round instead of floor.
+      pressStart(box, ID, PATH, box.days.today, undefined, box.now - 650);
       return made(ID, { today: 'own running' });
     },
   },
@@ -150,7 +151,7 @@ export const ONE_OFF_STATES = {
       const { taskId } = await yesterday(box, () => added(box));
       const { yesterday: before, today } = box.days;
       const others = { second: 'tc-task-combo-second', doneToday: 'tc-task-combo-done-today', openToday: 'tc-task-combo-open-today', takenOff: 'tc-task-combo-taken-off' };
-      for (const id of Object.values(others)) box.write(pathOf(id), note(id, before));
+      for (const id of Object.values(others)) box.write(pathOf(id), note(id, before, 'scheduled_time: \'14:30\'', 'estimatedMinutes: 25'));
       finishedRun(box, { taskId: others.doneToday, path: pathOf(others.doneToday), day: today, instanceId: ownRow(pathOf(others.doneToday), today) });
       duplicate(box, others.openToday, pathOf(others.openToday), today);
       await box.tco('delete', others.takenOff, '--date', before);
