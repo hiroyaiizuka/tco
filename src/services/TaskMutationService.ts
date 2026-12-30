@@ -123,7 +123,10 @@ export class TaskMutationService {
         const note = await runs.taskLoaderService.readTask(filePath);
         if (note.task) target = createdDay(note.task);
       }
-      if (single && target && target !== toDate) throw new TcoError('conflict', `Task ${taskId} is scheduled for ${target}, so tco moved nothing. Add "--from ${target}" to move it to ${toDate}.`);
+      if (single && target && target !== toDate) {
+        const how = named ? `To move it to ${toDate}, give ${taskId} in the place of running and --from ${target}.` : `Add "--from ${target}" to move it to ${toDate}.`;
+        throw new TcoError('conflict', `Task ${taskId} is scheduled for ${target}, so tco moved nothing. ${how}`);
+      }
       return;
     }
     // Before any day is written: a note whose frontmatter tco cannot edit fails here.
@@ -284,8 +287,8 @@ export class TaskMutationService {
       throw new TcoError('conflict', `Several notes have taskId ${task.taskId}, so tco cannot move the timer of just one of them on ${dateKey}.`);
     }
     if (!rows.length && !timers.length && (!toDate || toDate === fromDate)) {
-      const timer = await this.timerOf(task, date => date !== dateKey, false, services);
-      if (timer && canBeOf(timer, task)) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
+      const timer = await this.timerOf(task, (date, record) => date !== dateKey && canBeOf(record, task), false, services);
+      if (timer) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
     }
     return { dateKey, timers };
   }
@@ -356,8 +359,8 @@ export class TaskMutationService {
    * The timer that refuses to delete or move a row, on a day `isOn` takes. A temporary deletion leaves the task's duplicates
    * and its other days as they are, running or not, unless the timer was what named the task; a permanent one takes the note of them all.
    */
-  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
-    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date));
+  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string, record: RunningTaskRecord) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
+    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date, record));
     const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
     return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
   }

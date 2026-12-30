@@ -37,9 +37,17 @@ export class TaskRestoreService {
     const isOfSameDeletion = DayStateService.markOfSameDeletion(day, taskId, dateKey);
     // A mark on the note's place too, whoever's it is: it keeps the note's row off the board all the same.
     const isLifted = task && await this.dayStateService.marksToLift(task.filePath, dateKey, log, taskId);
+    // Old and pre-rename ids no longer name the row. A routine deletion hides its path,
+    // a deleted copy its id, even after the plugin removes the copy's registration.
+    const isLegacyOriginal = (entry: DeletedInstance) => {
+      if (entry.taskId || !task || typeof entry.path !== 'string' || entry.path.normalize('NFC') !== task.filePath.normalize('NFC')) return false;
+      if (!entry.instanceId) return true;
+      if (day.duplicatedInstances.some(copy => copy.instanceId === entry.instanceId) ||
+        day.hiddenRoutines.some(hide => hide.instanceId === entry.instanceId)) return false;
+      return day.hiddenRoutines.some(hide => hide.instanceId == null && DayStateService.hidesRow(hide, task.filePath, ownInstanceId));
+    };
     const isOwn = (entry: DeletedInstance) => isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, task?.filePath ?? '', ownInstanceId, taskId, dateKey) ||
-      (!entry.taskId && !entry.instanceId && !!task && entry.path === task.filePath) ||
-      isOfSameDeletion(entry));
+      isLegacyOriginal(entry) || isOfSameDeletion(entry));
     const inForce = (entry: DeletedInstance) => DayStateService.isInForce(entry);
     const deleted = day.deletedInstances.filter(entry => isOwn(entry) && inForce(entry));
 
