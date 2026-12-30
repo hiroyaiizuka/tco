@@ -80,7 +80,7 @@ export function resolveTaskDisplayTitle(
   return 'Untitled task';
 }
 
-function configuredProjectLabel(frontmatter: Record<string, unknown> | null | undefined): string | null {
+export function configuredProjectLabel(frontmatter: Record<string, unknown> | null | undefined): string | null {
   if (!frontmatter) return null;
   const explicit = typeof frontmatter.project_path === 'string' ? frontmatter.project_path.trim() : '';
   if (explicit.length > 0) return explicit;
@@ -118,6 +118,17 @@ export class ProjectNoteSyncService {
     private readonly vault: VaultService,
     private readonly frontmatterService: FrontmatterService,
   ) {}
+
+  uncertainProject(path: string, action: 'stop' | 'review' | 'comment' | 'moved-comment'): ProjectNoteSyncWarning {
+    const saved = action === 'comment' || action === 'moved-comment'
+      ? 'The comment is saved with the timer'
+      : action === 'stop' ? 'The run is saved and its timer is stopped' : 'The review is saved in the execution log';
+    const why = action === 'comment' ? 'the note at the timer path has no taskId' : 'tco could not identify the task note uniquely after it moved';
+    const message = this.vault.planned
+      ? `${why}, so it would copy nothing to a project note.`
+      : `${saved}: do not run the command again. ${why}, so it copied nothing to a project note this time. Check the project note before editing it by hand.`;
+    return { code: 'project-not-found', path, message };
+  }
 
   /** Copies a running task comment (`HH:MM ...`) into the linked project note. */
   async syncRunningComment(params: RunningCommentSyncParams): Promise<ProjectNoteSyncResult> {

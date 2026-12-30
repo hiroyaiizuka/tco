@@ -5,7 +5,8 @@ import type { DayStateService } from './DayStateService.js';
 import type { ExecutionLogService } from './ExecutionLogService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import type { PastDayStart } from './pastDayStart.js';
-import { isAnothersPlace } from './notesOfRecords.js';
+import { missingRecordedId, movedCommentNote } from './movedCommentNote.js';
+import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
 import type { FindRunning, RunningTaskService } from './RunningTaskService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
 import type { SectionConfigService } from './SectionConfigService.js';
@@ -19,11 +20,12 @@ import {
 import { StopReceiptConflict } from './stopCommentReceipt.js';
 import { isNoteChanged } from './VaultService.js';
 import { generateInstanceId } from '../utils/id.js';
+import { computeExecutionInstanceKey, text } from '../utils/logKeys.js';
 import { displayTitle, taskNoteName } from '../utils/taskTitle.js';
 import { hasReview } from '../utils/review.js';
 import { calculateCrossDayDuration, formatDate, formatTimeHMS } from '../utils/date.js';
 import { AI_TASK_STOP_WARNING, AiTaskStartRefused, isAiTask } from '../utils/aiTask.js';
-import { isValidTaskId } from '../utils/security.js';
+import { isValidDayKey, isValidTaskId } from '../utils/security.js';
 import { classifyError, TcoError } from '../utils/tcoError.js';
 import { isUnparsed, UNPARSED } from '../utils/unreadable.js';
 
@@ -54,6 +56,7 @@ export interface StopResult {
   energyLevel?: number;
   /** The timer's note is an AI task: stopping the timer leaves the AI run going. */
   isAiTask: boolean;
+  aiWarning?: string;
   warnings: ProjectNoteSyncWarning[];
 }
 
@@ -233,11 +236,23 @@ export class TaskExecutionService {
     }
 
     const durationSec = Math.floor(calculateCrossDayDuration(start, now) / 1000);
-    const deviceId = await this.configService.getOrCreateDeviceId();
-    const loggedId = record.instanceId ?? generateInstanceId(taskId, record.date);
-    const note = await this.noteOf(record, taskId);
-    const { title, isAiTask: aiTask } = note;
+    const ownId = generateInstanceId(taskId, record.date);
+    const loggedId = record.instanceId ?? ownId;
     const startDateKey = formatDate(start);
+    const moved = loggedId !== ownId && await this.isMovedOwnTimer(record, taskId, start);
+    const entries = loggedId === ownId
+      ? await this.executionLogService.loadExecutionsForDate(startDateKey)
+      : await this.executionLogService.loadExecutionsForStop(startDateKey, moved || await this.isOwnDuplicate(record, taskId));
+    if (entries.some(entry => {
+      if (computeExecutionInstanceKey(entry) !== text(loggedId)) return false;
+      if (moved) return entry.taskId !== taskId || entry.startTime !== formatTimeHMS(start);
+      return !canBeOf(entry, { taskId });
+    })) {
+      throw new TcoError('conflict', `Another ${moved ? 'run' : 'task'} on ${startDateKey} has instanceId ${loggedId}. The timer and the log are unchanged. Check "tco log ${startDateKey}" and "tco today" before correcting them in Obsidian.`);
+    }
+    const deviceId = await this.configService.getOrCreateDeviceId();
+    const note = await this.noteOf(record, taskId, 'stop');
+    const { title, isAiTask: aiTask } = note;
     const payload: TaskLogEntry = {
       // The plugin logs the name it shows (ExecutionLogService.resolveTaskTitle); the running record keeps the file name.
       taskTitle: title,
@@ -273,11 +288,16 @@ export class TaskExecutionService {
     const stopAgain = `${timerLeft} Once that is put right, run "tco stop ${taskId} --date ${record.date}${record.instanceId ? ' --instance <instanceId>' : ''}"` +
       ' with the same --comment, --focus and --energy, or the run may lose them. The run then ends at the time of that command.' +
       (record.instanceId ? ` instanceId: ${record.instanceId}` : '');
-    const aiGoesOn = aiTask ? ` ${AI_TASK_STOP_WARNING}` : '';
+    const aiWarning = note.missingId
+      ? 'If this was an AI task, its run may still be active. Check the terminal in Obsidian and stop it with ■ or the tab’s ×.'
+      : aiTask ? AI_TASK_STOP_WARNING : undefined;
+    const aiGoesOn = aiWarning ? ` ${aiWarning}` : '';
     const notThere = 'The project note does not have the comment, for it kept changing while tco was copying it there.';
     let warnings: ProjectNoteSyncWarning[] = [];
     let notCopied: unknown;
-    if (review.executionComment && review.executionComment.trim().length > 0 && note.taskPath && note.frontmatter) {
+    if (review.executionComment?.trim() && note.uncertain) {
+      warnings = [this.projectNoteSyncService.uncertainProject(record.taskPath, 'stop')];
+    } else if (review.executionComment?.trim() && note.taskPath && note.frontmatter) {
       const synced = await this.projectNoteSyncService.syncExecutionComment({
         timer,
         taskPath: note.taskPath,
@@ -339,8 +359,39 @@ export class TaskExecutionService {
       focusLevel: payload.focusLevel,
       energyLevel: payload.energyLevel,
       isAiTask: aiTask,
+      aiWarning,
       warnings,
     };
+  }
+
+  /** TaskChute moves a running row to another board but keeps the id issued on its start day. */
+  private async isMovedOwnTimer(record: RunningTaskRecord, taskId: string, start: Date): Promise<boolean> {
+    const day = formatDate(start);
+    if (record.taskId !== taskId || !isValidTaskId(taskId) || record.startTime !== start.toISOString() ||
+      !isValidDayKey(day) || record.instanceId !== generateInstanceId(taskId, day)) return false;
+
+    // A timer on another board could still claim the same log row on the start day.
+    const matches = (await this.runningTaskService.listAll()).filter(timer => timer.instanceId === record.instanceId);
+    const [current] = matches;
+    if (matches.length !== 1 || current.taskId !== taskId || current.date !== record.date ||
+      current.startTime !== record.startTime || current.taskPath !== record.taskPath) {
+      throw new TcoError('conflict', `Cannot identify a single timer for ${record.instanceId} on ${record.date}. Check the timers in Obsidian.`);
+    }
+    return true;
+  }
+
+  /** Match the full id issued by tco against the duplicate registered on the timer's day. */
+  private async isOwnDuplicate({ taskId: owner, date, instanceId }: RunningTaskRecord, taskId: string): Promise<boolean> {
+    if (owner !== taskId || typeof instanceId !== 'string' || !instanceId.startsWith(`${taskId}_`)) return false;
+    // Moving a duplicate changes its registration day but preserves the issued id.
+    const issued = instanceId.slice(taskId.length + 1, taskId.length + 11);
+    if (!isValidDayKey(issued)) return false;
+    const day = await this.dayStateService.loadDay(date).catch(() => null);
+    const matches = day?.duplicatedInstances.filter(entry => entry.instanceId === instanceId);
+    if (matches?.length !== 1) return false;
+    const { originalTaskId, createdMillis } = matches[0];
+    if (originalTaskId !== taskId || typeof createdMillis !== 'number' || !Number.isSafeInteger(createdMillis)) return false;
+    return instanceId.slice(0, -8) === `${taskId}_${issued}_dup-${createdMillis.toString(36)}-` && /^[0-9a-f]{8}$/u.test(instanceId.slice(-8));
   }
 
   /**
@@ -351,17 +402,20 @@ export class TaskExecutionService {
    * project-note sync. One that does not parse is still the timer's note: only
    * the AI warning goes by another with the taskId, and no comment is copied.
    */
-  private async noteOf(record: RunningTaskRecord, taskId: string): Promise<{
+  private async noteOf(record: RunningTaskRecord, taskId: string, use: 'display' | 'stop' = 'display'): Promise<{
     title: string;
     isAiTask: boolean;
     taskPath: string | null;
     name: string | null;
     frontmatter: Record<string, unknown> | null;
+    uncertain?: boolean;
+    missingId?: boolean;
   }> {
     const frontmatter = await this.frontmatterService.parseFrontmatter(record.taskPath)
       .then(note => note.data)
       .catch((err: unknown) => (isUnparsed(err) ? UNPARSED : null));
-    if (frontmatter && frontmatter !== UNPARSED) {
+    const withoutId = frontmatter && missingRecordedId(record, frontmatter) ? frontmatter : undefined;
+    if (frontmatter && frontmatter !== UNPARSED && (use === 'display' || (!withoutId && canBeOf(record, { taskId: text(frontmatter.taskId) })))) {
       return {
         title: displayTitle({ frontmatter, name: record.taskTitle }),
         isAiTask: isAiTask(frontmatter),
@@ -372,14 +426,20 @@ export class TaskExecutionService {
     }
     const id = record.taskId || taskId;
     // Only for the warning and project-note sync: a folder tco cannot read must not keep a timer from stopping.
-    const moved = isValidTaskId(id) ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null) : null;
+    const found = use === 'stop' && frontmatter !== UNPARSED ? await movedCommentNote(this.taskLoaderService, id, withoutId) : null;
+    const moved = found === 'uncertain' ? null : found;
+    const forWarning = !withoutId && !moved && isValidTaskId(id)
+      ? await this.taskMutationService.findTaskByTaskId(id).catch(() => null)
+      : moved;
     return {
-      title: record.taskTitle,
-      isAiTask: isAiTask(moved?.frontmatter),
+      title: withoutId ? resolveTaskDisplayTitle(null, record.taskTitle) : record.taskTitle,
+      isAiTask: isAiTask(forWarning?.frontmatter),
+      missingId: !!withoutId,
+      uncertain: found === 'uncertain',
       taskPath: moved?.filePath ?? null,
       name: moved ? taskNoteName(moved.filePath) : null,
       frontmatter: moved?.frontmatter ?? null,
-      ...(frontmatter && { taskPath: record.taskPath, frontmatter }),
+      ...(frontmatter === UNPARSED && { taskPath: record.taskPath, frontmatter }),
     };
   }
 
