@@ -4,7 +4,6 @@ import { listCommand } from '../../src/commands/list';
 import { showCommand } from '../../src/commands/show';
 import { startCommand } from '../../src/commands/start';
 import { stopCommand } from '../../src/commands/stop';
-import { formatDate } from '../../src/utils/date';
 import { ExecutionSandbox, LOG, at } from './execution-sandbox';
 import { itWithPosixPermissions } from '../permissions';
 
@@ -338,7 +337,15 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
   });
 
   describe('under --dry-run and TCO_READONLY', () => {
-    const today = formatDate(new Date());
+    beforeEach(() => {
+      jest.useFakeTimers({
+        now: at(DAY, '12:00:00'),
+        doNotFake: ['hrtime', 'nextTick', 'performance', 'queueMicrotask', 'setImmediate', 'clearImmediate', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'],
+      });
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
 
     async function tco(args: string[]): Promise<{ exitCode: number | undefined; body: Record<string, unknown> }> {
       const log = jest.mocked(console.log);
@@ -349,10 +356,6 @@ describe('AI tasks (ai_task: true) under tco start / stop / list / show', () => 
       const printed = log.mock.calls.at(-1)?.[0] as string;
       return { exitCode: (exit.mock.calls[0] as [number] | undefined)?.[0], body: JSON.parse(printed) as Record<string, unknown> };
     }
-
-    beforeEach(async () => {
-      await box.write(AI_PATH, aiNote('true', today));
-    });
 
     it.each([
       ['--dry-run', ['start', AI, '--dry-run'], {}],

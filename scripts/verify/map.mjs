@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 const require = createRequire(import.meta.url);
 require('ts-node').register({ transpileOnly: true, compilerOptions: { module: 'CommonJS', moduleResolution: 'node' } });
 const { Sandbox, CLI, TCO_TZ, runTcoAsWritten } = require('../../e2e/tco.ts');
+const { Workshop } = require('../../e2e/combos/box.ts');
 const { diskTree } = require('../../e2e/externalMarker.ts');
 const { createProgram } = require(CLI);
 assert.equal(homedir(), process.env.USERPROFILE);
@@ -17,7 +18,8 @@ const HEADINGS = ['# ', '## Sub-features\n', '## How to get to it (user POV)\n',
 const BLOCK = /^```tco\n([\s\S]*?)^```$/gm;
 const program = createProgram();
 const record = value => appendFileSync(join(output, 'map.jsonl'), JSON.stringify(value) + '\n');
-const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: TCO_TZ }).format(Date.now() + offset * 86_400_000);
+const noon = Date.parse('2026-12-31T12:00:00+09:00');
+const day = offset => new Intl.DateTimeFormat('en-CA', { timeZone: TCO_TZ }).format(noon + offset * 86_400_000);
 const words = line => (line.match(/(?:[^\s"]|"[^"]*")+/g) ?? []).map(word => word.replaceAll('"', ''));
 
 function leaves(command = program, path = []) {
@@ -112,6 +114,9 @@ function isJson(text) {
 
 function run(name, text) {
   const box = new Sandbox();
+  const needsClock = /\{(today|yesterday|tomorrow|month)\}/.test(text) || /^tco start /m.test(text);
+  const workshop = needsClock ? new Workshop() : undefined;
+  let now = noon;
   const values = { today: day(0), yesterday: day(-1), tomorrow: day(1), month: day(0).slice(0, 7), vault: box.vault };
   const fill = line => line.replace(/\{(\w+)\}/g, (whole, key) => values[key] ?? assert.fail(`${name}: nothing saved as ${whole}: ${line}`));
   const place = path => path.startsWith('~/') ? 'home/' + path.slice(2) : 'vault/' + path;
@@ -145,7 +150,10 @@ function run(name, text) {
     const args = words(fill(line.slice(4)));
     if (!checks.some(check => check.startsWith('text '))) args.push('--json');
     const before = diskTree(box);
-    const result = args[0] === 'init' ? runTcoAsWritten(box, args) : box.run(...args);
+    const aiControl = args[0] === 'ai' && ['start', 'stop', 'close'].includes(args[1]);
+    const env = workshop && !aiControl ? { NODE_OPTIONS: `--require ${JSON.stringify(workshop.clock)}`, COMBO_NOW: String(now) } : {};
+    const result = args[0] === 'init' ? runTcoAsWritten(box, args) : box.runWithEnv(env, ...args);
+    now += 1000;
     const after = diskTree(box);
     const changed = [...new Set([...before.keys(), ...after.keys()])].filter(key => before.get(key) !== after.get(key));
     record({ name, args, ...result, changed });
@@ -174,6 +182,7 @@ function run(name, text) {
   try {
     stepsOf(name, text).forEach(step);
   } finally {
+    workshop?.dispose();
     box.dispose();
   }
 }
