@@ -156,8 +156,9 @@ async function resolveRunning(
     const unique = [...byTaskId.values()];
     if (unique.length === 1) {
       const [{ taskId, date, instanceId }] = unique;
+      const plugin = options.pluginInstead === undefined ? undefined : { loader: services.taskLoaderService, instead: options.pluginInstead };
       const chosen = options.changesTask
-        ? await noteOfTimers(services, taskId, described.map(({ note }) => note), options.pluginInstead)
+        ? await noteOfTimers(services, taskId, described.map(({ note }) => note), plugin)
         : undefined;
       return { taskId, runningDate: date, runningInstanceId: instanceId, timers: records, ...(chosen ? { chosen } : {}) };
     }
