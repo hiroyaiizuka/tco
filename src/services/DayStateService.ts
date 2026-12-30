@@ -276,6 +276,13 @@ export class DayStateService {
     return text(entry.instanceId)?.normalize('NFC') === DayStateService.pluginRowId(path, dateKey).normalize('NFC');
   }
 
+  /** giveFreeIds appends a 2 for each collision. Unlike the plain base id, this id does not belong to the place alone. */
+  private static ownsNumberedRow(entry: DeletedInstance, path: string, dateKey: string, taskId?: string): boolean | undefined {
+    const date = /_(\d{4}-\d{2}-\d{2})_base2+$/u.exec(text(entry.instanceId) ?? '')?.[1];
+    if (date !== dateKey) return undefined;
+    return entry.taskId ? entry.taskId === taskId : !!path && text(entry.path)?.normalize('NFC') === path.normalize('NFC');
+  }
+
   /**
    * Whether an entry is a mark of the tco delete that took the task's own row off that day: one deletion leaves a mark
    * per row, `<taskId>::<date>` among them, all with its deletedAt (0: an older plugin's, with no time).
@@ -308,6 +315,10 @@ export class DayStateService {
   static marksToLiftWith(executions: TaskLogEntry[] | undefined, path: string, dateKey: string, taskId?: string): (entry: DeletedInstance) => boolean | undefined {
     const runs = executions?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
     return entry => {
+      if (taskId && entry.deletionType === 'temporary') {
+        const own = DayStateService.ownsNumberedRow(entry, path, dateKey, taskId);
+        if (own !== undefined) return own && !executions?.some(run => run.instanceId === entry.instanceId && run.taskId && run.taskId !== taskId);
+      }
       if (!DayStateService.hidesPluginRow(entry, path, dateKey) || (taskId && entry.taskId === taskId)) return undefined;
       return runs ? !runs.some(run => !taskId || (run.taskId || entry.taskId || taskId) !== taskId) : !!taskId && !entry.taskId;
     };
@@ -341,7 +352,7 @@ export class DayStateService {
     if (entry.instanceId) {
       if (entry.instanceId === instanceId) return true;
       const isOwnRow = !!dateKey && instanceId === generateInstanceId(taskId || path, dateKey) && (!entry.taskId || entry.taskId === taskId);
-      if (isOwnRow && DayStateService.namesPluginRow(entry, path, dateKey)) return true;
+      if (isOwnRow && (DayStateService.namesPluginRow(entry, path, dateKey) || DayStateService.ownsNumberedRow(entry, path, dateKey, taskId))) return true;
     } else if (entry.deletionType !== 'permanent') {
       return !!taskId && entry.taskId === taskId;
     }
