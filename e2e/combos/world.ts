@@ -77,7 +77,9 @@ export async function worldOf(box: Box, cast: Cast): Promise<World> {
 
     // The copy of the plugin's rules knows daily routines and tasks of a day, which is all a state makes (not the weekly one of the vault).
     const ofCast = rows[day].filter(({ taskId }) => Object.values(cast.tasks).includes(taskId));
-    for (const row of ofCast.filter(each => !boards[day].includes(onBoard(each)))) disagreements.push(`the board of ${day} does not have the ${nameOf(row)} the list has`);
+    const onScreen = boards[day].filter(row => Object.values(cast.tasks).includes(row.slice(row.indexOf(' ') + 1)));
+    const listedRows = ofCast.map(onBoard);
+    if (!same(onScreen, listedRows)) disagreements.push(`the board of ${day} has [${onScreen}], the list has [${listedRows}]`);
     // A row that ran is one of the runs, with its times and comment; a running row is one of the timers.
     for (const row of rows[day].filter(({ state }) => state === 'done')) {
       if (!runs[day].some(run => told(run) === told(row))) disagreements.push(`list ${day} has a done ${nameOf(row)} the log's files do not`);
