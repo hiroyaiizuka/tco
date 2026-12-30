@@ -365,12 +365,14 @@ export class DayStateService {
    * `<path>_<date>_base`, unless the entry is at another path: of a task whose note was here before, as in deletionMatches.
    */
   static isInstanceHidden(dayState: DayState, path: string, instanceId: string, dateKey?: string): boolean {
-    return dayState.hiddenRoutines.some(entry => {
-      if (!DayStateService.isHidden(entry)) return false;
-      if (entry.instanceId === null || entry.instanceId === undefined) return entry.path === path;
-      return entry.instanceId === instanceId ||
-        (!!dateKey && DayStateService.namesPluginRow(entry, path, dateKey) && text(entry.path)?.normalize('NFC') === path.normalize('NFC'));
-    });
+    return dayState.hiddenRoutines.some(entry => DayStateService.hidesRow(entry, path, instanceId, dateKey));
+  }
+
+  static hidesRow(entry: HiddenRoutine, path: string, instanceId: string, dateKey?: string): boolean {
+    if (!DayStateService.isHidden(entry)) return false;
+    if (entry.instanceId === instanceId) return true;
+    if (text(entry.path)?.normalize('NFC') !== path.normalize('NFC')) return false;
+    return entry.instanceId == null || (!!dateKey && DayStateService.namesPluginRow(entry, path, dateKey));
   }
 
   /** Hide every row of the routine at `path`, unless such a hide is in force already. */
@@ -386,7 +388,7 @@ export class DayStateService {
     const deleted = state.deletedInstances.filter(entry => DayStateService.isInForce(entry) &&
       (isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, path, ownId, taskId, dateKey) || isOfSameDeletion(entry) ||
         (!entry.instanceId && !entry.taskId && entry.path === path))));
-    const hidden = state.hiddenRoutines.filter(entry => DayStateService.isInstanceHidden({ ...state, hiddenRoutines: [entry] }, path, ownId, dateKey));
+    const hidden = state.hiddenRoutines.filter(entry => DayStateService.hidesRow(entry, path, ownId, dateKey));
     for (const entry of deleted) entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
     for (const entry of hidden) entry.restoredAt = DayStateService.restoredAtFor(entry.hiddenAt, entry.restoredAt, nowMs);
     return deleted.length + hidden.length > 0;

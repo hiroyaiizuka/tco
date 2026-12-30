@@ -124,7 +124,8 @@ export class TaskMutationService {
     const ownDuplicates = sourceState.duplicatedInstances.filter(isOwnDuplicate);
     // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
     const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
-    const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
+    const hiddenCopies = new Set(sourceState.hiddenRoutines.filter(DayStateService.isHidden).map(entry => entry.instanceId));
+    const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId) && !hiddenCopies.has(entry.instanceId));
     let putSlotBack: (() => Promise<unknown>) | undefined;
     const saves: DaySave[] = [];
     const updateDay = async (
