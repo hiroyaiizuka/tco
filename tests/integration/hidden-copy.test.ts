@@ -70,6 +70,14 @@ describe('the row of a routine whose duplicate was deleted in Obsidian (LEV-754)
     expect(failure(await box.reset(ROUTINE, LATER))).toEqual([1, 'conflict']);
   });
 
+  it('restore leaves a deleted copy without a taskId off the list', async () => {
+    const instanceId = await duplicate(ROUTINE);
+    await editDay(day => day.deletedInstances.push({ path: PATHS[ROUTINE], instanceId, deletionType: 'temporary', deletedAt: DELETED }));
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+    await box.restore(ROUTINE, LATER);
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+  });
+
   it('a path hide in NFC hides a routine named in NFD', async () => {
     const path = 'TaskChute/Task/ガイド.md'.normalize('NFD');
     await box.write(path, (await box.readText(PATHS[ROUTINE])).replace(ROUTINE, 'tc-task-nfd'));
