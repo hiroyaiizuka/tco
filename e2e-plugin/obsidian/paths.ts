@@ -11,17 +11,17 @@ export const OBSIDIAN_VERSION = '1.13.7';
 export const OBSIDIAN_APPIMAGE_SHA256 = 'e0d8e0a611624de8c9c7dcd8a9e648279fb0a0d552faa1312b7e4f3a5fa72663';
 
 /**
- * The TaskChute plugin release the suite installs: the build the owner runs in
- * their own vault. A GitHub release of hiroyaiizuka/taskchute-for-obsidian;
+ * The TaskChute plugin release the suite installs: the beta of 3.2.0 tco's
+ * prompt is written to match (LEV-597), until 3.2.0 itself is out. A GitHub release of hiroyaiizuka/taskchute-for-obsidian;
  * bump the tag and the digests together (`gh release view <tag> --json assets`).
  */
 export const PLUGIN_RELEASE = {
   repo: 'hiroyaiizuka/taskchute-for-obsidian',
-  tag: '3.1.3',
+  tag: '3.2.0-beta.15',
   sha256: {
-    'main.js': '96321670e9535e7eed809c006e964fcda91022e0e4b0511347616cd60b103965',
-    'manifest.json': '44e6b93fc9eb4fe326ba81a48b08045539311174a34ee45fc4789bb3477b5949',
-    'styles.css': 'e2b582da4b6e0bfae695fa0e46151b5ddcbff8f77a2971d666b9c714d70211d3',
+    'main.js': '7cbec99ab77b9cfdcc3989058d8a22855b4bcb8374dc5832fdcb0cd558c661d4',
+    'manifest.json': 'b7bd326a3469ac16f45eb411c0b2a75f10edea55de8da4d22492afacea9e1d54',
+    'styles.css': 'f816854a131f318b2c8348dc7af614473608236cc3902dbfa466240a36bfa747',
   },
 } as const;
 

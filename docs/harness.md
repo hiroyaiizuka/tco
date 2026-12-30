@@ -99,7 +99,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 
 手元（Mac）では回さない。`npm run test:plugin-e2e` は macOS と Windows では、`PLUGIN_E2E_ALLOW_LOCAL_DISPLAY=1` が無ければ何も作らずに止まる（`launch-plan.ts` の `assertLocalRunAllowed`）。この変数を手元で付けない。確かめは push して CI の `plugin-e2e` の結果で見る。失敗したら、スクリーンショット・console・Vault の `TaskChute/Log`（または `TaskChute/Logs`）が artifact `plugin-e2e-results` に上がる。
 
-`persistence.spec.ts` のコメントが消えて落ちた時は、まず時刻を見る。TaskChute 3.1.3 は、時間帯の境目（見本の設定では日本時間 0:00・8:00・12:00・16:00。UTC の 15:00・23:00・3:00・7:00）をまたぐと、日の記録を手元の古い内容で書くことがある（原因は LEV-665）。流し直す時は、落ちた理由を PR の結果コメントに残す。
+`persistence.spec.ts` のコメントが消えて落ちた時は、まず時刻を見る。前の固定版の TaskChute 3.1.3 は、時間帯の境目（見本の設定では日本時間 0:00・8:00・12:00・16:00。UTC の 15:00・23:00・3:00・7:00）をまたぐと、日の記録を手元の古い内容で書くことがある（原因は LEV-665。直しは 3.1.11 から入り、今の固定版にもある。今の版で同じ落ち方をしたら、ほかの原因も調べる）。流し直す時は、落ちた理由を PR の結果コメントに残す。
 
 - なぜ：2026-11-29、プラグインの実機 E2E が起動した Obsidian が本物の HOME を使い、起動のたびに `~/.obsidian-cli.sock` を作り直し、終わるときに消していた。オーナーの Obsidian の CLI が切れ、それを使う bot が止まった。テストの Obsidian のウィンドウもオーナーの画面に出た。なので起動する Obsidian は必ず専用の一時 HOME と専用の `--user-data-dir` を持ち（本物の HOME を渡す選択肢は無い）、手元では起動しない。
 - 起動する Obsidian に渡す環境変数は、`launch-plan.ts` の許可した物だけ（`HOME`・`XDG_*`・`APPDATA` は一時 HOME の下を指す）。
@@ -107,7 +107,7 @@ tco は、プラグインが読み戻すファイルに書き、月の `-state.j
 ### 固定版の上げ方
 
 - Obsidian：`e2e-plugin/obsidian/paths.ts` の `OBSIDIAN_VERSION` と `OBSIDIAN_APPIMAGE_SHA256` を一緒に変える（値は `gh release view v<版> -R obsidianmd/obsidian-releases --json assets` の `digest`）。AppImage がある版だけ（Android だけのタグがある）。
-- TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。現在は `3.1.3`。
+- TaskChute プラグイン：同じファイルの `PLUGIN_RELEASE`。`tag` と、3 ファイルの `sha256` を一緒に変える。値は `gh release view <tag> -R hiroyaiizuka/taskchute-for-obsidian --json assets` の `digest`。digest が違うと global-setup が止まる（差し替えられた物を黙って試さない）。現在は `3.2.0-beta.15`。3.2.0 が公開されたら、その版に変えて流し直す（LEV-597）。
 - どちらも、CI のキャッシュの鍵は `paths.ts`・`libs.ts` のハッシュと OS なので、上げれば取り直す。
 
 ## 守ること

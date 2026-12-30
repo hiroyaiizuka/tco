@@ -41,6 +41,18 @@ describe('extractSection (plugin GoalPath.extractSection)', () => {
     expect(extractSection('## 目的\nfirst\n## 目的\nsecond', PURPOSE_HEADINGS)).toBe('first');
     expect(extractSection('目的\n#目的\nnot a heading', PURPOSE_HEADINGS)).toBe('');
   });
+
+  it('takes a heading inside fenced code as text: it neither starts a section nor ends one', () => {
+    const note = [
+      '```md', '## 目的', '例の目的', '```',
+      '## 目的', '本当の目的', '~~~sh', '# コメント', '```', '## 達成ライン', '~~~', '続き',
+      '## 達成ライン', '100 人',
+    ].join('\n');
+
+    expect(extractSection(note, PURPOSE_HEADINGS)).toBe('本当の目的\n~~~sh\n# コメント\n```\n## 達成ライン\n~~~\n続き');
+    expect(extractSection(note, SUCCESS_LINE_HEADINGS)).toBe('100 人');
+    expect(extractSection('## 目的\nx\n```\n## 達成ライン\ny', SUCCESS_LINE_HEADINGS)).toBe('');
+  });
 });
 
 describe('replaceGoalSection & escapeGoalSectionText (plugin AiProposalApplier)', () => {

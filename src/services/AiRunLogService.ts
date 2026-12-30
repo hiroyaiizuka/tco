@@ -9,7 +9,10 @@ import { taskNoteName } from '../utils/taskTitle.js';
 export interface AiRunSummary {
   logPath: string;
   status: string | null;
-  /** The plugin stamps `mode: terminal` only; a note without it is a headless run. */
+  /**
+   * The plugin stamps `mode: terminal` only. A note without it is a headless run up to 3.1; from 3.2.0 it may
+   * be a chat too, which the log does not tell apart (LEV-770), so both read `headless` here.
+   */
   mode: string;
   startedAt: string;
   endedAt: string | null;
