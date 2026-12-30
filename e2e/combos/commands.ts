@@ -1,6 +1,6 @@
 import { LOG } from './box';
 import {
-  COMMENT, REVIEW, commented, deleted, duplicated, listed, logged, moved, overview, restored, reviewed, inSlot, showing, started, stopped, trashed, wasReset, type Day, type Who,
+  COMMENT, REVIEW, addedTask, aiLogged, commented, context, diagnosed, deleted, duplicated, listed, logged, moved, overview, restored, reviewed, inSlot, showing, started, stopped, trashed, wasReset, type Day, type Who,
 } from './claims';
 import type { Built, Claims, Command, Pattern } from './judge';
 
@@ -96,14 +96,23 @@ const everyRow = (field: string): Pattern[] => ['yesterday', 'today', 'tomorrow'
 const edit = (option: string, field: string, value: string | number): Command => ({
   args: built => ['edit', own(built), option, String(value)],
   may: [`~note own ${field}`, ...everyRow(field)],
-  claims: showing({ [field]: value }),
+  claims: (answer, after, built) => [
+    ...showing({ [field]: value }, { action: 'edit', filePath: built.world.shown?.filePath, changed: [field] })(answer, after, built),
+    (answer.after as Record<string, unknown>)?.[field] !== value && `edit answers another ${field}`,
+  ],
 });
 
 const ai = (args: string[], may: Pattern[], claims: Claims): Command => ({
   args: built => ['ai', args[0], own(built), ...args.slice(1)], may, claims,
 });
-const linkedTo = (title: string | undefined): Claims => (_answer, after) =>
-  [(after.shown?.ai as { linked: { taskTitle: string } | null } | null)?.linked?.taskTitle !== title && 'show has another link'];
+const linkedTo = (title?: string): Claims => (answer, after, built) => {
+  const linked = title ? { enabled: true, taskTitle: title, matchType: 'exact' } : null;
+  const changed = !!title || built.world.facts.get('note own')?.obsidian_sync !== undefined;
+  return [
+    ...showing({}, { action: title ? 'ai-link' : 'ai-unlink', linked, changed, matchedHumanTasks: [] })(answer, after, built),
+    JSON.stringify((after.shown?.ai as { linked: unknown })?.linked) !== JSON.stringify(linked) && 'show has another link',
+  ];
+};
 
 /** Every command of the table, by the name of its column. */
 export const COMMANDS = {
@@ -112,9 +121,9 @@ export const COMMANDS = {
   'show': { args: built => ['show', own(built)], reads: true },
   'show running': read('show', 'running'),
   'log': { ...read('log'), claims: logged },
-  'context': { args: built => ['context', own(built)], reads: true },
-  'doctor': read('doctor'),
-  'ai logs': { args: built => ['ai', 'logs', '--task', own(built)], reads: true },
+  'context': { args: built => ['context', own(built)], reads: true, claims: context },
+  'doctor': { ...read('doctor'), claims: diagnosed },
+  'ai logs': { args: built => ['ai', 'logs', '--task', own(built)], reads: true, claims: aiLogged },
 
   'start': start('own'),
   'start copy': start('copy'),
@@ -165,13 +174,15 @@ export const COMMANDS = {
   'remind': {
     args: built => ['remind', own(built), '--time', '16:30'],
     may: ['~note own reminder_time'],
-    claims: showing({ reminderTime: '16:30' }),
+    claims: (answer, after, built) => showing({ reminderTime: '16:30' }, {
+      action: 'set_reminder', reminderTime: '16:30', filePath: built.world.shown?.filePath,
+    })(answer, after, built),
   },
   'routinize': {
     args: built => ['routinize', own(built), '--type', 'daily'],
     may: [...fields('note own', 'isRoutine', 'routine_type', 'routine_interval', 'routine_enabled', 'routine_start', 'target_date'), '+row yesterday own', '+row today own', '+row tomorrow own'],
     claims: (answer, after, built) => [
-      ...showing({ isRoutine: true })(answer, after, built),
+      ...showing({ isRoutine: true }, { action: 'routinize', routineType: 'daily', interval: 1, filePath: built.world.shown?.filePath })(answer, after, built),
       (after.shown?.routine as { type?: string } | null)?.type !== 'daily' && 'show has no daily routine',
       !after.rows.tomorrow.some(row => row.taskId === own(built)) && 'tomorrow does not have the routine',
     ],
@@ -181,17 +192,17 @@ export const COMMANDS = {
     may: ['+row today new task', '+note new task', '~order today rows'],
     adds: /./u,
     makes: ['taskId'],
-    claims: ({ taskId, date }, after, built) => [
-      date !== built.box.days.today && 'the answer has another date',
-      after.rows.today.filter(row => row.taskId === taskId && row.state === 'idle').length !== 1 && 'the new task is not on the list once',
-    ],
+    claims: (answer, after, built) => addedTask(String(built.world.shown?.name ?? NAME))(answer, after, built),
   },
   'add --source': { args: () => ['add', '取り込み', '--source', 'gcal', '--source-id', 'event-1'], claims: (answer, after, built) => [
     ...showing({})(answer, after, built), answer.alreadyExists !== true && 'the answer does not say it is there already',
   ] },
-  'ai schedule': ai(['schedule', '--at', '23:30'], ['~note own scheduled_time', '~row today own scheduledTime', '~row today own slotKey'], showing({ scheduledTime: '23:30', shownOnDate: true })),
+  'ai schedule': ai(['schedule', '--at', '23:30'], ['~note own scheduled_time', '~row today own scheduledTime', '~row today own slotKey'], (answer, after, built) =>
+    showing({ scheduledTime: '23:30', shownOnDate: true }, {
+      action: 'ai-schedule', scheduledTime: '23:30', date: built.box.days.today, changed: true,
+    })(answer, after, built)),
   'ai link': ai(['link', '--to', '朝会'], ['~note own obsidian_sync'], linkedTo('朝会')),
-  'ai unlink': ai(['unlink'], ['~note own obsidian_sync'], linkedTo(undefined)),
+  'ai unlink': ai(['unlink'], ['~note own obsidian_sync'], linkedTo()),
   'start --timer-only': { ...start('own'), args: built => ['start', own(built), '--timer-only'] },
 } satisfies Record<string, Command>;
 

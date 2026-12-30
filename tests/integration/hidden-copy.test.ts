@@ -48,6 +48,72 @@ describe('the row of a routine whose duplicate was deleted in Obsidian (LEV-754)
     (body.groups as Array<{ projects: Array<{ tasks: Array<Record<string, unknown>> }> }>).flatMap(group => group.projects.flatMap(project => project.tasks));
   const failure = ({ exitCode, body }: CommandRun): unknown => [exitCode, body.code];
 
+  it.each([
+    [`${PATHS[ROUTINE]}_${DAY}_base`, PATHS[ROUTINE]],
+    [`${ROUTINE}::${DAY}`, 'TaskChute/Task/old.md'],
+  ])('restore lifts a hide naming the original row %s, leaving its copy hidden', async (instanceId, path) => {
+    const copy = await duplicate(ROUTINE);
+    await editDay(day => {
+      day.hiddenRoutines.push({ path, instanceId, hiddenAt: DELETED }, { path, instanceId: copy, hiddenAt: DELETED });
+    });
+    expect(await rowsOf(ROUTINE)).toEqual([]);
+
+    expect((await box.restore(ROUTINE, LATER)).body.restored).toEqual({ deletedInstances: 0, hiddenRoutines: 1 });
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+    expect((await box.start(ROUTINE, LATER)).body.success).toBe(true);
+  });
+
+  it('reset refuses the hidden board row even without a deletion', async () => {
+    const path = PATHS[ROUTINE];
+    await editDay(day => day.hiddenRoutines.push({ path, instanceId: `${path}_${DAY}_base`, hiddenAt: DELETED }));
+    expect(await rowsOf(ROUTINE)).toEqual([]);
+    expect(failure(await box.reset(ROUTINE, LATER))).toEqual([1, 'conflict']);
+  });
+
+  it('restore leaves a deleted copy without a taskId off the list', async () => {
+    const instanceId = await duplicate(ROUTINE);
+    await editDay(day => day.deletedInstances.push({ path: PATHS[ROUTINE], instanceId, deletionType: 'temporary', deletedAt: DELETED }));
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+    await box.restore(ROUTINE, LATER);
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+  });
+
+  it.each(['legacy-random', `TaskChute/Task/old.md_${DAY}_base`])('restores the original %s without a taskId, leaving both kinds of deleted copy alone', async instanceId => {
+    const path = PATHS[ROUTINE];
+    const registered = await duplicate(ROUTINE);
+    const removed = await duplicate(ROUTINE);
+    const mark = (id: string) => ({ path, instanceId: id, deletionType: 'temporary', deletedAt: DELETED });
+    const copyHide = { path, instanceId: removed, hiddenAt: DELETED };
+    await editDay(day => {
+      day.duplicatedInstances = day.duplicatedInstances.filter(entry => entry.instanceId !== removed);
+      day.deletedInstances.push(mark(instanceId), mark(registered), mark(removed));
+      day.hiddenRoutines.push({ path, instanceId: null, hiddenAt: DELETED }, copyHide);
+    });
+    expect(await rowsOf(ROUTINE)).toEqual([]);
+    expect((await box.restore(ROUTINE, LATER)).body.restored).toEqual({ deletedInstances: 1, hiddenRoutines: 1 });
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+    const day = (await box.readJson<{ days: Record<string, Day> }>(STATE)).days[DAY];
+    expect(day.deletedInstances.slice(1)).toEqual([mark(registered), mark(removed)]);
+    expect(day.hiddenRoutines[1]).toEqual(copyHide);
+  });
+
+  it('a path hide in NFC hides a routine named in NFD', async () => {
+    const path = 'TaskChute/Task/ガイド.md'.normalize('NFD');
+    await box.write(path, (await box.readText(PATHS[ROUTINE])).replace(ROUTINE, 'tc-task-nfd'));
+    await editDay(day => day.hiddenRoutines.push({ path: path.normalize('NFC'), instanceId: null, hiddenAt: DELETED }));
+
+    expect(await rowsOf('tc-task-nfd')).toEqual([]);
+  });
+
+  it('move does not bring back a hidden copy still registered on the original day', async () => {
+    const copy = await duplicate(ROUTINE);
+    await editDay(day => day.hiddenRoutines.push({ path: PATHS[ROUTINE], instanceId: copy, hiddenAt: DELETED }));
+    expect(await rowsOf(ROUTINE)).toEqual(['idle']);
+
+    expect((await box.move(ROUTINE, DAY, NEXT, LATER)).body.success).toBe(true);
+    expect(await rowsOf(ROUTINE, NEXT)).toEqual(['idle']);
+  });
+
   it.each(KINDS)('is on the list, today and show, as on the board, with no file written: %s', async (_kind, taskId) => {
     await deleteCopy(taskId, await duplicate(taskId));
     const before = await box.files();

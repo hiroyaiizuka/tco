@@ -5,8 +5,11 @@ import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService, type RunLog } from './DayStateService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
+import { isTimedNote } from './runningNote.js';
 import type { TaskSelectorServices } from './taskSelector.js';
-import { canBeOf } from './notesOfRecords.js';
+import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
+import { createdDay } from './taskCreatedDay.js';
+import { frontmatterDate } from '../utils/date.js';
 import { loggedPath, noteShownByPlugin, refuseUndecidedRun, tasksOfRuns, type TaskRun } from './runsOfTasks.js';
 import { generateInstanceId, isOwnRowId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
@@ -111,11 +114,22 @@ export class TaskMutationService {
     this.validateTaskId(taskId);
     const task = chosen ?? await this.findTaskByTaskId(taskId);
     if (!task) throw new TcoError('not_found', `Task not found: ${taskId}`);
-    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || isNamedDay(named, date) || task.frontmatter.isRoutine !== true), false, runs), runs, named);
-    if (fromDate === toDate) return;
-
     const { filePath, frontmatter, read } = task;
     const isRoutine = frontmatter.isRoutine === true;
+    const single = !isRoutine || frontmatter.routine_enabled === false;
+    if (runs) await this.refuseRunning('move', task, await this.timerOf(task, date => date !== toDate && (date === fromDate || isNamedDay(named, date) || single), false, runs), runs, named);
+    if (fromDate === toDate) {
+      let target = frontmatterDate(frontmatter.target_date);
+      if (!isRoutine && !target && runs) {
+        const note = await runs.taskLoaderService.readTask(filePath);
+        if (note.task) target = createdDay(note.task);
+      }
+      if (single && target && target !== toDate) {
+        const how = named ? `To move it to ${toDate}, give ${taskId} in the place of running and --from ${target}.` : `Add "--from ${target}" to move it to ${toDate}.`;
+        throw new TcoError('conflict', `Task ${taskId} is scheduled for ${target}, so tco moved nothing. ${how}`);
+      }
+      return;
+    }
     // Before any day is written: a note whose frontmatter tco cannot edit fails here.
     const movedText = setFrontmatterKeys(read.content, [['target_date', toDate]]);
     const sourceState = await this.dayStateService.loadDay(fromDate);
@@ -124,7 +138,8 @@ export class TaskMutationService {
     const ownDuplicates = sourceState.duplicatedInstances.filter(isOwnDuplicate);
     // Those that have not run go along; one that ran stays with its timer and its run, which keep their day.
     const ranIds = runs && ownDuplicates.length > 0 ? await this.idsRunOn(fromDate, runs) : undefined;
-    const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId));
+    const hiddenCopies = new Set(sourceState.hiddenRoutines.filter(DayStateService.isHidden).map(entry => entry.instanceId));
+    const dupsToMove = ownDuplicates.filter(entry => !ranIds?.has(entry.instanceId) && !hiddenCopies.has(entry.instanceId));
     let putSlotBack: (() => Promise<unknown>) | undefined;
     const saves: DaySave[] = [];
     const updateDay = async (
@@ -255,11 +270,29 @@ export class TaskMutationService {
   /** The day whose row a move to a slot is of, and the timers the task's own row runs by there. For `running` of any day (`runningDate`, its first timer's), the day of the task's own timer, today's first. Refused for a done row, whose slot is in the log, and without a row while it runs on another day, unless one comes along to `toDate`. */
   async timersOfSlot(task: FoundTask, fromDate: string, toDate: string | undefined, runningDate: string | undefined, services: RowServices): Promise<{ dateKey: string; timers: RunningTaskRecord[] }> {
     const dateKey = toDate ?? (runningDate ? (await this.timerOf(task, date => date === fromDate, false, services) ?? await this.timerOf(task, () => true, false, services))?.date ?? runningDate : fromDate);
-    const rows = (await services.taskLoaderService.loadDay(dateKey, undefined, { strictLog: true })).instances.filter(row => row.task.taskId === task.taskId && row.isDuplicate !== true);
+    const { instances, tasks } = await services.taskLoaderService.loadDay(dateKey, undefined, { strictLog: true });
+    const rows = instances.filter(row => row.task.taskId === task.taskId && row.isDuplicate !== true);
     if (rows.length > 0 && rows.every(row => row.state === 'done')) throw new TcoError('conflict', `Task ${task.taskId} is done on ${dateKey}, and a done row stays in the time slot it ran in, so tco moved nothing.`);
-    const timer = rows.length > 0 || toDate ? undefined : await this.timerOf(task, date => date !== dateKey, false, services);
-    if (timer?.taskId === task.taskId) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
-    return { dateKey, timers: rows.flatMap(row => row.timers ?? []) };
+    const timers = rows.flatMap(row => row.timers ?? []);
+    const other = timers.find(timer => !canBeOf(timer, task) || (!text(timer.taskId) && timer.taskPath !== task.filePath));
+    if (other) throw new TcoError('conflict', `Task ${task.taskId} shows a timer of another task (${other.taskId || other.taskPath}) on ${dateKey}, so tco moved nothing.`);
+    // A hidden row or a renamed note may leave a timer off the list. Only a slot-only move can take it directly.
+    const missing = timers.length ? undefined : await this.timerOf(task, date => date === dateKey, false, services);
+    if (missing) {
+      if (toDate || rows.length || !canBeOf(missing, task) || isAnothersPlace(missing.taskPath, task.taskId, tasks)) {
+        throw new TcoError('conflict', `The timer of ${task.taskId} on ${dateKey} is not on its own row, so tco moved nothing. Check "tco list ${dateKey}" and "tco today" first.`);
+      }
+      timers.push(missing);
+    }
+    if (tasks.some(note => note.taskId === task.taskId && note.filePath !== task.filePath) &&
+      timers.some(timer => !isTimedNote(this.vault, timer, task.filePath))) {
+      throw new TcoError('conflict', `Several notes have taskId ${task.taskId}, so tco cannot move the timer of just one of them on ${dateKey}.`);
+    }
+    if (!rows.length && !timers.length && (!toDate || toDate === fromDate)) {
+      const timer = await this.timerOf(task, (date, record) => date !== dateKey && canBeOf(record, task), false, services);
+      if (timer) throw new TcoError('conflict', `Task ${task.taskId} has no row on ${dateKey} and runs on ${timer.date}, so tco moved nothing. Add "--from ${timer.date}" to move its row of that day.`);
+    }
+    return { dateKey, timers };
   }
 
   /** Move task to a different slot */
@@ -328,8 +361,8 @@ export class TaskMutationService {
    * The timer that refuses to delete or move a row, on a day `isOn` takes. A temporary deletion leaves the task's duplicates
    * and its other days as they are, running or not, unless the timer was what named the task; a permanent one takes the note of them all.
    */
-  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
-    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date));
+  async timerOf({ taskId, filePath }: FoundTask, isOn: (date: string, record: RunningTaskRecord) => boolean, permanent: boolean, services: RowServices): Promise<RunningTaskRecord | undefined> {
+    const records = (await services.runningTaskService.listAll()).filter(record => isOn(record.date, record));
     const duplicates = permanent ? new Set<string>() : await this.dayStateService.duplicateIdsOfAllMonths();
     return records.find(record => (record.taskId === taskId || record.taskPath === filePath) && !duplicates.has(text(record.instanceId) ?? ''));
   }
