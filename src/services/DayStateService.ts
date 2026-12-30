@@ -277,9 +277,9 @@ export class DayStateService {
   }
 
   /** giveFreeIds appends a 2 for each collision. Unlike the plain base id, this id does not belong to the place alone. */
-  private static ownsNumberedRow(entry: DeletedInstance, path: string, dateKey: string, taskId?: string): boolean | undefined {
+  private static ownsNumberedRow(entry: DeletedInstance, path: string, dateKey: string, taskId?: string): boolean {
     const date = /_(\d{4}-\d{2}-\d{2})_base2+$/u.exec(text(entry.instanceId) ?? '')?.[1];
-    if (date !== dateKey) return undefined;
+    if (date !== dateKey) return false;
     return entry.taskId ? entry.taskId === taskId : !!path && text(entry.path)?.normalize('NFC') === path.normalize('NFC');
   }
 
@@ -315,9 +315,8 @@ export class DayStateService {
   static marksToLiftWith(executions: TaskLogEntry[] | undefined, path: string, dateKey: string, taskId?: string): (entry: DeletedInstance) => boolean | undefined {
     const runs = executions?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
     return entry => {
-      if (taskId && entry.deletionType === 'temporary') {
-        const own = DayStateService.ownsNumberedRow(entry, path, dateKey, taskId);
-        if (own !== undefined) return own && !executions?.some(run => run.instanceId === entry.instanceId && run.taskId && run.taskId !== taskId);
+      if (taskId && entry.deletionType === 'temporary' && DayStateService.isInForce(entry) && DayStateService.ownsNumberedRow(entry, path, dateKey, taskId)) {
+        return !executions?.some(run => run.instanceId === entry.instanceId && run.taskId && run.taskId !== taskId);
       }
       if (!DayStateService.hidesPluginRow(entry, path, dateKey) || (taskId && entry.taskId === taskId)) return undefined;
       return runs ? !runs.some(run => !taskId || (run.taskId || entry.taskId || taskId) !== taskId) : !!taskId && !entry.taskId;
