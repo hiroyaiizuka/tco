@@ -5,6 +5,7 @@ import type { PathService } from './PathService.js';
 import type { FrontmatterService } from './FrontmatterService.js';
 import { DayStateService, type RunLog } from './DayStateService.js';
 import type { RunningTaskService } from './RunningTaskService.js';
+import { isTimedNote } from './runningNote.js';
 import type { TaskSelectorServices } from './taskSelector.js';
 import { canBeOf, isAnothersPlace } from './notesOfRecords.js';
 import { createdDay } from './taskCreatedDay.js';
@@ -283,7 +284,8 @@ export class TaskMutationService {
       }
       timers.push(missing);
     }
-    if (timers.length && tasks.some(note => note.taskId === task.taskId && note.filePath !== task.filePath)) {
+    if (tasks.some(note => note.taskId === task.taskId && note.filePath !== task.filePath) &&
+      timers.some(timer => !isTimedNote(this.vault, timer, task.filePath))) {
       throw new TcoError('conflict', `Several notes have taskId ${task.taskId}, so tco cannot move the timer of just one of them on ${dateKey}.`);
     }
     if (!rows.length && !timers.length && (!toDate || toDate === fromDate)) {
