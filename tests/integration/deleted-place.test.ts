@@ -93,6 +93,32 @@ describe('a deletion on the place of a note (LEV-711)', () => {
   };
   const OWNERS: Record<string, string | undefined> = { 'the same task': B, 'another task': A, 'no taskId': undefined };
 
+  it.each(['2', '22'])('restores only the routine that owns the board row ending in _base%s', async suffix => {
+    await box.write(PLACE, note(B, DAY, ROUTINE));
+    const instanceId = ROW + suffix;
+    const other = [markOf(A, { instanceId: instanceId + '2' }), markOf(undefined, { instanceId: instanceId + '22', path: ELSEWHERE })];
+    await editDay(day => {
+      day.deletedInstances = [markOf(B, { instanceId }), ...other];
+      day.hiddenRoutines.push({ path: PLACE, instanceId: null, hiddenAt: 5 });
+    });
+
+    expect((await box.restore(B, NOW)).body.restored).toEqual({ deletedInstances: 1, hiddenRoutines: 1 });
+    expect((await readDay()).deletedInstances.slice(1)).toEqual(other);
+    expect(await listed()).toContain(`idle ${B}`);
+  });
+
+  it('move lifts a _base2 deletion without a taskId by path and keeps the finished row done', async () => {
+    await box.write(PLACE, note(B, NEXT));
+    const instanceId = ROW + '2';
+    const other = markOf(A, { instanceId: ROW + '22' });
+    await writeMarks(markOf(undefined, { instanceId }), other);
+    await writeRuns(run(B, { instanceId }));
+
+    expect((await box.move(B, NEXT, DAY, NOW)).body.success).toBe(true);
+    expect((await listed()).filter(row => row.endsWith(B))).toEqual([`done ${B}`]);
+    expect((await readDay()).deletedInstances[1]).toEqual(other);
+  });
+
   describe.each(Object.keys(COMMANDS))('tco %s', command => {
     // The task tco add makes has no mark and no run yet. A deletion marks no row another task ran under (below), so there is no own mark on one.
     const cases = Object.keys(OWNERS).flatMap(owner => ['no', 'its own', 'another task\'s'].map(ran => [owner, ran] as const))
