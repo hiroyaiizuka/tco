@@ -20,6 +20,11 @@ describe('DayStateService', () => {
     dayStateService = new DayStateService(vault, pathService);
   });
 
+  it('a numbered deletion elsewhere does not block the row of another note', () => {
+    const lift = DayStateService.marksToLiftWith([], 'Task/a.md', '2026-02-26', 'tc-task-a');
+    expect(lift({ instanceId: 'Task/b.md_2026-02-26_base2', taskId: 'tc-task-b', path: 'Task/b.md', deletionType: 'temporary', deletedAt: 1 })).toBeUndefined();
+  });
+
   describe('loadDay', () => {
     it('should load existing day state', async () => {
       const state = await dayStateService.loadDay('2026-02-26');
