@@ -6,7 +6,6 @@ import type { RunningTaskService } from './RunningTaskService.js';
 import type { TaskLoaderService } from './TaskLoaderService.js';
 import { entryOfRow, recordedAfter } from './ExecutionLogService.js';
 import { refuseUndecidedRun } from './runsOfTasks.js';
-import { isInstanceVisible } from './TaskStateService.js';
 import { stopFirst } from './TaskMutationService.js';
 import { generateInstanceId, isOwnRowId } from '../utils/id.js';
 import { text } from '../utils/logKeys.js';
@@ -167,8 +166,7 @@ export class TaskResetService {
       }
       throw new TcoError('conflict', `Task ${taskId} is deleted on ${dateKey}; nothing there to reset. Run "tco restore ${taskId} --date ${dateKey}" to bring it back first.`);
     }
-    if (!isInstanceVisible(instanceId, taskPath ?? '', taskId, day)) {
-      // tco restore leaves a hide alone: a routine moved to another day, or one instance hidden in Obsidian.
+    if (DayStateService.isInstanceHidden(day, taskPath ?? '', instanceId, dateKey)) {
       throw new TcoError('conflict', `Task ${taskId} is hidden on ${dateKey} (moved to another day, or hidden in Obsidian); nothing there to reset.`);
     }
   }

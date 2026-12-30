@@ -276,6 +276,13 @@ export class DayStateService {
     return text(entry.instanceId)?.normalize('NFC') === DayStateService.pluginRowId(path, dateKey).normalize('NFC');
   }
 
+  /** giveFreeIds appends a 2 for each collision. Unlike the plain base id, this id does not belong to the place alone. */
+  private static ownsNumberedRow(entry: DeletedInstance, path: string, dateKey: string, taskId?: string): boolean {
+    const date = /_(\d{4}-\d{2}-\d{2})_base2+$/u.exec(text(entry.instanceId) ?? '')?.[1];
+    if (date !== dateKey) return false;
+    return entry.taskId ? entry.taskId === taskId : !!path && text(entry.path)?.normalize('NFC') === path.normalize('NFC');
+  }
+
   /**
    * Whether an entry is a mark of the tco delete that took the task's own row off that day: one deletion leaves a mark
    * per row, `<taskId>::<date>` among them, all with its deletedAt (0: an older plugin's, with no time).
@@ -308,6 +315,9 @@ export class DayStateService {
   static marksToLiftWith(executions: TaskLogEntry[] | undefined, path: string, dateKey: string, taskId?: string): (entry: DeletedInstance) => boolean | undefined {
     const runs = executions?.filter(({ instanceId }) => DayStateService.namesPluginRow({ instanceId }, path, dateKey));
     return entry => {
+      if (taskId && entry.deletionType === 'temporary' && DayStateService.isInForce(entry) && DayStateService.ownsNumberedRow(entry, path, dateKey, taskId)) {
+        return !executions?.some(run => run.instanceId === entry.instanceId && run.taskId && run.taskId !== taskId);
+      }
       if (!DayStateService.hidesPluginRow(entry, path, dateKey) || (taskId && entry.taskId === taskId)) return undefined;
       return runs ? !runs.some(run => !taskId || (run.taskId || entry.taskId || taskId) !== taskId) : !!taskId && !entry.taskId;
     };
@@ -341,7 +351,7 @@ export class DayStateService {
     if (entry.instanceId) {
       if (entry.instanceId === instanceId) return true;
       const isOwnRow = !!dateKey && instanceId === generateInstanceId(taskId || path, dateKey) && (!entry.taskId || entry.taskId === taskId);
-      if (isOwnRow && DayStateService.namesPluginRow(entry, path, dateKey)) return true;
+      if (isOwnRow && (DayStateService.namesPluginRow(entry, path, dateKey) || DayStateService.ownsNumberedRow(entry, path, dateKey, taskId))) return true;
     } else if (entry.deletionType !== 'permanent') {
       return !!taskId && entry.taskId === taskId;
     }
@@ -354,12 +364,14 @@ export class DayStateService {
    * `<path>_<date>_base`, unless the entry is at another path: of a task whose note was here before, as in deletionMatches.
    */
   static isInstanceHidden(dayState: DayState, path: string, instanceId: string, dateKey?: string): boolean {
-    return dayState.hiddenRoutines.some(entry => {
-      if (!DayStateService.isHidden(entry)) return false;
-      if (entry.instanceId === null || entry.instanceId === undefined) return entry.path === path;
-      return entry.instanceId === instanceId ||
-        (!!dateKey && DayStateService.namesPluginRow(entry, path, dateKey) && text(entry.path)?.normalize('NFC') === path.normalize('NFC'));
-    });
+    return dayState.hiddenRoutines.some(entry => DayStateService.hidesRow(entry, path, instanceId, dateKey));
+  }
+
+  static hidesRow(entry: HiddenRoutine, path: string, instanceId: string, dateKey?: string): boolean {
+    if (!DayStateService.isHidden(entry)) return false;
+    if (entry.instanceId === instanceId) return true;
+    if (text(entry.path)?.normalize('NFC') !== path.normalize('NFC')) return false;
+    return entry.instanceId == null || (!!dateKey && DayStateService.namesPluginRow(entry, path, dateKey));
   }
 
   /** Hide every row of the routine at `path`, unless such a hide is in force already. */
@@ -375,7 +387,7 @@ export class DayStateService {
     const deleted = state.deletedInstances.filter(entry => DayStateService.isInForce(entry) &&
       (isLifted?.(entry) ?? (DayStateService.deletionMatches(entry, path, ownId, taskId, dateKey) || isOfSameDeletion(entry) ||
         (!entry.instanceId && !entry.taskId && entry.path === path))));
-    const hidden = state.hiddenRoutines.filter(entry => DayStateService.isInstanceHidden({ ...state, hiddenRoutines: [entry] }, path, ownId, dateKey));
+    const hidden = state.hiddenRoutines.filter(entry => DayStateService.hidesRow(entry, path, ownId, dateKey));
     for (const entry of deleted) entry.restoredAt = DayStateService.restoredAtFor(DayStateService.deletedAtOf(entry), entry.restoredAt, nowMs);
     for (const entry of hidden) entry.restoredAt = DayStateService.restoredAtFor(entry.hiddenAt, entry.restoredAt, nowMs);
     return deleted.length + hidden.length > 0;

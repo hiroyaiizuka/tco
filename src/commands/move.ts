@@ -28,7 +28,7 @@ export async function moveCommand(
     const fromDate = resolveDate(options.from, now);
     const { taskId: resolvedTaskId, chosen, runningDate, timers: named } = await resolveTaskSelector(services, taskId, {
       dateKey: fromDate,
-      explicitDate: options.from !== undefined,
+      explicitDate: !!options.from,
       scope: 'task',
       changesTask: true,
       now,
@@ -44,7 +44,7 @@ export async function moveCommand(
     }
     const note = chosen ?? await services.taskMutationService.findTaskByTaskId(resolvedTaskId);
     if (!note) throw new TcoError('not_found', `Task not found: ${resolvedTaskId}`);
-    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, options.from === undefined ? runningDate : undefined, services) : { dateKey: toDate, timers: [] };
+    const { dateKey, timers } = options.slot ? await services.taskMutationService.timersOfSlot(note, fromDate, options.date ? toDate : undefined, options.from ? undefined : runningDate, services) : { dateKey: toDate, timers: [] };
     if (named) await services.taskMutationService.refuseOtherRow(note, named, fromDate, toDate, services);
     const setSlot = timers.length > 0 ? () => services.runningTaskService.replace(timers, timers.map(timer => ({ ...timer, slotKey: options.slot }))) : undefined;
 

@@ -61,6 +61,117 @@ describe('tco move of a row that is running or done', () => {
     expect((await run).body.success).toBe(true);
   }
 
+  describe('when the timer and the listed row disagree (LEV-767)', () => {
+    it.each([
+      [ONE_OFF, undefined],
+      [ONE_OFF, EVENING],
+      [ROUTINE, EVENING],
+    ] as const)('the running hint repairs a start cut short for %s, slot %s', async (taskId, slot) => {
+      if (taskId === ROUTINE) {
+        await box.write(PATHS[taskId], (await box.readText(PATHS[taskId])).replace('isRoutine: true', 'isRoutine: true\nroutine_enabled: false'));
+      }
+      const own = timer(taskId, baseOf(taskId, NEXT), { date: NEXT, startTime: at(NEXT, '00:05:00').toISOString() });
+      await writeTimers(own);
+      const error = await refused(() => box.move('running', undefined, NEXT, PAST_MIDNIGHT, slot));
+      const selector = /give (\S+) in the place of running/u.exec(error)?.[1] ?? 'running';
+      const from = /--from (\d{4}-\d{2}-\d{2})/u.exec(error)?.[1];
+      expect(from).toBe(DAY);
+      const again = await box.move(selector, from, NEXT, PAST_MIDNIGHT, slot);
+      expect(again.body).toEqual({
+        success: true, taskId, movedDate: { from: DAY, to: NEXT },
+        ...(slot ? { movedSlot: { date: NEXT, slot } } : {}),
+      });
+      expect(await rows(taskId, DAY)).toEqual([]);
+      expect(await rows(taskId, NEXT)).toEqual([`running ${slot ?? MORNING}`]);
+      expect(await timers()).toEqual([{ ...own, slotKey: slot ?? MORNING }]);
+
+      expect((await box.move('running', undefined, NEXT, PAST_MIDNIGHT, NOON)).body).toMatchObject({
+        success: true, movedDate: { from: NEXT, to: NEXT }, movedSlot: { date: NEXT, slot: NOON },
+      });
+      expect(await timers()).toEqual([{ ...own, slotKey: NOON }]);
+    });
+
+    it.each([true, false])('finds the previous timer at a reused path, other task first: %s', async otherFirst => {
+      const other = timer(ONE_OFF, 'another-row', { taskId: 'tc-task-before-000' });
+      const own = timer(ONE_OFF, baseOf(ONE_OFF));
+      const records = otherFirst ? [other, own] : [own, other];
+      await writeTimers(...records);
+      const error = await refused(async () => {
+        const result = await box.move(ONE_OFF, undefined, undefined, PAST_MIDNIGHT, EVENING);
+        expect(await timers()).toEqual(records);
+        return result;
+      });
+      expect(error).toContain(`--from ${DAY}`);
+    });
+
+    it('refuses to leave a disabled routine running yesterday', async () => {
+      await box.write(PATHS[ROUTINE], (await box.readText(PATHS[ROUTINE])).replace('isRoutine: true', 'isRoutine: true\nroutine_enabled: false'));
+      await writeTimers(timer(ROUTINE, baseOf(ROUTINE)));
+      expect(await refused(() => box.move(ROUTINE, undefined, LATER, PAST_MIDNIGHT))).toContain(DAY);
+    });
+
+    it('points to the previous day of a timer with no taskId', async () => {
+      await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF), { taskId: undefined }));
+      expect(await refused(() => box.move(ONE_OFF, undefined, undefined, PAST_MIDNIGHT, EVENING))).toContain(`--from ${DAY}`);
+    });
+
+    it.each([ONE_OFF, 'tc-task-new'])('refuses a reused path when moving %s', async selector => {
+      await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF)));
+      const note = await box.readText(PATHS[ONE_OFF]);
+      await box.write('TaskChute/Task/renamed.md', note);
+      await box.write(PATHS[ONE_OFF], note.replace(ONE_OFF, 'tc-task-new'));
+      expect(await rows('tc-task-new')).toEqual([`running ${MORNING}`]);
+      expect(await refused(() => box.move(selector, DAY, undefined, NOW, EVENING))).toContain(ONE_OFF);
+    });
+
+    it('does not change the timer of a second note with the same taskId', async () => {
+      const copy = 'TaskChute/Task/second.md';
+      await box.write(copy, await box.readText(PATHS[ONE_OFF]));
+      await writeTimers(timer(ONE_OFF, `${copy}_${DAY}_base`, { taskPath: copy }));
+      expect(await refused(() => box.move(ONE_OFF, DAY, undefined, NOW, EVENING))).toContain(ONE_OFF);
+    });
+
+    it.each(['renamed', 'hidden', 'deleted'])('refuses a timer missing from the destination list (%s) before either write', async reason => {
+      const id = baseOf(ONE_OFF, NEXT);
+      await writeTimers(timer(ONE_OFF, id, { date: NEXT }));
+      if (reason === 'renamed') {
+        await box.write('TaskChute/Task/renamed.md', await box.readText(PATHS[ONE_OFF]));
+        await box.remove(PATHS[ONE_OFF]);
+      } else {
+        const state = await box.readJson<{ days: Record<string, Json> }>(STATE);
+        const mark = { path: PATHS[ONE_OFF], instanceId: id, taskId: ONE_OFF };
+        state.days[NEXT] = reason === 'hidden'
+          ? { hiddenRoutines: [{ ...mark, hiddenAt: 1 }] }
+          : { deletedInstances: [{ ...mark, deletionType: 'temporary', deletedAt: 1 }] };
+        await box.writeJson(STATE, state);
+      }
+      expect(await rows(ONE_OFF, NEXT)).toEqual([]);
+      expect(await refused(() => box.move(ONE_OFF, DAY, NEXT, PAST_MIDNIGHT, EVENING))).toContain(NEXT);
+    });
+
+    it('refuses --date today --slot when today is hidden and yesterday is running', async () => {
+      await box.move(ROUTINE, NEXT, LATER, PAST_MIDNIGHT);
+      await writeTimers(timer(ROUTINE, baseOf(ROUTINE)));
+      expect(await refused(() => box.move(ROUTINE, undefined, NEXT, PAST_MIDNIGHT, EVENING))).toContain(DAY);
+    });
+
+    it('treats an empty --from as absent when running names yesterday', async () => {
+      await writeTimers(timer(ONE_OFF, baseOf(ONE_OFF)));
+      expect((await box.move('running', '', undefined, PAST_MIDNIGHT, EVENING)).body).toMatchObject({ movedSlot: { date: DAY } });
+      expect(await rows(ONE_OFF)).toEqual([`running ${EVENING}`]);
+    });
+
+    it('asks for the source when a one-off is still on another day', async () => {
+      expect(await refused(() => box.move(ONE_OFF, undefined, NEXT, PAST_MIDNIGHT))).toContain(`--from ${DAY}`);
+    });
+
+    it('asks for the day a one-off was created on when it has no target date', async () => {
+      await box.write(PATHS[ONE_OFF], (await box.readText(PATHS[ONE_OFF])).replace(`target_date: "${DAY}"`, `createdMillis: ${NOW.getTime()}`));
+      expect(await rows(ONE_OFF, NEXT)).toEqual([]);
+      expect(await refused(() => box.move(ONE_OFF, undefined, NEXT, PAST_MIDNIGHT))).toContain(`--from ${DAY}`);
+    });
+  });
+
   describe('to another day (LEV-750)', () => {
     describe.each([
       ['a one-off task tco started', ONE_OFF, `${ONE_OFF}::${DAY}`],
@@ -317,6 +428,7 @@ describe('tco move of a row that is running or done', () => {
         expect(await rows(ROUTINE)).toEqual([]);
 
         expect((await none(selector === 'running' ? undefined : DAY, NOW, selector)).body).toMatchObject({ success: true, movedSlot: { date: DAY } });
+        expect(await timers()).toEqual([timer(ROUTINE, baseOf(ROUTINE), { slotKey: 'none' })]);
       });
 
       it('says nothing of the day it looked at, for a renamed note whose start was cut short', async () => {
@@ -325,6 +437,7 @@ describe('tco move of a row that is running or done', () => {
         await box.remove(PATHS[ONE_OFF]);
 
         expect((await none(NEXT, PAST_MIDNIGHT)).body).toMatchObject({ success: true, movedSlot: { date: NEXT } });
+        expect(await timers()).toEqual([timer(ONE_OFF, `${ONE_OFF}::${NEXT}`, { date: NEXT, slotKey: 'none' })]);
       });
 
       it('says nothing of a timer at its place that names another taskId', async () => {
